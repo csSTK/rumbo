@@ -6,6 +6,7 @@ One line per file or folder: `path: what it is`.
 
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
+- backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
@@ -19,30 +20,36 @@ One line per file or folder: `path: what it is`.
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars
-frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui), pinned packageManager and dependencies
-.github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
-frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
-frontend/tsconfig*.json: strict TypeScript project references (app, node)
-frontend/index.html: Vite entry HTML
-frontend/src/main.tsx: React entry, imports index.css, mounts App
-frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-frontend/src/app/router.tsx: TanStack Router code-based routes and root layout
-frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
-frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
-frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
-frontend/src/shared/styles/tokens.test.ts: checks token file contents and that feature/app CSS has no hardcoded values
-frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape
-frontend/src/features/home/HomePage.tsx: start page (tagline and subline); styles in home.css
-frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port)
-frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
-frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
-frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
-frontend/e2e/home.spec.ts: start page smoke test (by role/text)
-frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
-frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
-frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
-frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
-frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
+- backend/**/__init__.py: package markers (src/rumbo, common, tests)
+
+## Frontend (`frontend/`)
+
+- frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui), pinned packageManager and dependencies
+- frontend/.gitignore: ignores node_modules, dist, tsbuildinfo, Playwright output
+- frontend/pnpm-lock.yaml: pnpm lockfile
+- frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
+- frontend/tsconfig*.json: strict TypeScript project references (app, node)
+- frontend/index.html: Vite entry HTML
+- frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
+- frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
+- frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port)
+- frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
+- frontend/src/main.tsx: React entry, imports index.css, mounts App
+- frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
+- frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
+- frontend/src/app/router.tsx: TanStack Router code-based routes and root layout
+- frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
+- frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
+- frontend/src/shared/styles/tokens.test.ts: checks token file contents and that feature/app CSS has no hardcoded values
+- frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
+- frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
+- frontend/src/features/home/HomePage.tsx: start page (tagline and subline); HomePage.test.tsx is its Vitest test
+- frontend/src/features/home/home.css: start page styles (tokens only)
+- frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
+- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
+- frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
+- frontend/e2e/home.spec.ts: start page smoke test (by role/text)
+- frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 
 ## Root and tooling
 
@@ -51,3 +58,6 @@ frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
+- .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
+- .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
+- docs/CODE_MAP.md: this file
