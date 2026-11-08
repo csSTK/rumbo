@@ -1,0 +1,46 @@
+export interface ApiErrorBody {
+  code: string
+  message: string
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(status: number, body: ApiErrorBody) {
+    super(body.message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = body.code
+  }
+}
+
+function isApiErrorBody(value: unknown): value is ApiErrorBody {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ApiErrorBody).code === 'string' &&
+    typeof (value as ApiErrorBody).message === 'string'
+  )
+}
+
+/** Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx. */
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch(`/api${path}`, { credentials: 'include', ...init, headers })
+
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      isApiErrorBody(body)
+        ? body
+        : { code: 'unknown_error', message: response.statusText || 'Request failed' },
+    )
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
