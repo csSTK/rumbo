@@ -18,6 +18,7 @@ Current state: planning. No code yet. Draft data model: `docs/DATA_MODEL.md`.
 
 ## Frontend UI
 
+- **Visual design is defined in `docs/DESIGN.md` (Glass Coast).** Read it before building UI.
 - **All new or changed UI follows the `apple-design` skill** (`.claude/skills/apple-design/SKILL.md`). Use only design tokens once they exist; no hardcoded colors, sizes, radii or durations in feature styles.
 - New UI libraries are added only when a bead calls for them.
 
@@ -59,7 +60,8 @@ Decided 2026-11-08. Mobile-first **installable PWA**, no native app.
 | Database | PostgreSQL 16 + PostGIS |
 | ORM / migrations | SQLAlchemy 2 (async) + Alembic |
 | AI | Bring-your-own-key, per user: Anthropic (default), OpenAI-compatible, Gemini; behind one `LlmClient` interface |
-| Email import | Inbound email webhook (e.g. Postmark) -> LLM extraction |
+| Email | SMTP for sending (Mailpit in dev); IMAP polling for booking import -> LLM extraction |
+| Background jobs | Separate worker process (APScheduler), same image |
 | Auth | Server-side session cookie, magic-link login |
 | API client | Generated TypeScript client from FastAPI's OpenAPI schema |
 | Tests | pytest + Testcontainers (PostGIS), Vitest + Testing Library, Playwright |
@@ -97,7 +99,7 @@ pnpm e2e                     # Playwright (one-time: pnpm exec playwright instal
 rumbo/
 ├── main.py, config.py
 ├── common/          db session, errors, auth dependencies
-├── integrations/    adapters: routing (ORS), llm (Claude), email (inbound webhook)
+├── integrations/    adapters: routing (ORS), geocoding (MapTiler), fx (ECB), llm (Anthropic/OpenAI-compatible/Gemini), email (SMTP, IMAP)
 ├── auth/            users, magic link, sessions
 ├── trips/           Trip, Day, Stop, Route
 ├── bookings/        Booking + email import

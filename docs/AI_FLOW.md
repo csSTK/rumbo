@@ -131,7 +131,7 @@ When a stop is moved or removed, code recomputes legs, times and feasibility for
 ## 4. Email booking extraction
 
 ```
-inbound webhook ──► InboundEmail (raw stored, status pending)
+IMAP poll (worker) ──► InboundEmail (raw stored, status pending)
    │
    ▼
 [code] pre-filter: sender/subject heuristics, size limit, strip HTML to text, keep PDF attachments

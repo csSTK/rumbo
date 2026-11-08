@@ -56,6 +56,12 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **AI flow (2026-11-08):** approved, see `docs/AI_FLOW.md`. Opt-in, bring-your-own-key, Anthropic / OpenAI-compatible / Gemini.
 - **Not a business (2026-11-08):** personal, self-hosted, no monetization.
 - **Tagline (2026-11-08):** "Find your course."
+- **Login mail (2026-11-08):** plain SMTP; Mailpit in dev.
+- **Exchange rates (2026-11-08):** ECB daily reference rates.
+- **Email import (2026-11-08):** IMAP polling of one mailbox, plus-address per user.
+- **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15.
+- **Background jobs (2026-11-08):** separate worker process with APScheduler.
+- **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
 
 ## Next step
-Plan the scaffold epic with `text-to-task`, then push `dev` to GitHub.
+All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
