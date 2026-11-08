@@ -1,0 +1,66 @@
+# Rumbo
+
+**Find your course.**
+
+Rumbo is a trip-planning app for road trippers and budget backpackers: map-based itineraries, booking import from confirmation emails, offline-ready on the road, and AI itinerary drafts with feasibility checks. It is an installable PWA, built for specific niches rather than everyone.
+
+Product scope and open decisions: [HANDOFF.md](HANDOFF.md). Architecture, stack and working rules: [CLAUDE.md](CLAUDE.md). Data model: [docs/DATA_MODEL.md](docs/DATA_MODEL.md). AI flow: [docs/AI_FLOW.md](docs/AI_FLOW.md). File map: [docs/CODE_MAP.md](docs/CODE_MAP.md).
+
+## Development setup
+
+Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](https://pnpm.io/).
+
+1. **Configure the environment.** Copy the example and set a real `RUMBO_SECRET_KEY`:
+
+   ```bash
+   cp .env.example .env
+   openssl rand -hex 32   # paste the output as RUMBO_SECRET_KEY in .env
+   ```
+
+   The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`.
+
+2. **Start the database** (PostgreSQL 16 + PostGIS):
+
+   ```bash
+   docker compose -f docker-compose.dev.yml up -d
+   ```
+
+3. **Backend** (from `backend/`):
+
+   ```bash
+   uv sync                                   # Install dependencies
+   uv run alembic upgrade head               # Apply migrations to the dev database
+   uv run fastapi dev src/rumbo/main.py      # Run dev server
+   ```
+
+4. **Frontend** (from `frontend/`):
+
+   ```bash
+   pnpm install && pnpm dev                  # Install and run dev server
+   ```
+
+### Checks
+
+Docker must be running for the backend tests (Testcontainers starts its own PostGIS).
+
+```bash
+# Backend (from backend/)
+uv run pytest                             # Tests
+uv run ruff check . && uv run mypy src    # Lint and type-check
+
+# Frontend (from frontend/)
+pnpm test                                 # Vitest
+pnpm lint && pnpm build                   # Lint and production build
+pnpm e2e                                  # Playwright (one-time: pnpm exec playwright install chromium)
+```
+
+## Repository layout
+
+- `backend/`: Python + FastAPI API, feature packages under `backend/src/rumbo/`
+- `frontend/`: React + Vite + TypeScript PWA, feature folders under `frontend/src/features/`
+- `docs/`: data model, AI flow and code map
+- `docker-compose.dev.yml`: local PostgreSQL 16 + PostGIS database
+
+## Secrets
+
+Never commit `.env`; it is git-ignored. Users' AI API keys are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys unreadable.

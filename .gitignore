@@ -5,3 +5,9 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Local environment and dependencies
+.env
+.venv/
+node_modules/
+dist/

@@ -1,0 +1,23 @@
+# Local development database: PostgreSQL 16 + PostGIS.
+# Start with: docker compose -f docker-compose.dev.yml up -d
+# Variables come from .env (copy .env.example first); defaults are used when unset.
+
+services:
+  db:
+    image: postgis/postgis:16
+    environment:
+      POSTGRES_USER: ${DB_USER:-rumbo}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-rumbo}
+      POSTGRES_DB: ${DB_NAME:-rumbo}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - rumbo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  rumbo-pgdata:
