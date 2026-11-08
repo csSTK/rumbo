@@ -305,29 +305,29 @@ Tactical rules that serve these:
 
 ## Rumbo visual language
 
-Applies to all Rumbo UI. Tokens live in `frontend/src/shared/styles/tokens.css` (base element rules in `base.css`, both imported by `src/index.css`). **Feature CSS uses `var(--token)` only: no hex/rgb colors, no raw px/rem font sizes, radii, shadows or durations.** Tone: friendly and approachable, not techie; generous space, soft corners, color where it carries meaning.
+Applies to all Rumbo UI. The approved direction is **Glass Coast**, specified in `docs/DESIGN.md` (principles, components, screens): the map is the app, content floats on frosted glass, ocean-blue accent, coral only for the one thing that matters. Tokens live in `frontend/src/shared/styles/tokens.css`, element defaults and the reduced-motion collapse in `base.css`; both are imported by `frontend/src/index.css`. **Feature CSS uses `var(--token)` only: no hex/rgb colors, no raw px/rem sizes, radii, shadows, durations or easing curves** (`tokens.test.ts` rejects them in `src/features` and `src/app`).
 
-**Tokens**
-- Color: `--color-bg/surface/surface-raised/surface-sunken/surface-hover`, `--color-border(-strong)`, `--color-text/-muted/-subtle`, `--color-accent(-hover/-text/-soft)` + `--color-on-accent`, semantic `--color-{ok,warn,bad,info}` (text), `-soft` (background tint), `-solid` (dots, bars, icons, fills). Light default; dark via `prefers-color-scheme`, `[data-theme='light'|'dark']` on `<html>` overrides.
-- Categorical colour (service colours in logs, disk usage segments, legends): one palette `--color-series-1..8` (light and dark values, text-safe on sunken surfaces, hues kept apart for colour-blind readability). Use in order; never invent a second set. Colour is never the only signal (names/labels always shown); with more than 8 series colours repeat. Chart lines use `--chart-N`.
-- Type (6 steps, `--text-<step>-{size,tracking,leading}`): caption 12, small 13, body 15, title 18, heading 24, display 32 px. Weights 400/500/600/700. Large steps tighten tracking, body is near 0. Mono: `--font-mono` for IDs, logs, paths.
-- Space: `--space-1..8` = 4, 8, 12, 16, 24, 32, 48, 64 px (in rem). `--space-half` = 2px (badge/switch insets), `--border-width` = 1px (negative margins that overlap a border), layout sizes `--content-max/-narrow`, `--panel-max-height`. A disk-based test (`tokenUsage.test.ts`) rejects raw px spacing/radii/max-size and `currentColor`/`AccentColor` in all feature CSS. Default gap between related items `--space-3`, between groups `--space-5`, page padding `--space-5`/`--space-6`. Err on the airy side.
-- Radii: `--radius-sm` (controls, badges), `--radius-md` (cards, menus), `--radius-lg` (dialogs, large panels), `--radius-pill`.
-- Shadow: `--shadow-sm` cards at rest, `--shadow-md` menus/popovers, `--shadow-lg` dialogs, `--shadow-focus` ring. Overlay `--color-overlay`, translucent chrome `--color-material` + `--blur-material` (opaque under `prefers-reduced-transparency`).
-- Z: `--z-sticky/nav/dropdown/modal`.
-- Motion: press feedback via CSS `transform: scale(var(--press-scale))` over `--duration-press`; hover/color `--duration-fast`/`--duration-base` with `--ease-out`. Anything the user can touch or that enters/leaves (menus, dialogs, sheets, palette) uses springs via `motion`: **snappy** (`stiffness 520, damping 38`) menus, popovers, press; **smooth** (`stiffness 300, damping 30`) dialogs, sheets, layout; **gentle** (`stiffness 180, damping 24`) page and list transitions. No bounce on destructive or dense UI. Reduced motion: `base.css` collapses CSS durations; spring users must check `useReducedMotion` and cross-fade.
+**Tokens** (values in `tokens.css`, light default, dark via `prefers-color-scheme`, `[data-theme='light'|'dark']` on `<html>` overrides)
+- Color: `--color-bg` (plain background without map), `--color-ink`, `--color-ink-muted`, `--color-ink-inverse-muted`, `--color-accent` + `--color-on-accent`, `--color-pop`, `--color-surface-glass`, `--color-surface-glass-soft`, `--color-surface-tint`, `--color-glass-border`, `--color-bar`, `--color-map-{land,water,road}`, `--color-{warning,danger,success}-{bg,ink}`. `base.css` sets body background and text color, so never hardcode a gray next to a token surface.
+- Glass: pair `--color-surface-glass` (sheets, cards), `--color-surface-glass-soft` (small controls) or `--color-bar` with `backdrop-filter: var(--blur-glass | --blur-glass-soft | --blur-bar)`, a `--color-glass-border` hairline and `--shadow-float`. No hard borders between sections; use spacing.
+- Type: `--font-sans` (Plus Jakarta Sans first, system fallback; not yet self-hosted), `--font-mono`; steps `--text-<display|title|body|label|caption>-{size,weight,tracking,leading}` (display 26/800/-0.03em, title 20/700, body 15/500, label 13/600, caption 12/600). Tabular figures for numbers in stats.
+- Space: `--space-1..10` = 4, 6, 8, 10, 12, 14, 16, 18, 24, 32 px (in rem); `--content-narrow`.
+- Radii: `--radius-sheet`, `--radius-bar`, `--radius-control`, `--radius-chip`, `--radius-pill`.
+- Shadow: `--shadow-float` for sheets (nothing else casts shadows), `--shadow-focus` focus ring.
+- Motion: `--duration-press/-fast/-base/-slow`, `--ease-out`, `--press-scale`, `--enter-offset`. Press feedback via `transform: scale(var(--press-scale))` over `--duration-press`. Reduced motion: `base.css` sets the durations to ~0, `--press-scale` to 1 and `--enter-offset` to 0, so token-based CSS follows automatically. Springs (via `motion`, added only when a bead needs it): snappy (`stiffness 520, damping 38`) chips and press; smooth (`300, 30`) sheets; gentle (`180, 24`) page transitions; check `useReducedMotion` and cross-fade.
+- New tokens go into `tokens.css` first (light and dark values), then into this list and `docs/DESIGN.md`.
 
 **When to use color**
-- Neutral surfaces carry the layout; accent marks the one primary action per view, the current nav item, links and focus.
-- Semantic color only for state (running/ok, warning, error, info), shown as a soft tinted badge with `-solid` dot, never as the only signal (add text or icon).
-- Soft tints (`*-soft`) for backgrounds of status and empty states; avoid saturated large areas.
-- Text on a color uses the matching text token (`--color-ok` on `--color-ok-soft`), never `-solid` for text.
+- Neutral glass surfaces carry the layout; `--color-accent` marks the route, the primary action and selection; `--color-pop` only the destination or the one highlight.
+- Semantic color only for state (running/ok, warning, error, info), shown with `-bg`/`-ink` tokens, never as the only signal (add text or icon).
+- `--color-surface-tint` for chips and time tiles; avoid saturated large areas.
+- Text on a semantic background uses its `-ink` token (`--color-warning-ink` on `--color-warning-bg`).
 
-**Density and layout**: control height `--control-height`, cards padded `--space-5`, table rows `--space-3` vertical padding; content max width `--content-max`. Prefer fewer, larger targets over compact grids; touch targets at least 40px.
+**Density and layout**: sheets padded `--space-9`, gaps `--space-5`; touch targets at least 44px. Prefer fewer, larger targets over compact grids.
 
 **Icons**: one line-icon set at one stroke weight, 16px inline with text / 20px in nav and buttons, colored with `currentColor`; icon-only buttons need `aria-label`. Use an icon next to a status color so state is not color-only.
 
-**Tables**: no heavy grid lines, only a `--color-border` row separator; header in caption size, `--color-text-muted`, medium weight; row hover `--color-surface-hover`; numbers right-aligned and tabular; IDs in mono; status as badge; row actions grouped on the right, secondary ones in a menu; empty, loading (skeleton) and error (with Retry) states are always designed.
+**Tables**: no heavy grid lines, spacing instead of lines (hairline `--color-glass-border` at most); header in caption size, `--color-ink-muted`, medium weight; row hover `--color-surface-tint`; numbers right-aligned and tabular; IDs in mono; status as badge; row actions grouped on the right, secondary ones in a menu; empty, loading (skeleton) and error (with Retry) states are always designed.
 
 **Checks before done**: light and dark both looked at; text tokens keep contrast AA (4.5:1) on the surface they sit on; `prefers-reduced-motion` and `prefers-reduced-transparency` handled; visible `:focus-visible` ring.
 

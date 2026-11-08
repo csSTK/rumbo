@@ -1,0 +1,146 @@
+/* Rumbo design tokens, "Glass Coast" (docs/DESIGN.md). Feature CSS uses var(--token) only. */
+:root {
+  color-scheme: light dark;
+
+  /* Color, light (default) */
+  --color-bg: #f3f7f8;
+  --color-ink: #0f2530;
+  --color-ink-muted: #4a6470;
+  --color-ink-inverse-muted: #a9bec7;
+  --color-accent: #0b6e8f;
+  --color-on-accent: #ffffff;
+  --color-pop: #ff6b4a;
+  --color-surface-glass: rgb(255 255 255 / 86%);
+  --color-surface-glass-soft: rgb(255 255 255 / 72%);
+  --color-surface-tint: #e6f1f4;
+  --color-glass-border: rgb(255 255 255 / 70%);
+  --color-bar: rgb(15 37 48 / 92%);
+  --color-map-land: #e4eee6;
+  --color-map-water: #bfdde6;
+  --color-map-road: #ffffff;
+  --color-warning-bg: #fff1e0;
+  --color-warning-ink: #6b3a0e;
+  --color-danger-bg: #ffe6df;
+  --color-danger-ink: #a33a1e;
+  --color-success-bg: #dcefe6;
+  --color-success-ink: #0f5a3e;
+  --shadow-float: 0 1.25rem 2.5rem rgb(15 37 48 / 12%);
+  --shadow-focus: 0 0 0 0.1875rem rgb(11 110 143 / 40%);
+
+  /* Type */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-display-size: 1.625rem;
+  --text-display-weight: 800;
+  --text-display-tracking: -0.03em;
+  --text-display-leading: 1.1;
+  --text-title-size: 1.25rem;
+  --text-title-weight: 700;
+  --text-title-tracking: -0.02em;
+  --text-title-leading: 1.25;
+  --text-body-size: 0.9375rem;
+  --text-body-weight: 500;
+  --text-body-tracking: 0;
+  --text-body-leading: 1.5;
+  --text-label-size: 0.8125rem;
+  --text-label-weight: 600;
+  --text-label-tracking: 0;
+  --text-label-leading: 1.3;
+  --text-caption-size: 0.75rem;
+  --text-caption-weight: 600;
+  --text-caption-tracking: 0.01em;
+  --text-caption-leading: 1.3;
+
+  /* Space: 4, 6, 8, 10, 12, 14, 16, 18, 24, 32 px */
+  --space-1: 0.25rem;
+  --space-2: 0.375rem;
+  --space-3: 0.5rem;
+  --space-4: 0.625rem;
+  --space-5: 0.75rem;
+  --space-6: 0.875rem;
+  --space-7: 1rem;
+  --space-8: 1.125rem;
+  --space-9: 1.5rem;
+  --space-10: 2rem;
+  --content-narrow: 32ch;
+
+  /* Radii */
+  --radius-sheet: 1.75rem;
+  --radius-bar: 1.375rem;
+  --radius-control: 0.875rem;
+  --radius-chip: 0.625rem;
+  --radius-pill: 999px;
+
+  /* Glass blur (used with --color-surface-glass*, --color-bar) */
+  --blur-glass: blur(1.5rem);
+  --blur-glass-soft: blur(1rem);
+  --blur-bar: blur(1.25rem);
+
+  /* Motion */
+  --duration-press: 100ms;
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --press-scale: 0.97;
+  --enter-offset: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-bg: #0c161b;
+    --color-ink: #e8f1f4;
+    --color-ink-muted: #9db3bc;
+    --color-ink-inverse-muted: #9db3bc;
+    --color-accent: #4fb3d4;
+    --color-on-accent: #0c161b;
+    --color-pop: #ff8466;
+    --color-surface-glass: rgb(16 30 38 / 82%);
+    --color-surface-glass-soft: rgb(16 30 38 / 70%);
+    --color-surface-tint: #16303b;
+    --color-glass-border: rgb(255 255 255 / 12%);
+    --color-bar: rgb(8 18 23 / 92%);
+    --color-map-land: #0f1b20;
+    --color-map-water: #0b2a35;
+    --color-map-road: #1e3440;
+    --color-warning-bg: #3a2a14;
+    --color-warning-ink: #f2c88f;
+    --color-danger-bg: #3d1f18;
+    --color-danger-ink: #ff9d86;
+    --color-success-bg: #14392c;
+    --color-success-ink: #8fd6b6;
+    --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
+    --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #0c161b;
+  --color-ink: #e8f1f4;
+  --color-ink-muted: #9db3bc;
+  --color-ink-inverse-muted: #9db3bc;
+  --color-accent: #4fb3d4;
+  --color-on-accent: #0c161b;
+  --color-pop: #ff8466;
+  --color-surface-glass: rgb(16 30 38 / 82%);
+  --color-surface-glass-soft: rgb(16 30 38 / 70%);
+  --color-surface-tint: #16303b;
+  --color-glass-border: rgb(255 255 255 / 12%);
+  --color-bar: rgb(8 18 23 / 92%);
+  --color-map-land: #0f1b20;
+  --color-map-water: #0b2a35;
+  --color-map-road: #1e3440;
+  --color-warning-bg: #3a2a14;
+  --color-warning-ink: #f2c88f;
+  --color-danger-bg: #3d1f18;
+  --color-danger-ink: #ff9d86;
+  --color-success-bg: #14392c;
+  --color-success-ink: #8fd6b6;
+  --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
+  --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
