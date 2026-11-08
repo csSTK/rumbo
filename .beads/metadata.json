@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "rumbo",
+  "project_id": "585dfea5-5b37-45b7-9915-dfc7cb297e6c"
+}
