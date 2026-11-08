@@ -1,0 +1,58 @@
+.update-prompt {
+  position: fixed;
+  inset-inline: var(--space-7);
+  bottom: max(var(--space-7), env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: var(--content-narrow);
+  margin-inline: auto;
+  padding: var(--space-5) var(--space-5) var(--space-5) var(--space-7);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-bar);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  animation: update-prompt-in var(--duration-base) var(--ease-out) both;
+}
+
+.update-prompt__text {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.update-prompt__button {
+  min-height: 2.75rem;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.update-prompt__button:active {
+  transform: scale(var(--press-scale));
+}
+
+.update-prompt__button--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+@keyframes update-prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset));
+  }
+}

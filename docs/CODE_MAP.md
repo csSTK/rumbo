@@ -20,7 +20,7 @@ One line per file or folder: `path: what it is`.
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars
 frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui) and dependencies
-frontend/vite.config.ts: Vite + React plugin, /api dev proxy to backend :8000, Vitest config (jsdom)
+frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
 frontend/tsconfig*.json: strict TypeScript project references (app, node)
 frontend/index.html: Vite entry HTML
 frontend/src/main.tsx: React entry, imports index.css, mounts App
@@ -32,11 +32,15 @@ frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens
 frontend/src/shared/styles/tokens.test.ts: checks token file contents and that feature/app CSS has no hardcoded values
 frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape
 frontend/src/features/home/HomePage.tsx: start page (tagline and subline); styles in home.css
-frontend/playwright.config.ts: Playwright (Chromium), starts Vite on the derived port with --strictPort
+frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port)
 frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
 frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
 frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
 frontend/e2e/home.spec.ts: start page smoke test (by role/text)
+frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
+frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
+frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
+frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 
 ## Root and tooling

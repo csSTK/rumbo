@@ -17,6 +17,8 @@ description: Add or extend Playwright e2e tests for the user-visible flow of a b
 - **Selectors:** use roles, labels and text (`getByRole`, `getByLabel`). Use `data-testid` only when nothing semantic exists. Never use CSS or XPath structure.
 - **No sleeps.** Rely on Playwright's auto-waiting and web-first assertions (`await expect(...)`).
 
+- **Service worker / PWA specs** are named `pwa*.spec.ts`. They run in the separate Playwright project `pwa` against the production build served by `vite preview` (the config builds it automatically; the dev server has no service worker). All other specs run against the Vite dev server.
+
 ## Run
 
 From `frontend/`:
