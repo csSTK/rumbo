@@ -1,0 +1,39 @@
+from pathlib import Path
+
+import pytest
+
+from rumbo.config import Settings
+
+
+def test_settings_read_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s3cret")
+    settings = Settings()
+    assert settings.database_url == "postgresql+asyncpg://u:p@h/db"
+    assert settings.secret_key.get_secret_value() == "s3cret"
+
+
+def test_default_env_file_is_repo_root_env_independent_of_cwd() -> None:
+    from rumbo.config import REPO_ROOT_ENV_FILE
+
+    env_files = Settings.model_config["env_file"]
+    assert REPO_ROOT_ENV_FILE in env_files
+    assert REPO_ROOT_ENV_FILE.is_absolute()
+    # the repo root is the directory holding backend/ and CLAUDE.md
+    assert (REPO_ROOT_ENV_FILE.parent / "backend" / "pyproject.toml").is_file()
+
+
+def test_settings_load_from_env_file_regardless_of_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("DATABASE_URL", "RUMBO_SECRET_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    env_file = tmp_path / "root" / ".env"
+    env_file.parent.mkdir()
+    env_file.write_text("DATABASE_URL=postgresql+asyncpg://a:b@c/d\nRUMBO_SECRET_KEY=fromfile\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    settings = Settings(_env_file=env_file)  # type: ignore[call-arg]
+    assert settings.database_url == "postgresql+asyncpg://a:b@c/d"
+    assert settings.secret_key.get_secret_value() == "fromfile"

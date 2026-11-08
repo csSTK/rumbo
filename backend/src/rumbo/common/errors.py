@@ -1,0 +1,50 @@
+from typing import cast
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+_STATUS_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    422: "validation_error",
+}
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+
+
+def _error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(ErrorResponse(code=code, message=message).model_dump(), status_code=status)
+
+
+async def _http_exception_handler(_: Request, error: Exception) -> JSONResponse:
+    exc = cast(StarletteHTTPException, error)
+    code = _STATUS_CODES.get(exc.status_code, "error")
+    return _error(exc.status_code, code, str(exc.detail))
+
+
+async def _validation_handler(_: Request, error: Exception) -> JSONResponse:
+    exc = cast(RequestValidationError, error)
+    first = exc.errors()[0] if exc.errors() else {}
+    loc = ".".join(str(p) for p in first.get("loc", ()))
+    message = f"{loc}: {first.get('msg', 'invalid request')}" if loc else "invalid request"
+    return _error(422, "validation_error", message)
+
+
+async def _unhandled_handler(_: Request, __: Exception) -> JSONResponse:
+    return _error(500, "internal_error", "Internal server error")
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(RequestValidationError, _validation_handler)
+    app.add_exception_handler(Exception, _unhandled_handler)
