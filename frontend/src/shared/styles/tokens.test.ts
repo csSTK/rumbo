@@ -58,3 +58,150 @@ describe('design tokens', () => {
     }
   })
 })
+
+function block(css: string, open: RegExp): Record<string, string> {
+  const m = open.exec(css)
+  if (!m) return {}
+  const start = css.indexOf('{', m.index) + 1
+  let depth = 1
+  let i = start
+  while (depth > 0 && i < css.length) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}') depth--
+    i++
+  }
+  const out: Record<string, string> = {}
+  for (const d of css.slice(start, i - 1).matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[d[1]] = d[2].trim().replace(/\s+/g, ' ')
+  return out
+}
+
+const light = block(tokens, /:root\s*\{/)
+const dark = block(tokens, /:root\[data-theme='dark'\]\s*\{/)
+const darkMedia = block(tokens, /:root:not\(\[data-theme='light'\]\)\s*\{/)
+
+// Values listed in docs/DESIGN.md (alpha colors as rgb(r g b / a%)).
+const lightExpected: Record<string, string> = {
+  '--color-ink': '#0f2530',
+  '--color-ink-muted': '#4a6470',
+  '--color-ink-inverse-muted': '#a9bec7',
+  '--color-accent': '#0b6e8f',
+  '--color-pop': '#ff6b4a',
+  '--color-surface-glass': 'rgb(255 255 255 / 86%)',
+  '--color-surface-glass-soft': 'rgb(255 255 255 / 72%)',
+  '--color-surface-tint': '#e6f1f4',
+  '--color-bar': 'rgb(15 37 48 / 92%)',
+  '--color-map-land': '#e4eee6',
+  '--color-map-water': '#bfdde6',
+  '--color-map-road': '#ffffff',
+  '--color-warning-bg': '#fff1e0',
+  '--color-warning-ink': '#6b3a0e',
+  '--color-danger-bg': '#ffe6df',
+  '--color-danger-ink': '#a33a1e',
+  '--color-success-bg': '#dcefe6',
+  '--color-success-ink': '#0f5a3e',
+  '--radius-sheet': '1.75rem',
+  '--radius-bar': '1.375rem',
+  '--radius-control': '0.875rem',
+  '--shadow-float': '0 1.25rem 2.5rem rgb(15 37 48 / 12%)',
+  '--blur-glass': 'blur(1.5rem)',
+  '--blur-glass-soft': 'blur(1rem)',
+  '--blur-bar': 'blur(1.25rem)',
+  '--text-display-size': '1.625rem',
+  '--text-display-weight': '800',
+  '--text-display-tracking': '-0.03em',
+  '--text-title-size': '1.25rem',
+  '--text-title-weight': '700',
+  '--text-body-size': '0.9375rem',
+  '--text-body-weight': '500',
+  '--text-label-size': '0.8125rem',
+  '--text-label-weight': '600',
+  '--text-caption-size': '0.75rem',
+  '--text-caption-weight': '600',
+  '--space-1': '0.25rem',
+  '--space-2': '0.375rem',
+  '--space-3': '0.5rem',
+  '--space-4': '0.625rem',
+  '--space-5': '0.75rem',
+  '--space-6': '0.875rem',
+  '--space-7': '1rem',
+  '--space-8': '1.125rem',
+  '--space-9': '1.5rem',
+  '--space-10': '2rem',
+}
+
+const darkExpected: Record<string, string> = {
+  '--color-ink': '#e8f1f4',
+  '--color-ink-muted': '#9db3bc',
+  '--color-accent': '#4fb3d4',
+  '--color-pop': '#ff8466',
+  '--color-surface-glass': 'rgb(16 30 38 / 82%)',
+  '--color-surface-tint': '#16303b',
+  '--color-map-land': '#0f1b20',
+  '--color-map-water': '#0b2a35',
+  '--color-map-road': '#1e3440',
+}
+
+describe('design token values (docs/DESIGN.md)', () => {
+  it('light values match', () => {
+    for (const [name, value] of Object.entries(lightExpected)) expect(light[name], name).toBe(value)
+  })
+
+  it('dark values match, in the media query and the manual override', () => {
+    for (const [name, value] of Object.entries(darkExpected)) {
+      expect(dark[name], `data-theme=dark ${name}`).toBe(value)
+      expect(darkMedia[name], `media ${name}`).toBe(value)
+    }
+  })
+
+  it('dark overrides define the same tokens in both places', () => {
+    expect(Object.keys(darkMedia).sort()).toEqual(Object.keys(dark).sort())
+  })
+
+  it('glass tokens exist with blur', () => {
+    expect(light['--blur-glass']).toMatch(/^blur\(/)
+    expect(light['--color-surface-glass']).toBeTruthy()
+    expect(light['--color-glass-border']).toBeTruthy()
+  })
+})
+
+function luminance(hex: string): number {
+  const n = hex.replace('#', '')
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(n.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+describe('start page contrast', () => {
+  const css = read(join(src, 'features/home/home.css')).replace(/\/\*[\s\S]*?\*\//g, '')
+  const colorOf = (selector: string) => new RegExp(`${selector}\\s*\\{[^}]*?color:\\s*var\\((--[\\w-]+)\\)`).exec(css)?.[1]
+
+  it.each([
+    ['tagline', '\\.home__title'],
+    ['subline', '\\.home__subline'],
+  ])('%s has at least 4.5:1 against the background in light and dark', (_n, selector) => {
+    const token = colorOf(selector)
+    expect(token).toBeTruthy()
+    for (const theme of [light, { ...light, ...dark }]) {
+      expect(contrast(theme[token!], theme['--color-bg'])).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
+
+describe('self-hosted font', () => {
+  const fonts = read(join(src, 'shared/styles/fonts.css'))
+
+  it('declares Plus Jakarta Sans 400-800 with font-display swap and no remote URL', () => {
+    for (const w of [400, 500, 600, 700, 800]) expect(fonts).toMatch(new RegExp(`font-weight:\\s*${w};`))
+    expect(fonts.match(/@font-face/g)?.length).toBe(5)
+    expect(fonts.match(/font-display:\s*swap/g)?.length).toBe(5)
+    expect(fonts).not.toMatch(/https?:\/\//)
+    expect(read(join(src, 'index.css'))).toContain('fonts.css')
+  })
+})

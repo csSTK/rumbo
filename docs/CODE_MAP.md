@@ -40,7 +40,8 @@ One line per file or folder: `path: what it is`.
 - frontend/src/app/router.tsx: TanStack Router code-based routes and root layout
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
-- frontend/src/shared/styles/tokens.test.ts: checks token file contents and that feature/app CSS has no hardcoded values
+- frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
+- frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature/app CSS has no hardcoded values
 - frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
 - frontend/src/features/home/HomePage.tsx: start page (tagline and subline); HomePage.test.tsx is its Vitest test
@@ -49,6 +50,7 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
 - frontend/e2e/home.spec.ts: start page smoke test (by role/text)
+- frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
 - frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 
 ## Root and tooling

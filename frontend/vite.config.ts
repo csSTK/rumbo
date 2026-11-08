@@ -12,7 +12,7 @@ export default defineConfig({
       manifest,
       includeAssets: ['apple-touch-icon.png'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png}'],
+        globPatterns: ['**/*.{js,css,html,png,woff2}'],
         navigateFallback: 'index.html',
         // /api is never cached: no runtimeCaching, and navigations to it skip the shell fallback.
         navigateFallbackDenylist: [/^\/api\//],
