@@ -72,19 +72,20 @@ test('/api requests are never served from cache', async ({ page, api }) => {
       }
       return urls.filter((p) => p.startsWith('/api'))
     })
-  // Observe the caches over a window: poll until 5 consecutive samples (200ms apart) are clean.
-  // A cached /api entry at any sample fails the test immediately.
-  let clean = 0
+  // Sample the caches repeatedly (expect.poll waits between samples) and collect every /api
+  // path ever seen. The poll only ends once enough samples exist; any entry fails the test.
+  const seen: string[] = []
+  let samples = 0
   await expect
     .poll(
       async () => {
-        const cached = await cachedApiPaths()
-        if (cached.length > 0) throw new Error(`cached API responses: ${cached.join(', ')}`)
-        return ++clean
+        seen.push(...(await cachedApiPaths()))
+        return ++samples
       },
       { intervals: [200], timeout: 5000 },
     )
     .toBeGreaterThanOrEqual(5)
+  expect(seen).toEqual([])
 
   // A navigation to /api/... must not be answered with the app shell.
   await page.goto('/api/x')
