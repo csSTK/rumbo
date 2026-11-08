@@ -1,0 +1,176 @@
+# Rumbo AI flow (MVP draft)
+
+_Status: approved, 2026-11-08._
+
+Providers (like Shipir): three clients behind one `LlmClient` interface in `backend/src/rumbo/integrations/llm/`. Features use it through `planner/`, `bookings/` and `assistant/`, never an SDK directly.
+
+| Provider | Client | Default base URL / model |
+| --- | --- | --- |
+| Anthropic (native) | official `anthropic` SDK | `claude-opus-5-5` |
+| OpenAI-compatible | official `openai` SDK with `base_url` (OpenAI, OpenRouter, NVIDIA, Ollama, ...) | user sets base URL and model |
+| Google Gemini (native) | `google-genai` SDK | user sets model |
+
+Every provider must support tool calling and JSON-schema output; output is always validated with Pydantic, whatever the provider. Anthropic-only extras (prompt caching, refusal fallback, effort) are used when Anthropic is active and skipped otherwise.
+
+**AI is opt-in and bring-your-own-key.** Only users who add their own API key get AI features. Rumbo itself has no AI bill. Modeled on Shipir's AI settings, but the keys belong to the user instead of an admin.
+
+## Access: user API key
+
+| Without a key | With a key |
+| --- | --- |
+| Manual planning, map, routing, budget, splits, offline | everything on the left, plus: |
+| Feasibility checks (pure code) with plain warnings | AI wording and fix suggestions for the warnings |
+| Manual booking entry | Email import (forwarding address is only shown with a key) |
+| | Itinerary drafts and repair rounds |
+| | AI chat (see 5.) |
+
+Rules (taken from Shipir's `ai/settings`):
+
+- **Settings page `/settings/ai`:** one config per provider (base URL, model, API key), and the user picks the active provider, as in Shipir. Saving runs a connection check (one cheap request), then stores it. Status: `not_set`, `valid`, `invalid` (provider rejected it later, e.g. revoked or out of credit).
+- **The user picks the model** per provider (defaults above). Rumbo shows a hint that drafts need a strong model.
+- **Base URL safety:** the server calls a user-given URL, so it must be `https`, and private/loopback addresses are blocked (SSRF) unless the host admin allows them via `RUMBO_AI_ALLOW_PRIVATE_URLS` (e.g. a local Ollama on the same server).
+- **Encrypted at rest** with AES-GCM (`cryptography`), master key from the `RUMBO_SECRET_KEY` env var, in `common/crypto.py` (Shipir's `SecretCipher`). Only a hint (`sk-ant-…a1b2`) is ever returned to the client; the key is never logged, never synced to the device, never in error messages.
+- **One key per user, used only for that user's requests.** In a shared trip, an AI action runs on the key of the member who starts it; other members don't need a key to see the result.
+- **Remove key** deletes the ciphertext at once; AI features switch off. Pending runs fail cleanly.
+- The backend checks the key status before every AI endpoint (`require_ai` dependency): no key → `403 AI_KEY_REQUIRED`, which the UI turns into "Add your API key in settings".
+- On `401` from Anthropic the key is set to `invalid` and the user is told; on `429`/credit errors the run fails with a clear message, no retries storm.
+- The user sees their own usage (tokens per feature, last 30 days) on the settings page, since it's their bill.
+
+## Principles
+
+1. **Code decides facts, the model proposes.** Drive times, opening hours, distances and budgets are computed by our code (OpenRouteService, OSM data, the Expense tables). The model never invents a drive time.
+2. **Workflows, not agents.** Each AI feature is a fixed pipeline our code controls. No open-ended agent loop.
+3. **Structured output only.** Every call returns JSON validated against a Pydantic schema (`client.messages.parse()` / `output_config.format`). Invalid output is retried once, then the run fails visibly.
+4. **Everything is a proposal.** Results go into `PlannerRun.proposal` or `InboundEmail.extracted`; the user applies or confirms. Nothing the model returns writes Days, Stops or Bookings by itself.
+5. **Untrusted input stays data.** Email bodies and user prompts are passed as clearly delimited content; the model gets no tools in these calls, so injected instructions can't trigger actions.
+
+## Model and settings
+
+| Use | Model | Effort | Notes |
+| --- | --- | --- | --- |
+| Itinerary draft | user's model (default `claude-opus-5-5`) | `medium` (Anthropic; set explicitly) | streamed, `max_tokens` ~32k |
+| Repair round (after feasibility issues) | same | `medium` | same conversation, append-only |
+| Feasibility explanations / fix suggestions | same | `low` | short output |
+| Email booking extraction | same | `low` | no tools, PDF attachments as documents where the provider supports them |
+
+Anthropic specifics:
+- Thinking is adaptive (on by default on Opus 5.5; it can't be turned off, effort is the control).
+- **Refusal fallback** enabled on every call (`fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta); `stop_reason` is checked before reading content.
+- **Prompt caching:** the system prompt and schema are static and come first; trip data and the user's request come after the cache breakpoint.
+
+All providers: the system prompt and tool list are the same; provider differences stay inside the client.
+
+## 1. Itinerary draft
+
+Input: the user's request ("10 days Portugal by van, low budget, start Lisbon"), plus trip settings (travel style, vehicle, max drive time per day, daily budget, dates).
+
+```
+user request + trip settings
+   │
+   ▼
+[LLM] draft ──► DraftProposal (days → stops with name, kind, rough location hint, duration, why)
+   │
+   ▼
+[code] resolve places ──► match each stop to OSM via geocoding (Photon/Nominatim), within the country/region
+   │                     unresolved stops are flagged, not guessed
+   ▼
+[code] compute legs ────► OpenRouteService (vehicle profile), tolls per country
+   │
+   ▼
+[code] feasibility checks ─► list of issues (see 2.)
+   │
+   ├─ no blocking issues ──► PlannerRun.status = proposed
+   │
+   └─ blocking issues ─────► [LLM] repair round: same conversation, issues appended as JSON
+                              max 1 round, then re-run steps 2–4 and propose with remaining issues shown
+```
+
+The UI shows the draft on the map with issues inline; the user applies all of it, or day by day.
+
+**DraftProposal schema (simplified):**
+
+```python
+class DraftStop(BaseModel):
+    name: str
+    kind: Literal["sight", "food", "sleep", "fuel", "charging", "transport", "other"]
+    location_hint: str          # "Praia da Ursa, Sintra" — used for geocoding only
+    duration_minutes: int
+    reason: str                 # one sentence, shown to the user
+
+class DraftDay(BaseModel):
+    title: str
+    stops: list[DraftStop]      # the last stop of a day is where you sleep
+
+class DraftProposal(BaseModel):
+    days: list[DraftDay]
+    assumptions: list[str]      # e.g. "assumed campsites over wild camping"
+```
+
+## 2. Feasibility checks
+
+Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after every draft, on demand, and when the user edits a day.
+
+| Code | Check | Source |
+| --- | --- | --- |
+| `drive_time_exceeded` | sum of drive legs per day > `max_drive_minutes_per_day` | RouteLeg |
+| `day_overfull` | stops + legs don't fit between 08:00 and 22:00 | Stop durations + RouteLeg |
+| `closed` | place closed on that date/time | `Place.opening_hours` |
+| `no_overnight` | day has no sleep stop | Day / Stop |
+| `ev_range` | leg longer than `ev_range_km` without a charging stop | RouteLeg + Trip |
+| `budget` | planned costs for a day exceed `daily_budget` | price hints + Bookings |
+| `unresolved_place` | stop could not be matched to a real place | resolve step |
+
+Weather is out of the MVP (needs a forecast API; dates are usually too far away for a forecast anyway).
+
+The LLM is used only to turn issues into a short, human message with a suggested fix ("Move Évora to day 4; day 3 is 7 h of driving"). The suggested fix is itself a proposal.
+
+## 3. Reflow
+
+When a stop is moved or removed, code recomputes legs, times and feasibility for the affected days. **No LLM call.** The user can ask "fix this day", which runs the repair round for that day only.
+
+## 4. Email booking extraction
+
+```
+inbound webhook ──► InboundEmail (raw stored, status pending)
+   │
+   ▼
+[code] pre-filter: sender/subject heuristics, size limit, strip HTML to text, keep PDF attachments
+   │
+   ▼
+[LLM] extract ──► ExtractionResult { is_booking: bool, bookings: [BookingDraft], confidence }
+   │
+   ▼
+[code] validate per booking type (Pydantic), resolve places, match to a trip by date range
+   │
+   ▼
+InboundEmail.status = needs_review ──► user confirms ──► Booking (source = email)
+```
+
+- Not a booking (newsletter, spam) → `ignored`, no notification.
+- The prompt says the email is untrusted data to extract from; there are no tools, so instructions inside the email can't do anything beyond shaping the JSON, and that JSON is reviewed by the user.
+
+## 5. AI chat
+
+An assistant panel inside a trip, like Shipir's AI chat: "Add a beach day after Porto", "Where can I charge near Évora?", "How much did we spend on fuel?".
+
+- **Tool use, run by our code** (manual loop or the SDK's tool runner), tools are thin adapters over existing services, scoped to the current trip and the user's role in it:
+  - read: `get_trip`, `get_day`, `search_places` (OSM/POIs near a point or route), `get_route_leg`, `get_budget_summary`, `run_feasibility`
+  - write proposals: `propose_changes` (add/move/remove stops, change day titles), `propose_expense`
+- **Writes need an explicit Confirm** in the chat, exactly as in Shipir: the model only creates a proposal card; nothing is saved until the user taps Confirm. Viewers of a trip get read tools only.
+- **No tools outside the trip:** no web, no email, no other trips, no settings, no raw SQL. Emails stay out of the chat entirely (prompt injection risk).
+- **Sessions are per user and per trip, owner-only** (`ChatSession`, `ChatMessage`), deleted with the trip and after 90 days.
+- Streamed responses; context is the trip summary plus the current view (open day or stop), like Shipir's `ViewContext`.
+- Model: the user's active provider and model (Anthropic: effort `low` for chat turns, prompt-cached system prompt + tool list).
+
+## Limits and cost control
+
+- The user pays, so limits only guard against runaway loops and abuse: per user max 30 drafts, 100 extractions and 200 chat messages per day (configurable).
+- Every call logs model, input/output/cache tokens and latency (no prompt contents in logs).
+- An eval set (≈20 real trip requests, ≈30 real booking emails) is built before tuning prompts or switching models.
+
+## Decisions
+
+- **Model (2026-11-08):** user-chosen per provider, as in Shipir; default `claude-opus-5-5`.
+- **Geocoding (2026-11-08):** MapTiler (same provider as tiles).
+- **Daily limits (2026-11-08):** 30 drafts / 100 extractions / 200 chat messages per user.
+- **Providers (2026-11-08):** Anthropic, OpenAI-compatible and Gemini from the start, like Shipir.

@@ -1,0 +1,61 @@
+# Rumbo — Project Handoff
+
+_Last updated: 2026-11-08_
+
+## What is Rumbo?
+A trip-planning app (inspired by stippl.io) focused on two niches:
+1. **Road trippers** (car/van/EV)
+2. **Budget backpackers**
+
+Name: **Rumbo** (Spanish for "course/direction"). Short, multilingual, brandable.
+Tagline: **"Find your course."** Start page subline: "Plan road trips and backpacking trips together, offline-ready."
+Initial market consideration: DACH region (German + English).
+
+## Positioning
+Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
+- Serving specific niches deeply instead of everyone broadly
+- Smart planning (AI drafts + feasibility checks) instead of fully manual
+- Working reliably offline on the road
+
+## MVP scope
+1. **Map-based itinerary planning**: days, stops, routes on a map
+2. **Booking import**: parse forwarded confirmation emails into the itinerary
+3. **Offline mode**: maps, itinerary, tickets available without connection
+4. **Headline feature: AI itinerary drafts + feasibility checks**
+   - e.g. "10 days Portugal, by van, low budget" → editable plan
+   - Flag unrealistic drive times, closed venues, bad weather days
+   - Auto-reflow day when a stop changes
+
+### Niche features (MVP or early follow-up)
+**Road trips**
+- Campsites, fuel / EV charging stops
+- Daily driving-time limits
+- Tolls & vignette info per country
+
+**Budget backpackers**
+- Daily budget tracker, multi-currency
+- Expense splitting between trip members, with settle-up
+
+- Cheap accommodation/transport hints
+
+## Later ideas (post-MVP)
+- Group travel: voting on options, per-person views
+- Live flight/train status + delay alerts (Web Push). No free flight API; free train APIs only cover DE/CH. Modeled in `docs/DATA_MODEL.md`
+- Document vault (passport, visa, insurance) with expiry reminders
+- "Today" view for on-trip use
+- Auto-generated trip story (photos + GPS track), printable photobook
+- Shareable/copyable itinerary templates
+
+## Not a business
+
+Rumbo is a personal project: built for my own trips, self-hosted, and open for others to use. No monetization, no paid tiers, no affiliate links. Users bring their own AI API key.
+
+## Decisions
+- **Tech stack (2026-11-08):** installable PWA. React + Vite + TanStack Router/Query, MapLibre, Dexie; Python FastAPI + PostgreSQL/PostGIS. Details in `CLAUDE.md`.
+- **Data model (2026-11-08):** approved, see `docs/DATA_MODEL.md`.
+- **AI flow (2026-11-08):** approved, see `docs/AI_FLOW.md`. Opt-in, bring-your-own-key, Anthropic / OpenAI-compatible / Gemini.
+- **Not a business (2026-11-08):** personal, self-hosted, no monetization.
+- **Tagline (2026-11-08):** "Find your course."
+
+## Next step
+Plan the scaffold epic with `text-to-task`, then push `dev` to GitHub.

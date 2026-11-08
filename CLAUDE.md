@@ -1,6 +1,122 @@
-# Project Instructions for AI Agents
+# Rumbo
 
-This file provides instructions and context for AI coding agents working on this project.
+Trip-planning app for **road trippers** and **budget backpackers**: map-based itineraries, booking import from emails, offline mode, and AI itinerary drafts with feasibility checks. Inspired by stippl.io, but built for specific niches. Product scope and open decisions live in `HANDOFF.md`.
+
+Current state: planning. No code yet. Draft data model: `docs/DATA_MODEL.md`.
+
+## Working Rules
+
+- **Do not silently deviate from the decisions in this file or in `HANDOFF.md`.** If you want to change something, give your reasoning and ask first.
+- **Do not guess open decisions** (listed in `HANDOFF.md`). Ask the user.
+- YAGNI: build what the current bead asks for, without designing in a way that blocks the post-MVP ideas in `HANDOFF.md`.
+
+## Database Access
+
+- **Reading is allowed.** **Writing to a real database never happens without the user's explicit consent** (inserts/updates/deletes, DDL, migrations, restoring dumps, deleting volumes). Ask first, say what will be written where, and wait for a yes.
+- Throwaway test databases and the beads tracker (`bd`) are exempt. Sub-agents never write to a database; they stop and report.
+- Enforced by `.claude/hooks/db-write-guard.py` (PreToolUse on Bash).
+
+## Frontend UI
+
+- **All new or changed UI follows the `apple-design` skill** (`.claude/skills/apple-design/SKILL.md`). Use only design tokens once they exist; no hardcoded colors, sizes, radii or durations in feature styles.
+- New UI libraries are added only when a bead calls for them.
+
+## Code Map
+
+Per-file map of the codebase: `docs/CODE_MAP.md` (create it with the first code). Keep it current: one line per file or folder, `path: what it is`, updated in the same change.
+
+## Git Commits & Attribution
+
+- **Never add Claude/AI attribution to git history.** No `Co-Authored-By: Claude ...` trailers, no "Generated with Claude Code" lines, no session links. Attribution is disabled in `.claude/settings.json`.
+- Don't change `git config user.name` / `user.email`.
+
+## Branches
+
+- `dev`: default branch. All work (`/next-task*` branches, each in its own worktree `../rumbo-<id>`) branches from `origin/dev` and is pushed back to `dev` fast-forward. Never switch branches in a checkout another session or agent may be using.
+- `prd`: release branch, only ever a fast-forward of `dev`. Agents never push `prd` or tags without the user asking.
+
+## Model Policy
+
+- **Planning and orchestration use Opus** (architecture and stack decisions, epics/tasks, acceptance criteria, dependencies via `text-to-task`; the `/next-task*` skills).
+- **Implementation is done only by Sonnet or Haiku sub-agents** (`implementer-sonnet` / `implementer-haiku` in `.claude/agents/`), passing the bead ID. Opus does not write production code.
+  - **Haiku**: small, well-specified, low-risk changes.
+  - **Sonnet**: everything else; when unsure, use Sonnet.
+- Before implementation, a task needs a bead with clear acceptance criteria. If it doesn't, plan it first.
+
+## Tech Stack
+
+Decided 2026-11-08. Mobile-first **installable PWA**, no native app.
+
+| Area | Decision |
+| --- | --- |
+| Frontend | React + Vite + TypeScript, feature folders (`src/features/trips`, `src/features/bookings`, ...) |
+| Routing / server state | TanStack Router + TanStack Query (no TanStack Start) |
+| PWA | `vite-plugin-pwa` (Workbox): installable, offline app shell |
+| Offline data | IndexedDB via Dexie |
+| Map | MapLibre GL JS with OpenFreeMap / MapTiler tiles (cached for offline) |
+| Routing / drive times | OpenRouteService (car and camper profiles) |
+| Backend | Python + FastAPI, managed with `uv` |
+| Database | PostgreSQL 16 + PostGIS |
+| ORM / migrations | SQLAlchemy 2 (async) + Alembic |
+| AI | Bring-your-own-key, per user: Anthropic (default), OpenAI-compatible, Gemini; behind one `LlmClient` interface |
+| Email import | Inbound email webhook (e.g. Postmark) -> LLM extraction |
+| Auth | Server-side session cookie, magic-link login |
+| API client | Generated TypeScript client from FastAPI's OpenAPI schema |
+| Tests | pytest + Testcontainers (PostGIS), Vitest + Testing Library, Playwright |
+| Lint / types | ruff + mypy (backend), oxlint + `tsc` (frontend) |
+| Dev / deploy | Docker Compose |
+
+Known limitation: iOS PWAs may evict storage and have no background sync; background GPS tracking is out of scope (Capacitor wrapper is a later option).
+
+## Build & Test
+
+Backend, from `backend/`:
+
+```bash
+uv sync                                   # Install dependencies
+uv run fastapi dev src/rumbo/main.py      # Run dev server
+uv run pytest                             # Run tests (Docker must be running for Testcontainers)
+uv run ruff check . && uv run mypy src    # Lint and type-check
+uv run alembic upgrade head               # Apply migrations (DB write, ask first)
+```
+
+Frontend, from `frontend/`:
+
+```bash
+pnpm install && pnpm dev     # Install and run dev server
+pnpm test                    # Vitest
+pnpm lint && pnpm build      # Lint and production build
+pnpm e2e                     # Playwright (one-time: pnpm exec playwright install chromium)
+```
+
+## Architecture
+
+**Package-by-feature** in `backend/src/rumbo/`, each feature with its own `models.py` (SQLAlchemy), `schemas.py` (Pydantic), `service.py` and `router.py`:
+
+```
+rumbo/
+├── main.py, config.py
+├── common/          db session, errors, auth dependencies
+├── integrations/    adapters: routing (ORS), llm (Claude), email (inbound webhook)
+├── auth/            users, magic link, sessions
+├── trips/           Trip, Day, Stop, Route
+├── bookings/        Booking + email import
+├── budget/          Expense, multi-currency
+├── planner/         AI drafts, feasibility checks, reflow
+├── assistant/       AI chat: sessions, tool loop, confirm-before-write
+├── ai_settings/     per-user provider configs (Anthropic, OpenAI-compatible, Gemini), encrypted keys, usage
+└── pois/            campsites, charging stops, tolls/vignettes
+```
+
+**Rules:**
+
+- Routers stay thin; logic lives in services. The API returns Pydantic schemas, never ORM objects.
+- External services are only reached through `integrations/`; features never import an SDK directly. `integrations/` imports no feature.
+- **LLM output and inbound emails are untrusted:** validate against a schema, never execute or trust them blindly; the user confirms AI changes before they are saved.
+- Every query is scoped to the current user's trips (owner or collaborator).
+- Alembic owns the schema; never edit an applied migration. Primary keys are UUIDs.
+- Never store secrets in plain text or log them. User API keys are encrypted via `common/crypto.py` and only a hint leaves the server.
+- AI is opt-in: every AI endpoint requires the user's own valid API key (`require_ai`); everything else works without it.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
@@ -56,22 +172,3 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - Do not commit or push without clear authority from the active profile or the current user request.
 - If a required sync or push is blocked, stop and report the exact command and error.
 <!-- END BEADS INTEGRATION -->
-
-
-## Build & Test
-
-_Add your build and test commands here_
-
-```bash
-# Example:
-# npm install
-# npm test
-```
-
-## Architecture Overview
-
-_Add a brief overview of your project architecture_
-
-## Conventions & Patterns
-
-_Add your project-specific conventions here_

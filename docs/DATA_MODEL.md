@@ -1,0 +1,326 @@
+# Rumbo data model (MVP draft)
+
+_Status: approved, 2026-11-08._
+
+PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineString, 4326)`.
+
+## Conventions
+
+- **Primary keys are UUIDs, generated on the client** (`crypto.randomUUID()`), so trips can be created and edited offline and synced later without ID remapping.
+- Every synced table has `created_at`, `updated_at`, `version` (int, incremented on each write) and `deleted_at` (soft delete, so deletions sync to offline devices).
+- Money is `amount_minor` (int, cents) + `currency` (ISO 4217). Never floats.
+- Dates without a time are `date`; times with a place are `timestamptz` plus the place's IANA `timezone`.
+
+## Overview
+
+```
+User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
+                        │      │
+                        │      └─< RouteLeg (between consecutive stops)
+                        ├─< Booking >── (optional) Stop
+                        │      └─< TransportStatus (post-MVP)
+                        ├─< Expense >── (optional) Booking
+                        │      └─< ExpenseShare >── User
+                        └─< PlannerRun (AI draft / feasibility check)
+User ─< InboundEmail ─> Booking
+User ─< Notification, PushSubscription (post-MVP)
+User ── UserAiSettings (0..1) ─< UserAiProviderConfig
+User ─< ChatSession >── Trip
+             └─< ChatMessage
+```
+
+## Entities
+
+### User
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| email | text, unique | login via magic link |
+| display_name | text | |
+| home_currency | char(3) | default for new trips, e.g. `EUR` |
+| locale | text | `de`, `en` |
+| inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
+
+Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
+
+### UserAiSettings
+| Field | Type | Notes |
+| --- | --- | --- |
+| user_id | uuid | PK |
+| active_provider | enum, nullable | `anthropic`, `openai_compatible`, `gemini`; null = AI off |
+
+### UserAiProviderConfig
+| Field | Type | Notes |
+| --- | --- | --- |
+| user_id, provider | uuid + enum | composite PK; one config per provider, as in Shipir |
+| base_url | text | default per provider; `https` only, private addresses blocked unless allowed by the host admin |
+| model | text | e.g. `claude-opus-5-5` |
+| api_key_ciphertext | bytea | AES-GCM, master key from `RUMBO_SECRET_KEY`; never returned or logged |
+| api_key_hint | text | e.g. `sk-ant-…a1b2` |
+| status | enum | `valid`, `invalid` |
+| verified_at | timestamptz | last successful connection check |
+| last_error | text, nullable | safe message only, no key material |
+
+AI is on only if `active_provider` points to a config with status `valid`. Removing a key deletes its config row. Not synced to the client.
+
+### AiUsage
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | |
+| feature | enum | `draft`, `repair`, `feasibility_text`, `extraction`, `chat` |
+| provider | enum | |
+| model | text | |
+| input_tokens, output_tokens, cache_read_tokens | int | |
+| created_at | timestamptz | |
+
+For the user's own usage view and the daily limits. Deleted after 90 days.
+
+### Trip
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| title | text | |
+| start_date / end_date | date, nullable | null while still a rough idea |
+| travel_style | enum | `road_trip`, `backpacking` |
+| vehicle_profile | enum, nullable | `car`, `camper`, `ev`, `motorbike` (road trips only) |
+| max_drive_minutes_per_day | int, nullable | feasibility check threshold |
+| ev_range_km | int, nullable | for charging-stop planning |
+| daily_budget_minor + currency | int + char(3), nullable | budget tracker baseline |
+| cover_image_url | text, nullable | |
+
+### TripMember
+| Field | Type | Notes |
+| --- | --- | --- |
+| trip_id, user_id | uuid | composite PK |
+| role | enum | `owner`, `editor`, `viewer` |
+
+MVP: one owner and optional editors/viewers. Voting and per-person date ranges come later (group travel).
+
+### Day
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| position | int | 0-based, unique per trip; date = `trip.start_date + position` |
+| title | text, nullable | e.g. "Coast drive" |
+| notes | text, nullable | |
+| overnight_stop_id | uuid, nullable | where you sleep (campsite, hostel) |
+
+A day has a position instead of its own date, so moving the trip's start date shifts every day at once.
+
+### Stop
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| day_id | uuid | |
+| position | int | order within the day |
+| place_id | uuid | |
+| kind | enum | `sight`, `food`, `sleep`, `fuel`, `charging`, `transport`, `other` |
+| planned_arrival / planned_departure | time, nullable | local time at the place |
+| duration_minutes | int, nullable | used by reflow when times are empty |
+| notes | text, nullable | |
+| source | enum | `manual`, `ai`, `import` |
+
+### Place
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| name | text | |
+| location | geography(Point) | GIST index |
+| address | text, nullable | |
+| country_code | char(2) | for tolls/vignettes and currency hints |
+| timezone | text | IANA |
+| category | text, nullable | campsite, hostel, viewpoint, charger, ... |
+| external_ref | text, nullable | e.g. `osm:node/123`, unique when set |
+| opening_hours | text, nullable | OSM `opening_hours` syntax, for "closed that day" checks |
+| price_hint_minor + currency | int + char(3), nullable | backpacker budget hints |
+
+Shared cache of places across users (OSM data is public). User-created places get no `external_ref`.
+
+### RouteLeg
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| from_stop_id / to_stop_id | uuid | consecutive stops, also across days |
+| mode | enum | `drive`, `walk`, `transit`, `ferry`, `flight` |
+| distance_m / duration_s | int | from OpenRouteService |
+| geometry | geography(LineString), nullable | simplified, for the map and offline use |
+| toll_countries | char(2)[] | countries needing tolls/vignettes |
+| computed_at | timestamptz | recompute when stops change |
+
+Derived data: the server recomputes legs when stops change; clients never edit them.
+
+### Booking
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| stop_id | uuid, nullable | linked stop in the itinerary |
+| type | enum | `accommodation`, `campsite`, `flight`, `train`, `bus`, `ferry`, `car_rental`, `activity`, `other` |
+| provider | text, nullable | Booking.com, Deutsche Bahn, ... |
+| confirmation_code | text, nullable | |
+| starts_at / ends_at | timestamptz, nullable | check-in/out or departure/arrival |
+| start_place_id / end_place_id | uuid, nullable | |
+| price_minor + currency | int + char(3), nullable | |
+| details | jsonb | type-specific fields (seat, platform, room), validated by a Pydantic schema per type |
+| attachment_url | text, nullable | ticket PDF / QR, cached offline |
+| source | enum | `manual`, `email` |
+| inbound_email_id | uuid, nullable | |
+
+### InboundEmail
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | resolved from the `inbox_token` |
+| received_at | timestamptz | |
+| subject, sender | text | |
+| raw_object_key | text | raw mail in object storage, deleted after 30 days |
+| status | enum | `pending`, `parsed`, `needs_review`, `failed`, `ignored` |
+| extracted | jsonb, nullable | the LLM's extraction, validated against the Booking schemas |
+| error | text, nullable | |
+
+Untrusted input: extractions are never turned into bookings automatically. The user confirms them (`needs_review` → Booking).
+
+### Expense
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| day_id | uuid, nullable | for the daily budget view |
+| booking_id | uuid, nullable | when the expense comes from a booking |
+| paid_by_user_id | uuid | |
+| category | enum | `accommodation`, `transport`, `fuel`, `food`, `activities`, `tolls`, `other` |
+| amount_minor + currency | int + char(3) | original currency |
+| amount_trip_minor | int | converted to the trip currency at `fx_rate` |
+| fx_rate | numeric(18,8) | rate used at the time of entry |
+| spent_on | date | |
+| note | text, nullable | |
+| split_method | enum | `none` (personal), `equal`, `exact`, `shares` |
+
+### ExpenseShare
+| Field | Type | Notes |
+| --- | --- | --- |
+| expense_id, user_id | uuid | composite PK; user must be a trip member |
+| share_minor | int | the user's part, in the trip currency |
+| weight | int, nullable | for `shares` (e.g. 2 adults : 1 child) |
+
+Rules: the shares of an expense always add up to `amount_trip_minor`; rounding cents go to the payer. With `split_method = none` there are no rows.
+
+Balances are **computed, not stored**: per member, `paid − owed` across the trip's expenses. "Settle up" suggests the fewest transfers (greedy match of debtors and creditors).
+
+### Settlement
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| from_user_id / to_user_id | uuid | |
+| amount_minor + currency | int + char(3) | trip currency |
+| settled_on | date | |
+
+A recorded payment between members; it counts towards the balances.
+
+### TransportStatus (post-MVP)
+
+> Not built in the MVP: no free status API covers flights; free train APIs (DB Timetables, opentransportdata.swiss) cover only DE/CH. Kept here so the design doesn't block it.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| booking_id | uuid | `flight`, `train`, `bus` or `ferry` only |
+| carrier_code + service_number | text | e.g. `LH` + `1234`, `DB` + `ICE 578`; from `Booking.details` |
+| service_date | date | local departure date |
+| status | enum | `scheduled`, `on_time`, `delayed`, `cancelled`, `departed`, `arrived`, `diverted`, `unknown` |
+| scheduled_departure / scheduled_arrival | timestamptz | |
+| expected_departure / expected_arrival | timestamptz, nullable | latest estimate |
+| departure_platform / arrival_platform | text, nullable | gate or platform |
+| delay_minutes | int, nullable | |
+| provider | text | which status API delivered it |
+| fetched_at | timestamptz | |
+
+One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 30 min from 24 h before departure, every 5 min from 3 h before, stopped after arrival. Only for trips with a start date in the next 2 days.
+
+**Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry."
+
+### Notification (post-MVP)
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | |
+| trip_id | uuid, nullable | |
+| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up` |
+| payload | jsonb | ids and values needed to render it |
+| read_at | timestamptz, nullable | |
+| pushed_at | timestamptz, nullable | when Web Push was sent |
+
+### PushSubscription (post-MVP)
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | |
+| endpoint | text, unique | Web Push endpoint |
+| p256dh, auth | text | subscription keys |
+| user_agent | text, nullable | to show "this device" in settings |
+
+Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). Expired endpoints (410) are deleted.
+
+### ChatSession
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | owner; sessions are private |
+| trip_id | uuid | |
+| title | text, nullable | |
+| last_message_at | timestamptz | deleted after 90 days of inactivity |
+
+### ChatMessage
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| session_id | uuid | |
+| role | enum | `user`, `assistant`, `tool` |
+| content | jsonb | content blocks as sent to / received from the API (append-only, so thinking blocks stay valid) |
+| proposal | jsonb, nullable | change proposal shown as a card |
+| proposal_status | enum, nullable | `pending`, `confirmed`, `rejected` |
+
+Not synced (online-only).
+
+### PlannerRun
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | |
+| kind | enum | `draft`, `feasibility`, `reflow` |
+| prompt | text | user input, e.g. "10 days Portugal by van, low budget" |
+| status | enum | `running`, `proposed`, `applied`, `discarded`, `failed` |
+| proposal | jsonb | proposed days/stops, or a list of issues |
+| model | text | the Claude model used |
+| created_by_user_id | uuid | |
+
+AI output is a **proposal**: it only becomes Days/Stops when the user applies it. A feasibility issue in `proposal` looks like `{severity, day_id, stop_id, code: "drive_time_exceeded" | "closed" | "weather" | "budget", message}`.
+
+## Offline and sync
+
+- The client keeps the user's trips (Trip, Day, Stop, Place, RouteLeg, Booking, Expense) in Dexie, using the same shapes.
+- Pull: `GET /sync?since=<cursor>` returns all rows changed since the cursor, deleted ones included.
+- Push: the client sends its changed rows with the `version` it last saw. The server rejects stale versions (409) and the client re-pulls. Conflicts are resolved per row, last writer wins after the user is warned.
+- ExpenseShare and Settlement sync like Expense.
+- Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
+- Post-MVP: TransportStatus syncs read-only (last known status stays visible offline); Notification and PushSubscription stay online-only.
+
+## Not in the MVP
+
+Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status (TransportStatus, Notification, PushSubscription).
+
+## Open questions
+
+5. **Transport status provider (post-MVP):** no free option for flights (AeroDataBox / FlightAware are paid); free train APIs cover DE/CH only. Decide when the feature is planned.
+
+## Decisions
+
+- **Days (2026-11-08):** own table (overnight stop, notes, day budget).
+- **Sync conflicts (2026-11-08):** last writer wins per row, after warning the user.
+- **Place cache (2026-11-08):** shared across all users.
+- **Raw email retention (2026-11-08):** deleted after 30 days.
+- **Split currency (2026-11-08):** shares are always in the trip currency.
