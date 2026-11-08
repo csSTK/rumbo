@@ -19,7 +19,8 @@ One line per file or folder: `path: what it is`.
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars
-frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui) and dependencies
+frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui), pinned packageManager and dependencies
+.github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
 frontend/tsconfig*.json: strict TypeScript project references (app, node)
 frontend/index.html: Vite entry HTML
