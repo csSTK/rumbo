@@ -1,0 +1,47 @@
+import { test as base, expect } from '@playwright/test'
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+interface MockResponse {
+  status?: number
+  body?: unknown
+}
+
+export interface ApiMock {
+  /** Register a response for `method` + `path` (no query string). */
+  mock(method: Method, path: string, response?: MockResponse): void
+}
+
+/**
+ * `page` with /api mocked at the network level. Any /api call without a mock
+ * is answered with 501 and fails the test at teardown.
+ */
+export const test = base.extend<{ api: ApiMock }>({
+  api: async ({ page }, use) => {
+    const mocks = new Map<string, MockResponse>()
+    const unmocked: string[] = []
+
+    await page.route('**/api/**', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const key = `${request.method()} ${url.pathname}`
+      const mocked = mocks.get(key)
+      if (!mocked) {
+        unmocked.push(key)
+        await route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })
+        return
+      }
+      await route.fulfill({ status: mocked.status ?? 200, json: mocked.body ?? null })
+    })
+
+    await use({
+      mock(method, path, response = {}) {
+        mocks.set(`${method} ${path}`, response)
+      },
+    })
+
+    expect(unmocked, 'API calls without a mock').toEqual([])
+  },
+})
+
+export { expect }
