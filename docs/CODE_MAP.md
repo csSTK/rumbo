@@ -6,28 +6,42 @@ One line per file or folder: `path: what it is`.
 
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
-- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health`, module-level `app`
+- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
-- backend/tests/conftest.py: `client` fixture (httpx AsyncClient against the app)
-- backend/tests/test_health.py: health endpoint test
+- backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention) and `IdTimestampMixin` (UUID pk, created_at/updated_at)
+- backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
+- backend/migrations/env.py: async Alembic env, target metadata is `Base.metadata`
+- backend/migrations/script.py.mako: revision file template
+- backend/migrations/versions/: migrations; 0001 enables the postgis extension
+- backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
+- backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
+- backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars
-frontend/package.json: pnpm scripts (dev, build, lint, test) and dependencies
+frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui) and dependencies
 frontend/vite.config.ts: Vite + React plugin, /api dev proxy to backend :8000, Vitest config (jsdom)
 frontend/tsconfig*.json: strict TypeScript project references (app, node)
 frontend/index.html: Vite entry HTML
-frontend/src/main.tsx: React entry, mounts App
+frontend/src/main.tsx: React entry, imports index.css, mounts App
 frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
 frontend/src/app/router.tsx: TanStack Router code-based routes and root layout
-frontend/src/app/index.css: global base styles
+frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
+frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
+frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
+frontend/src/shared/styles/tokens.test.ts: checks token file contents and that feature/app CSS has no hardcoded values
 frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape
 frontend/src/features/home/HomePage.tsx: start page (tagline and subline); styles in home.css
+frontend/playwright.config.ts: Playwright (Chromium), starts Vite on the derived port with --strictPort
+frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
+frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
+frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
+frontend/e2e/home.spec.ts: start page smoke test (by role/text)
 frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 
 ## Root and tooling
 
-- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`
+- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`
 - .env.example: documented env vars (DB_*, DATABASE_URL, RUMBO_SECRET_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs

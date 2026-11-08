@@ -42,6 +42,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
 ### Checks
 
 Docker must be running for the backend tests (Testcontainers starts its own PostGIS).
+The default image `postgis/postgis:16-3.5` is amd64-only; on arm64 set `DB_IMAGE` (dev database, in `.env`) and `RUMBO_TEST_POSTGIS_IMAGE` (tests) to a multi-arch PostGIS 16 image such as `imresamu/postgis:16-3.5-bookworm`.
 
 ```bash
 # Backend (from backend/)

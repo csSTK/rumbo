@@ -1,11 +1,17 @@
-from fastapi import APIRouter, FastAPI
-from pydantic import BaseModel
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, FastAPI, Response, status
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.common.db import get_session
 from rumbo.common.errors import register_error_handlers
 
 
 class HealthResponse(BaseModel):
     status: str
+    database: str
 
 
 def create_app() -> FastAPI:
@@ -14,9 +20,16 @@ def create_app() -> FastAPI:
 
     api = APIRouter(prefix="/api")
 
-    @api.get("/health")
-    async def health() -> HealthResponse:
-        return HealthResponse(status="ok")
+    @api.get("/health", responses={503: {"model": HealthResponse}})
+    async def health(
+        response: Response, session: Annotated[AsyncSession, Depends(get_session)]
+    ) -> HealthResponse:
+        try:
+            await session.execute(text("SELECT 1"))
+        except Exception:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            return HealthResponse(status="degraded", database="unavailable")
+        return HealthResponse(status="ok", database="ok")
 
     app.include_router(api)
     return app
