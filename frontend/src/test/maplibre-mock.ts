@@ -72,4 +72,5 @@ export const maplibreMock = {
   Marker: MockMarker,
   NavigationControl: class {},
   AttributionControl: class {},
+  setWorkerUrl: () => undefined,
 }

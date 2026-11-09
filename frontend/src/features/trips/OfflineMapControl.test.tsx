@@ -1,0 +1,163 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TILEJSON_URL, clearTileIndex } from '../map/offlineTiles'
+import { FakeCache } from '../../test/fakeCaches'
+import { OfflineMapControl } from './OfflineMapControl'
+
+// Downloads go through fake-indexeddb; allow for a loaded CI machine.
+const SLOW = { timeout: 5000 }
+const TEMPLATE = 'https://tiles.example/p/{z}/{x}/{y}.pbf'
+const route = { id: 'r', coordinates: [[-9.14, 38.72], [-9.0, 38.8]] as [number, number][], computed: true }
+const points: [number, number][] = [[-9.14, 38.72], [-9.0, 38.8]]
+
+let cache: FakeCache
+// While set, tile responses wait for it.
+let gate: Promise<void> | null = null
+let releaseTiles: () => void = () => undefined
+
+beforeEach(() => {
+  cache = new FakeCache()
+  vi.stubGlobal('caches', { open: async () => cache })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      await Promise.race([
+        gate,
+        new Promise((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
+        ),
+      ])
+      return new Response(new Uint8Array(1024))
+    }),
+  )
+  Object.defineProperty(navigator, 'storage', {
+    configurable: true,
+    value: { estimate: async () => ({ usage: 5 * 1024 ** 2, quota: 100 * 1024 ** 2 }) },
+  })
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  gate = null
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  await clearTileIndex()
+})
+
+function setOnline(value: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value })
+  act(() => window.dispatchEvent(new Event(value ? 'online' : 'offline')))
+}
+
+describe('OfflineMapControl', () => {
+  it('shows the estimate, downloads with progress, then shows the stored size', async () => {
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByText(/tiles/i)).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Make available offline' })
+    expect(button).toBeEnabled()
+    await user.click(button)
+    expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+    expect(screen.getByText(/^\d+(\.\d)? (KB|MB)$/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove offline map' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make available offline' })).not.toBeInTheDocument()
+  })
+
+  it('shows progress while downloading', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    const bar = await screen.findByRole('progressbar', { name: /Downloading/ }, SLOW)
+    expect(bar).toHaveAttribute('max')
+    await act(async () => releaseTiles())
+    expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+  })
+
+  it('removes the downloaded tiles', async () => {
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await user.click(await screen.findByRole('button', { name: 'Remove offline map' }, SLOW))
+    expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeInTheDocument()
+    await waitFor(() => expect(cache.store.size).toBe(0))
+  })
+
+  it('disables the download offline and says why', async () => {
+    setOnline(false)
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeDisabled()
+    expect(screen.getByText(/Connect to the internet/)).toBeInTheDocument()
+    setOnline(true)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make available offline' })).toBeEnabled())
+  })
+
+  it('explains a corridor that is too large and offers no download', async () => {
+    const huge = { id: 'h', coordinates: [[-9, 37], [24, 60]] as [number, number][], computed: false }
+    render(<OfflineMapControl tripId="t1" routes={[huge]} points={[]} />)
+    expect(await screen.findByText(/too large/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
+  })
+
+  it('offers nothing to download for a trip without places', async () => {
+    render(<OfflineMapControl tripId="t1" routes={[]} points={[]} />)
+    expect(await screen.findByText(/Add a stop/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
+  })
+
+  it('shows the device storage', async () => {
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW) // let the download finish before the test ends
+    expect(await screen.findByText(/Device storage/)).toHaveTextContent(/5\.0 MB.*100 MB/)
+  })
+
+  it('offers to resume after a failed download', async () => {
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
+        return ++n === 10 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+      }),
+    )
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/failed/i)
+    expect(screen.getByRole('button', { name: 'Resume download' })).toBeEnabled()
+  })
+
+  it('cancels a running download and keeps the progress for resuming', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, SLOW))
+    expect(await screen.findByRole('button', { name: 'Resume download' }, SLOW)).toBeEnabled()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    releaseTiles()
+  })
+
+  it('resumes and completes after a cancel', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, SLOW))
+    await screen.findByRole('button', { name: 'Resume download' }, SLOW)
+    releaseTiles()
+    await user.click(screen.getByRole('button', { name: 'Resume download' }))
+    expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+  })
+
+  it('announces completion politely', async () => {
+    const user = userEvent.setup()
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    const status = await screen.findByText(/Available offline/, {}, SLOW)
+    expect(status).toHaveAttribute('aria-live', 'polite')
+  })
+})

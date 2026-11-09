@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
 import { DaySheet } from "./day/DaySheet";
+import { OfflineMapControl } from "./OfflineMapControl";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import "./trips.css";
 
@@ -109,6 +110,15 @@ export function TripPage({ tripId }: { tripId: string }) {
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
   );
+  // The offline corridor covers the whole trip, whichever day is selected.
+  const tripRoutes = useMemo(
+    () => (dayList ? routesFor(dayList, null, legs) : []),
+    [dayList, legs],
+  );
+  const tripPoints = useMemo(
+    () => (dayList ? markersFor(dayList, null).map((m) => m.lngLat) : []),
+    [dayList],
+  );
   const dates = data && formatDateRange(data.start_date, data.end_date);
   const budget =
     data &&
@@ -146,6 +156,11 @@ export function TripPage({ tripId }: { tripId: string }) {
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            <OfflineMapControl
+              tripId={tripId}
+              routes={tripRoutes}
+              points={tripPoints}
+            />
           </>
         )}
       </div>

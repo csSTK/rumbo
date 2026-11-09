@@ -161,6 +161,15 @@ describe('TripPage map', () => {
     )
   })
 
+  it('offers the offline map for the whole trip, with an estimate from its stops', async () => {
+    vi.stubGlobal('caches', { open: async () => ({}) })
+    await setup([twoStopDay()])
+    vi.stubGlobal('caches', { open: async () => ({}) }) // setup replaced fetch only
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Make available offline' })).toBeEnabled()
+    expect(screen.getByText(/\d+ tiles/)).toBeInTheDocument()
+  })
+
   it('shows every stop of the trip first, then only the selected day', async () => {
     await setup([twoStopDay(), day('d2', 1, [stop('s3', 'Faro', -7.9, 37.0, 0)])])
     renderPage()

@@ -125,6 +125,13 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e/day-planning.spec.ts also covers stat chips and warnings updating after an edit (legs derived by the fake server, feasibility mocked)
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)
 - frontend/src/features/map/: MapLibre map; `mapStyle.ts` builds the Glass Coast style (OpenFreeMap keyless vector tiles, land/water/road from `--color-map-*` read at runtime), `routeLayers` (solid accent line for computed legs, dashed muted for estimates), `TripMap.tsx` markers (destination in pop), `routes` prop as a GeoJSON source re-added on `style.load`, fit bounds, restyle on theme change; map.css
+- frontend/src/features/map/tiles.ts (+ tiles.test.ts): slippy-map tile math and `planCorridor` (tiles within a per-zoom buffer around route lines and a radius around stops, zoom 6-15 collapsed onto the zoom 14 source tiles, deduplicated; tile count, size estimate, `MAX_TILES` cap)
+- frontend/src/features/map/offlineTiles.ts (+ offlineTiles.test.ts): offline tile store: `downloadTripTiles` (TileJSON + corridor tiles into Cache Storage `rumbo-tiles`, limited concurrency, progress, abort, resumable), `deleteTripTiles` (keeps tiles other trips still use), `totalTileBytes`; per-trip bookkeeping in its own Dexie db `rumbo-tile-index`
+- frontend/src/features/map/workerUrl.ts: points MapLibre at its worker as a Vite `?url` asset (without it the built app has no map worker)
+- frontend/src/features/trips/OfflineMapControl.tsx (+ test, offline-map.css): "Make available offline" in the trip header: estimate, progress/cancel, stored size, resume, remove, device storage; disabled offline or over the tile cap
+- frontend/vite.config.ts: also Workbox runtimeCaching: tile host `tiles.openfreemap.org` is CacheFirst from `rumbo-tiles` (read only; the worker never writes it); `.mjs` precached for the map worker
+- frontend/src/test/fakeCaches.ts: in-memory `Cache` for tests
+- frontend/e2e/pwa-offline-map.spec.ts: built app: download a corridor against a fake tile host, go offline, map tiles come from the cache (nothing reaches the host), size shown, remove empties the cache
 - frontend/src/test/maplibre-mock.ts: MockMap/MockMarker for unit tests (jsdom has no WebGL; records sources/layers, `emit`, `resetStyle`)
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 - frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body | respond(request)}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/sync pull); unmocked /api calls get 501 and fail the test

@@ -6,6 +6,8 @@ import { db } from './db'
 import { SyncRunner } from './SyncRunner'
 
 const calls: string[] = []
+const clearTiles = vi.fn(async () => undefined)
+vi.mock('../../features/map/offlineTiles', () => ({ clearOfflineTiles: () => clearTiles() }))
 vi.mock('./instance', () => ({
   syncEngine: {
     start: vi.fn(() => void calls.push('start')),
@@ -39,6 +41,7 @@ async function seed(userId: string) {
 
 beforeEach(async () => {
   calls.length = 0
+  clearTiles.mockClear()
   await db.clearAll()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized', message: 'x' }, { status: 401 })))
 })
@@ -54,6 +57,18 @@ describe('SyncRunner', () => {
     expect(await db.trips.count()).toBe(0)
     expect(await db.outbox.count()).toBe(0)
     expect(await db.getMeta('userId')).toBe('new')
+    expect(clearTiles).toHaveBeenCalled()
+  })
+
+  it('clears the offline map tiles on sign-out', async () => {
+    await seed('u1')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(clearTiles).not.toHaveBeenCalled()
+    act(() => void client.removeQueries({ queryKey: meQuery.queryKey }))
+    await vi.waitFor(() => expect(clearTiles).toHaveBeenCalled())
   })
 
   it('keeps the data of the same user', async () => {

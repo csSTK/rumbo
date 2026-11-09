@@ -1,6 +1,7 @@
 import { type GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
+import './workerUrl'
 import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers } from './mapStyle'
 import './map.css'
 

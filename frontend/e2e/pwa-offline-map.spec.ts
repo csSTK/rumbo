@@ -1,0 +1,119 @@
+import type { BrowserContext, Page, Response } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+// Built app + service worker. The tile host is replaced by a deterministic fake that counts
+// every request that reaches the "network".
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const HOST = 'https://tiles.openfreemap.org'
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+}
+
+// A valid vector tile: 40 empty "water" layers (name + version), a few hundred bytes.
+const LAYER = Buffer.from([0x1a, 0x09, 0x0a, 0x05, 0x77, 0x61, 0x74, 0x65, 0x72, 0x78, 0x02])
+const TILE = Buffer.concat(Array.from({ length: 40 }, () => LAYER))
+
+/** Answers the tile host; `online` false makes it fail like a dead network. Returns request URLs. */
+async function fakeTileHost(context: BrowserContext) {
+  const state = { online: true, requests: [] as string[] }
+  await context.route(`${HOST}/**`, (route) => {
+    const url = route.request().url()
+    if (!state.online) return route.abort('internetdisconnected')
+    state.requests.push(url)
+    if (url === `${HOST}/planet`) {
+      return route.fulfill({
+        json: { tilejson: '3.0.0', tiles: [`${HOST}/planet/test/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 },
+        headers: { 'access-control-allow-origin': '*' },
+      })
+    }
+    return route.fulfill({
+      status: 200,
+      body: TILE,
+      contentType: 'application/x-protobuf',
+      headers: { 'access-control-allow-origin': '*' },
+    })
+  })
+  return state
+}
+
+const cachedTiles = (page: Page) =>
+  page.evaluate(async () => (await (await caches.open('rumbo-tiles')).keys()).length)
+
+test('a downloaded corridor renders offline from the tile cache; size is shown and removable', async ({
+  page,
+  context,
+  api,
+}) => {
+  api.signedIn()
+  const host = await fakeTileHost(context)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: /Portugal/ })).toBeVisible()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await page.getByRole('link', { name: /Portugal/ }).click()
+
+  // Download while online: an estimate first, then progress, then the stored size.
+  await expect(page.getByText(/\d+ tiles, about/)).toBeVisible()
+  await page.getByRole('button', { name: 'Make available offline' }).click()
+  await expect(page.getByText(/Available offline/)).toBeVisible()
+  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible()
+  await expect(page.getByText(/Device storage/)).toBeVisible()
+  const stored = await cachedTiles(page)
+  expect(stored).toBeGreaterThan(50)
+
+  // Offline cold start: the map's own tile requests are answered from the cache.
+  offline = true
+  host.online = false
+  await context.setOffline(true)
+  const networkBefore = host.requests.length
+  const served: Response[] = []
+  page.on('response', (r) => {
+    if (r.url().startsWith(`${HOST}/planet/test/`)) served.push(r)
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect.poll(() => served.filter((r) => r.ok()).length, { timeout: 15_000 }).toBeGreaterThan(0)
+  expect(served.every((r) => r.fromServiceWorker())).toBe(true)
+  expect(host.requests.length).toBe(networkBefore) // nothing reached the tile host
+
+  // A tile outside the corridor is not there.
+  const far = await page.evaluate(async (url) => {
+    try {
+      return (await fetch(url)).ok
+    } catch {
+      return 'failed'
+    }
+  }, `${HOST}/planet/test/14/1/1.pbf`)
+  expect(far).toBe('failed')
+
+  // Remove: the tiles are gone from the cache, and downloading again is off while offline.
+  await expect(page.getByText(/Available offline/)).toBeVisible()
+  await page.getByRole('button', { name: 'Remove offline map' }).click()
+  await expect(page.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
+  await expect(page.getByText('Connect to the internet to download the map.')).toBeVisible()
+  expect(await cachedTiles(page)).toBe(0)
+})

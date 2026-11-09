@@ -11,6 +11,8 @@ export interface MapColors {
 }
 
 const SOURCE = 'openfreemap'
+/** TileJSON of the keyless OpenFreeMap vector tiles (also what offline download reads). */
+export const TILEJSON_URL = 'https://tiles.openfreemap.org/planet'
 
 /** Read the Glass Coast map colors from the active theme's CSS variables. */
 export function readMapColors(): MapColors {
@@ -33,7 +35,7 @@ export function buildMapStyle(colors: MapColors): StyleSpecification {
   return {
     version: 8,
     sources: {
-      [SOURCE]: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+      [SOURCE]: { type: 'vector', url: TILEJSON_URL },
     },
     layers: [
       { id: 'land', type: 'background', paint: { 'background-color': colors.land } },

@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  TILEJSON_URL,
+  clearOfflineTiles,
+  deleteTripTiles,
+  downloadTripTiles,
+  readTripTiles,
+  totalTileBytes,
+} from './offlineTiles'
+import { FakeCache } from '../../test/fakeCaches'
+import { planCorridor } from './tiles'
+
+let cache: FakeCache
+const TEMPLATE = 'https://tiles.example/planet/v1/{z}/{x}/{y}.pbf'
+
+function fakeFetch(failFor: (url: string) => boolean = () => false) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (failFor(url)) return new Response('x', { status: 500 })
+    if (url === TILEJSON_URL) {
+      return new Response(JSON.stringify({ tiles: [TEMPLATE], minzoom: 0, maxzoom: 14 }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(new Uint8Array(100)) // every tile is 100 bytes
+  })
+}
+
+beforeEach(() => {
+  cache = new FakeCache()
+  vi.stubGlobal('caches', { open: async () => cache, delete: async () => true })
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  const { clearTileIndex } = await import('./offlineTiles')
+  await clearTileIndex()
+})
+
+const line: [number, number][] = [
+  [-9.14, 38.72],
+  [-9.0, 38.8],
+]
+
+describe('downloadTripTiles', () => {
+  it('stores the TileJSON and the corridor tiles, reports progress and size', async () => {
+    const plan = planCorridor([line], [])
+    const fetchFn = fakeFetch()
+    const progress: number[] = []
+    await downloadTripTiles('t1', plan, { fetchFn, onProgress: (d) => progress.push(d) })
+    expect(cache.store.has(TILEJSON_URL)).toBe(true)
+    expect(cache.store.has('https://tiles.example/planet/v1/10/486/392.pbf')).toBe(true)
+    expect(progress.at(-1)).toBe(plan.count)
+    expect(progress).toEqual([...progress].sort((a, b) => a - b))
+    const info = await readTripTiles('t1')
+    expect(info?.complete).toBe(true)
+    expect(info?.bytes).toBe((await totalTileBytes()))
+    expect(info?.bytes).toBeGreaterThan(0)
+  })
+
+  it('limits concurrency', async () => {
+    const plan = planCorridor([line], [])
+    let active = 0
+    let peak = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === TILEJSON_URL) {
+        return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      }
+      active++
+      peak = Math.max(peak, active)
+      await new Promise((r) => setTimeout(r, 1))
+      active--
+      return new Response(new Uint8Array(10))
+    })
+    await downloadTripTiles('t1', plan, { fetchFn, concurrency: 3 })
+    expect(peak).toBeLessThanOrEqual(3)
+    expect(peak).toBeGreaterThan(1)
+  })
+
+  it('is resumable: a second run fetches only what is missing', async () => {
+    const plan = planCorridor([line], [])
+    let n = 0
+    const first = fakeFetch((url) => url !== TILEJSON_URL && ++n === 30)
+    await expect(downloadTripTiles('t1', plan, { fetchFn: first })).rejects.toThrow()
+    expect((await readTripTiles('t1'))?.complete).toBe(false)
+    const second = fakeFetch()
+    await downloadTripTiles('t1', plan, { fetchFn: second })
+    const tileCalls = second.mock.calls.filter(([u]) => String(u) !== TILEJSON_URL).length
+    expect(tileCalls).toBeLessThan(plan.count - 20) // the tiles stored before the failure are skipped
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
+    // all tiles of the plan now cached exactly once
+    expect(cache.store.size).toBe(1 + (await readTripTiles('t1'))!.urls.length)
+  })
+
+  it('stops when aborted and keeps what it has', async () => {
+    const plan = planCorridor([line], [])
+    const ctl = new AbortController()
+    const fetchFn = fakeFetch()
+    await expect(
+      downloadTripTiles('t1', plan, {
+        fetchFn,
+        signal: ctl.signal,
+        onProgress: (d) => d >= 5 && ctl.abort(),
+      }),
+    ).rejects.toThrow(/abort/i)
+    expect((await readTripTiles('t1'))?.complete).toBe(false)
+  })
+})
+
+describe('deleteTripTiles', () => {
+  it('removes a trip tiles but keeps tiles another trip still uses', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    await downloadTripTiles('t2', plan, { fetchFn: fakeFetch() })
+    const before = cache.store.size
+    await deleteTripTiles('t1')
+    expect(cache.store.size).toBe(before) // t2 still references all of them
+    expect(await readTripTiles('t1')).toBeUndefined()
+
+    const other = planCorridor(
+      [
+        [
+          [2.3, 48.8],
+          [2.4, 48.9],
+        ],
+      ],
+      [],
+    )
+    await downloadTripTiles('t3', other, { fetchFn: fakeFetch() })
+    await deleteTripTiles('t3')
+    expect(cache.store.size).toBe(before)
+    await deleteTripTiles('t2')
+    expect(cache.store.size).toBe(0) // TileJSON goes with the last trip
+    expect(await totalTileBytes()).toBe(0)
+  })
+})
+
+describe('resume with a changed plan', () => {
+  it('drops tiles that are no longer planned, so deleting leaves an empty cache', async () => {
+    const planA = planCorridor([line], [])
+    const planB = planCorridor([[[2.3, 48.8], [2.4, 48.9]]], [])
+    let n = 0
+    const failing = fakeFetch((url) => url !== TILEJSON_URL && ++n === 30)
+    await expect(downloadTripTiles('t1', planA, { fetchFn: failing })).rejects.toThrow()
+    await downloadTripTiles('t1', planB, { fetchFn: fakeFetch() })
+    const info = await readTripTiles('t1')
+    expect(Object.keys(info!.sizes).sort()).toEqual([...info!.urls].sort())
+    expect(cache.store.size).toBe(1 + info!.urls.length)
+    await deleteTripTiles('t1')
+    expect(cache.store.size).toBe(0)
+  })
+})
+
+describe('clearOfflineTiles', () => {
+  it('empties the index and deletes the cache', async () => {
+    const del = vi.fn(async () => true)
+    vi.stubGlobal('caches', { open: async () => cache, delete: del })
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    await clearOfflineTiles()
+    expect(await readTripTiles('t1')).toBeUndefined()
+    expect(await totalTileBytes()).toBe(0)
+    expect(del).toHaveBeenCalledWith('rumbo-tiles')
+  })
+})

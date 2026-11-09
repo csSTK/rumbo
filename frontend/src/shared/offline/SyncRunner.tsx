@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { meQuery, type SessionUser } from '../../features/auth/api'
+import { clearOfflineTiles } from '../../features/map/offlineTiles'
 import { db } from './db'
 import { syncEngine } from './instance'
 
@@ -23,7 +24,7 @@ export function SyncRunner() {
     let cancelled = false
     if (userId === undefined) {
       if (previous.current !== undefined) {
-        void syncEngine.stop().then(() => db.clearAll())
+        void syncEngine.stop().then(() => Promise.all([db.clearAll(), clearOfflineTiles()]))
       }
       previous.current = undefined
       return
@@ -33,7 +34,7 @@ export function SyncRunner() {
       await syncEngine.stop() // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
-        await db.clearAll()
+        await Promise.all([db.clearAll(), clearOfflineTiles()])
         await db.setMeta(USER_KEY, userId)
       }
       if (!cancelled) syncEngine.start()
