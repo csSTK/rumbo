@@ -76,4 +76,11 @@ describe('trip routes', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
   })
+
+  it('guards /trips/$tripId/members like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/trips/abc/members')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
 })

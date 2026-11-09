@@ -62,7 +62,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-- frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
+- frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
@@ -86,6 +86,8 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/TripListPage.tsx: trip list (glass cards, empty/error states, New trip button); trips.css; TripListPage.test.tsx covers list, create and open flows
 - frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
 - frontend/src/features/trips/TripPage.tsx: /trips/$tripId shell (title, dates, style, budget); map and day view come later
+- frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
+- frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 - frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/trips); unmocked /api calls get 501 and fail the test

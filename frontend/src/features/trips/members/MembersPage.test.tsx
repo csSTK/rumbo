@@ -1,0 +1,242 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAppRouter } from "../../../app/router";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const TRIP_ID = "11111111-1111-4111-8111-111111111111";
+const ME = { id: "u1", email: "ada@example.com", display_name: null };
+
+type Role = "owner" | "editor" | "viewer";
+
+const trip = (role: Role) => ({
+  id: TRIP_ID,
+  title: "Lofoten",
+  start_date: null,
+  end_date: null,
+  travel_style: "road_trip",
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: "2026-11-09T10:00:00Z",
+  updated_at: "2026-11-09T10:00:00Z",
+  role,
+});
+
+const members = (myRole: Role) => [
+  {
+    user_id: "u1",
+    email: "ada@example.com",
+    display_name: "Ada",
+    role: myRole,
+  },
+  {
+    user_id: "u2",
+    email: "bob@example.com",
+    display_name: "Bob",
+    role: myRole === "owner" ? "editor" : "owner",
+  },
+];
+
+interface Call {
+  method: string;
+  url: string;
+  body?: Record<string, unknown>;
+}
+
+function stubApi(
+  myRole: Role,
+  overrides: Record<string, () => Response> = {},
+) {
+  const calls: Call[] = [];
+  const fn = vi.fn((url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const key = `${method} ${url}`;
+    if (method !== "GET")
+      calls.push({
+        method,
+        url,
+        body: init?.body ? JSON.parse(init.body as string) : undefined,
+      });
+    if (overrides[key]) return Promise.resolve(overrides[key]());
+    if (key === "GET /api/auth/me") return Promise.resolve(Response.json(ME));
+    if (key === `GET /api/trips/${TRIP_ID}`)
+      return Promise.resolve(Response.json(trip(myRole)));
+    if (key === `GET /api/trips/${TRIP_ID}/members`)
+      return Promise.resolve(Response.json(members(myRole)));
+    if (key === `POST /api/trips/${TRIP_ID}/members`)
+      return Promise.resolve(
+        Response.json(
+          {
+            user_id: "u3",
+            email: "cy@example.com",
+            display_name: "cy",
+            role: "viewer",
+          },
+          { status: 201 },
+        ),
+      );
+    if (method === "PATCH" || method === "DELETE")
+      return Promise.resolve(
+        method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : Response.json(members(myRole)[1]),
+      );
+    return Promise.reject(new Error(`unexpected ${key}`));
+  });
+  vi.stubGlobal("fetch", fn);
+  return { calls };
+}
+
+function renderMembers() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createAppRouter(
+    client,
+    createMemoryHistory({ initialEntries: [`/trips/${TRIP_ID}/members`] }),
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const err = (status: number, code: string, message: string) => () =>
+  Response.json({ code, message }, { status });
+
+describe("members screen as owner", () => {
+  it("lists members with their roles", async () => {
+    stubApi("owner");
+    renderMembers();
+    const bob = await screen.findByRole("listitem", { name: /Bob/ });
+    expect(within(bob).getByText("bob@example.com")).toBeInTheDocument();
+    expect(within(bob).getByLabelText("Role for Bob")).toHaveValue("editor");
+  });
+
+  it("invites by email with a role", async () => {
+    const { calls } = stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.type(await screen.findByLabelText("Email"), "Cy@Example.com");
+    await user.selectOptions(screen.getByLabelText("Invite role"), "viewer");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await screen.findByText(/invited cy@example.com/i);
+    expect(calls).toContainEqual({
+      method: "POST",
+      url: `/api/trips/${TRIP_ID}/members`,
+      body: { email: "Cy@Example.com", role: "viewer" },
+    });
+  });
+
+  it("shows a notice when the person is already a member", async () => {
+    stubApi("owner", {
+      [`POST /api/trips/${TRIP_ID}/members`]: err(
+        409,
+        "conflict",
+        "Already a member",
+      ),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.type(await screen.findByLabelText("Email"), "bob@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /already a member/i,
+    );
+  });
+
+  it("changes a member's role", async () => {
+    const { calls } = stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(
+      await screen.findByLabelText("Role for Bob"),
+      "viewer",
+    );
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: { role: "viewer" },
+    });
+  });
+
+  it("removes a member", async () => {
+    const { calls } = stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: undefined,
+    });
+  });
+
+  it("shows the last-owner error", async () => {
+    stubApi("owner", {
+      [`DELETE /api/trips/${TRIP_ID}/members/u1`]: err(
+        409,
+        "conflict",
+        "A trip needs at least one owner",
+      ),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /at least one owner/i,
+    );
+  });
+});
+
+describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
+  it("is read-only: no invite, role pickers or remove buttons", async () => {
+    stubApi(role);
+    renderMembers();
+    await screen.findByRole("listitem", { name: /Bob/ });
+    expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Invite" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Remove/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Owner")).toBeInTheDocument();
+  });
+
+  it("lets the member leave the trip", async () => {
+    const { calls } = stubApi(role);
+    const user = userEvent.setup();
+    const router = renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/api/trips/${TRIP_ID}/members/u1`,
+      body: undefined,
+    });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+});
+
+describe("members screen errors", () => {
+  it("shows an error when the trip cannot be loaded", async () => {
+    stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}`]: err(404, "not_found", "Not found"),
+    });
+    renderMembers();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /could not load/i,
+    );
+  });
+});

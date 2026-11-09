@@ -13,6 +13,7 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
+import { MembersPage } from '../features/trips/members/MembersPage'
 import { TripPage } from '../features/trips/TripPage'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -55,6 +56,16 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
+  const membersRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/members',
+    beforeLoad: () => requireSession(queryClient),
+    component: function Members() {
+      const { tripId } = membersRoute.useParams()
+      return <MembersPage tripId={tripId} />
+    },
+  })
+
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
@@ -82,7 +93,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, settingsRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, loginRoute]),
     history,
   })
 }
