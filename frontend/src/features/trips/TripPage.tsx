@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
 import { DaySheet } from "./day/DaySheet";
+import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import "./trips.css";
@@ -71,6 +72,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
+  const [chatOpen, setChatOpen] = useState(false);
   // Warnings are computed by the server, so they are fetched online only (offline: last result).
   const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
   const syncedLegs = useLegs(tripId);
@@ -164,7 +166,15 @@ export function TripPage({ tripId }: { tripId: string }) {
           </>
         )}
       </div>
-      {dayList && data && (
+      {data && (
+        <AssistantLauncher
+          tripId={tripId}
+          role={data.role}
+          selectedDayId={selectedId}
+          onOpenChange={setChatOpen}
+        />
+      )}
+      {dayList && data && !chatOpen && (
         <DaySheet
           tripId={tripId}
           days={dayList}

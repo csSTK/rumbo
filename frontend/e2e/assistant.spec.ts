@@ -1,0 +1,127 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+const trip = {
+  id: TRIP_ID, title: 'Portugal', start_date: null, end_date: null, travel_style: 'road_trip',
+  vehicle_profile: 'car', max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
+  daily_budget_currency: null, cover_image_url: null, version: 1, created_at: NOW, updated_at: NOW, role: 'owner',
+}
+const session = { id: 'sess-1', trip_id: TRIP_ID, title: null, created_at: NOW, last_message_at: NOW }
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+const providers = (status: string) => [
+  { provider: 'anthropic', status, hint: null, base_url: null, model: null },
+]
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+function backend(api: Parameters<Parameters<typeof test>[2]>[0]['api'], status = 'valid') {
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: status === 'not_set' ? null : 'anthropic', providers: providers(status) },
+  })
+  return server
+}
+
+test('assistant: stream a reply, confirm a proposal, the trip updates', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+  api.mock('POST', `/api/trips/${TRIP_ID}/chat-sessions`, { status: 201, body: session })
+  const proposal = { summary: 'Add Porto to day 1', ops: [{ op: 'add_stop', label: 'Add Porto' }] }
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body:
+        sse('text', { delta: 'Porto is a ' }) +
+        sse('text', { delta: 'great stop.' }) +
+        sse('proposal', { message_id: 'm1', ...proposal, status: 'pending' }) +
+        sse('done', { message_id: 'm1', limit_reached: false }),
+    }),
+  )
+  api.mock('POST', '/api/chat-messages/m1/confirm', {
+    respond: () => {
+      server.addStop('s2', 'd1', 1, 'p-porto')
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', created_at: NOW }, applied: 1 }
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Add Porto')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Porto is a great stop.' })).toBeVisible()
+  await expect(chat.getByRole('status')).toHaveText('Porto is a great stop.')
+
+  const card = chat.getByRole('group', { name: 'Proposed changes' })
+  await expect(card.getByText('Add Porto', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await expect(card.getByText('Applied')).toBeVisible()
+
+  await chat.getByRole('button', { name: 'Close assistant' }).click()
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await expect(sheet.getByRole('listitem')).toHaveCount(2)
+  await expect(sheet.getByText('Porto')).toBeVisible()
+})
+
+test('assistant: the sparkle button is hidden without a valid AI key', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, 'not_set')
+  await blockTiles(page)
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ask the assistant' })).toHaveCount(0)
+})
+
+test('assistant: reduced motion switches the message animation and press scale off', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'Hi' }], proposal: null, proposal_status: null, created_at: NOW }],
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const message = page.locator('.chat__message').first()
+  await expect(message).toBeVisible()
+  const motion = await message.evaluate((el) => ({
+    duration: parseFloat(getComputedStyle(el).animationDuration),
+    scale: getComputedStyle(document.documentElement).getPropertyValue('--press-scale').trim(),
+  }))
+  expect(motion.duration).toBeLessThan(0.001)
+  expect(motion.scale).toBe('1')
+})
+
+test('assistant: focus goes to the input, Escape closes and focus returns to the sparkle button', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Assistant' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ask the assistant' })).toBeFocused()
+})

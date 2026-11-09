@@ -1,0 +1,50 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { aiSettingsQuery } from '../settings/ai/api'
+import { ChatSheet } from './ChatSheet'
+import { SparkleButton } from './SparkleButton'
+
+/** Sparkle button plus the chat sheet. Shown only online and with a valid, active AI config. */
+export function AssistantLauncher({
+  tripId,
+  role,
+  selectedDayId,
+  onOpenChange,
+}: {
+  tripId: string
+  role: 'owner' | 'editor' | 'viewer'
+  selectedDayId: string | null
+  /** Lets the page hide the day sheet while the chat sheet covers it. */
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [open, setOpenState] = useState(false)
+  const setOpen = (value: boolean) => {
+    setOpenState(value)
+    onOpenChange?.(value)
+  }
+  const sparkle = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  const online = useOnlineStatus()
+  const { data } = useQuery({ ...aiSettingsQuery, enabled: online })
+  const active = data?.providers.find((p) => p.provider === data.active_provider)
+  // Closing the sheet hands focus back to the button that opened it.
+  useEffect(() => {
+    if (wasOpen.current && !open) sparkle.current?.focus()
+    wasOpen.current = open
+  }, [open])
+  if (!online || active?.status !== 'valid') return null
+  return (
+    <>
+      {!open && <SparkleButton buttonRef={sparkle} onClick={() => setOpen(true)} />}
+      {open && (
+        <ChatSheet
+          tripId={tripId}
+          canConfirm={role !== 'viewer'}
+          view={selectedDayId ? { day_id: selectedDayId } : undefined}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  )
+}

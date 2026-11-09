@@ -86,6 +86,7 @@
   --duration-slow: 400ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --press-scale: 0.97;
+  --opacity-disabled: 0.5;
   --enter-offset: 0.5rem;
 }
 

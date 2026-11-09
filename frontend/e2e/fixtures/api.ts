@@ -39,6 +39,8 @@ export const test = base.extend<{ api: ApiMock }>({
         },
       ],
     ])
+    // The trip page asks for the AI config to decide whether to show the assistant button.
+    mocks.set('GET /api/ai-settings', { body: { active_provider: null, providers: [] } })
     const unmocked: string[] = []
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {

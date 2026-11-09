@@ -1,0 +1,273 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../shared/api/apiFetch'
+import { syncEngine } from '../../shared/offline/instance'
+import { feasibilityQuery } from '../trips/api'
+import { GlassSheet } from '../trips/day/GlassSheet'
+import {
+  type ChatMessage,
+  confirmProposal,
+  createSession,
+  listMessages,
+  listSessions,
+  rejectProposal,
+  sendMessage,
+  type StreamEvent,
+  type ViewContext,
+} from './api'
+import { CloseIcon, SendIcon } from './icons'
+import { type ChatItem, MessageList } from './MessageList'
+import './chat.css'
+
+const TOOL_LABEL: Record<string, string> = {
+  search_places: 'Searching places…',
+  get_trip: 'Reading the trip…',
+  get_day: 'Reading the day…',
+  get_route_leg: 'Checking the drive…',
+  run_feasibility: 'Checking the plan…',
+  propose_changes: 'Drafting changes…',
+}
+
+function toItems(messages: ChatMessage[]): ChatItem[] {
+  const items: ChatItem[] = []
+  for (const m of messages) {
+    if (m.role === 'tool') continue
+    const text = m.content
+      .filter((b) => b.type === 'text' && b.text)
+      .map((b) => b.text)
+      .join('\n')
+    const proposal =
+      m.proposal && m.proposal_status
+        ? { messageId: m.id, summary: m.proposal.summary, ops: m.proposal.ops, state: m.proposal_status, error: null }
+        : undefined
+    if (text || proposal) items.push({ key: m.id, role: m.role, text, proposal })
+  }
+  return items
+}
+
+/** Chat with the trip assistant in a glass sheet. Replies stream in; changes need a confirm. */
+export function ChatSheet({
+  tripId,
+  canConfirm,
+  view,
+  onClose,
+}: {
+  tripId: string
+  canConfirm: boolean
+  view?: ViewContext
+  onClose: () => void
+}) {
+  const client = useQueryClient()
+  const [items, setItems] = useState<ChatItem[]>([])
+  const [ready, setReady] = useState(false)
+  const [text, setText] = useState('')
+  const [streaming, setStreaming] = useState(false)
+  const [tool, setTool] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [announce, setAnnounce] = useState('')
+  const sessionId = useRef<string | null>(null)
+  const abort = useRef<AbortController | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const afterTool = useRef(false)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (ready) input.current?.focus() // the input is disabled until the conversation has loaded
+  }, [ready])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    listSessions(tripId)
+      .then(async (sessions) => {
+        const latest = [...sessions].sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))[0]
+        if (!latest) return []
+        sessionId.current = latest.id
+        return listMessages(latest.id)
+      })
+      .then((messages) => live && setItems(toItems(messages)))
+      .catch(() => live && setError('Could not load the conversation.'))
+      .finally(() => live && setReady(true))
+    return () => {
+      live = false
+      abort.current?.abort() // closing the sheet stops the reply
+    }
+  }, [tripId])
+
+  const patchProposal = useCallback((messageId: string, patch: Partial<NonNullable<ChatItem['proposal']>>) => {
+    setItems((all) =>
+      all.map((i) => (i.proposal?.messageId === messageId ? { ...i, proposal: { ...i.proposal, ...patch } } : i)),
+    )
+  }, [])
+
+  function apply(draftKey: string, event: StreamEvent) {
+    if (event.type === 'text') {
+      setTool(null)
+      // Text after a tool call starts a new paragraph.
+      const gap = afterTool.current ? '\n\n' : ''
+      afterTool.current = false
+      setItems((all) =>
+        all.map((i) => (i.key === draftKey ? { ...i, text: i.text + (i.text ? gap : '') + event.delta } : i)),
+      )
+    } else if (event.type === 'tool') {
+      afterTool.current = true
+      setTool(event.status === 'running' ? (TOOL_LABEL[event.name] ?? 'Working…') : null)
+    } else if (event.type === 'proposal') {
+      patchDraft(draftKey, {
+        messageId: event.message_id,
+        summary: event.summary,
+        ops: event.ops,
+        state: event.status,
+        error: null,
+      })
+    } else if (event.type === 'error') {
+      setError(event.message)
+    }
+  }
+
+  function patchDraft(draftKey: string, proposal: NonNullable<ChatItem['proposal']>) {
+    setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, proposal } : i)))
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const message = text.trim()
+    if (!message || streaming || !ready) return
+    setText('')
+    setError(null)
+    setAnnounce('')
+    setStreaming(true)
+    const draftKey = `draft-${Date.now()}`
+    setItems((all) => [
+      ...all,
+      { key: `user-${draftKey}`, role: 'user', text: message },
+      { key: draftKey, role: 'assistant', text: '' },
+    ])
+    const controller = new AbortController()
+    abort.current = controller
+    let reply = ''
+    let received = false
+    let summary = ''
+    afterTool.current = false
+    try {
+      if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
+      for await (const event of sendMessage(sessionId.current, message, view, controller.signal)) {
+        received = true
+        if (event.type === 'text') reply += event.delta
+        if (event.type === 'proposal') summary = event.summary
+        apply(draftKey, event)
+        if (event.type === 'done') setAnnounce(reply || summary)
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        if (!received) {
+          // Nothing was sent or answered: take the message back so it can be retried.
+          setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
+          setText(message)
+        }
+        setError(err instanceof ApiError ? err.message : 'Could not reach the assistant.')
+      }
+    } finally {
+      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
+      setTool(null)
+      if (abort.current === controller) abort.current = null
+      if (!controller.signal.aborted) setStreaming(false)
+    }
+  }
+
+  async function currentStatus(messageId: string) {
+    if (!sessionId.current) return null
+    try {
+      const all = await listMessages(sessionId.current)
+      return all.find((m) => m.id === messageId)?.proposal_status ?? null
+    } catch {
+      return null
+    }
+  }
+
+  async function answer(messageId: string, kind: 'confirm' | 'reject') {
+    setBusyId(messageId)
+    patchProposal(messageId, { error: null })
+    try {
+      if (kind === 'confirm') {
+        await confirmProposal(messageId)
+        patchProposal(messageId, { state: 'confirmed' })
+        // The server changed the itinerary: pull it and refresh the warnings.
+        await syncEngine.syncNow()
+        void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })
+      } else {
+        await rejectProposal(messageId)
+        patchProposal(messageId, { state: 'rejected' })
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // Already answered elsewhere, or the trip moved on: show what the server says.
+        const current = await currentStatus(messageId)
+        if (current && current !== 'pending') patchProposal(messageId, { state: current })
+        else patchProposal(messageId, { state: 'stale', error: err.message })
+      } else {
+        patchProposal(messageId, { error: err instanceof ApiError ? err.message : 'Something went wrong.' })
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <GlassSheet label="Assistant">
+      <div className="chat">
+        <div className="chat__header">
+          <h2 className="chat__title">Assistant</h2>
+          <button type="button" className="chat__icon-button" aria-label="Close assistant" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <MessageList
+          items={items}
+          tool={tool}
+          canConfirm={canConfirm}
+          busyId={busyId}
+          onConfirm={(id) => void answer(id, 'confirm')}
+          onReject={(id) => void answer(id, 'reject')}
+        />
+        {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
+        <div role="status" aria-live="polite" className="chat__sr">
+          {announce}
+        </div>
+        {error && (
+          <p role="alert" className="chat__error">
+            {error}
+          </p>
+        )}
+        <form className="chat__composer" onSubmit={(e) => void submit(e)}>
+          <input
+            ref={input}
+            className="chat__input"
+            aria-label="Message"
+            placeholder="Ask the assistant"
+            value={text}
+            disabled={!ready}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="chat__send"
+            aria-label="Send"
+            disabled={!ready || streaming || text.trim() === ''}
+          >
+            <SendIcon />
+          </button>
+        </form>
+      </div>
+    </GlassSheet>
+  )
+}
