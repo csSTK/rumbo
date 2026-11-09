@@ -1,0 +1,104 @@
+import uuid
+from datetime import datetime, time
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+StopKind = Literal["sight", "food", "sleep", "fuel", "charging", "transport", "other"]
+DayTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Position = Annotated[int, Field(ge=0, le=100_000)]
+Minutes = Annotated[int, Field(ge=0, le=2_000_000_000)]
+
+
+def _check_times(arrival: time | None, departure: time | None) -> None:
+    if arrival is not None and departure is not None and departure < arrival:
+        raise ValueError("planned_departure must not be before planned_arrival")
+
+
+class DayCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Optional so offline clients can create days with their own id.
+    id: uuid.UUID | None = None
+    title: DayTitle | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    position: Position | None = None  # default: append; larger values are clamped
+
+
+class DayUpdate(BaseModel):
+    """PATCH body: only sent fields change. `position` moves the day; null clears the others."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: DayTitle | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    overnight_stop_id: uuid.UUID | None = None
+    position: Position | None = None
+
+
+class StopCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID | None = None
+    place_id: uuid.UUID
+    kind: StopKind = "other"
+    planned_arrival: time | None = None
+    planned_departure: time | None = None
+    duration_minutes: Minutes | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    position: Position | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        _check_times(self.planned_arrival, self.planned_departure)
+
+
+class StopUpdate(BaseModel):
+    """PATCH body: only sent fields change. `day_id` moves the stop to another day of the trip."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_id: uuid.UUID | None = None
+    position: Position | None = None
+    place_id: uuid.UUID | None = None
+    kind: StopKind | None = None
+    planned_arrival: time | None = None
+    planned_departure: time | None = None
+    duration_minutes: Minutes | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("day_id", "place_id", "kind"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+        _check_times(self.planned_arrival, self.planned_departure)
+
+
+class StopOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    day_id: uuid.UUID
+    position: int
+    place_id: uuid.UUID
+    kind: str
+    planned_arrival: time | None
+    planned_departure: time | None
+    duration_minutes: int | None
+    notes: str | None
+    source: str
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class DayOut(BaseModel):
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    position: int
+    title: str | None
+    notes: str | None
+    overnight_stop_id: uuid.UUID | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    stops: list[StopOut]

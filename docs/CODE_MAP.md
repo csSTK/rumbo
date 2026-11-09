@@ -27,13 +27,16 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/trips/schemas.py: TripCreate (optional client id, date order, ISO currency), TripUpdate (PATCH, nulls rejected for title/style), TripOut (incl. caller's role), InviteRequest, RoleUpdate, MemberOut
 - backend/src/rumbo/trips/service.py: trip CRUD via the ORM (version bump, soft delete), members: invite (get-or-create user + magic link), change role, remove/leave; last owner is protected (409)
 - backend/src/rumbo/trips/router.py: `/api/trips` (list/create), `/{id}` (get/patch/delete), `/{id}/members` (list, invite) and `/{id}/members/{user_id}` (role, remove/leave)
+- backend/src/rumbo/trips/itinerary_schemas.py: Day/Stop create, PATCH (position, day_id move) and out schemas (DayOut nests StopOut)
+- backend/src/rumbo/trips/itinerary_service.py: days and stops: add/insert/move/delete with contiguous positions (rows parked at +1_000_000 first to dodge the partial unique indexes), overnight stop validation, soft delete, trip row lock
+- backend/src/rumbo/trips/itinerary_router.py: `/api/trips/{id}/days` (list/create), `/days/{day_id}` (patch/delete), `/days/{day_id}/stops` (create), `/stops/{stop_id}` (patch/move/delete)
 - backend/src/rumbo/pois/: places feature (campsites/charging/tolls later; Place model lives in trips/models.py)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`
 - backend/src/rumbo/integrations/geocoding/: `Geocoder` protocol, `GeocodedPlace`, errors (base.py); `MapTilerGeocoder` + `get_geocoder` dependency (maptiler.py; timezone via tzfpy, key never logged/returned)
 - backend/tests/pois/test_search_api.py: search endpoint tests with a fake geocoder (cache reuse, revive, auth, key secrecy); backend/tests/integrations/geocoding/test_maptiler.py: adapter tests with httpx.MockTransport
-- backend/tests/trips/: model constraint tests (`test_models.py`), migration up/down (`test_migration.py`), trips/members API incl. roles and last-owner rule (`test_api.py`, `conftest.py` with multi-user `make_actor`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
+- backend/tests/trips/: model constraint tests (`test_models.py`), migration up/down (`test_migration.py`), trips/members API incl. roles and last-owner rule (`test_api.py`, `conftest.py` with multi-user `make_actor`), days/stops API and start-date shift (`test_itinerary.py`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)

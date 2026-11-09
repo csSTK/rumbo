@@ -1,0 +1,280 @@
+"""Days and stops of a trip.
+
+Positions are contiguous (0..n-1) among non-deleted rows. The partial unique indexes forbid
+transient duplicates, so rows that change position are first parked at `position + PARK` with
+one bulk UPDATE (no version bump), then written to their final position via the ORM (one
+version bump per row).
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
+
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import (
+    DayCreate,
+    DayOut,
+    DayUpdate,
+    StopCreate,
+    StopOut,
+    StopUpdate,
+)
+from rumbo.trips.models import Day, Place, Stop, Trip
+
+PARK = 1_000_000
+
+
+def _conflict(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, message)
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+async def _lock_trip(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """Serialize concurrent edits of one trip's itinerary."""
+    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
+
+
+# Reads and the parking UPDATE run without autoflush so edits already made to a row are
+# flushed once, together with its final position (one version bump per write).
+
+
+async def _live_days(db: AsyncSession, trip_id: uuid.UUID) -> list[Day]:
+    with db.no_autoflush:
+        rows = await db.scalars(
+            select(Day)
+            .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+        return list(rows)
+
+
+async def _live_stops(db: AsyncSession, day_id: uuid.UUID) -> list[Stop]:
+    with db.no_autoflush:
+        rows = await db.scalars(
+            select(Stop)
+            .where(Stop.day_id == day_id, Stop.deleted_at.is_(None))
+            .order_by(Stop.position)
+        )
+        return list(rows)
+
+
+async def _resequence(
+    db: AsyncSession, model: type[Day] | type[Stop], placements: list[tuple[Any, uuid.UUID, int]]
+) -> None:
+    """Give each `(row, parent_id, position)` its place; only rows that differ are written."""
+    parent_attr = "trip_id" if model is Day else "day_id"
+    changed = [
+        (row, parent, pos)
+        for row, parent, pos in placements
+        if row.position != pos or getattr(row, parent_attr) != parent
+    ]
+    if not changed:
+        return
+    with db.no_autoflush:
+        await db.execute(
+            update(model)
+            .where(model.id.in_([row.id for row, _, _ in changed]))
+            .values(position=model.position + PARK)
+            .execution_options(synchronize_session=False)
+        )
+    for row, parent, pos in changed:
+        set_committed_value(row, "position", row.position + PARK)
+        setattr(row, parent_attr, parent)
+        row.position = pos
+    await db.flush()
+
+
+def _insert_at(items: list[Any], item: Any, position: int | None) -> None:
+    items.insert(len(items) if position is None else min(position, len(items)), item)
+
+
+def _day_out(day: Day, stops: list[Stop]) -> DayOut:
+    return DayOut(
+        id=day.id,
+        trip_id=day.trip_id,
+        position=day.position,
+        title=day.title,
+        notes=day.notes,
+        overnight_stop_id=day.overnight_stop_id,
+        version=day.version,
+        created_at=day.created_at,
+        updated_at=day.updated_at,
+        stops=[StopOut.model_validate(s) for s in stops],
+    )
+
+
+async def _get_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID) -> Day:
+    day = await db.get(Day, day_id)
+    if day is None or day.trip_id != trip_id or day.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+    return day
+
+
+async def _get_stop(db: AsyncSession, trip_id: uuid.UUID, stop_id: uuid.UUID) -> Stop:
+    stop = await db.get(Stop, stop_id)
+    if stop is None or stop.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Stop not found")
+    await _get_day(db, trip_id, stop.day_id)  # 404 if the stop's day is gone or in another trip
+    return stop
+
+
+async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
+    days = await _live_days(db, trip_id)
+    stops = await db.scalars(
+        select(Stop)
+        .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
+        .order_by(Stop.day_id, Stop.position)
+    )
+    by_day: dict[uuid.UUID, list[Stop]] = {d.id: [] for d in days}
+    for stop in stops:
+        by_day[stop.day_id].append(stop)
+    return [_day_out(d, by_day[d.id]) for d in days]
+
+
+async def create_day(db: AsyncSession, access: TripAccess, body: DayCreate) -> DayOut:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    days = await _live_days(db, trip_id)
+    values = body.model_dump(exclude_none=True, exclude={"position"})
+    day = Day(trip_id=trip_id, position=0, **values)
+    order = list(days)
+    _insert_at(order, day, body.position)
+    await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
+    day.position = order.index(day)
+    if body.id is not None and await db.get(Day, body.id) is not None:
+        raise _conflict("A day with this id already exists")
+    db.add(day)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise _conflict("A day with this id already exists") from None
+    await db.commit()
+    await db.refresh(day)
+    return _day_out(day, [])
+
+
+async def update_day(
+    db: AsyncSession, access: TripAccess, day_id: uuid.UUID, body: DayUpdate
+) -> DayOut:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    day = await _get_day(db, trip_id, day_id)
+    changes = body.model_dump(exclude_unset=True)
+    position = changes.pop("position", None)
+    if "overnight_stop_id" in changes and changes["overnight_stop_id"] is not None:
+        stop = await db.get(Stop, changes["overnight_stop_id"])
+        if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
+            raise _invalid("overnight_stop_id must be a stop of this day")
+    for field, value in changes.items():
+        setattr(day, field, value)
+    if position is not None:
+        order = [d for d in await _live_days(db, trip_id) if d.id != day.id]
+        _insert_at(order, day, position)
+        await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
+    await db.commit()
+    await db.refresh(day)
+    return _day_out(day, await _live_stops(db, day.id))
+
+
+async def delete_day(db: AsyncSession, access: TripAccess, day_id: uuid.UUID) -> None:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    day = await _get_day(db, trip_id, day_id)
+    now = datetime.now(UTC)
+    for stop in await _live_stops(db, day.id):
+        stop.deleted_at = now
+    day.deleted_at = now
+    day.overnight_stop_id = None
+    await db.flush()
+    rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
+    await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
+    await db.commit()
+
+
+async def _require_place(db: AsyncSession, place_id: uuid.UUID) -> None:
+    if await db.get(Place, place_id) is None:
+        raise _invalid("place_id does not exist")
+
+
+async def create_stop(
+    db: AsyncSession, access: TripAccess, day_id: uuid.UUID, body: StopCreate
+) -> StopOut:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    day = await _get_day(db, trip_id, day_id)
+    await _require_place(db, body.place_id)
+    stops = await _live_stops(db, day.id)
+    values = body.model_dump(exclude_none=True, exclude={"position"})
+    stop = Stop(day_id=day.id, position=0, **values)
+    order = list(stops)
+    _insert_at(order, stop, body.position)
+    await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
+    stop.position = order.index(stop)
+    if body.id is not None and await db.get(Stop, body.id) is not None:
+        raise _conflict("A stop with this id already exists")
+    db.add(stop)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise _conflict("A stop with this id already exists") from None
+    await db.commit()
+    await db.refresh(stop)
+    return StopOut.model_validate(stop)
+
+
+async def update_stop(
+    db: AsyncSession, access: TripAccess, stop_id: uuid.UUID, body: StopUpdate
+) -> StopOut:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    stop = await _get_stop(db, trip_id, stop_id)
+    changes = body.model_dump(exclude_unset=True)
+    target_day_id = changes.pop("day_id", None) or stop.day_id
+    position = changes.pop("position", None)
+    if "place_id" in changes:
+        await _require_place(db, changes["place_id"])
+    old_day = await _get_day(db, trip_id, stop.day_id)
+    target_day = await _get_day(db, trip_id, target_day_id)
+    for field, value in changes.items():
+        setattr(stop, field, value)
+    moved_day = target_day.id != stop.day_id
+    if moved_day or position is not None:
+        if old_day.overnight_stop_id == stop.id and moved_day:
+            old_day.overnight_stop_id = None
+        placements: list[tuple[Any, uuid.UUID, int]] = []
+        if moved_day:
+            source = [s for s in await _live_stops(db, old_day.id) if s.id != stop.id]
+            placements += [(s, old_day.id, i) for i, s in enumerate(source)]
+        order = [s for s in await _live_stops(db, target_day.id) if s.id != stop.id]
+        _insert_at(order, stop, position)
+        placements += [(s, target_day.id, i) for i, s in enumerate(order)]
+        # One call, so the moved stop is parked before its old neighbours shift into its slot.
+        await _resequence(db, Stop, placements)
+    await db.commit()
+    await db.refresh(stop)
+    return StopOut.model_validate(stop)
+
+
+async def delete_stop(db: AsyncSession, access: TripAccess, stop_id: uuid.UUID) -> None:
+    trip_id = access.trip.id
+    await _lock_trip(db, trip_id)
+    stop = await _get_stop(db, trip_id, stop_id)
+    day = await _get_day(db, trip_id, stop.day_id)
+    stop.deleted_at = datetime.now(UTC)
+    if day.overnight_stop_id == stop.id:
+        day.overnight_stop_id = None
+    await db.flush()
+    rest = [s for s in await _live_stops(db, day.id) if s.id != stop.id]
+    await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
+    await db.commit()

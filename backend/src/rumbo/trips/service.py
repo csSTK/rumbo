@@ -54,6 +54,16 @@ def get_trip(access: TripAccess) -> TripOut:
 async def update_trip(db: AsyncSession, access: TripAccess, body: TripUpdate) -> TripOut:
     changes = body.model_dump(exclude_unset=True)
     trip = access.trip
+    # Days carry no dates (date = start_date + position), so moving the start date shifts the
+    # end date by the same amount unless the client sends one, and leaves the days alone.
+    if (
+        "start_date" in changes
+        and "end_date" not in changes
+        and changes["start_date"] is not None
+        and trip.start_date is not None
+        and trip.end_date is not None
+    ):
+        changes["end_date"] = trip.end_date + (changes["start_date"] - trip.start_date)
     start = changes.get("start_date", trip.start_date)
     end = changes.get("end_date", trip.end_date)
     if start is not None and end is not None and end < start:
