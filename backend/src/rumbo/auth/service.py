@@ -86,3 +86,11 @@ async def create_session(db: AsyncSession, user: User) -> tuple[str, str]:
 async def delete_session(db: AsyncSession, session: Session) -> None:
     await db.delete(session)
     await db.commit()
+
+
+async def update_settings(db: AsyncSession, user: User, changes: dict[str, str]) -> User:
+    """Apply the given setting values to one user. Callers pass only validated fields."""
+    for field, value in changes.items():
+        setattr(user, field, value)
+    await db.commit()
+    return user

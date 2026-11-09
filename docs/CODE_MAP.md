@@ -7,7 +7,7 @@ One line per file or folder: `path: what it is`.
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
-- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`
+- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention) and `IdTimestampMixin` (UUID pk, created_at/updated_at)
@@ -16,12 +16,12 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/script.py.mako: revision file template
 - backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
-- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete
-- backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`
-- backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut
+- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`
+- backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
+- backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut (incl. home_currency, locale, theme), SettingsUpdate (PATCH body: ISO 4217 code list, de/en, system/light/dark, display_name max 100, nulls and unknown fields rejected)
 - backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
-- backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client)
+- backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)

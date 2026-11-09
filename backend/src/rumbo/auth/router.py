@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service
 from rumbo.auth.models import Session, User
-from rumbo.auth.schemas import LinkRequest, UserOut
+from rumbo.auth.schemas import LinkRequest, SettingsUpdate, UserOut
 from rumbo.common.auth import (
     clear_session_cookies,
     current_session,
@@ -18,6 +18,8 @@ from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+# Mounted at /api by main.py, so the path is /api/me.
+me_router = APIRouter(prefix="/me", tags=["auth"])
 
 # Silent limits (the response never changes, so they leak nothing). Per process.
 _EMAIL_LIMIT = 5
@@ -72,7 +74,24 @@ async def verify(
 
 @router.get("/me")
 async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
-    return UserOut(id=user.id, email=user.email, display_name=user.display_name)
+    return UserOut.model_validate(user)
+
+
+@me_router.get("")
+async def get_me(user: Annotated[User, Depends(current_user)]) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+@me_router.patch("")
+async def update_me(
+    body: SettingsUpdate,
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+) -> UserOut:
+    # Only the signed-in user's own row is ever passed in, so no one else can be changed.
+    changes = body.model_dump(exclude_unset=True)
+    user = await service.update_settings(db, user, changes)
+    return UserOut.model_validate(user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

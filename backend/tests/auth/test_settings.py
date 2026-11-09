@@ -1,0 +1,155 @@
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import User
+from tests.auth.conftest import FakeMailer, sign_in
+
+
+async def _csrf_headers(client: AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies["rumbo_csrf"]}
+
+
+async def test_get_me_requires_session(auth_client: AsyncClient) -> None:
+    r = await auth_client.get("/api/me")
+    assert r.status_code == 401
+    assert r.json()["code"] == "unauthorized"
+
+
+async def test_get_me_returns_defaults_for_new_user(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/me")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["email"] == "a@example.com"
+    assert body["display_name"] == ""
+    assert body["home_currency"] == "EUR"
+    assert body["locale"] == "en"
+    assert body["theme"] == "system"
+
+
+async def test_patch_me_without_csrf_header_is_403(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.patch("/api/me", json={"display_name": "Paul"})
+    assert r.status_code == 403
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    assert user.display_name == ""
+
+
+async def test_patch_me_updates_settings(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.patch(
+        "/api/me",
+        json={
+            "display_name": "Paul",
+            "home_currency": "USD",
+            "locale": "de",
+            "theme": "dark",
+        },
+        headers=await _csrf_headers(auth_client),
+    )
+    assert r.status_code == 200
+    assert r.json()["display_name"] == "Paul"
+    assert r.json()["home_currency"] == "USD"
+    assert r.json()["locale"] == "de"
+    assert r.json()["theme"] == "dark"
+    assert (await auth_client.get("/api/me")).json()["theme"] == "dark"
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert (user.display_name, user.home_currency, user.locale, user.theme) == (
+        "Paul",
+        "USD",
+        "de",
+        "dark",
+    )
+
+
+async def test_patch_me_partial_update_keeps_other_fields(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    await auth_client.patch("/api/me", json={"locale": "de"}, headers=headers)
+    r = await auth_client.patch("/api/me", json={"theme": "light"}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["locale"] == "de"
+    assert r.json()["theme"] == "light"
+    assert r.json()["home_currency"] == "EUR"
+
+
+async def test_patch_me_rejects_invalid_values_with_422(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    bad_bodies = [
+        {"home_currency": "XXL"},
+        {"home_currency": "eur"},
+        {"home_currency": "ZZZ"},
+        {"home_currency": "EURO"},
+        {"locale": "fr"},
+        {"locale": "EN"},
+        {"theme": "blue"},
+        {"display_name": "x" * 101},
+        {"display_name": None},
+        {"unknown_field": "x"},
+    ]
+    for body in bad_bodies:
+        r = await auth_client.patch("/api/me", json=body, headers=headers)
+        assert r.status_code == 422, body
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert (user.home_currency, user.locale, user.theme, user.display_name) == (
+        "EUR",
+        "en",
+        "system",
+        "",
+    )
+
+
+async def test_user_only_sees_and_changes_own_settings(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    await auth_client.patch(
+        "/api/me",
+        json={"display_name": "Alice", "theme": "dark"},
+        headers=await _csrf_headers(auth_client),
+    )
+    auth_client.cookies.clear()
+
+    await sign_in(auth_client, mailer, "b@example.com")
+    r = await auth_client.get("/api/me")
+    assert r.json()["email"] == "b@example.com"
+    assert r.json()["display_name"] == ""
+    assert r.json()["theme"] == "system"
+
+    await auth_client.patch(
+        "/api/me", json={"display_name": "Bob"}, headers=await _csrf_headers(auth_client)
+    )
+    auth_client.cookies.clear()
+
+    await sign_in(auth_client, mailer, "a@example.com")
+    r = await auth_client.get("/api/me")
+    assert r.json()["display_name"] == "Alice"
+    assert r.json()["theme"] == "dark"
+
+
+async def test_auth_me_shares_settings_fields(auth_client: AsyncClient, mailer: FakeMailer) -> None:
+    await sign_in(auth_client, mailer)
+    await auth_client.patch(
+        "/api/me", json={"display_name": "Paul"}, headers=await _csrf_headers(auth_client)
+    )
+    r = await auth_client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert r.json()["display_name"] == "Paul"
+    assert r.json()["home_currency"] == "EUR"

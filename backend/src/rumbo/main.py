@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
 from rumbo.common.db import get_session
 from rumbo.common.errors import register_error_handlers
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
         return HealthResponse(status="ok", database="ok")
 
     api.include_router(auth_router)
+    api.include_router(me_router)
     app.include_router(api)
     return app
 
