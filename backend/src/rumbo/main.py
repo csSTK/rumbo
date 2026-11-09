@@ -10,6 +10,7 @@ from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
 from rumbo.common.db import get_session
 from rumbo.common.errors import register_error_handlers
+from rumbo.planner.router import router as planner_router
 from rumbo.pois.router import router as places_router
 from rumbo.trips.itinerary_router import router as itinerary_router
 from rumbo.trips.router import router as trips_router
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     api.include_router(places_router)
     api.include_router(trips_router)
     api.include_router(itinerary_router)
+    api.include_router(planner_router)
     app.include_router(api)
     return app
 

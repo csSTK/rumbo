@@ -13,6 +13,7 @@ dependencies = [
     "google-genai>=1,<2",
     "httpx>=0.27,<1",
     "openai>=2,<3",
+    "opening-hours-py>=2.1,<3",
     "pydantic-settings>=2.6,<3",
     "sqlalchemy[asyncio]>=2,<3",
     "tzfpy>=2,<3",

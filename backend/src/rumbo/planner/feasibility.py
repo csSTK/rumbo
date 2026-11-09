@@ -1,0 +1,299 @@
+"""Deterministic feasibility checks (docs/AI_FLOW.md section 2). Pure functions, no I/O, no LLM.
+
+Each `check_*` takes plain dataclasses (built by `service.py` from the database) and returns
+issues. Missing data never raises: no legs means no drive time, unknown opening hours means
+"not closed", a trip without a start date skips date-based checks.
+
+Opening hours use the `opening-hours-py` library (OSM `opening_hours` syntax, Rust parser). An
+expression it cannot parse is treated as unknown and skipped.
+
+Choices where the data model leaves room:
+- A leg counts for the day of its destination stop (the drive to the next day's first stop is
+  that morning's driving).
+- `max_drive_minutes_per_day` defaults to 480 when the trip has none.
+- `day_overfull` compares stop time plus drive time with the 08:00-22:00 window (840 min).
+- `ev_range` flags every single drive leg longer than `ev_range_km`; a charging stop would have
+  split it into shorter legs.
+- `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
+  `extra_costs_minor` per day, which bookings/expenses will feed later.
+"""
+
+import uuid
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Literal
+
+from opening_hours import OpeningHours, ParserError  # type: ignore[attr-defined]
+
+Severity = Literal["error", "warning"]
+Code = Literal[
+    "drive_time_exceeded",
+    "day_overfull",
+    "closed",
+    "no_overnight",
+    "ev_range",
+    "budget",
+    "unresolved_place",
+]
+
+DEFAULT_MAX_DRIVE_MINUTES = 480
+DAY_START = time(8, 0)
+DAY_END = time(22, 0)
+DAY_WINDOW_MINUTES = (DAY_END.hour - DAY_START.hour) * 60
+
+
+@dataclass(frozen=True)
+class Issue:
+    severity: Severity
+    code: Code
+    message: str
+    day_id: uuid.UUID | None = None
+    stop_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class TripData:
+    start_date: date | None = None
+    vehicle_profile: str | None = None
+    max_drive_minutes_per_day: int | None = None
+    ev_range_km: int | None = None
+    daily_budget_minor: int | None = None
+    daily_budget_currency: str | None = None
+
+
+@dataclass(frozen=True)
+class DayData:
+    id: uuid.UUID
+    position: int
+    overnight_stop_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class StopData:
+    id: uuid.UUID
+    day_id: uuid.UUID
+    position: int
+    kind: str = "other"
+    name: str | None = None
+    place_resolved: bool = True
+    opening_hours: str | None = None
+    planned_arrival: time | None = None
+    planned_departure: time | None = None
+    duration_minutes: int | None = None
+    price_hint_minor: int | None = None
+    price_hint_currency: str | None = None
+
+
+@dataclass(frozen=True)
+class LegData:
+    from_stop_id: uuid.UUID
+    to_stop_id: uuid.UUID
+    mode: str
+    distance_m: int
+    duration_s: int
+
+
+def _label(stop: StopData) -> str:
+    return stop.name or "A stop"
+
+
+def _day_no(day: DayData) -> int:
+    return day.position + 1
+
+
+def _drive_minutes_by_day(
+    stops: Sequence[StopData], legs: Sequence[LegData]
+) -> dict[uuid.UUID, float]:
+    day_of = {s.id: s.day_id for s in stops}
+    totals: dict[uuid.UUID, float] = defaultdict(float)
+    for leg in legs:
+        if leg.mode == "drive" and leg.to_stop_id in day_of:
+            totals[day_of[leg.to_stop_id]] += leg.duration_s / 60
+    return totals
+
+
+def _stop_minutes(stop: StopData) -> float:
+    if stop.duration_minutes is not None:
+        return stop.duration_minutes
+    if stop.planned_arrival and stop.planned_departure:
+        a = stop.planned_arrival.hour * 60 + stop.planned_arrival.minute
+        d = stop.planned_departure.hour * 60 + stop.planned_departure.minute
+        return max(d - a, 0)
+    return 0
+
+
+def check_drive_time(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    limit = (
+        trip.max_drive_minutes_per_day
+        if trip.max_drive_minutes_per_day is not None
+        else DEFAULT_MAX_DRIVE_MINUTES
+    )
+    totals = _drive_minutes_by_day(stops, legs)
+    return [
+        Issue(
+            "warning",
+            "drive_time_exceeded",
+            f"Day {_day_no(day)} has {totals[day.id] / 60:.1f} h of driving "
+            f"(limit {limit / 60:.1f} h).",
+            day_id=day.id,
+        )
+        for day in days
+        if totals.get(day.id, 0) > limit
+    ]
+
+
+def check_day_overfull(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    drive = _drive_minutes_by_day(stops, legs)
+    stop_minutes: dict[uuid.UUID, float] = defaultdict(float)
+    for s in stops:
+        stop_minutes[s.day_id] += _stop_minutes(s)
+    return [
+        Issue(
+            "warning",
+            "day_overfull",
+            f"Day {_day_no(day)} needs {total / 60:.1f} h but "
+            f"{DAY_START:%H:%M}-{DAY_END:%H:%M} has {DAY_WINDOW_MINUTES / 60:.0f} h.",
+            day_id=day.id,
+        )
+        for day in days
+        if (total := stop_minutes.get(day.id, 0) + drive.get(day.id, 0)) > DAY_WINDOW_MINUTES
+    ]
+
+
+def _is_open(expression: str, moment: datetime) -> bool | None:
+    try:
+        return bool(OpeningHours(expression).is_open(moment))
+    except (ParserError, ValueError, OverflowError):
+        return None  # unsupported or invalid expression: treat as unknown
+
+
+def check_closed(trip: TripData, days: Sequence[DayData], stops: Sequence[StopData]) -> list[Issue]:
+    """Arrival times are place-local (naive); public holidays (PH) are not modelled."""
+    if trip.start_date is None:
+        return []
+    position = {d.id: d.position for d in days}
+    issues = []
+    for s in stops:
+        if not s.opening_hours or s.planned_arrival is None or s.day_id not in position:
+            continue
+        when = datetime.combine(
+            trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
+        )
+        if _is_open(s.opening_hours, when) is False:
+            issues.append(
+                Issue(
+                    "error",
+                    "closed",
+                    f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}.",
+                    day_id=s.day_id,
+                    stop_id=s.id,
+                )
+            )
+    return issues
+
+
+def check_no_overnight(days: Sequence[DayData], stops: Sequence[StopData]) -> list[Issue]:
+    if not days:
+        return []
+    last = max(d.position for d in days)
+    sleeping = {s.day_id for s in stops if s.kind == "sleep"}
+    return [
+        Issue(
+            "warning",
+            "no_overnight",
+            f"Day {_day_no(day)} has no place to sleep.",
+            day_id=day.id,
+        )
+        for day in days
+        if day.position != last and day.overnight_stop_id is None and day.id not in sleeping
+    ]
+
+
+def check_ev_range(
+    trip: TripData, stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    if trip.vehicle_profile != "ev" or trip.ev_range_km is None:
+        return []
+    by_id = {s.id: s for s in stops}
+    return [
+        Issue(
+            "error",
+            "ev_range",
+            f"Drive of {leg.distance_m / 1000:.0f} km exceeds the EV range of "
+            f"{trip.ev_range_km} km; add a charging stop.",
+            day_id=by_id[leg.to_stop_id].day_id,
+            stop_id=leg.to_stop_id,
+        )
+        for leg in legs
+        if leg.mode == "drive"
+        and leg.to_stop_id in by_id
+        and leg.distance_m / 1000 > trip.ev_range_km
+    ]
+
+
+def check_budget(
+    trip: TripData,
+    days: Sequence[DayData],
+    stops: Sequence[StopData],
+    extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
+) -> list[Issue]:
+    if trip.daily_budget_minor is None or trip.daily_budget_currency is None:
+        return []  # no budget, or no currency to compare hints against
+    extra = extra_costs_minor or {}
+    totals: dict[uuid.UUID, int] = defaultdict(int)
+    for s in stops:
+        if s.price_hint_minor is not None and s.price_hint_currency == trip.daily_budget_currency:
+            totals[s.day_id] += s.price_hint_minor
+    currency = trip.daily_budget_currency
+    return [
+        Issue(
+            "warning",
+            "budget",
+            f"Day {_day_no(day)} is planned at {total / 100:.2f} {currency}, over the daily "
+            f"budget of {trip.daily_budget_minor / 100:.2f} {currency}.",
+            day_id=day.id,
+        )
+        for day in days
+        if (total := totals.get(day.id, 0) + extra.get(day.id, 0)) > trip.daily_budget_minor
+    ]
+
+
+def check_unresolved_place(stops: Sequence[StopData]) -> list[Issue]:
+    return [
+        Issue(
+            "error",
+            "unresolved_place",
+            f"{_label(s)} could not be matched to a real place.",
+            day_id=s.day_id,
+            stop_id=s.id,
+        )
+        for s in stops
+        if not s.place_resolved
+    ]
+
+
+def run_checks(
+    trip: TripData,
+    days: Sequence[DayData],
+    stops: Sequence[StopData],
+    legs: Sequence[LegData],
+    extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
+) -> list[Issue]:
+    """All checks, ordered by day position (trip-level issues last), then by check order."""
+    issues = [
+        *check_drive_time(trip, days, stops, legs),
+        *check_day_overfull(trip, days, stops, legs),
+        *check_closed(trip, days, stops),
+        *check_no_overnight(days, stops),
+        *check_ev_range(trip, stops, legs),
+        *check_budget(trip, days, stops, extra_costs_minor),
+        *check_unresolved_place(stops),
+    ]
+    rank = {d.id: d.position for d in days}
+    return sorted(issues, key=lambda i: rank.get(i.day_id, len(rank)) if i.day_id else len(rank))

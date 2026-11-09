@@ -43,6 +43,9 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/trips/itinerary_router.py: also `GET /legs`, `POST /legs/recompute`; write handlers take the `get_router` dependency; `/api/trips/{id}/days` (list/create), `/days/{day_id}` (patch/delete), `/days/{day_id}/stops` (create), `/stops/{stop_id}` (patch/move/delete)
 - backend/src/rumbo/pois/: places feature (campsites/charging later; Place model lives in trips/models.py)
 - backend/src/rumbo/pois/tolls.py: static European toll table (ISO alpha-2 -> vignette | distance | none, official link); `countries_needing_tolls` filters a country list to those needing a toll
+- backend/src/rumbo/planner/feasibility.py: pure feasibility checks (drive_time_exceeded, day_overfull, closed via `opening-hours-py`, no_overnight, ev_range, budget, unresolved_place) over plain dataclasses; `run_checks`; no I/O, no LLM
+- backend/src/rumbo/planner/{schemas,service,router}.py: `IssueOut`; service loads days/stops/places/live RouteLegs and runs the checks; `GET /api/trips/{id}/feasibility` (viewer role)
+- backend/tests/planner/: unit tests per check (positive + negative) and the feasibility endpoint
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`
