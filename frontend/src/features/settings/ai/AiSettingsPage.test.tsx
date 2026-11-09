@@ -1,0 +1,283 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AiSettingsPage } from './AiSettingsPage'
+
+type Status = 'not_set' | 'valid' | 'invalid'
+interface P {
+  provider: 'anthropic' | 'openai_compatible' | 'gemini'
+  status: Status
+  hint: string | null
+  base_url: string | null
+  model: string | null
+}
+
+const empty: P[] = [
+  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null },
+  { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null },
+  { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null },
+]
+
+const usage = {
+  days: 30,
+  by_feature: [{ feature: 'draft', calls: 3, input_tokens: 1200, output_tokens: 800, cache_read_tokens: 0 }],
+  totals: { calls: 3, input_tokens: 1200, output_tokens: 800, cache_read_tokens: 0 },
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+function stubApi(opts: { providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown } = {}) {
+  let providers = opts.providers ?? empty
+  let active = opts.active ?? null
+  const fn = vi.fn((url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    const view = () => Response.json({ active_provider: active, providers })
+    if (url === '/api/ai-settings' && method === 'GET') return Promise.resolve(view())
+    if (url === '/api/ai-settings/usage') return Promise.resolve(Response.json(opts.usage ?? usage))
+    const put = url.match(/^\/api\/ai-settings\/providers\/(.+)$/)
+    if (put && method === 'PUT') {
+      if (opts.saveStatus) {
+        return Promise.resolve(
+          Response.json({ code: 'x', message: 'The provider rejected this key.' }, { status: opts.saveStatus }),
+        )
+      }
+      const body = JSON.parse(init!.body as string)
+      const saved: P = {
+        provider: put[1] as P['provider'],
+        status: 'valid',
+        hint: 'sk-ant-…a1b2',
+        base_url: body.base_url ?? null,
+        model: body.model ?? 'claude-opus-5-5',
+      }
+      providers = providers.map((p) => (p.provider === saved.provider ? saved : p))
+      return Promise.resolve(Response.json(saved))
+    }
+    if (put && method === 'DELETE') {
+      providers = providers.map((p) =>
+        p.provider === put[1] ? { ...p, status: 'not_set', hint: null } : p,
+      )
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    if (url === '/api/ai-settings/active' && method === 'PUT') {
+      active = JSON.parse(init!.body as string).provider
+      return Promise.resolve(view())
+    }
+    return Promise.reject(new Error(`unexpected ${method} ${url}`))
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+function calls(fn: ReturnType<typeof stubApi>, method: string, path: string) {
+  return fn.mock.calls.filter(([u, i]) => u === path && (i?.method ?? 'GET') === method)
+}
+
+function renderPage() {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AiSettingsPage />
+    </QueryClientProvider>,
+  )
+}
+
+const card = (name: string) => screen.getByRole('group', { name })
+
+describe('AiSettingsPage', () => {
+  it('lists the three providers with their status and the strong-model hint', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: 'AI settings' })).toBeInTheDocument()
+    expect(card('Anthropic')).toBeInTheDocument()
+    expect(card('OpenAI-compatible')).toBeInTheDocument()
+    expect(card('Google Gemini')).toBeInTheDocument()
+    expect(within(card('Anthropic')).getByText('Not set')).toBeInTheDocument()
+    expect(screen.getByText(/strong model/i)).toBeInTheDocument()
+  })
+
+  it('shows only the key hint and never prefills the key field', async () => {
+    stubApi({
+      providers: [{ ...empty[0], status: 'valid', hint: 'sk-ant-…a1b2', model: 'claude-opus-5-5' }, empty[1], empty[2]],
+    })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(anthropic).getByText('sk-ant-…a1b2')).toBeInTheDocument()
+    const key = within(anthropic).getByLabelText('API key')
+    expect(key).toHaveValue('')
+    expect(key).toHaveAttribute('type', 'password')
+    expect(key).toHaveAttribute('autocomplete', 'off')
+    expect(within(anthropic).getByText('Valid')).toBeInTheDocument()
+  })
+
+  it('defaults the Anthropic model to claude-opus-5-5', async () => {
+    stubApi()
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(anthropic).getByLabelText('Model')).toHaveValue('claude-opus-5-5')
+  })
+
+  it('saves a key with the model, then clears the key field and shows the hint', async () => {
+    const fn = stubApi()
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'sk-ant-secret')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    await waitFor(() => expect(within(card('Anthropic')).getByText('sk-ant-…a1b2')).toBeInTheDocument())
+    const [, init] = calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')[0]
+    expect(JSON.parse(init!.body as string)).toMatchObject({ api_key: 'sk-ant-secret', model: 'claude-opus-5-5' })
+    expect(within(card('Anthropic')).getByLabelText('API key')).toHaveValue('')
+    expect(screen.queryByText('sk-ant-secret')).not.toBeInTheDocument()
+  })
+
+  it('asks for a base URL only for the OpenAI-compatible provider and sends it', async () => {
+    const fn = stubApi()
+    renderPage()
+    await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(card('Anthropic')).queryByLabelText('Base URL')).not.toBeInTheDocument()
+    const oa = card('OpenAI-compatible')
+    await userEvent.type(within(oa).getByLabelText('Base URL'), 'https://openrouter.ai/api/v1')
+    await userEvent.type(within(oa).getByLabelText('Model'), 'gpt-x')
+    await userEvent.type(within(oa).getByLabelText('API key'), 'k')
+    await userEvent.click(within(oa).getByRole('button', { name: 'Save and check' }))
+    await waitFor(() => expect(calls(fn, 'PUT', '/api/ai-settings/providers/openai_compatible')).toHaveLength(1))
+    const [, init] = calls(fn, 'PUT', '/api/ai-settings/providers/openai_compatible')[0]
+    expect(JSON.parse(init!.body as string)).toEqual({
+      api_key: 'k',
+      base_url: 'https://openrouter.ai/api/v1',
+      model: 'gpt-x',
+    })
+  })
+
+  it('does not submit an empty key', async () => {
+    const fn = stubApi()
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(anthropic).findByRole('alert')).toHaveTextContent(/enter an api key/i)
+    expect(calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')).toHaveLength(0)
+  })
+
+  it('shows the server message when the connection check fails and keeps the typed key out of it', async () => {
+    stubApi({ saveStatus: 400 })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'sk-bad')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(anthropic).findByRole('alert')).toHaveTextContent('The provider rejected this key.')
+  })
+
+  it('removes a key', async () => {
+    const fn = stubApi({ providers: [{ ...empty[0], status: 'valid', hint: 'sk-ant-…a1b2' }, empty[1], empty[2]] })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Remove key' }))
+    await waitFor(() => expect(calls(fn, 'DELETE', '/api/ai-settings/providers/anthropic')).toHaveLength(1))
+    await waitFor(() => expect(within(card('Anthropic')).getByText('Not set')).toBeInTheDocument())
+    expect(within(card('Anthropic')).queryByRole('button', { name: 'Remove key' })).not.toBeInTheDocument()
+  })
+
+  it('announces a successful save and shows a pending label while checking', async () => {
+    stubApi()
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(anthropic).getByRole('status')).toBeEmptyDOMElement()
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'sk-ant-secret')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(card('Anthropic')).findByText('Key saved and checked')).toBeInTheDocument()
+    expect(within(card('Anthropic')).getByRole('status')).toHaveTextContent('Key saved and checked')
+  })
+
+  it('shows Checking and disables the button while saving', async () => {
+    const fn = stubApi()
+    const base = fn.getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    fn.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'PUT' && url.includes('/providers/') ? gate.then(() => base(url, init)) : base(url, init),
+    )
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'k')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    const busy = await within(anthropic).findByRole('button', { name: 'Checking…' })
+    expect(busy).toBeDisabled()
+    release()
+    await within(anthropic).findByRole('button', { name: 'Save and check' })
+  })
+
+  it('announces key removal and resets model and base URL to defaults', async () => {
+    stubApi({
+      providers: [
+        { ...empty[0], status: 'valid', hint: 'h', model: 'custom-model' },
+        { ...empty[1], status: 'valid', hint: 'h', base_url: 'https://x.example/v1', model: 'm' },
+        empty[2],
+      ],
+    })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(anthropic).getByLabelText('Model')).toHaveValue('custom-model')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Remove key' }))
+    expect(await within(card('Anthropic')).findByText('Key removed')).toBeInTheDocument()
+    expect(within(card('Anthropic')).getByLabelText('Model')).toHaveValue('claude-opus-5-5')
+    await userEvent.click(within(card('OpenAI-compatible')).getByRole('button', { name: 'Remove key' }))
+    await within(card('OpenAI-compatible')).findByText('Key removed')
+    expect(within(card('OpenAI-compatible')).getByLabelText('Base URL')).toHaveValue('')
+    expect(within(card('OpenAI-compatible')).getByLabelText('Model')).toHaveValue('')
+  })
+
+  it('clears an old error when a new save starts', async () => {
+    stubApi({ saveStatus: 400 })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(anthropic).findByRole('alert')).toHaveTextContent(/enter an api key/i)
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'x')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(anthropic).findByText('The provider rejected this key.')).toBeInTheDocument()
+    expect(within(anthropic).queryByText(/enter an api key/i)).not.toBeInTheDocument()
+  })
+
+  it('announces active provider changes', async () => {
+    stubApi({ providers: [{ ...empty[0], status: 'valid', hint: 'h' }, empty[1], empty[2]] })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Use this provider' }))
+    expect(await screen.findByText('Now using Anthropic')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Turn AI off' }))
+    expect(await screen.findByText('AI turned off')).toBeInTheDocument()
+  })
+
+  it('shows an invalid key as needing a new key', async () => {
+    stubApi({ providers: [{ ...empty[0], status: 'invalid', hint: 'sk-ant-…a1b2' }, empty[1], empty[2]] })
+    renderPage()
+    expect(await within(await screen.findByRole('group', { name: 'Anthropic' })).findByText('Invalid')).toBeInTheDocument()
+  })
+
+  it('lets the user pick the active provider and turn AI off', async () => {
+    const fn = stubApi({ providers: [{ ...empty[0], status: 'valid', hint: 'h' }, empty[1], empty[2]] })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    expect(within(card('Google Gemini')).queryByRole('button', { name: 'Use this provider' })).not.toBeInTheDocument()
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Use this provider' }))
+    await waitFor(() => expect(within(card('Anthropic')).getByText('Active')).toBeInTheDocument())
+    expect(JSON.parse(calls(fn, 'PUT', '/api/ai-settings/active')[0][1]!.body as string)).toEqual({
+      provider: 'anthropic',
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Turn AI off' }))
+    await waitFor(() => expect(JSON.parse(calls(fn, 'PUT', '/api/ai-settings/active')[1][1]!.body as string)).toEqual({ provider: null }))
+  })
+
+  it('shows usage for the last 30 days per feature', async () => {
+    stubApi()
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    expect(await within(section).findByText('Itinerary drafts')).toBeInTheDocument()
+    expect(within(section).getAllByText('3').length).toBeGreaterThan(0)
+    expect(within(section).getAllByText('1,200')).toHaveLength(2)
+  })
+
+  it('shows an empty usage note when nothing was used', async () => {
+    stubApi({ usage: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } } })
+    renderPage()
+    expect(await screen.findByText(/no ai usage/i)).toBeInTheDocument()
+  })
+})

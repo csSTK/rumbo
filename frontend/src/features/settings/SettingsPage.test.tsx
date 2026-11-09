@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -36,9 +37,16 @@ function patches(fn: ReturnType<typeof stubApi>) {
 }
 
 function renderPage() {
+  const root = createRootRoute()
+  const page = createRoute({ getParentRoute: () => root, path: '/', component: SettingsPage })
+  const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
+  const router = createRouter({
+    routeTree: root.addChildren([page, ai]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <SettingsPage />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
@@ -98,9 +106,9 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
   })
 
-  it('offers AI settings as a disabled entry point', async () => {
+  it('links to the AI settings page', async () => {
     stubApi()
     renderPage()
-    expect(await screen.findByRole('button', { name: /AI settings/ })).toBeDisabled()
+    expect(await screen.findByRole('link', { name: /AI settings/ })).toHaveAttribute('href', '/settings/ai')
   })
 })

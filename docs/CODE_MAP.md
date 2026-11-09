@@ -84,7 +84,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-- frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
+- frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members, /settings and /settings/ai guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
@@ -98,10 +98,12 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
 - frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header
-- frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, disabled AI settings entry); settings.css, SettingsPage.test.tsx
+- frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, link to AI settings); settings.css, SettingsPage.test.tsx
 - frontend/src/features/settings/api.ts: settingsQuery (GET /me) and updateSettings (PATCH /me)
 - frontend/src/features/settings/theme.ts: applyTheme (data-theme on html, remembered in localStorage) and initTheme (called in main.tsx); theme.test.ts
-- frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, disabled AI entry
+- frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, AI settings link opens /settings/ai
+- frontend/src/features/settings/ai/: AI settings page at /settings/ai (`AiSettingsPage.tsx`: per-provider cards with status, key hint, write-only key field, model/base URL, save with check, remove key, active provider, 30-day usage; `api.ts`, `ai-settings.css`, `AiSettingsPage.test.tsx`)
+- frontend/e2e/ai-settings.spec.ts: AI settings save key (hint only, field cleared, CSRF) and rejected-key message
 - frontend/src/features/home/HomePage.tsx: tagline and subline header of the trip list; HomePage.test.tsx is its Vitest test
 - frontend/src/features/home/home.css: header styles (tokens only)
 - frontend/src/features/trips/api.ts: Trip types, tripsQuery/tripQuery, createTrip (POST /trips with client UUID), label and date/budget formatters

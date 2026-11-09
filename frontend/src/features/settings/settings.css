@@ -166,10 +166,12 @@
   font: inherit;
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
+  text-decoration: none;
+  transition: transform var(--duration-press) var(--ease-out);
 }
 
-.settings__row:disabled {
-  opacity: 0.7;
+.settings__row:active {
+  transform: scale(var(--press-scale));
 }
 
 .settings__notice {

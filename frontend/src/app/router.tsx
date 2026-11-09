@@ -11,6 +11,7 @@ import {
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
+import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
@@ -80,6 +81,20 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     ),
   })
 
+  const aiSettingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/ai',
+    beforeLoad: () => requireSession(queryClient),
+    component: () => (
+      <>
+        <AiSettingsPage />
+        <Link to="/settings" className="settings__back">
+          Back
+        </Link>
+      </>
+    ),
+  })
+
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/login',
@@ -93,7 +108,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, aiSettingsRoute, loginRoute]),
     history,
   })
 }

@@ -31,9 +31,15 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('settings: AI settings entry point is present but disabled', async ({ page, api }) => {
+test('settings: AI settings entry point opens /settings/ai', async ({ page, api }) => {
   api.signedIn()
   api.mock('GET', '/api/me', { body: me })
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers: [] } })
+  api.mock('GET', '/api/ai-settings/usage', {
+    body: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } },
+  })
   await page.goto('/settings')
-  await expect(page.getByRole('button', { name: /AI settings/ })).toBeDisabled()
+  await page.getByRole('link', { name: /AI settings/ }).click()
+  await expect(page).toHaveURL(/\/settings\/ai$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
 })

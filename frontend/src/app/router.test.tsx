@@ -69,6 +69,15 @@ describe('auth guard', () => {
   })
 })
 
+describe('ai settings route', () => {
+  it('guards /settings/ai like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/settings/ai')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+})
+
 describe('trip routes', () => {
   it('guards /trips/$tripId like the other pages', async () => {
     mockMe(unauthorized())

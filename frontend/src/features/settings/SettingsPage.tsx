@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
 import { applyTheme, type Theme } from './theme'
@@ -131,10 +132,9 @@ function SettingsForm({ user }: { user: UserSettings }) {
 
       <div className="settings__card">
         <h2 className="settings__heading">Assistant</h2>
-        <button type="button" className="settings__row" disabled>
+        <Link to="/settings/ai" className="settings__row">
           <span>AI settings</span>
-          <span className="settings__text">Coming later</span>
-        </button>
+        </Link>
       </div>
 
       {save.isError && (
