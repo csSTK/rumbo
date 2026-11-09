@@ -31,6 +31,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
    uv sync                                   # Install dependencies
    uv run alembic upgrade head               # Apply migrations to the dev database
    uv run fastapi dev src/rumbo/main.py      # Run dev server
+   uv run python -m rumbo.worker             # Background jobs (optional in dev)
    ```
 
 4. **Frontend** (from `frontend/`):

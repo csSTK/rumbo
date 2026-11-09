@@ -26,5 +26,22 @@ services:
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_UI_PORT:-8025}:8025"
 
+  # Background job worker (same code as the API). Opt in with: --profile worker.
+  # Or run it on the host: cd backend && uv run python -m rumbo.worker
+  worker:
+    profiles: ["worker"]
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    working_dir: /app/backend
+    command: ["uv", "run", "python", "-m", "rumbo.worker"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:-rumbo}:${DB_PASSWORD:-rumbo}@db:5432/${DB_NAME:-rumbo}
+      RUMBO_SECRET_KEY: ${RUMBO_SECRET_KEY:?set RUMBO_SECRET_KEY in .env}
+      UV_PROJECT_ENVIRONMENT: /opt/venv
+    volumes:
+      - ./backend:/app/backend
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   rumbo-pgdata:
