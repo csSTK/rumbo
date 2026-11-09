@@ -1,11 +1,18 @@
 import { defineConfig, devices } from '@playwright/test'
+import { readdirSync } from 'node:fs'
 import { e2ePort } from './e2e-config/port'
+import { needsPreview } from './e2e-config/servers'
 
 const port = e2ePort(import.meta.dirname)
 const baseURL = `http://localhost:${port}`
 // The PWA project needs a built app with a service worker, served by `vite preview`.
 const previewPort = process.env.E2E_PORT ? port + 1 : e2ePort(`${import.meta.dirname}#preview`)
 const previewURL = `http://localhost:${previewPort}`
+// Build + preview only when the run can include the pwa project (focused chromium runs skip it).
+// Set E2E_SKIP_BUILD=1 when dist/ is already built (CI does).
+const pwaSpecs = readdirSync(`${import.meta.dirname}/e2e`).filter((f) => /^pwa.*\.spec\.ts$/.test(f))
+const withPreview = needsPreview(process.argv, pwaSpecs)
+const previewBuild = process.env.E2E_SKIP_BUILD ? '' : 'pnpm build && '
 
 export default defineConfig({
   testDir: './e2e',
@@ -28,11 +35,15 @@ export default defineConfig({
       url: baseURL,
       reuseExistingServer: !process.env.CI,
     },
-    {
-      command: `pnpm build && pnpm exec vite preview --port ${previewPort} --strictPort`,
-      url: previewURL,
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
+    ...(withPreview
+      ? [
+          {
+            command: `${previewBuild}pnpm exec vite preview --port ${previewPort} --strictPort`,
+            url: previewURL,
+            reuseExistingServer: false,
+            timeout: 120_000,
+          },
+        ]
+      : []),
   ],
 })

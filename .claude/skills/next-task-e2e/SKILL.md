@@ -23,7 +23,11 @@ description: Add or extend Playwright e2e tests for the user-visible flow of a b
 
 From `frontend/`:
 - Focused: `pnpm e2e e2e/<feature>.spec.ts`
-- Full: `pnpm e2e`
+- Full (both projects): `pnpm e2e`
+- Only dev-server specs: `pnpm e2e --project=chromium` (no build, no preview server)
+- Only PWA specs: `pnpm e2e --project=pwa` or `pnpm e2e e2e/pwa-<name>.spec.ts` (builds, then `vite preview`)
+
+The build + preview server starts only when the run can include a `pwa*.spec.ts` file (decided from the CLI arguments in `frontend/e2e-config/servers.ts`). `E2E_SKIP_BUILD=1` skips the `pnpm build` when `dist/` is already built.
 
 The dev server port is derived from the checkout directory (`frontend/e2e-config/port.ts`, 20000-39999), so a Vite server of another checkout or worktree is never reused and parallel worktrees do not collide. `E2E_PORT=<port>` overrides it; no workaround is needed.
 
