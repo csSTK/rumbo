@@ -25,7 +25,8 @@ from rumbo.integrations.pois import (
     PoiSource,
     get_poi_source,
 )
-from rumbo.pois.schemas import PlaceOut, PoiOut, parse_near
+from rumbo.pois.charging import suggest_chargers
+from rumbo.pois.schemas import ChargingSuggestionsOut, PlaceOut, PoiOut, parse_near
 from rumbo.pois.service import PoiCache, find_pois, new_cache, to_out, upsert_places
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.models import RouteLeg
@@ -128,6 +129,19 @@ async def trip_pois(
     radius_km: Annotated[float, Query(ge=0.1, le=25)] = 5,
 ) -> list[PoiOut]:
     """POIs within `radius_km` of one route leg's geometry."""
+    leg = await _get_leg(session, access, leg_id)
+    line = _line(leg)
+    radius_m = round(radius_km * 1000)
+
+    async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
+        return await src.search_along(line, radius_m, cats, limit)
+
+    # The version changes when the leg is recomputed, which retires the old cache entries.
+    key = ("along", leg.id, leg.version, radius_m)
+    return await _run(session, source, cache, category, key, search)
+
+
+async def _get_leg(session: AsyncSession, access: TripAccess, leg_id: uuid.UUID) -> RouteLeg:
     leg = await session.scalar(
         select(RouteLeg).where(
             RouteLeg.id == leg_id,
@@ -137,17 +151,50 @@ async def trip_pois(
     )
     if leg is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Leg not found")
+    return leg
+
+
+def _line(leg: RouteLeg) -> list[LonLat]:
     line = leg.geometry
     if not line or len(line) < 2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Leg has no route geometry")
-    radius_m = round(radius_km * 1000)
+    return line
 
-    async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
-        return await src.search_along(line, radius_m, cats, limit)
 
-    # The version changes when the leg is recomputed, which retires the old cache entries.
-    key = ("along", leg.id, leg.version, radius_m)
-    return await _run(session, source, cache, category, key, search)
+@trip_router.get(
+    "/{trip_id}/legs/{leg_id}/charging-suggestions", dependencies=[Depends(_rate_limit)]
+)
+async def charging_suggestions(
+    leg_id: uuid.UUID,
+    access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    radius_km: Annotated[float, Query(ge=0.1, le=25)] = 10,
+) -> ChargingSuggestionsOut:
+    """Chargers around the point where the trip's EV range runs out on a drive leg."""
+    leg = await _get_leg(session, access, leg_id)
+    range_km = access.trip.ev_range_km
+    if not range_km:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Trip has no EV range")
+    if leg.distance_m / 1000 <= range_km:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Leg is within EV range")
+    line = _line(leg)
+    try:
+        # A savepoint so a failure on a later target also discards earlier targets' writes.
+        async with session.begin_nested():
+            targets = await suggest_chargers(
+                session, source, cache, line, range_km, round(radius_km * 1000)
+            )
+    except PoiError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
+    if not targets:
+        # The leg's stated distance is over the range but its geometry is not.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Leg is within EV range")
+    await session.commit()
+    return ChargingSuggestionsOut(ev_range_km=range_km, targets=targets)
 
 
 async def _run(

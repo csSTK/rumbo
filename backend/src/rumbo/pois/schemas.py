@@ -40,3 +40,23 @@ class PoiOut(PlaceOut):
     opening_hours: str | None
     # Selected raw OSM tags (charging: capacity, socket:*).
     details: dict[str, str]
+
+
+class ChargerOut(PoiOut):
+    """A charging station offered for a target point."""
+
+    distance_from_route_m: int
+
+
+class ChargingTargetOut(BaseModel):
+    """Where along the leg to charge (80% of the range, then again) and the chargers near it."""
+
+    distance_km: float
+    longitude: float
+    latitude: float
+    chargers: list[ChargerOut]
+
+
+class ChargingSuggestionsOut(BaseModel):
+    ev_range_km: int
+    targets: list[ChargingTargetOut]
