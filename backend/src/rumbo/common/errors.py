@@ -28,7 +28,8 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 async def _http_exception_handler(_: Request, error: Exception) -> JSONResponse:
     exc = cast(StarletteHTTPException, error)
-    code = _STATUS_CODES.get(exc.status_code, "error")
+    # An exception may carry its own machine code (e.g. AI_KEY_REQUIRED).
+    code = getattr(exc, "code", None) or _STATUS_CODES.get(exc.status_code, "error")
     return _error(exc.status_code, code, str(exc.detail))
 
 

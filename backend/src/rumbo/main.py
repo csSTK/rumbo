@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.ai_settings.router import router as ai_settings_router
 from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
 from rumbo.common.db import get_session
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
 
     api.include_router(auth_router)
     api.include_router(me_router)
+    api.include_router(ai_settings_router)
     api.include_router(places_router)
     api.include_router(trips_router)
     api.include_router(itinerary_router)

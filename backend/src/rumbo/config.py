@@ -44,6 +44,14 @@ class Settings(BaseSettings):
         default=False, validation_alias="RUMBO_AI_ALLOW_PRIVATE_URLS"
     )
 
+    # Daily AI limits per user (UTC day). They only guard against runaway loops and abuse;
+    # the user pays for their own key.
+    ai_daily_limit_drafts: int = Field(default=30, ge=0, validation_alias="RUMBO_AI_LIMIT_DRAFTS")
+    ai_daily_limit_extractions: int = Field(
+        default=100, ge=0, validation_alias="RUMBO_AI_LIMIT_EXTRACTIONS"
+    )
+    ai_daily_limit_chat: int = Field(default=200, ge=0, validation_alias="RUMBO_AI_LIMIT_CHAT")
+
 
 @lru_cache
 def get_settings() -> Settings:

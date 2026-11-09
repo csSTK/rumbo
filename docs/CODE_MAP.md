@@ -9,7 +9,7 @@ One line per file or folder: `path: what it is`.
 - backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
-- backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
+- backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors (an exception's own `code` attribute wins)
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention), `IdTimestampMixin` (UUID pk, created_at/updated_at) and `SyncMixin` (adds version, bumped on every ORM update, and deleted_at soft delete)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
 - backend/migrations/env.py: async Alembic env, target metadata is `Base.metadata`
@@ -25,7 +25,13 @@ One line per file or folder: `path: what it is`.
 - backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
 - backend/src/rumbo/ai_settings/models.py: UserAiSettings (active_provider, null = AI off), UserAiProviderConfig (composite PK user_id+provider; `api_key_ciphertext` bytes + `api_key_hint`, status valid/invalid), AiUsage (tokens per feature); CHECK-constrained enums, cascade on user delete
 - backend/migrations/versions/20261109_0004_ai_settings_tables.py: creates the three AI settings tables (revision 0004)
-- backend/tests/ai_settings/: model constraint tests and migration up/down
+- backend/tests/ai_settings/: model constraint tests and migration up/down; API tests (`test_api.py`), `require_ai`/usage/limit tests (`test_access.py`), `conftest.py` (fake client factory, no network)
+- backend/src/rumbo/ai_settings/schemas.py: Pydantic schemas (provider config in/out without the key, settings view, active provider, usage summary); empty API keys rejected
+- backend/src/rumbo/ai_settings/service.py: save with connection check + URL safety, key encrypted with user/provider bound into the payload, delete, active provider, `mark_config_invalid` (call on `LlmAuthError`), `record_usage`, `check_daily_limit`, `usage_summary`, `build_client_for`
+- backend/src/rumbo/ai_settings/factory.py: `build_client(provider, ...)` builds Anthropic/OpenAI-compatible/Gemini `LlmClient`
+- backend/src/rumbo/ai_settings/deps.py: `require_ai` dependency (403 `AI_KEY_REQUIRED`) returning `AiAccess` (`.client()` decrypts the key)
+- backend/src/rumbo/ai_settings/errors.py: `AiError` (HTTPException with own code), `AiKeyRequired`, `AiDailyLimitReached` (429 `AI_DAILY_LIMIT`)
+- backend/src/rumbo/ai_settings/router.py: `/api/ai-settings` (GET, PUT/DELETE `providers/{provider}`, PUT `active`, GET `usage`)
 - backend/src/rumbo/trips/models.py: Trip, TripMember (composite PK), Place (shared cache, `GeographyPoint` type = (lon, lat) tuple over geography(Point,4326)), Day, Stop; sync columns, CHECK-constrained enums
 - backend/src/rumbo/trips/access.py: membership/role checks reused by all trip-scoped routes: `get_trip_access` and `require_trip_role(min_role)` dependency (non-member or deleted trip 404, role too low 403)
 - backend/src/rumbo/trips/schemas.py: TripCreate (optional client id, date order, ISO currency), TripUpdate (PATCH, nulls rejected for title/style), TripOut (incl. caller's role), InviteRequest, RoleUpdate, MemberOut

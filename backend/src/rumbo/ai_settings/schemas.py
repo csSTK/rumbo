@@ -1,0 +1,68 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Provider = Literal["anthropic", "openai_compatible", "gemini"]
+ProviderStatus = Literal["not_set", "valid", "invalid"]
+Feature = Literal["draft", "repair", "feasibility_text", "extraction", "chat"]
+
+
+class ProviderConfigIn(BaseModel):
+    api_key: str = Field(repr=False)  # repr=False: never show the key in debug output
+    base_url: str | None = None
+    model: str | None = None
+
+    @field_validator("api_key")
+    @classmethod
+    def _key_not_empty(cls, v: str) -> str:
+        v = v.strip()
+        # An empty Gemini key would make google-genai fall back to the server's env key.
+        if not v:
+            raise ValueError("API key must not be empty")
+        return v
+
+    @field_validator("base_url", "model")
+    @classmethod
+    def _blank_is_none(cls, v: str | None) -> str | None:
+        v = v.strip() if v else v
+        return v or None
+
+
+class ProviderOut(BaseModel):
+    provider: Provider
+    status: ProviderStatus
+    hint: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    verified_at: datetime | None = None
+
+
+class AiSettingsOut(BaseModel):
+    active_provider: Provider | None
+    providers: list[ProviderOut]
+
+
+class ActiveProviderIn(BaseModel):
+    provider: Provider | None
+
+
+class FeatureUsage(BaseModel):
+    feature: Feature
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+
+
+class UsageTotals(BaseModel):
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+
+
+class UsageSummary(BaseModel):
+    days: int
+    by_feature: list[FeatureUsage]
+    totals: UsageTotals
