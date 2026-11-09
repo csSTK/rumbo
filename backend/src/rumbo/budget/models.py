@@ -1,0 +1,151 @@
+"""Budget tables: expenses, expense_shares, settlements.
+
+Amounts are integers in minor units. "Members only" is enforced by the database with composite
+foreign keys `(trip_id, user_id) -> trip_members`, so payer, share holders and settlement parties
+must belong to the row's own trip. Those FKs use the default NO ACTION: removing a member who still
+appears in a budget row fails, while deleting a whole trip still cascades. Settle or reassign
+before removing a member.
+The member FKs are DEFERRABLE INITIALLY IMMEDIATE: hard-deleting a whole trip (retention purge)
+runs `SET CONSTRAINTS ALL DEFERRED` first, because the cascade removes trip_members before the
+budget rows.
+
+Sync: Expense and Settlement are synced rows (SyncMixin). ExpenseShare has no sync columns of its
+own; shares sync as part of their expense. Any share change bumps the expense's `version`, and the
+expense payload carries its full share list (replace-all on write).
+"""
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from rumbo.common.db import Base, SyncMixin
+
+EXPENSE_CATEGORIES = (
+    "accommodation",
+    "transport",
+    "fuel",
+    "food",
+    "activities",
+    "tolls",
+    "other",
+)
+SPLIT_METHODS = ("none", "equal", "exact", "shares")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+_CURRENCY = "{c} ~ '^[A-Z]{{3}}$'"
+
+
+class Expense(SyncMixin, Base):
+    __tablename__ = "expenses"
+    __table_args__ = (
+        CheckConstraint(_in("category", EXPENSE_CATEGORIES), name="category"),
+        CheckConstraint(_in("split_method", SPLIT_METHODS), name="split_method"),
+        CheckConstraint("amount_minor >= 0", name="amount_minor"),
+        CheckConstraint("amount_trip_minor >= 0", name="amount_trip_minor"),
+        CheckConstraint(_CURRENCY.format(c="currency"), name="currency"),
+        CheckConstraint("fx_rate > 0", name="fx_rate"),
+        # Target of the shares' (expense_id, trip_id) FK, so a share can't name another trip.
+        UniqueConstraint("id", "trip_id", name="uq_expenses_id_trip_id"),
+        ForeignKeyConstraint(
+            ["trip_id", "paid_by_user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_expenses_trip_id_paid_by_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    day_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("days.id", ondelete="SET NULL"), default=None, index=True
+    )
+    # No FK yet: the bookings table does not exist. The bookings epic adds the FK.
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    paid_by_user_id: Mapped[uuid.UUID]
+    category: Mapped[str] = mapped_column(String(20))
+    amount_minor: Mapped[int]
+    currency: Mapped[str] = mapped_column(String(3))
+    amount_trip_minor: Mapped[int]
+    fx_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    spent_on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    split_method: Mapped[str] = mapped_column(String(10))
+
+
+class ExpenseShare(Base):
+    """Synced as part of its expense (no version/deleted_at of its own)."""
+
+    __tablename__ = "expense_shares"
+    __table_args__ = (
+        CheckConstraint("share_minor >= 0", name="share_minor"),
+        CheckConstraint("weight IS NULL OR weight > 0", name="weight"),
+        ForeignKeyConstraint(
+            ["expense_id", "trip_id"],
+            ["expenses.id", "expenses.trip_id"],
+            name="fk_expense_shares_expense_id_expenses",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["trip_id", "user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_expense_shares_trip_id_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+    )
+
+    expense_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True, index=True)
+    trip_id: Mapped[uuid.UUID]
+    share_minor: Mapped[int]
+    weight: Mapped[int | None] = mapped_column(default=None)
+
+
+class Settlement(SyncMixin, Base):
+    __tablename__ = "settlements"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="amount_minor"),
+        CheckConstraint(_CURRENCY.format(c="currency"), name="currency"),
+        CheckConstraint("from_user_id <> to_user_id", name="distinct_users"),
+        ForeignKeyConstraint(
+            ["trip_id", "from_user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_settlements_trip_id_from_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        ForeignKeyConstraint(
+            ["trip_id", "to_user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_settlements_trip_id_to_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    from_user_id: Mapped[uuid.UUID]
+    to_user_id: Mapped[uuid.UUID]
+    amount_minor: Mapped[int]
+    currency: Mapped[str] = mapped_column(String(3))
+    settled_on: Mapped[date] = mapped_column(Date)
