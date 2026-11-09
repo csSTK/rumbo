@@ -1,0 +1,66 @@
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MockMap } from '../../test/maplibre-mock'
+import TripMap, { type MapMarker } from './TripMap'
+
+vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
+
+const lisbon: MapMarker = { id: 'a', name: 'Lisbon', lngLat: [-9.14, 38.72], destination: false }
+const faro: MapMarker = { id: 'b', name: 'Faro', lngLat: [-7.93, 37.02], destination: true }
+
+beforeEach(() => {
+  MockMap.instances.length = 0
+  const root = document.documentElement
+  root.style.setProperty('--color-map-land', 'LAND')
+  root.style.setProperty('--color-map-water', 'WATER')
+  root.style.setProperty('--color-map-road', 'ROAD')
+})
+
+afterEach(() => {
+  document.documentElement.removeAttribute('style')
+  document.documentElement.removeAttribute('data-theme')
+})
+
+describe('TripMap', () => {
+  it('draws one labelled marker per stop and flags the destination', () => {
+    render(<TripMap markers={[lisbon, faro]} />)
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-destination')
+    expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination')
+  })
+
+  it('replaces markers when the stops change', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} />)
+    rerender(<TripMap markers={[faro]} />)
+    expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Faro' })).toBeInTheDocument()
+  })
+
+  it('fits the map to the markers', () => {
+    render(<TripMap markers={[lisbon, faro]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [-9.14, 37.02],
+      [-7.93, 38.72],
+    ])
+  })
+
+  it('builds the style from the map color tokens and rebuilds it when the theme changes', async () => {
+    render(<TripMap markers={[lisbon]} />)
+    const map = MockMap.instances[0]
+    const style = map.options.style as { layers: { id: string; paint: Record<string, string> }[] }
+    expect(style.layers.find((l) => l.id === 'land')!.paint['background-color']).toBe('LAND')
+
+    await act(async () => {
+      document.documentElement.style.setProperty('--color-map-land', 'DARKLAND')
+      document.documentElement.dataset.theme = 'dark'
+    })
+    const next = map.setStyle.mock.calls.at(-1)![0] as typeof style
+    expect(next.layers.find((l) => l.id === 'land')!.paint['background-color']).toBe('DARKLAND')
+  })
+
+  it('removes the map on unmount', () => {
+    const { unmount } = render(<TripMap markers={[]} />)
+    unmount()
+    expect(MockMap.instances[0].remove).toHaveBeenCalled()
+  })
+})

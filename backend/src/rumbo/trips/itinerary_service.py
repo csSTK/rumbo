@@ -21,6 +21,7 @@ from rumbo.trips.itinerary_schemas import (
     DayCreate,
     DayOut,
     DayUpdate,
+    PlaceBrief,
     StopCreate,
     StopOut,
     StopUpdate,
@@ -97,7 +98,29 @@ def _insert_at(items: list[Any], item: Any, position: int | None) -> None:
     items.insert(len(items) if position is None else min(position, len(items)), item)
 
 
-def _day_out(day: Day, stops: list[Stop]) -> DayOut:
+async def _stop_outs(db: AsyncSession, stops: list[Stop]) -> list[StopOut]:
+    ids = {s.place_id for s in stops}
+    places: dict[uuid.UUID, Place] = {}
+    if ids:
+        rows = await db.scalars(select(Place).where(Place.id.in_(ids)))
+        places = {p.id: p for p in rows}
+    outs = []
+    for s in stops:
+        p = places[s.place_id]
+        longitude, latitude = p.location
+        brief = PlaceBrief(
+            id=p.id,
+            name=p.name,
+            longitude=longitude,
+            latitude=latitude,
+            country_code=p.country_code,
+        )
+        fields = {name: getattr(s, name) for name in StopOut.model_fields if name != "place"}
+        outs.append(StopOut(place=brief, **fields))
+    return outs
+
+
+def _day_out(day: Day, stops: list[StopOut]) -> DayOut:
     return DayOut(
         id=day.id,
         trip_id=day.trip_id,
@@ -108,7 +131,7 @@ def _day_out(day: Day, stops: list[Stop]) -> DayOut:
         version=day.version,
         created_at=day.created_at,
         updated_at=day.updated_at,
-        stops=[StopOut.model_validate(s) for s in stops],
+        stops=stops,
     )
 
 
@@ -134,9 +157,10 @@ async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
         .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
         .order_by(Stop.day_id, Stop.position)
     )
-    by_day: dict[uuid.UUID, list[Stop]] = {d.id: [] for d in days}
-    for stop in stops:
-        by_day[stop.day_id].append(stop)
+    all_stops = list(stops)
+    by_day: dict[uuid.UUID, list[StopOut]] = {d.id: [] for d in days}
+    for stop, out in zip(all_stops, await _stop_outs(db, all_stops), strict=True):
+        by_day[stop.day_id].append(out)
     return [_day_out(d, by_day[d.id]) for d in days]
 
 
@@ -183,7 +207,7 @@ async def update_day(
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     await db.commit()
     await db.refresh(day)
-    return _day_out(day, await _live_stops(db, day.id))
+    return _day_out(day, await _stop_outs(db, await _live_stops(db, day.id)))
 
 
 async def delete_day(db: AsyncSession, access: TripAccess, day_id: uuid.UUID) -> None:
@@ -230,7 +254,7 @@ async def create_stop(
         raise _conflict("A stop with this id already exists") from None
     await db.commit()
     await db.refresh(stop)
-    return StopOut.model_validate(stop)
+    return (await _stop_outs(db, [stop]))[0]
 
 
 async def update_stop(
@@ -263,7 +287,7 @@ async def update_stop(
         await _resequence(db, Stop, placements)
     await db.commit()
     await db.refresh(stop)
-    return StopOut.model_validate(stop)
+    return (await _stop_outs(db, [stop]))[0]
 
 
 async def delete_stop(db: AsyncSession, access: TripAccess, stop_id: uuid.UUID) -> None:

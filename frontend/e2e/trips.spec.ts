@@ -18,6 +18,71 @@ const trip = {
   role: 'owner',
 }
 
+const TILEJSON = {
+  tilejson: '3.0.0',
+  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
+  minzoom: 0,
+  maxzoom: 14,
+}
+
+/** Keep tests offline: tile hosts answer with an empty TileJSON / empty tiles. */
+async function blockTiles(page: import('@playwright/test').Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: TILEJSON })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+function stop(id: string, name: string, lng: number, lat: number, position: number) {
+  return {
+    id,
+    day_id: 'x',
+    position,
+    place_id: `p-${id}`,
+    place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT' },
+    kind: 'sight',
+    planned_arrival: null,
+    planned_departure: null,
+    duration_minutes: null,
+    notes: null,
+    source: 'manual',
+    version: 1,
+    created_at: trip.created_at,
+    updated_at: trip.updated_at,
+  }
+}
+
+const days = ['d1', 'd2'].map((id, i) => ({
+  id,
+  trip_id: trip.id,
+  position: i,
+  title: null,
+  notes: null,
+  overnight_stop_id: null,
+  version: 1,
+  created_at: trip.created_at,
+  updated_at: trip.updated_at,
+  stops:
+    i === 0
+      ? [stop('s1', 'Lisbon', -9.14, 38.72, 0), stop('s2', 'Sintra', -9.38, 38.8, 1)]
+      : [stop('s3', 'Faro', -7.93, 37.02, 0)],
+}))
+
+test('trip map shows markers for the selected day', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${trip.id}`, { body: trip })
+  api.mock('GET', `/api/trips/${trip.id}/days`, { body: days })
+  await page.goto(`/trips/${trip.id}`)
+
+  await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Faro' })).toBeVisible()
+  await page.getByRole('button', { name: 'Day 2' }).click()
+  await expect(page.getByRole('img', { name: 'Lisbon' })).toHaveCount(0)
+  await expect(page.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination', '')
+})
+
 test('create a trip, see it in the list and open it', async ({ page, api }) => {
   api.signedIn()
   const trips: unknown[] = []
@@ -34,6 +99,10 @@ test('create a trip, see it in the list and open it', async ({ page, api }) => {
   await page.route(/\/api\/trips\/[0-9a-f-]{36}$/, (route) =>
     route.fulfill({ json: trips[0] }),
   )
+  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/days$/, (route) =>
+    route.fulfill({ json: [] }),
+  )
+  await blockTiles(page)
 
   await page.goto('/')
   await expect(page.getByText('No trips yet')).toBeVisible()

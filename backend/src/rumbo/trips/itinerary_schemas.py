@@ -73,6 +73,16 @@ class StopUpdate(BaseModel):
         _check_times(self.planned_arrival, self.planned_departure)
 
 
+class PlaceBrief(BaseModel):
+    """Place details embedded in a stop so clients can draw it without a second request."""
+
+    id: uuid.UUID
+    name: str
+    longitude: float
+    latitude: float
+    country_code: str
+
+
 class StopOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -80,6 +90,7 @@ class StopOut(BaseModel):
     day_id: uuid.UUID
     position: int
     place_id: uuid.UUID
+    place: PlaceBrief
     kind: str
     planned_arrival: time | None
     planned_departure: time | None

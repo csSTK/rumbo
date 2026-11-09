@@ -19,6 +19,8 @@ export default defineConfig({
       },
     }),
   ],
+  // MapLibre spawns its worker from its own bundle; pre-bundling breaks that URL in dev.
+  optimizeDeps: { exclude: ['maplibre-gl'] },
   server: {
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: true },

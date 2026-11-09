@@ -1,0 +1,18 @@
+.trip-map {
+  position: fixed;
+  inset: 0;
+  background: var(--color-map-land);
+}
+
+.trip-map__marker {
+  width: var(--space-9);
+  height: var(--space-9);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  box-shadow: var(--shadow-float);
+}
+
+.trip-map__marker[data-destination] {
+  background: var(--color-pop);
+}

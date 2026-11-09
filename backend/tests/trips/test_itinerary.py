@@ -314,3 +314,22 @@ async def test_field_change_plus_move_bumps_version_once(make_actor, db_session)
     r = await a.patch(f"/api/trips/{t}/days/{d2['id']}", {"title": "x", "position": 0})
     assert r.status_code == 200
     assert r.json()["version"] == d2["version"] + 1 and r.json()["position"] == 0
+
+
+async def test_stops_embed_place_details(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _place(db_session, "Cabo da Roca")
+    d = await _day(a, t)
+    created = await _stop(a, t, d["id"], place)
+    expected = {
+        "id": place,
+        "name": "Cabo da Roca",
+        "longitude": -9.5,
+        "latitude": 38.78,
+        "country_code": "PT",
+    }
+    assert created["place"] == expected
+    assert (await _days(a, t))[0]["stops"][0]["place"] == expected
+    moved = await a.patch(f"/api/trips/{t}/stops/{created['id']}", {"kind": "sight"})
+    assert moved.status_code == 200 and moved.json()["place"] == expected

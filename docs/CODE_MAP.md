@@ -27,7 +27,7 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/trips/schemas.py: TripCreate (optional client id, date order, ISO currency), TripUpdate (PATCH, nulls rejected for title/style), TripOut (incl. caller's role), InviteRequest, RoleUpdate, MemberOut
 - backend/src/rumbo/trips/service.py: trip CRUD via the ORM (version bump, soft delete), members: invite (get-or-create user + magic link), change role, remove/leave; last owner is protected (409)
 - backend/src/rumbo/trips/router.py: `/api/trips` (list/create), `/{id}` (get/patch/delete), `/{id}/members` (list, invite) and `/{id}/members/{user_id}` (role, remove/leave)
-- backend/src/rumbo/trips/itinerary_schemas.py: Day/Stop create, PATCH (position, day_id move) and out schemas (DayOut nests StopOut)
+- backend/src/rumbo/trips/itinerary_schemas.py: Day/Stop create (StopOut embeds `place`: PlaceBrief with name, lon/lat, country), PATCH (position, day_id move) and out schemas (DayOut nests StopOut)
 - backend/src/rumbo/trips/itinerary_service.py: days and stops: add/insert/move/delete with contiguous positions (rows parked at +1_000_000 first to dodge the partial unique indexes), overnight stop validation, soft delete, trip row lock
 - backend/src/rumbo/trips/itinerary_router.py: `/api/trips/{id}/days` (list/create), `/days/{day_id}` (patch/delete), `/days/{day_id}/stops` (create), `/stops/{stop_id}` (patch/move/delete)
 - backend/src/rumbo/pois/: places feature (campsites/charging/tolls later; Place model lives in trips/models.py)
@@ -85,10 +85,12 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/api.ts: Trip types, tripsQuery/tripQuery, createTrip (POST /trips with client UUID), label and date/budget formatters
 - frontend/src/features/trips/TripListPage.tsx: trip list (glass cards, empty/error states, New trip button); trips.css; TripListPage.test.tsx covers list, create and open flows
 - frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
-- frontend/src/features/trips/TripPage.tsx: /trips/$tripId shell (title, dates, style, budget); map and day view come later
+- frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header (title, dates, style, budget, Members link) and a minimal Trip/Day N selector (day view replaces it later); TripPage.test.tsx covers markers per selected day
 - frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
-- frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it
+- frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)
+- frontend/src/features/map/: MapLibre map; `mapStyle.ts` builds the Glass Coast style (OpenFreeMap keyless vector tiles, land/water/road from `--color-map-*` read at runtime), `TripMap.tsx` markers (destination in pop), fit bounds, restyle on theme change; map.css
+- frontend/src/test/maplibre-mock.ts: MockMap/MockMarker for unit tests (jsdom has no WebGL)
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
 - frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/trips); unmocked /api calls get 501 and fail the test
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test

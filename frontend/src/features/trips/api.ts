@@ -46,6 +46,47 @@ export function tripQuery(id: string) {
   });
 }
 
+export interface PlaceBrief {
+  id: string;
+  name: string;
+  longitude: number;
+  latitude: number;
+  country_code: string;
+}
+
+export interface Stop {
+  id: string;
+  day_id: string;
+  position: number;
+  place_id: string;
+  place: PlaceBrief;
+  kind: string;
+  planned_arrival: string | null;
+  planned_departure: string | null;
+  duration_minutes: number | null;
+  notes: string | null;
+  source: string;
+  version: number;
+}
+
+export interface Day {
+  id: string;
+  trip_id: string;
+  position: number;
+  title: string | null;
+  notes: string | null;
+  overnight_stop_id: string | null;
+  version: number;
+  stops: Stop[];
+}
+
+export function daysQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "days"],
+    queryFn: () => apiFetch<Day[]>(`/trips/${tripId}/days`),
+  });
+}
+
 export function createTrip(body: TripCreate): Promise<Trip> {
   return apiFetch<Trip>("/trips", {
     method: "POST",
