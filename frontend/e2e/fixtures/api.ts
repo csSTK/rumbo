@@ -55,6 +55,12 @@ export const test = base.extend<{ api: ApiMock }>({
         (request.method() === 'GET' && /^\/api\/trips\/[^/]+\/planner-runs$/.test(url.pathname) ? { body: [] } : undefined)
       // The day view asks for the stop ETAs; by default a day has none.
       const schedule = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/([^/]+)\/schedule$/)
+      // The day view also asks for budget hints; by default there are none.
+      const hints = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/[^/]+\/hints$/)
+      if (!mocked && hints) {
+        await route.fulfill({ json: { anchor: null, options: [], links: [] } })
+        return
+      }
       if (!mocked && schedule) {
         await route.fulfill({ json: { day_id: schedule[1], day_start: '09:00:00', stops: [], issues: [] } })
         return

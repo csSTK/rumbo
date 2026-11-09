@@ -136,6 +136,8 @@ interface Routing {
   tolls?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
+  /** Answer of GET /days/d1/hints; unset: the 404 default (no budget ideas). */
+  hints?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
   charging?: unknown
 }
@@ -160,6 +162,7 @@ async function setup(
       const method = init?.method ?? 'GET'
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
+      if (url === `/api/trips/${TRIP_ID}/days/d1/hints` && routing.hints) return json(routing.hints)
       if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
@@ -306,6 +309,27 @@ describe('day sheet', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('listitem').some((li) => li.textContent?.includes('Camping Sintra'))).toBe(true),
     )
+  })
+
+  it('shows budget ideas and adds one as a sleep stop', async () => {
+    const hostel = { ...NEARBY[0], id: 'poi-hostel', name: 'Sintra Hostel', category: 'hostel' }
+    await setup([twoStopDay()], 'owner', {
+      legs: [],
+      issues: [],
+      hints: {
+        anchor: { name: 'Sintra', longitude: -9.4, latitude: 38.8 },
+        options: [hostel],
+        links: [{ kind: 'accommodation', provider: 'hostelworld', label: 'Hostelworld', url: 'https://www.hostelworld.com/s?q=Sintra' }],
+      },
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByRole('link', { name: 'Hostelworld' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Sintra Hostel as stop' }))
+    await waitFor(async () => {
+      const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
+      expect(entry).toMatchObject({ data: { day_id: 'd1', place_id: 'poi-hostel', kind: 'sleep' } })
+    })
   })
 
   it('removes a stop and its marker', async () => {

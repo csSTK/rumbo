@@ -6,6 +6,7 @@ import { usePendingChanges } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
+import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -219,6 +220,13 @@ export function DaySheet({
               onPick={(place) => void edits.add(selected.id, place)}
             />
           )}
+          <BudgetIdeas
+            key={`hints-${selected.id}`}
+            tripId={tripId}
+            dayId={selected.id}
+            canEdit={canEdit}
+            onAdd={(poi, kind) => void edits.add(selected.id, poi, kind)}
+          />
           <PoiSearch
             key={`poi-${selected.id}`}
             tripId={tripId}
