@@ -64,6 +64,15 @@ class ToolSpec(BaseModel):
 
 
 class Usage(BaseModel):
+    """Token counts, normalized across providers to the Anthropic meaning.
+
+    ``input_tokens`` counts only uncached input: cache reads and cache writes are reported
+    separately and are **not** included (adapters subtract them where the provider's own
+    prompt count includes them, e.g. OpenAI ``prompt_tokens``, Gemini ``promptTokenCount``).
+    ``output_tokens`` includes reasoning/thinking tokens. Providers that report no cache
+    writes leave ``cache_write_tokens`` at 0.
+    """
+
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0

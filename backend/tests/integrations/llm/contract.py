@@ -46,6 +46,14 @@ class Answer(BaseModel):
 class AdapterHarness(abc.ABC):
     secret = SECRET
 
+    def expected_usage(self, usage: Usage) -> Usage:
+        """What ``complete`` must report for a reply built from ``usage``.
+
+        Override when the provider cannot express every field (e.g. Gemini has no cache
+        writes).
+        """
+        return usage
+
     @abc.abstractmethod
     def client(self, handler: Handler) -> LlmClient: ...
 
@@ -89,7 +97,7 @@ class LlmClientContract:
         response = await client.complete(_request())
         assert response.text == "Hello"
         assert response.stop_reason == "end_turn"
-        assert response.usage == usage
+        assert response.usage == harness.expected_usage(usage)
 
     async def test_max_tokens_stop_reason_is_reported(self, harness: AdapterHarness) -> None:
         client = harness.client(lambda _r: harness.text("cut", stop="max_tokens"))

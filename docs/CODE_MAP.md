@@ -54,8 +54,12 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/integrations/llm/types.py: provider-neutral LLM types (Message and content parts, ToolSpec, LlmRequest with `response_schema`/`effort`, LlmResponse with `stop_reason` and `Usage`, stream events) and the `LlmError` hierarchy (auth, rate limit, quota, connection, provider, request, refusal, truncated, output)
 - backend/src/rumbo/integrations/llm/base.py: `LlmClient` ABC (`complete`, `stream`, `check_connection`, `aclose`) and `finalize_response` (stop_reason check, then Pydantic validation of structured output)
 - backend/src/rumbo/integrations/llm/anthropic.py: `AnthropicClient` (official SDK `beta.messages`; default `claude-opus-5-5`, effort, cached system block, refusal fallback, SDK errors mapped to `LlmError`; uses `create_safe_client`)
+- backend/src/rumbo/integrations/llm/openai_compatible.py: `OpenAICompatibleClient` (official `openai` SDK, Chat Completions; user base URL + model, strict JSON-schema output, function tools, `input_tokens` excludes cache reads/writes, SDK errors mapped to `LlmError`; uses `create_safe_client`)
+- backend/src/rumbo/integrations/llm/gemini.py: `GeminiClient` (official `google-genai` SDK; user model, `response_json_schema`, function declarations, tool-call `thought_signature` kept in an `OpaquePart`, safety finish -> refusal, errors mapped to `LlmError`; uses `create_safe_client` via `HttpOptions.httpx_async_client`)
 - backend/tests/integrations/llm/contract.py: reusable `LlmClientContract` suite and `AdapterHarness` (fake transport, parametrized over adapters)
 - backend/tests/integrations/llm/test_anthropic.py: Anthropic harness running the contract suite, plus request-shape tests (fallback, caching, effort, SSRF pinning)
+- backend/tests/integrations/llm/test_openai_compatible.py: OpenAI-compatible harness running the contract suite, plus request-shape tests (tools, strict schema, usage normalization, SSRF pinning)
+- backend/tests/integrations/llm/test_gemini.py: Gemini harness running the contract suite, plus request-shape tests (function calls, thought signatures, safety refusals, usage, SSRF pinning)
 - backend/tests/integrations/email/test_smtp.py: SmtpMailer against an in-process aiosmtpd server, no-credentials-in-logs, template tests
 - backend/**/__init__.py: package markers (src/rumbo, common, tests)
 

@@ -1,0 +1,283 @@
+"""OpenAI-compatible adapter (official ``openai`` SDK, Chat Completions API).
+
+Works with OpenAI, OpenRouter, NVIDIA, Ollama and any server speaking the Chat Completions
+wire format. The user supplies the base URL and the model; there is no default for either.
+
+* Tool calling uses ``tools`` (function tools); JSON output uses
+  ``response_format={"type": "json_schema", "strict": true}`` with the schema made strict by
+  the SDK helper. The result is always validated with Pydantic afterwards.
+* Anthropic-only extras (prompt caching, refusal fallback, ``effort``) are skipped:
+  ``effort`` maps to ``reasoning_effort``, which non-reasoning models reject, so it is not sent.
+* ``max_completion_tokens`` is sent (``max_tokens`` is rejected by OpenAI's newer models).
+* Every request goes through an httpx client from ``create_safe_client`` (SSRF check +
+  IP pinning), one client per provider config.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import openai
+from openai.lib._pydantic import to_strict_json_schema
+from pydantic import ValidationError
+
+from rumbo.integrations.llm.base import LlmClient, finalize_response
+from rumbo.integrations.llm.types import (
+    Completed,
+    ContentPart,
+    LlmAuthError,
+    LlmConnectionError,
+    LlmError,
+    LlmOutputError,
+    LlmProviderError,
+    LlmQuotaError,
+    LlmRateLimitError,
+    LlmRequest,
+    LlmRequestError,
+    LlmResponse,
+    LlmStream,
+    Message,
+    StopReason,
+    TextDelta,
+    TextPart,
+    ToolResultPart,
+    ToolUsePart,
+    Usage,
+)
+from rumbo.integrations.llm.url_safety import create_safe_client
+
+PROVIDER = "openai_compatible"
+
+_FINISH_REASONS: dict[str, StopReason] = {
+    "stop": "end_turn",
+    "length": "max_tokens",
+    "tool_calls": "tool_use",
+    "function_call": "tool_use",
+    "content_filter": "refusal",
+}
+
+
+class OpenAICompatibleClient(LlmClient):
+    provider = PROVIDER
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        model: str,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.model = model
+        self._http = http_client or create_safe_client()
+        # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
+        self._sdk = openai.AsyncOpenAI(
+            api_key=api_key, base_url=base_url, http_client=self._http, max_retries=1
+        )
+
+    def __repr__(self) -> str:  # never show the key
+        return f"OpenAICompatibleClient(model={self.model!r})"
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        try:
+            completion = await self._sdk.chat.completions.create(**self._params(request))
+        except (openai.OpenAIError, httpx.HTTPError) as exc:
+            raise _map_error(exc) from None
+        return finalize_response(_to_response(completion, self.model), request)
+
+    def stream(self, request: LlmRequest) -> LlmStream:
+        return self._stream(request)
+
+    async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        text: list[str] = []
+        calls: dict[int, dict[str, str]] = {}
+        finish: str | None = None
+        refusal = False
+        usage: Any = None
+        model = self.model
+        try:
+            stream = await self._sdk.chat.completions.create(
+                **self._params(request),
+                stream=True,
+                stream_options={"include_usage": True},
+            )
+            async for chunk in stream:
+                model = chunk.model or model
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                for choice in chunk.choices:
+                    delta = choice.delta
+                    if delta.content:
+                        text.append(delta.content)
+                        yield TextDelta(text=delta.content)
+                    if getattr(delta, "refusal", None):
+                        refusal = True
+                    for tc in delta.tool_calls or []:
+                        slot = calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                        slot["id"] = tc.id or slot["id"]
+                        if tc.function is not None:
+                            slot["name"] += tc.function.name or ""
+                            slot["args"] += tc.function.arguments or ""
+                    finish = choice.finish_reason or finish
+        except (openai.OpenAIError, httpx.HTTPError) as exc:
+            raise _map_error(exc) from None
+        content: list[ContentPart] = []
+        if text:
+            content.append(TextPart(text="".join(text)))
+        content.extend(_tool_use(c["id"], c["name"], c["args"]) for _, c in sorted(calls.items()))
+        response = LlmResponse(
+            content=content,
+            stop_reason=_stop_reason(finish, refusal),
+            usage=_usage(usage),
+            model=model,
+        )
+        yield Completed(response=finalize_response(response, request))
+
+    async def check_connection(self) -> None:
+        request = LlmRequest(
+            system="Reply with ok.",
+            messages=[Message(role="user", content="ping")],
+            max_tokens=16,
+        )
+        await self.complete(request)
+
+    def _params(self, request: LlmRequest) -> dict[str, Any]:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": request.system}]
+        for message in request.messages:
+            messages.extend(_messages(message))
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_completion_tokens": request.max_tokens,
+            "messages": messages,
+        }
+        if request.tools:
+            params["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.input_schema,
+                    },
+                }
+                for t in request.tools
+            ]
+        if request.response_schema is not None:
+            schema = request.response_schema
+            params["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema.__name__,
+                    "strict": True,
+                    "schema": to_strict_json_schema(schema),
+                },
+            }
+        return params
+
+
+def _messages(message: Message) -> list[dict[str, Any]]:
+    if isinstance(message.content, str):
+        return [{"role": message.role, "content": message.content}]
+    text = "".join(p.text for p in message.content if isinstance(p, TextPart))
+    out: list[dict[str, Any]] = []
+    # Tool results must directly follow the assistant's tool calls: they go first.
+    for part in message.content:
+        if isinstance(part, ToolResultPart):
+            body = f"Error: {part.content}" if part.is_error else part.content
+            out.append({"role": "tool", "tool_call_id": part.tool_use_id, "content": body})
+    tool_calls = [
+        {
+            "id": p.id,
+            "type": "function",
+            "function": {"name": p.name, "arguments": json.dumps(p.input)},
+        }
+        for p in message.content
+        if isinstance(p, ToolUsePart)
+    ]
+    if tool_calls:
+        out.append({"role": "assistant", "content": text or None, "tool_calls": tool_calls})
+    elif text:
+        out.append({"role": message.role, "content": text})
+    return out
+
+
+def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
+    try:
+        args = json.loads(arguments or "{}")
+        return ToolUsePart(id=call_id, name=name, input=args)
+    except (ValueError, ValidationError):
+        # Never include the arguments: they are model output and may echo user data.
+        raise LlmOutputError("The model returned invalid tool arguments.") from None
+
+
+def _stop_reason(finish: str | None, refusal: bool) -> StopReason:
+    if refusal:
+        return "refusal"
+    return _FINISH_REASONS.get(finish or "", "other")
+
+
+def _usage(usage: Any) -> Usage:
+    """``input_tokens`` excludes cache reads and writes (the Anthropic meaning); OpenAI's
+    ``prompt_tokens`` includes them."""
+    if usage is None:
+        return Usage()
+    details = getattr(usage, "prompt_tokens_details", None)
+    read = (getattr(details, "cached_tokens", None) or 0) if details else 0
+    write = (getattr(details, "cache_write_tokens", None) or 0) if details else 0
+    return Usage(
+        input_tokens=max((usage.prompt_tokens or 0) - read - write, 0),
+        output_tokens=usage.completion_tokens or 0,
+        cache_read_tokens=read,
+        cache_write_tokens=write,
+    )
+
+
+def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
+    if not completion.choices:
+        raise LlmProviderError("The AI provider returned no choices.")
+    choice = completion.choices[0]
+    message = choice.message
+    content: list[ContentPart] = []
+    if message.content:
+        content.append(TextPart(text=message.content))
+    for call in message.tool_calls or []:
+        if call.type == "function":
+            content.append(_tool_use(call.id, call.function.name, call.function.arguments))
+    return LlmResponse(
+        content=content,
+        stop_reason=_stop_reason(choice.finish_reason, bool(getattr(message, "refusal", None))),
+        usage=_usage(completion.usage),
+        model=completion.model or fallback_model,
+    )
+
+
+def _map_error(exc: Exception) -> LlmError:
+    """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
+    if isinstance(exc, LlmError):
+        return exc
+    if isinstance(exc, openai.APITimeoutError | httpx.TimeoutException):
+        return LlmConnectionError("The AI provider timed out.")
+    if isinstance(exc, openai.APIConnectionError | httpx.HTTPError):
+        return LlmConnectionError("Could not connect to the AI provider.")
+    if isinstance(exc, openai.APIStatusError):
+        status = exc.status_code
+        if status in (401, 403):
+            return LlmAuthError("The AI provider rejected the API key.")
+        if status == 402 or (status == 429 and _is_quota(exc)):
+            return LlmQuotaError("The AI account is out of credit.")
+        if status == 429:
+            return LlmRateLimitError("The AI provider rate limit was reached.")
+        if status >= 500:
+            return LlmProviderError(f"The AI provider failed (HTTP {status}).")
+        return LlmRequestError(f"The AI provider rejected the request (HTTP {status}).")
+    return LlmProviderError("Unexpected AI provider error.")
+
+
+def _is_quota(exc: openai.APIStatusError) -> bool:
+    return exc.code == "insufficient_quota" or "insufficient_quota" in str(exc).lower()
