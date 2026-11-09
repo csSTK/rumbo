@@ -33,10 +33,11 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | `--color-warning-bg` / `--color-warning-ink` | `#FFF1E0` / `#6B3A0E` | feasibility warnings |
 | `--color-danger-bg` / `--color-danger-ink` | `#FFE6DF` / `#A33A1E` | blocking issues, destructive actions |
 | `--color-success-bg` / `--color-success-ink` | `#DCEFE6` / `#0F5A3E` | booked, settled |
+| `--color-scrim` | `rgba(15,37,48,0.32)` | modal backdrop behind confirm dialogs |
 
 ### Color, dark ("Glass Coast at night")
 
-Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, accent `#4FB3D4`, pop `#FF8466`, glass `rgba(16,30,38,0.82)`, tint `#16303B`, map land `#0F1B20`, water `#0B2A35`, roads `#1E3440`. Follows `prefers-color-scheme`, with a manual override in settings.
+Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, accent `#4FB3D4`, pop `#FF8466`, glass `rgba(16,30,38,0.82)`, tint `#16303B`, map land `#0F1B20`, water `#0B2A35`, roads `#1E3440`, scrim `rgba(0,0,0,0.45)` (a dark backdrop; the light scrim would wash out at night). Follows `prefers-color-scheme`, with a manual override in settings.
 
 ### Type
 

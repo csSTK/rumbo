@@ -37,7 +37,7 @@
   display: grid;
   place-items: center;
   padding: var(--space-7);
-  background: color-mix(in srgb, var(--color-ink) 32%, transparent);
+  background: var(--color-scrim);
 }
 
 .sign-out-confirm {

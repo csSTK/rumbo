@@ -45,14 +45,15 @@ describe('design tokens', () => {
     expect(base).toMatch(/prefers-reduced-motion:\s*reduce/)
   })
 
-  it('feature and app CSS use no hardcoded colors, sizes or durations', () => {
-    const files = [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app'))]
+  it('feature, app and shared CSS (except shared/styles) use no hardcoded colors, sizes or durations', () => {
+    const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
+    const files = [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]
     expect(files.length).toBeGreaterThan(0)
     for (const path of files) {
       const css = read(path)
       const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
       expect(stripped, path).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
-      expect(stripped, path).not.toMatch(/\b(rgb|rgba|hsl|hsla|oklch)\(/)
+      expect(stripped, path).not.toMatch(/\b(rgb|rgba|hsl|hsla|oklch|color-mix)\(/)
       expect(stripped, path).not.toMatch(/\d(px|rem|em|ms)\b/)
       expect(stripped, path).not.toMatch(/cubic-bezier\(/)
     }
@@ -99,6 +100,7 @@ const lightExpected: Record<string, string> = {
   '--color-danger-ink': '#a33a1e',
   '--color-success-bg': '#dcefe6',
   '--color-success-ink': '#0f5a3e',
+  '--color-scrim': 'rgb(15 37 48 / 32%)',
   '--radius-sheet': '1.75rem',
   '--radius-bar': '1.375rem',
   '--radius-control': '0.875rem',
@@ -139,6 +141,7 @@ const darkExpected: Record<string, string> = {
   '--color-map-land': '#0f1b20',
   '--color-map-water': '#0b2a35',
   '--color-map-road': '#1e3440',
+  '--color-scrim': 'rgb(0 0 0 / 45%)',
 }
 
 describe('design token values (docs/DESIGN.md)', () => {
