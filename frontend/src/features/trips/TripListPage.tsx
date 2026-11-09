@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { HomePage } from "../home/HomePage";
@@ -7,24 +6,19 @@ import {
   formatDailyBudget,
   formatDateRange,
   STYLE_LABEL,
-  tripsQuery,
   type Trip,
 } from "./api";
+import { useTrips } from "./hooks";
 import "./trips.css";
 
 export function TripListPage() {
-  const { data, isPending, isError } = useQuery(tripsQuery);
+  const { data, isPending } = useTrips();
   const [creating, setCreating] = useState(false);
 
   return (
     <div className="trips">
       <HomePage />
       {isPending && <div aria-busy="true" />}
-      {isError && (
-        <p role="alert" className="trips__notice">
-          Could not load your trips.
-        </p>
-      )}
       {data && data.length === 0 && (
         <div className="trips__empty">
           <h2 className="trips__empty-title">No trips yet</h2>

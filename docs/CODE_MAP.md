@@ -88,7 +88,7 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
-- frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
+- frontend/src/app/App.tsx: QueryClientProvider + OfflineBanner + RouterProvider + SyncRunner/conflict warning/update prompt
 - frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members, /settings and /settings/ai guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
@@ -107,25 +107,30 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/settings/api.ts: settingsQuery (GET /me) and updateSettings (PATCH /me)
 - frontend/src/features/settings/theme.ts: applyTheme (data-theme on html, remembered in localStorage) and initTheme (called in main.tsx); theme.test.ts
 - frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, AI settings link opens /settings/ai
-- frontend/src/features/settings/ai/: AI settings page at /settings/ai (`AiSettingsPage.tsx`: per-provider cards with status, key hint, write-only key field, model/base URL, save with check, remove key, active provider, 30-day usage; `api.ts`, `ai-settings.css`, `AiSettingsPage.test.tsx`)
+- frontend/src/features/settings/ai/: AI settings page at /settings/ai (`AiSettingsPage.tsx`: per-provider cards with status, key hint, write-only key field, model/base URL, save with check, remove key, active provider, 30-day usage; saving, removing and switching are disabled offline; `api.ts`, `ai-settings.css`, `AiSettingsPage.test.tsx`)
 - frontend/e2e/ai-settings.spec.ts: AI settings save key (hint only, field cleared, CSRF) and rejected-key message
 - frontend/src/features/home/HomePage.tsx: tagline and subline header of the trip list; HomePage.test.tsx is its Vitest test
 - frontend/src/features/home/home.css: header styles (tokens only)
-- frontend/src/features/trips/api.ts: Trip types, tripsQuery/tripQuery, createTrip (POST /trips with client UUID), label and date/budget formatters
-- frontend/src/features/trips/TripListPage.tsx: trip list (glass cards, empty/error states, New trip button); trips.css; TripListPage.test.tsx covers list, create and open flows
-- frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
-- frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header (title, dates, style, budget, Members link) and the DaySheet; markers derive from the days query so edits show on the map; legs/feasibility queries feed route lines, stat chips and warnings, retry via POST /legs/recompute; TripPage.test.tsx covers markers per day and the day view flows (add day/stop, reorder, remove, detail, viewer read-only)
-- frontend/src/features/trips/day/: day view. GlassSheet.tsx (drag handle, peek/half/full snaps, spring release with velocity, reduced motion; sheet.css), GlassSheet.test.tsx (height reaches snaps, interrupt, reduced motion), sheetSnap.ts (snap heights, momentum projection, spring), DaySheet.tsx (day pills, stop list, add day), StopRow.tsx (time tile, pointer/keyboard reorder, remove), StopDetail.tsx (view/edit stop), AddStop.tsx (place search), useDayEdits.ts (mutations, optimistic reorder/remove; refetches legs and feasibility right after each edit), stats.ts (legs per day, summary, formatters), DayStats.tsx (drive time, distance, toll, budget chips; unknown drive time with Retry for editors), Warnings.tsx (warning chips with details and suggested fix), icons.tsx, day.css
+- frontend/src/features/trips/api.ts: Trip/Day/Stop/Leg/Issue types, online-only calls (place search, feasibility, recompute legs), label and date/budget formatters. Trip, day, stop and leg data is not fetched here: it lives in Dexie (see local.ts, hooks.ts)
+- frontend/src/features/trips/local.ts (+ local.test.ts): local-first model: `readTrips/readTrip/readDays/readLegs` build the API shapes from Dexie (tombstones hidden, children of deleted days/trips hidden, role from memberships, places joined to stops); `writeCreateTrip/CreateDay/AddStop/PatchStop/DeleteStop` write Dexie + outbox (same code online and offline; the engine pushes), reorder keeps contiguous positions locally and queues only the moved stop
+- frontend/src/features/trips/hooks.ts: `useTrips/useTrip/useDays/useLegs/usePendingChanges` live-query hooks over local.ts; testSeed.ts: test helper that seeds Dexie as after a pull
+- frontend/src/features/trips/TripListPage.tsx: trip list from the local store (glass cards, empty state, New trip button); trips.css; TripListPage.test.tsx covers list, offline, create and open flows
+- frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); saves locally via writeCreateTrip (works offline); create-trip-sheet.css
+- frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header and the DaySheet; trip, days and legs come from the local store (placeholder legs for pairs without a synced leg); warnings are fetched online only and refetched once the outbox drains; leg retry syncs then POSTs /legs/recompute; TripPage.test.tsx covers markers, day view flows, viewer read-only, offline
+- frontend/src/features/trips/day/: day view. GlassSheet.tsx (drag handle, peek/half/full snaps, spring release with velocity, reduced motion; sheet.css), GlassSheet.test.tsx, sheetSnap.ts (snap heights, momentum projection, spring), DaySheet.tsx (day pills, stop list, add day, offline hint), StopRow.tsx (time tile, pointer/keyboard reorder, remove), StopDetail.tsx (view/edit stop), AddStop.tsx (place search; disabled offline), useDayEdits.ts (local writes through local.ts, no network), stats.ts (legs per day, placeholder legs, summary, formatters), DayStats.tsx (drive time, distance, toll, budget chips; Retry disabled offline), Warnings.tsx, icons.tsx, day.css
 - frontend/src/features/trips/day/stats.test.ts: per-day and trip leg stats tests
-- frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
+- frontend/src/features/trips/members/: members screen at /trips/$tripId/members (online-only, controls disabled offline with a hint): api.ts, MembersPage.tsx (role from the local store), members.css; MembersPage.test.tsx
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
-- frontend/e2e/day-planning.spec.ts: plan a day with a stateful mocked API (add via search, reorder, detail, remove, map markers, sheet snaps)
-- frontend/e2e/day-planning.spec.ts also covers stat chips and warnings updating after an edit (legs/feasibility mocked)
+- frontend/e2e/day-planning.spec.ts: plan a day against the FakeSyncServer (add via search, reorder, detail, remove, map markers, sheet snaps)
+- frontend/e2e/day-planning.spec.ts also covers stat chips and warnings updating after an edit (legs derived by the fake server, feasibility mocked)
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)
 - frontend/src/features/map/: MapLibre map; `mapStyle.ts` builds the Glass Coast style (OpenFreeMap keyless vector tiles, land/water/road from `--color-map-*` read at runtime), `routeLayers` (solid accent line for computed legs, dashed muted for estimates), `TripMap.tsx` markers (destination in pop), `routes` prop as a GeoJSON source re-added on `style.load`, fit bounds, restyle on theme change; map.css
 - frontend/src/test/maplibre-mock.ts: MockMap/MockMarker for unit tests (jsdom has no WebGL; records sources/layers, `emit`, `resetStyle`)
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
-- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/trips); unmocked /api calls get 501 and fail the test
+- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body | respond(request)}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/sync pull); unmocked /api calls get 501 and fail the test
+- frontend/e2e/fixtures/syncServer.ts: `FakeSyncServer` (in-memory /api/sync: pull all rows, push applies trip/day/stop changes with contiguous positions, tombstones and derived legs) and `serveSync(api, server)`
+- frontend/e2e/pwa-offline-trip.spec.ts: built app + service worker: offline cold start opens the trip from Dexie, edit offline, pushed after reconnect
+- frontend/e2e/offline.spec.ts: trip opens and edits offline (banner, online-only actions disabled), edit pushed via POST /api/sync when back online
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
 - frontend/e2e/home.spec.ts: start page (tagline) smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
@@ -159,3 +164,5 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/offline/SyncConflictWarning.tsx: glass warning listing conflicts (Keep mine / Keep theirs) and rejected rows; sync-warning.css
 - frontend/src/shared/offline/SyncRunner.tsx (+ SyncRunner.test.tsx): starts/stops the engine (stop awaits the run in flight) for the signed-in user, clears Dexie on sign-out or user change (mounted in app/App.tsx)
 - frontend/src/shared/offline/sync.test.ts, SyncConflictWarning.test.tsx: engine and warning tests (fake-indexeddb registered in src/test/setup.ts, mocked fetch)
+- frontend/src/shared/offline/useOnlineStatus.ts (+ test), useLive.ts: `useOnlineStatus` (navigator.onLine via events), `useLive` (Dexie liveQuery as a hook)
+- frontend/src/shared/offline/OfflineBanner.tsx (+ test), offline-banner.css: thin strip in an always-mounted role=status region "You're offline. Changes are saved on this device..." (mounted in app/App.tsx); SyncRunner also re-reads the session on `online` after an offline start

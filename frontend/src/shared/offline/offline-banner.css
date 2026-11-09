@@ -1,0 +1,19 @@
+.offline-banner {
+  margin: 0;
+  padding: var(--space-3) var(--space-7);
+  padding-top: max(var(--space-3), env(safe-area-inset-top));
+  background: var(--color-warning-bg);
+  color: var(--color-warning-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  text-align: center;
+  animation: offline-banner-in var(--duration-base) var(--ease-out) both;
+}
+
+@keyframes offline-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--enter-offset)));
+  }
+}

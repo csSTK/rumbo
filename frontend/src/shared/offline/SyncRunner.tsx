@@ -43,6 +43,14 @@ export function SyncRunner() {
     }
   }, [userId])
 
+  // Opened while offline: the session was unknown, so the engine never started. Look again once online.
+  useEffect(() => {
+    if (userId !== undefined) return
+    const onOnline = () => void client.fetchQuery(meQuery).catch(() => undefined)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [userId, client])
+
   useEffect(() => () => void syncEngine.stop(), [])
 
   return null

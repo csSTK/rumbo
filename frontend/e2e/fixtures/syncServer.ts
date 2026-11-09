@@ -1,0 +1,175 @@
+/**
+ * A small in-memory stand-in for `/api/sync`: pull returns all rows, push applies trip, day and
+ * stop changes the way the backend does (contiguous positions, tombstones, version bumps) and
+ * derives route legs between consecutive stops (30 minutes, 30 km each).
+ */
+import type { ApiMock } from './api'
+
+type Row = Record<string, unknown> & { id: string; version: number }
+
+export interface Change {
+  table: 'trips' | 'days' | 'stops' | 'places'
+  id: string
+  base_version: number | null
+  deleted: boolean
+  data: Record<string, unknown>
+}
+
+const NOW = '2026-11-09T10:00:00Z'
+
+export class FakeSyncServer {
+  trips: Row[] = []
+  days: Row[] = []
+  stops: Row[] = []
+  places: Row[] = []
+  legs: Row[] = []
+  memberships: { trip_id: string; role: string }[] = []
+  /** Every batch of changes the client pushed. */
+  pushes: Change[][] = []
+
+  constructor(seed: { trip: Record<string, unknown> & { id: string }; role?: string }) {
+    this.trips.push({ version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, ...seed.trip } as Row)
+    this.memberships.push({ trip_id: seed.trip.id, role: seed.role ?? 'owner' })
+  }
+
+  addPlace(id: string, name: string, longitude: number, latitude: number) {
+    this.places.push({
+      id, version: 1, name, longitude, latitude, address: null, country_code: 'PT',
+      timezone: 'Europe/Lisbon', category: null, created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+  }
+
+  addDay(id: string, trip_id: string, position: number) {
+    this.days.push({
+      id, version: 1, trip_id, position, title: null, notes: null, overnight_stop_id: null,
+      created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+  }
+
+  addStop(id: string, day_id: string, position: number, place_id: string, extra: Record<string, unknown> = {}) {
+    this.stops.push({
+      id, version: 1, day_id, position, place_id, kind: 'sight', planned_arrival: null,
+      planned_departure: null, duration_minutes: null, notes: null, source: 'manual',
+      created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
+    })
+    this.deriveLegs()
+  }
+
+  liveStops(dayId: string) {
+    return this.stops.filter((s) => s.day_id === dayId && !s.deleted_at).sort((a, b) => (a.position as number) - (b.position as number))
+  }
+
+  pull() {
+    return {
+      cursor: `c${this.pushes.length}`,
+      memberships: this.memberships,
+      trips: this.trips,
+      days: this.days,
+      stops: this.stops,
+      places: this.places,
+      route_legs: this.legs,
+    }
+  }
+
+  push(changes: Change[]) {
+    this.pushes.push(changes)
+    const results = changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: this.apply(c) }))
+    this.deriveLegs()
+    return { results }
+  }
+
+  private resequence(dayId: string) {
+    this.liveStops(dayId).forEach((s, i) => {
+      if (s.position !== i) {
+        s.position = i
+        s.version += 1
+      }
+    })
+  }
+
+  private apply(c: Change): Row | null {
+    const rows = this[c.table]
+    let row = rows.find((r) => r.id === c.id)
+    if (c.deleted) {
+      if (!row) return null
+      row.deleted_at = NOW
+      row.version += 1
+      if (c.table === 'stops') this.resequence(row.day_id as string)
+      return row
+    }
+    if (!row) {
+      const { position, ...data } = c.data
+      row = { version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, ...data, id: c.id, position: 0 } as Row
+      if (c.table === 'trips') {
+        delete row.position
+        this.memberships.push({ trip_id: c.id, role: 'owner' })
+      }
+      rows.push(row)
+      if (c.table === 'stops' || c.table === 'days') {
+        const siblings = c.table === 'stops'
+          ? this.liveStops(row.day_id as string).filter((s) => s !== row)
+          : this.days.filter((d) => d.trip_id === row!.trip_id && !d.deleted_at && d !== row)
+        siblings.sort((a, b) => (a.position as number) - (b.position as number))
+        siblings.splice(Math.min(Number(position ?? siblings.length), siblings.length), 0, row)
+        siblings.forEach((s, i) => (s.position = i))
+      }
+      return row
+    }
+    const { position, ...fields } = c.data
+    Object.assign(row, fields)
+    if (position !== undefined && c.table === 'stops') {
+      const order = this.liveStops(row.day_id as string).filter((s) => s !== row)
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((s, i) => {
+        if (s.position !== i) {
+          s.position = i
+          if (s !== row) s.version += 1
+        }
+      })
+    }
+    row.version += 1
+    return row
+  }
+
+  /** One leg per consecutive pair of live stops; legs of pairs that no longer exist become tombstones. */
+  private deriveLegs() {
+    const live = this.days
+      .filter((d) => !d.deleted_at)
+      .sort((a, b) => (a.position as number) - (b.position as number))
+      .flatMap((d) => this.liveStops(d.id))
+    const wanted = new Map<string, [Row, Row]>()
+    for (let i = 1; i < live.length; i++) wanted.set(`leg-${live[i - 1].id}-${live[i].id}`, [live[i - 1], live[i]])
+    for (const leg of this.legs) {
+      if (!wanted.has(leg.id) && !leg.deleted_at) {
+        leg.deleted_at = NOW
+        leg.version += 1
+      }
+    }
+    for (const [id, [from, to]] of wanted) {
+      const existing = this.legs.find((l) => l.id === id)
+      if (existing) {
+        if (existing.deleted_at) {
+          existing.deleted_at = null
+          existing.version += 1
+        }
+        continue
+      }
+      const a = this.places.find((p) => p.id === from.place_id)!
+      const b = this.places.find((p) => p.id === to.place_id)!
+      this.legs.push({
+        id, version: 1, trip_id: this.trips[0].id, from_stop_id: from.id, to_stop_id: to.id,
+        mode: 'drive', distance_m: 30000, duration_s: 1800,
+        geometry: [[a.longitude, a.latitude], [b.longitude, b.latitude]],
+        toll_countries: [], computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null,
+      } as Row)
+    }
+  }
+}
+
+/** Routes GET and POST /api/sync to `server`. */
+export function serveSync(api: ApiMock, server: FakeSyncServer) {
+  api.mock('GET', '/api/sync', { respond: () => server.pull() })
+  api.mock('POST', '/api/sync', {
+    respond: (request) => server.push((request.postDataJSON() as { changes: Change[] }).changes),
+  })
+}

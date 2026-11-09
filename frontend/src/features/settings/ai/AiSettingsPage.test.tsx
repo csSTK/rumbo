@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiSettingsPage } from './AiSettingsPage'
@@ -279,5 +279,27 @@ describe('AiSettingsPage', () => {
     stubApi({ usage: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } } })
     renderPage()
     expect(await screen.findByText(/no ai usage/i)).toBeInTheDocument()
+  })
+})
+
+describe('AI settings offline', () => {
+  it('explains that AI settings need a connection when nothing is cached', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderPage()
+    expect(screen.getByRole('status')).toHaveTextContent(/need a connection/i)
+    vi.restoreAllMocks()
+  })
+
+  it('disables saving and removing keys while offline', async () => {
+    stubApi({ providers: [{ ...empty[0], status: 'valid', hint: 'sk-…a1b2' }, empty[1], empty[2]], active: 'anthropic' })
+    renderPage()
+    await screen.findByRole('group', { name: 'Anthropic' })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    const card = screen.getByRole('group', { name: 'Anthropic' })
+    expect(within(card).getByRole('button', { name: 'Save and check' })).toBeDisabled()
+    expect(within(card).getByRole('button', { name: 'Remove key' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Turn AI off' })).toBeDisabled()
+    vi.restoreAllMocks()
   })
 })

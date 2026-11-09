@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const trip = {
@@ -22,7 +23,7 @@ const bob = { user_id: 'u2', email: 'bob@example.com', display_name: 'Bob' }
 
 test('owner invites a member and sees the last-owner error', async ({ page, api }) => {
   api.signedIn()
-  api.mock('GET', `/api/trips/${id}`, { body: { ...trip, role: 'owner' } })
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/members`, {
     body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }],
   })
@@ -42,7 +43,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   await page.getByLabel('Email').fill('cy@example.com')
   await page.getByLabel('Invite role').selectOption('viewer')
   await page.getByRole('button', { name: 'Invite' }).click()
-  await expect(page.getByRole('status')).toHaveText('Invited cy@example.com')
+  await expect(page.getByText('Invited cy@example.com')).toBeVisible()
 
   await page.getByRole('button', { name: 'Leave trip' }).click()
   await expect(page.getByRole('alert')).toContainText('at least one owner')
@@ -50,7 +51,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
 
 test('viewer sees a read-only list', async ({ page, api }) => {
   api.signedIn()
-  api.mock('GET', `/api/trips/${id}`, { body: { ...trip, role: 'viewer' } })
+  serveSync(api, new FakeSyncServer({ trip, role: 'viewer' }))
   api.mock('GET', `/api/trips/${id}/members`, {
     body: [{ ...ada, role: 'viewer' }, { ...bob, role: 'owner' }],
   })

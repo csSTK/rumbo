@@ -25,6 +25,30 @@ export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
   return result;
 }
 
+/**
+ * The synced legs plus a placeholder for every consecutive stop pair that has none (new or moved
+ * stops, or a trip without a vehicle), so the UI never waits for the server to derive them.
+ */
+export function withPlaceholderLegs(days: Day[], legs: Leg[], routable: boolean): Leg[] {
+  const known = new Set(legs.map((l) => `${l.from_stop_id}>${l.to_stop_id}`));
+  const stops = days.flatMap((d) => d.stops);
+  const missing: Leg[] = [];
+  for (let i = 1; i < stops.length; i++) {
+    if (known.has(`${stops[i - 1].id}>${stops[i].id}`)) continue;
+    missing.push({
+      from_stop_id: stops[i - 1].id,
+      to_stop_id: stops[i].id,
+      status: routable ? "uncomputed" : "not_applicable",
+      mode: null,
+      distance_m: null,
+      duration_s: null,
+      geometry: null,
+      toll_countries: [],
+    });
+  }
+  return missing.length === 0 ? legs : [...legs, ...missing];
+}
+
 export interface Summary {
   seconds: number;
   meters: number;

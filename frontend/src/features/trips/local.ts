@@ -1,0 +1,235 @@
+import type { RumboDb, SyncedRow } from "../../shared/offline/db";
+import { enqueueChange } from "../../shared/offline/outbox";
+import type { Day, Leg, PlaceResult, Stop, StopPatch, Trip, TripCreate } from "./api";
+
+/**
+ * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
+ * server), written to Dexie plus the outbox, so everything works the same offline and online.
+ * Tombstones (`deleted_at`) stay stored for the sync but never show; children of a deleted day
+ * or trip are hidden with their parent.
+ */
+
+const live = (row: SyncedRow) => !row.deleted_at;
+const CURSOR_KEY = "cursor";
+
+export interface TripsState {
+  trips: Trip[];
+  /** False until the first pull has finished (an empty store then does not mean "no trips"). */
+  synced: boolean;
+}
+
+function toTrip(row: SyncedRow, role: Trip["role"]): Trip {
+  const { deleted_at: _tombstone, ...rest } = row;
+  const r = rest as unknown as Partial<Trip> & { id: string; version: number };
+  return {
+    title: "",
+    start_date: null,
+    end_date: null,
+    travel_style: "road_trip",
+    vehicle_profile: null,
+    max_drive_minutes_per_day: null,
+    ev_range_km: null,
+    daily_budget_minor: null,
+    daily_budget_currency: null,
+    cover_image_url: null,
+    created_at: "",
+    updated_at: "",
+    ...r,
+    role,
+  };
+}
+
+async function roleOf(db: RumboDb, tripId: string): Promise<Trip["role"]> {
+  return (await db.memberships.get(tripId))?.role ?? "viewer";
+}
+
+/** The server's list order: start date (undated last), newest first within it. */
+function byStartThenNewest(a: Trip, b: Trip): number {
+  if (a.start_date !== b.start_date) {
+    if (a.start_date === null) return 1;
+    if (b.start_date === null) return -1;
+    return a.start_date < b.start_date ? -1 : 1;
+  }
+  // Created on this device and not synced yet: no created_at, so newest.
+  const ca = a.created_at || "9";
+  const cb = b.created_at || "9";
+  return ca < cb ? 1 : ca > cb ? -1 : 0;
+}
+
+export async function readTrips(db: RumboDb): Promise<TripsState> {
+  const rows = (await db.trips.toArray()).filter(live);
+  const roles = new Map((await db.memberships.toArray()).map((m) => [m.trip_id, m.role]));
+  const trips = rows.map((r) => toTrip(r, roles.get(r.id) ?? "viewer")).sort(byStartThenNewest);
+  return { trips, synced: (await db.getMeta(CURSOR_KEY)) !== undefined };
+}
+
+export async function readTrip(
+  db: RumboDb,
+  id: string,
+): Promise<{ trip: Trip | null; synced: boolean }> {
+  const row = await db.trips.get(id);
+  const synced = (await db.getMeta(CURSOR_KEY)) !== undefined;
+  if (!row || !live(row)) return { trip: null, synced };
+  return { trip: toTrip(row, await roleOf(db, id)), synced };
+}
+
+export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
+  const trip = await db.trips.get(tripId);
+  if (!trip || !live(trip)) return [];
+  const days = (await db.days.where("trip_id").equals(tripId).toArray())
+    .filter(live)
+    .sort((a, b) => (a.position as number) - (b.position as number));
+  const stopRows = (await db.stops.where("day_id").anyOf(days.map((d) => d.id)).toArray()).filter(live);
+  const places = new Map(
+    (await db.places.bulkGet([...new Set(stopRows.map((s) => s.place_id as string))]))
+      .filter((p): p is SyncedRow => p !== undefined)
+      .map((p) => [p.id, p]),
+  );
+  return days.map((d): Day => {
+    const stops = stopRows
+      .filter((s) => s.day_id === d.id && places.has(s.place_id as string))
+      .sort((a, b) => (a.position as number) - (b.position as number))
+      .map((s): Stop => {
+        const p = places.get(s.place_id as string)!;
+        return {
+          ...(s as unknown as Stop),
+          place: {
+            id: p.id,
+            name: p.name as string,
+            longitude: p.longitude as number,
+            latitude: p.latitude as number,
+            country_code: p.country_code as string,
+          },
+        };
+      });
+    return {
+      id: d.id,
+      trip_id: tripId,
+      position: d.position as number,
+      title: (d.title as string | null) ?? null,
+      notes: (d.notes as string | null) ?? null,
+      overnight_stop_id: (d.overnight_stop_id as string | null) ?? null,
+      version: d.version,
+      stops,
+    };
+  });
+}
+
+/** Computed legs between stops that still exist; the server derives them, they arrive by sync. */
+export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
+  const days = await readDays(db, tripId);
+  const stopIds = new Set(days.flatMap((d) => d.stops.map((s) => s.id)));
+  return (await db.route_legs.where("trip_id").equals(tripId).toArray())
+    .filter(live)
+    .filter((l) => stopIds.has(l.from_stop_id as string) && stopIds.has(l.to_stop_id as string))
+    .map((l) => ({
+      from_stop_id: l.from_stop_id as string,
+      to_stop_id: l.to_stop_id as string,
+      status: "computed" as const,
+      mode: l.mode as string,
+      distance_m: l.distance_m as number,
+      duration_s: l.duration_s as number,
+      geometry: (l.geometry as [number, number][] | null) ?? null,
+      toll_countries: (l.toll_countries as string[]) ?? [],
+    }));
+}
+
+// ---- writes ------------------------------------------------------------------------------
+
+export async function writeCreateTrip(db: RumboDb, body: TripCreate): Promise<void> {
+  const { id, ...data } = body;
+  await db.memberships.put({ trip_id: id, role: "owner" });
+  await enqueueChange(db, "trips", id, data);
+}
+
+async function liveDays(db: RumboDb, tripId: string): Promise<SyncedRow[]> {
+  return (await db.days.where("trip_id").equals(tripId).toArray()).filter(live);
+}
+
+async function liveStops(db: RumboDb, dayId: string): Promise<SyncedRow[]> {
+  return (await db.stops.where("day_id").equals(dayId).toArray())
+    .filter(live)
+    .sort((a, b) => (a.position as number) - (b.position as number));
+}
+
+/** Appends a day; returns its id. */
+export async function writeCreateDay(db: RumboDb, tripId: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const position = (await liveDays(db, tripId)).length;
+  await enqueueChange(db, "days", id, {
+    trip_id: tripId,
+    position,
+    title: null,
+    notes: null,
+    overnight_stop_id: null,
+  });
+  return id;
+}
+
+/**
+ * Appends a stop for a place found through search. The place exists on the server already, so it
+ * is only cached here (not queued).
+ */
+export async function writeAddStop(db: RumboDb, dayId: string, place: PlaceResult): Promise<string> {
+  const id = crypto.randomUUID();
+  const position = (await liveStops(db, dayId)).length;
+  if (!(await db.places.get(place.id))) {
+    await db.places.put({
+      id: place.id,
+      version: 1,
+      name: place.name,
+      longitude: place.longitude,
+      latitude: place.latitude,
+      address: place.address,
+      country_code: place.country_code,
+      timezone: place.timezone,
+      category: place.category,
+      deleted_at: null,
+    });
+  }
+  await enqueueChange(db, "stops", id, {
+    day_id: dayId,
+    place_id: place.id,
+    position,
+    kind: "other",
+    planned_arrival: null,
+    planned_departure: null,
+    duration_minutes: null,
+    notes: null,
+    source: "manual", // the server owns this column and ignores it
+  });
+  return id;
+}
+
+/** Writes fields of a stop; `position` reorders within the day (neighbours shift like on the server). */
+export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPatch): Promise<void> {
+  const stop = await db.stops.get(stopId);
+  if (!stop || !live(stop)) return;
+  const { position, ...fields } = patch;
+  if (position !== undefined) {
+    // Only the moved stop is queued: the server renumbers the others itself.
+    const order = (await liveStops(db, stop.day_id as string)).filter((s) => s.id !== stopId);
+    const at = Math.max(0, Math.min(position, order.length));
+    order.splice(at, 0, stop);
+    for (const [i, s] of order.entries()) {
+      if (s.id !== stopId && s.position !== i) await db.stops.update(s.id, { position: i });
+    }
+    await enqueueChange(db, "stops", stopId, { ...fields, position: at });
+  } else {
+    await enqueueChange(db, "stops", stopId, fields);
+  }
+}
+
+/** Removes a stop (tombstone), closes the gap and clears the day's overnight stop if it was this one. */
+export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void> {
+  const stop = await db.stops.get(stopId);
+  if (!stop) return;
+  const dayId = stop.day_id as string;
+  await enqueueChange(db, "stops", stopId, {}, { deleted: true });
+  const rest = await liveStops(db, dayId);
+  for (const [i, s] of rest.entries()) {
+    if (s.position !== i) await db.stops.update(s.id, { position: i });
+  }
+  const day = await db.days.get(dayId);
+  if (day?.overnight_stop_id === stopId) await db.days.update(dayId, { overnight_stop_id: null });
+}

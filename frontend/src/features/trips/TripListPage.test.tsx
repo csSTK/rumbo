@@ -4,8 +4,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../app/router";
+import { db } from "../../shared/offline/db";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const baseTrip = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -25,43 +29,31 @@ const baseTrip = {
   role: "owner",
 };
 
-function stubApi(initial: object[] = [], createStatus = 201) {
-  const trips = [...initial];
-  const posts: Record<string, unknown>[] = [];
-  const fn = vi.fn((url: string, init?: RequestInit) => {
+async function stubApi(initial: object[] = []) {
+  await db.clearAll();
+  await db.setMeta("cursor", "c0");
+  for (const t of initial) {
+    await db.trips.put({ deleted_at: null, ...(t as { id: string; version: number }) });
+    await db.memberships.put({
+      trip_id: (t as { id: string }).id,
+      role: (t as { role: "owner" | "editor" | "viewer" }).role,
+    });
+  }
+  const fn = vi.fn((url: string) => {
     if (url === "/api/auth/me")
       return Promise.resolve(
         Response.json({ id: "u1", email: "a@b.c", display_name: null }),
       );
-    if (url === "/api/trips" && init?.method === "POST") {
-      const body = JSON.parse(init.body as string);
-      posts.push(body);
-      if (createStatus !== 201) {
-        return Promise.resolve(
-          Response.json(
-            { code: "validation_error", message: "Bad trip" },
-            { status: createStatus },
-          ),
-        );
-      }
-      const created = {
-        ...baseTrip,
-        daily_budget_minor: null,
-        daily_budget_currency: null,
-        vehicle_profile: null,
-        ...body,
-      };
-      trips.push(created);
-      return Promise.resolve(Response.json(created, { status: 201 }));
-    }
-    if (url === "/api/trips") return Promise.resolve(Response.json(trips));
-    const match = /^\/api\/trips\/(.+)$/.exec(url);
-    const found =
-      match && trips.find((t) => (t as { id: string }).id === match[1]);
-    if (found) return Promise.resolve(Response.json(found));
-    return Promise.reject(new Error(`unexpected ${url}`));
+    return Promise.resolve(
+      Response.json({ code: "nf", message: url }, { status: 404 }),
+    );
   });
   vi.stubGlobal("fetch", fn);
+  /** Trips waiting to be sent (creates). */
+  const posts = async () =>
+    (await db.outbox.toArray())
+      .filter((e) => e.table === "trips")
+      .map((e) => ({ id: e.id, ...e.data }));
   return { fn, posts };
 }
 
@@ -83,7 +75,7 @@ function renderAt(path = "/") {
 
 describe("trip list", () => {
   it("shows an empty state with a create action when there are no trips", async () => {
-    stubApi([]);
+    await stubApi([]);
     renderAt();
     expect(await screen.findByText("No trips yet")).toBeInTheDocument();
     expect(
@@ -92,7 +84,7 @@ describe("trip list", () => {
   });
 
   it("lists trips as cards with dates, style and budget", async () => {
-    stubApi([baseTrip]);
+    await stubApi([baseTrip]);
     renderAt();
     const card = await screen.findByRole("link", { name: /Algarve loop/ });
     expect(card).toHaveAttribute("href", `/trips/${baseTrip.id}`);
@@ -102,7 +94,7 @@ describe("trip list", () => {
   });
 
   it("keeps Settings and Sign out reachable", async () => {
-    stubApi([baseTrip]);
+    await stubApi([baseTrip]);
     renderAt();
     expect(
       await screen.findByRole("link", { name: "Settings" }),
@@ -112,27 +104,27 @@ describe("trip list", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows an error notice when the list cannot be loaded", async () => {
-    const fn = vi.fn((url: string) =>
-      url === "/api/auth/me"
-        ? Promise.resolve(
-            Response.json({ id: "u1", email: "a@b.c", display_name: null }),
-          )
-        : Promise.resolve(
-            Response.json({ code: "boom", message: "x" }, { status: 500 }),
-          ),
-    );
-    vi.stubGlobal("fetch", fn);
+  it("shows trips from this device while offline and hides deleted ones", async () => {
+    await stubApi([baseTrip, { ...baseTrip, id: "gone", title: "Old", deleted_at: "2026-11-09T11:00:00Z", role: "owner" }]);
+    await db.trips.update("gone", { deleted_at: "2026-11-09T11:00:00Z" });
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     renderAt();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /could not load your trips/i,
-    );
+    expect(await screen.findByRole("link", { name: /Algarve loop/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Old/ })).not.toBeInTheDocument();
+  });
+
+  it("does not claim there are no trips before the first sync", async () => {
+    await stubApi([]);
+    await db.meta.clear();
+    renderAt();
+    await screen.findByRole("button", { name: "New trip" });
+    expect(screen.queryByText("No trips yet")).not.toBeInTheDocument();
   });
 });
 
 describe("create trip", () => {
   it("creates a trip, shows it in the list, and opens it", async () => {
-    const { posts } = stubApi([]);
+    const { posts } = await stubApi([]);
     const user = userEvent.setup();
     const router = renderAt();
     await user.click(await screen.findByRole("button", { name: "New trip" }));
@@ -153,8 +145,9 @@ describe("create trip", () => {
 
     const card = await screen.findByRole("link", { name: /Lofoten/ });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({
+    const sent = await posts();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
       title: "Lofoten",
       start_date: "2027-06-01",
       end_date: "2027-06-07",
@@ -163,19 +156,19 @@ describe("create trip", () => {
       daily_budget_minor: 4550,
       daily_budget_currency: "EUR",
     });
-    expect(posts[0].id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent[0].id).toMatch(/^[0-9a-f-]{36}$/);
 
     await user.click(card);
     expect(
       await screen.findByRole("heading", { level: 1, name: "Lofoten" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(
-      `/trips/${posts[0].id as string}`,
+      `/trips/${sent[0].id}`,
     );
   });
 
   it("requires a title and sends nothing when empty", async () => {
-    const { posts } = stubApi([]);
+    const { posts } = await stubApi([]);
     const user = userEvent.setup();
     renderAt();
     await user.click(await screen.findByRole("button", { name: "New trip" }));
@@ -186,11 +179,11 @@ describe("create trip", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       /title/i,
     );
-    expect(posts).toHaveLength(0);
+    expect(await posts()).toHaveLength(0);
   });
 
   it("rejects an end date before the start date", async () => {
-    const { posts } = stubApi([]);
+    const { posts } = await stubApi([]);
     const user = userEvent.setup();
     renderAt();
     await user.click(await screen.findByRole("button", { name: "New trip" }));
@@ -204,26 +197,11 @@ describe("create trip", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       /end date/i,
     );
-    expect(posts).toHaveLength(0);
-  });
-
-  it("keeps the sheet open and shows an error when the server rejects", async () => {
-    stubApi([], 422);
-    const user = userEvent.setup();
-    renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("Title"), "X");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Create trip" }),
-    );
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      /could not create/i,
-    );
+    expect(await posts()).toHaveLength(0);
   });
 
   it("closes on Cancel and Escape", async () => {
-    stubApi([]);
+    await stubApi([]);
     const user = userEvent.setup();
     renderAt();
     await user.click(await screen.findByRole("button", { name: "New trip" }));

@@ -1,16 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
 import { TripPage } from './TripPage'
+import { seedItinerary, type SeedDay } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const trip = {
@@ -65,12 +70,6 @@ function day(id: string, position: number, stops: ReturnType<typeof stop>[], ove
   }
 }
 
-interface Call {
-  method: string
-  url: string
-  body?: Record<string, unknown>
-}
-
 type DayJson = ReturnType<typeof day>
 
 const SEARCH_RESULTS = [
@@ -86,76 +85,56 @@ const SEARCH_RESULTS = [
   },
 ]
 
-/** In-memory stand-in for the days/stops API; mutations change what the next GET returns. */
 interface Routing {
-  legs: unknown[]
+  /** Computed legs; the server derives them, so they only show up in the store after a pull. */
+  legs: Record<string, unknown>[]
   issues: unknown[]
 }
 
-function stubApi(
+/**
+ * Seeds the local store (trips are read from Dexie) and stubs what is still online-only:
+ * warnings, place search and leg recompute. A pull answers with the routing's legs.
+ */
+async function setup(
   initial: DayJson[],
-  role = 'owner',
-  failing: string[] = [],
+  role: 'owner' | 'editor' | 'viewer' = 'owner',
   routing: Routing = { legs: [], issues: [] },
   tripOverrides: Record<string, unknown> = {},
+  seededLegs: Record<string, unknown>[] = [],
 ) {
-  let days = structuredClone(initial)
-  const calls: Call[] = []
+  await seedItinerary({ ...trip, ...tripOverrides }, role, structuredClone(initial) as SeedDay[], seededLegs)
+  const calls: string[] = []
   const json = (body: unknown, status = 200) => Promise.resolve(Response.json(body, { status }))
-  const fn = vi.fn((url: string, init?: RequestInit) => {
-    const method = init?.method ?? 'GET'
-    const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : undefined
-    if (method !== 'GET') calls.push({ method, url, body })
-    if (url === `/api/trips/${TRIP_ID}`) return json({ ...trip, role, ...tripOverrides })
-    if (url === `/api/trips/${TRIP_ID}/legs` && method === 'GET') return json(routing.legs)
-    if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
-    if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
-      calls.push({ method, url })
-      routing.legs = routing.legs.map((l) => ({
-        ...(l as object),
-        status: 'computed',
-        distance_m: 40000,
-        duration_s: 2700,
-        geometry: [[-9.1, 38.7], [-9.4, 38.8]],
-      }))
-      return json(routing.legs)
-    }
-    if (url === `/api/trips/${TRIP_ID}/days` && method === 'GET') return json(days)
-    if (url === `/api/trips/${TRIP_ID}/days` && method === 'POST') {
-      days = [...days, day(`d${days.length + 1}`, days.length, [])]
-      return json(days[days.length - 1], 201)
-    }
-    if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
-    let m = url.match(/^\/api\/trips\/[^/]+\/days\/([^/]+)\/stops$/)
-    if (m && method === 'POST' && failing.includes('POST')) return json({ code: 'boom', message: 'boom' }, 500)
-    if (m && method === 'POST') {
-      const target = days.find((d) => d.id === m![1])!
-      const created = stop('new-1', 'Porto', -8.61, 41.15, target.stops.length)
-      created.place_id = String(body!.place_id)
-      target.stops.push(created)
-      return json(created, 201)
-    }
-    m = url.match(/^\/api\/trips\/[^/]+\/stops\/([^/]+)$/)
-    if (m && failing.includes(method)) return json({ code: 'boom', message: 'boom' }, 500)
-    if (m && method === 'DELETE') {
-      days.forEach((d) => (d.stops = d.stops.filter((s) => s.id !== m![1])))
-      return Promise.resolve(new Response(null, { status: 204 }))
-    }
-    if (m && method === 'PATCH') {
-      for (const d of days) {
-        const i = d.stops.findIndex((s) => s.id === m![1])
-        if (i < 0) continue
-        const [moved] = d.stops.splice(i, 1)
-        Object.assign(moved, body)
-        d.stops.splice(typeof body!.position === 'number' ? body!.position : i, 0, moved)
-        d.stops.forEach((s, k) => (s.position = k))
-        return json(moved)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
+      if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
+      if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
+        calls.push(`${method} ${url}`)
+        return json([])
       }
-    }
-    return json({ code: 'nf', message: url }, 404)
-  })
-  vi.stubGlobal('fetch', fn)
+      if (url.startsWith('/api/sync') && method === 'GET') {
+        return json({
+          cursor: 'c1',
+          memberships: [{ trip_id: TRIP_ID, role }],
+          trips: [],
+          days: [],
+          stops: [],
+          places: [],
+          route_legs: routing.legs.map((l, i) => ({ id: `pulled-${i}`, version: 2, trip_id: TRIP_ID, deleted_at: null, ...l })),
+        })
+      }
+      return json({ code: 'nf', message: url }, 404)
+    }),
+  )
   return calls
+}
+
+function setOnline(online: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
 }
 
 function renderPage() {
@@ -167,12 +146,14 @@ function renderPage() {
   )
 }
 
+const queued = (key: string) => db.outbox.get(key)
+
 const twoStopDay = () =>
   day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0), stop('s2', 'Sintra', -9.4, 38.8, 1)], 's2')
 
 describe('TripPage map', () => {
   it('links to the members screen', async () => {
-    stubApi([])
+    await setup([])
     renderPage()
     expect(await screen.findByRole('link', { name: 'Members' })).toHaveAttribute(
       'href',
@@ -181,7 +162,7 @@ describe('TripPage map', () => {
   })
 
   it('shows every stop of the trip first, then only the selected day', async () => {
-    stubApi([twoStopDay(), day('d2', 1, [stop('s3', 'Faro', -7.9, 37.0, 0)])])
+    await setup([twoStopDay(), day('d2', 1, [stop('s3', 'Faro', -7.9, 37.0, 0)])])
     renderPage()
     expect(await screen.findByRole('img', { name: 'Lisbon' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Faro' })).toBeInTheDocument()
@@ -196,7 +177,7 @@ describe('TripPage map', () => {
   })
 
   it('uses the last stop as destination when the day has no overnight stop', async () => {
-    stubApi([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0), stop('s2', 'Sintra', -9.4, 38.8, 1)])])
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0), stop('s2', 'Sintra', -9.4, 38.8, 1)])])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(screen.getByRole('img', { name: 'Sintra' })).toHaveAttribute('data-destination')
@@ -205,7 +186,7 @@ describe('TripPage map', () => {
 
 describe('day sheet', () => {
   it('puts the day pills inside the sheet and lists the selected day stops in order', async () => {
-    stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     await userEvent.click(within(sheet).getByRole('button', { name: 'Day 1' }))
@@ -216,53 +197,52 @@ describe('day sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Resize sheet' })).toBeInTheDocument()
   })
 
-  it('adds a day', async () => {
-    const calls = stubApi([twoStopDay()])
+  it('adds a day, selects it and queues it for sync', async () => {
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Add day' }))
-    expect(await screen.findByRole('button', { name: 'Day 2' })).toBeInTheDocument()
-    expect(calls[0]).toMatchObject({ method: 'POST', url: `/api/trips/${TRIP_ID}/days` })
+    expect(await screen.findByRole('button', { name: 'Day 2' })).toHaveAttribute('aria-pressed', 'true')
+    const entry = (await db.outbox.toArray()).find((e) => e.table === 'days')
+    expect(entry).toMatchObject({ base_version: null, data: { trip_id: TRIP_ID, position: 1 } })
   })
 
   it('adds a stop through place search and shows it on the map', async () => {
-    const calls = stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'Por')
     await userEvent.click(await screen.findByRole('button', { name: 'Add Porto' }))
 
-    expect(calls.find((c) => c.method === 'POST')).toMatchObject({
-      url: `/api/trips/${TRIP_ID}/days/d1/stops`,
-      body: { place_id: 'p-porto' },
-    })
     expect(await screen.findByRole('img', { name: 'Porto' })).toBeInTheDocument()
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
+    expect(entry).toMatchObject({ data: { day_id: 'd1', place_id: 'p-porto', position: 2 } })
   })
 
   it('removes a stop and its marker', async () => {
-    const calls = stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
-    expect(calls).toEqual([{ method: 'DELETE', url: '/api/trips/' + TRIP_ID + '/stops/s1', body: undefined }])
-    expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument())
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(await queued('stops:s1')).toMatchObject({ deleted: true })
+    expect((await db.stops.get('s1'))?.deleted_at).toBeTruthy() // a tombstone, kept for the sync
   })
 
   it('reorders a stop with the keyboard and updates the list at once', async () => {
-    const calls = stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Sintra' }), { key: 'ArrowUp' })
     await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Sintra'))
     expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('Lisbon')
-    await waitFor(() =>
-      expect(calls[0]).toMatchObject({ method: 'PATCH', url: `/api/trips/${TRIP_ID}/stops/s2`, body: { position: 0 } }),
-    )
+    expect(await queued('stops:s2')).toMatchObject({ data: { position: 0 } })
+    expect((await db.stops.get('s1'))?.position).toBe(1)
   })
 
   it('shows stop details and saves edits', async () => {
-    const calls = stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Details for Sintra' }))
@@ -273,66 +253,54 @@ describe('day sheet', () => {
     await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
     await userEvent.type(within(detail).getByLabelText('Notes'), 'Pena Palace')
     await userEvent.click(within(detail).getByRole('button', { name: 'Save' }))
-    expect(calls[0]).toMatchObject({
-      method: 'PATCH',
-      url: `/api/trips/${TRIP_ID}/stops/s2`,
-      body: { notes: 'Pena Palace' },
-    })
+    await waitFor(async () =>
+      expect(await queued('stops:s2')).toMatchObject({ data: { notes: 'Pena Palace' } }),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Back to day' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
   })
 
   it('removes a stop from its detail view', async () => {
-    const calls = stubApi([twoStopDay()])
+    await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Details for Sintra' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove stop' }))
-    expect(calls[0]).toMatchObject({ method: 'DELETE', url: `/api/trips/${TRIP_ID}/stops/s2` })
-    expect(await screen.findAllByRole('listitem')).toHaveLength(1)
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    expect(await queued('stops:s2')).toMatchObject({ deleted: true })
   })
 
-  it('restores the order and tells the user when a reorder fails', async () => {
-    stubApi([twoStopDay()], 'owner', ['PATCH'])
-    renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Sintra' }), { key: 'ArrowUp' })
-    expect(
-      await screen.findByText('Could not save that change. Your list was restored.'),
-    ).toBeInTheDocument()
-    await waitFor(() => {
-      const rows = screen.getAllByRole('listitem')
-      expect(rows[0]).toHaveTextContent('Lisbon')
-      expect(rows[1]).toHaveTextContent('Sintra')
-    })
-    const markers = screen.getAllByRole('img').map((m) => m.getAttribute('aria-label'))
-    expect(markers).toEqual(['Lisbon', 'Sintra'])
-  })
-
-  it('brings a stop back when removing it fails', async () => {
-    stubApi([twoStopDay()], 'owner', ['DELETE'])
+  it('keeps editing while offline: the edit shows at once and waits in the outbox', async () => {
+    await setup([twoStopDay()])
+    setOnline(false)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
-    expect(
-      await screen.findByText('Could not save that change. Your list was restored.'),
-    ).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
-    expect(screen.getByRole('img', { name: 'Lisbon' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    expect(await queued('stops:s1')).toMatchObject({ deleted: true })
   })
 
-  it('shows an error when adding a stop fails', async () => {
-    stubApi([twoStopDay()], 'owner', ['POST'])
+  it('disables online-only actions offline and says why', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
+    setOnline(false)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'Por')
-    await userEvent.click(await screen.findByRole('button', { name: 'Add Porto' }))
-    expect(await screen.findByText('Could not add that. Try again.')).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByRole('searchbox', { name: 'Search places' })).toBeDisabled()
+    expect(screen.getByText('Place search needs a connection.')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeDisabled()
+    expect(screen.getByText(/can only be refreshed online/)).toBeInTheDocument()
+  })
+
+  it('does not ask the server for warnings while offline', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
+    setOnline(false)
+    renderPage()
+    await screen.findByRole('region', { name: 'Day plan' })
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(false)
   })
 
   it('is read-only for viewers', async () => {
-    stubApi([twoStopDay()], 'viewer')
+    await setup([twoStopDay()], 'viewer')
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
@@ -367,7 +335,7 @@ function issue(code: string, message: string, extra: Record<string, unknown> = {
 
 describe('route lines, stats and warnings', () => {
   it('draws computed legs on the map and counts them in the day stats', async () => {
-    stubApi([twoStopDay()], 'owner', [], { legs: [leg('s1', 's2')], issues: [] })
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [leg('s1', 's2')])
     renderPage()
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     await userEvent.click(within(sheet).getByRole('button', { name: 'Day 1' }))
@@ -382,7 +350,7 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('shows trip totals in the trip view', async () => {
-    stubApi([twoStopDay()], 'owner', [], { legs: [leg('s1', 's2')], issues: [] })
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [leg('s1', 's2')])
     renderPage()
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     const stats = await within(sheet).findByRole('group', { name: 'Trip stats' })
@@ -390,7 +358,7 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('shows the daily budget chip', async () => {
-    stubApi([twoStopDay()], 'owner', [], { legs: [], issues: [] }, {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {
       daily_budget_minor: 6000,
       daily_budget_currency: 'EUR',
     })
@@ -401,20 +369,16 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('shows toll countries as a hint', async () => {
-    stubApi([twoStopDay()], 'owner', [], {
-      legs: [leg('s1', 's2', { toll_countries: ['PT'] })],
-      issues: [],
-    })
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [
+      leg('s1', 's2', { toll_countries: ['PT'] }),
+    ])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
   })
 
   it('draws an uncomputed leg as a dashed straight line and says the drive time is unknown', async () => {
-    stubApi([twoStopDay()], 'owner', [], {
-      legs: [leg('s1', 's2', { status: 'uncomputed', geometry: null, distance_m: null, duration_s: null })],
-      issues: [],
-    })
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
@@ -427,23 +391,17 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('lets editors retry uncomputed legs and then shows the drive time', async () => {
-    const calls = stubApi([twoStopDay()], 'owner', [], {
-      legs: [leg('s1', 's2', { status: 'uncomputed', geometry: null, distance_m: null, duration_s: null })],
-      issues: [],
-    })
+    const calls = await setup([twoStopDay()], 'owner', { legs: [leg('s1', 's2')], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(calls.find((c) => c.url.endsWith('/legs/recompute'))).toMatchObject({ method: 'POST' })
+    await waitFor(() => expect(calls).toEqual([`POST /api/trips/${TRIP_ID}/legs/recompute`]))
     expect(await screen.findByText('45 min')).toBeInTheDocument()
     expect(screen.queryByText('Drive time unknown')).not.toBeInTheDocument()
   })
 
   it('does not offer retry to viewers', async () => {
-    stubApi([twoStopDay()], 'viewer', [], {
-      legs: [leg('s1', 's2', { status: 'uncomputed', geometry: null, distance_m: null, duration_s: null })],
-      issues: [],
-    })
+    await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
@@ -451,7 +409,7 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('shows warnings for the selected day as chips with details', async () => {
-    stubApi([twoStopDay()], 'owner', [], {
+    await setup([twoStopDay()], 'owner', {
       legs: [],
       issues: [
         issue('drive_time_exceeded', 'Driving 9 h exceeds your limit of 8 h.'),
@@ -470,7 +428,7 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('marks errors differently from warnings', async () => {
-    stubApi([twoStopDay()], 'owner', [], {
+    await setup([twoStopDay()], 'owner', {
       legs: [],
       issues: [issue('unresolved_place', 'A stop has no location.', { severity: 'error' })],
     })
@@ -483,7 +441,7 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('names the severity in the accessible name and links the chip to its details', async () => {
-    stubApi([twoStopDay()], 'owner', [], { legs: [], issues: [issue('budget', 'Over budget.')] })
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const chip = await screen.findByRole('button', { name: 'Warning: Over budget.' })
@@ -497,19 +455,21 @@ describe('route lines, stats and warnings', () => {
       legs: [],
       issues: [issue('day_overfull', 'Day 1 is overfull.')],
     }
-    stubApi([twoStopDay()], 'owner', [], routing)
+    await setup([twoStopDay()], 'owner', routing)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(await screen.findByRole('button', { name: /Day 1 is overfull/ })).toBeInTheDocument()
     routing.issues = []
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+    await db.outbox.clear() // the sync confirmed the edit: the warnings are stale now
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /Day 1 is overfull/ })).not.toBeInTheDocument(),
     )
   })
 
   it('shows trip warnings in the trip view', async () => {
-    stubApi([twoStopDay()], 'owner', [], {
+    await setup([twoStopDay()], 'owner', {
       legs: [],
       issues: [issue('no_overnight', 'No overnight stop.', { day_id: 'd1' })],
     })

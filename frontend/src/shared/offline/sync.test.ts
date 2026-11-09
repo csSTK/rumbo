@@ -389,6 +389,17 @@ describe('review fixes', () => {
     expect(await db.outbox.count()).toBe(2)
   })
 
+  it('keeps the owner role of a trip created locally after a pull without it', async () => {
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await enqueueChange(db, 'trips', T1, { title: 'New offline' })
+    route({
+      get: () => Response.json(pullBody({ memberships: [] })),
+      post: () => heldResults(),
+    })
+    await engine.syncNow()
+    expect(await db.memberships.get(T1)).toEqual({ trip_id: T1, role: 'owner' })
+  })
+
   it('keeps a trip whose only pending create is a child day', async () => {
     await db.trips.put(tripRow() as never)
     await enqueueChange(db, 'days', D1, { trip_id: T1, position: 0 })

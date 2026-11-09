@@ -1,21 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { syncEngine } from "../../shared/offline/instance";
+import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapMarker, RouteLine } from "../map/TripMap";
 import {
   type Day,
-  daysQuery,
   formatDailyBudget,
   feasibilityQuery,
   formatDateRange,
   type Leg,
-  legsQuery,
   recomputeLegs,
   STYLE_LABEL,
-  tripQuery,
 } from "./api";
+import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
 import { DaySheet } from "./day/DaySheet";
-import { legsForDay } from "./day/stats";
+import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import "./trips.css";
 
 // MapLibre is large; load it only on trip pages.
@@ -65,20 +65,40 @@ function routesFor(days: Day[], day: Day | null, legs: Leg[]): RouteLine[] {
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
 export function TripPage({ tripId }: { tripId: string }) {
-  const { data, isPending, isError } = useQuery(tripQuery(tripId));
-  const days = useQuery(daysQuery(tripId));
+  const { data, isPending, missing } = useTrip(tripId);
+  const dayList = useDays(tripId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const dayList = days.data;
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
-  const legsResult = useQuery(legsQuery(tripId));
-  const issuesResult = useQuery(feasibilityQuery(tripId));
-  const legs = legsResult.data ?? NO_LEGS;
+  const online = useOnlineStatus();
+  // Warnings are computed by the server, so they are fetched online only (offline: last result).
+  const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
+  const syncedLegs = useLegs(tripId);
+  const legs = useMemo(
+    () =>
+      dayList && syncedLegs
+        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null)
+        : NO_LEGS,
+    [dayList, syncedLegs, data?.vehicle_profile],
+  );
   const client = useQueryClient();
+  // Local edits reach the server through sync; once none are pending, the warnings are stale.
+  const pending = usePendingChanges();
+  const lastPending = useRef(pending);
+  useEffect(() => {
+    if (lastPending.current !== 0 && pending === 0) {
+      void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
+    }
+    lastPending.current = pending;
+  }, [pending, client, tripId]);
   const retry = useMutation({
-    mutationFn: () => recomputeLegs(tripId),
-    onSuccess: (fresh) => {
-      client.setQueryData(legsQuery(tripId).queryKey, fresh);
-      client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
+    // Push pending edits first, so the server routes the stops the user sees.
+    mutationFn: async () => {
+      await syncEngine.syncNow();
+      await recomputeLegs(tripId);
+    },
+    onSuccess: async () => {
+      await syncEngine.syncNow(); // the recomputed legs arrive with the next pull
+      void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
     },
   });
   const routes = useMemo(
@@ -113,7 +133,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           </Link>
         </div>
         {isPending && <div aria-busy="true" />}
-        {isError && (
+        {missing && (
           <p role="alert" className="trips__notice">
             Could not load this trip.
           </p>
@@ -129,7 +149,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           </>
         )}
       </div>
-      {dayList && (
+      {dayList && data && (
         <DaySheet
           tripId={tripId}
           days={dayList}

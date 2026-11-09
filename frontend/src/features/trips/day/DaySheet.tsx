@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Day, Issue, Leg } from "../api";
+import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
@@ -38,6 +39,7 @@ export function DaySheet({
   retryingLegs,
 }: Props) {
   const edits = useDayEdits(tripId);
+  const online = useOnlineStatus();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const rows = useRef<HTMLElement[]>([]);
   const selected = days.find((d) => d.id === selectedId) ?? null;
@@ -82,19 +84,16 @@ export function DaySheet({
             type="button"
             className="day-sheet__pill day-sheet__pill--add"
             aria-label="Add day"
-            disabled={edits.newDay.isPending}
-            onClick={() => edits.newDay.mutate(undefined, { onSuccess: (d) => select(d.id) })}
+            onClick={() => void edits.newDay().then((id) => id && select(id))}
           >
             <PlusIcon />
           </button>
         )}
       </div>
 
-      {(edits.failed || edits.rolledBack) && (
+      {edits.failed && (
         <p role="alert" className="day-sheet__notice">
-          {edits.rolledBack
-            ? "Could not save that change. Your list was restored."
-            : "Could not add that. Try again."}
+          Could not save that change on this device. Try again.
         </p>
       )}
 
@@ -109,6 +108,11 @@ export function DaySheet({
             retrying={retryingLegs}
             onRetry={onRetryLegs}
           />
+          {!online && (
+            <p className="day-sheet__hint">
+              Warnings and drive times can only be refreshed online.
+            </p>
+          )}
           <Warnings key={selected?.id ?? "trip"} issues={shownIssues} />
         </>
       )}
@@ -129,9 +133,9 @@ export function DaySheet({
           stop={openStop}
           canEdit={canEdit}
           onBack={() => setOpenStopId(null)}
-          onSave={(body) => edits.patch.mutate({ stopId: openStop.id, body })}
+          onSave={(body) => void edits.patch(openStop.id, body)}
           onRemove={() => {
-            edits.remove.mutate(openStop.id);
+            void edits.remove(openStop.id);
             setOpenStopId(null);
           }}
         />
@@ -154,8 +158,8 @@ export function DaySheet({
                     : false
                 }
                 canEdit={canEdit}
-                onMove={(to) => edits.patch.mutate({ stopId: s.id, body: { position: to } })}
-                onRemove={() => edits.remove.mutate(s.id)}
+                onMove={(to) => void edits.patch(s.id, { position: to })}
+                onRemove={() => void edits.remove(s.id)}
                 onOpen={() => setOpenStopId(s.id)}
               />
             ))}
@@ -163,7 +167,7 @@ export function DaySheet({
           {canEdit && (
             <AddStop
               near={near}
-              onPick={(placeId) => edits.add.mutate({ dayId: selected.id, placeId })}
+              onPick={(place) => void edits.add(selected.id, place)}
             />
           )}
         </>

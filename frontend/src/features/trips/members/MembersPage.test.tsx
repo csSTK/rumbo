@@ -4,8 +4,12 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../../app/router";
+import { db } from "../../../shared/offline/db";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const TRIP_ID = "11111111-1111-4111-8111-111111111111";
 const ME = { id: "u1", email: "ada@example.com", display_name: null };
@@ -51,10 +55,15 @@ interface Call {
   body?: Record<string, unknown>;
 }
 
-function stubApi(
+async function stubApi(
   myRole: Role,
   overrides: Record<string, () => Response> = {},
 ) {
+  await db.clearAll();
+  await db.setMeta("cursor", "c0");
+  const { role: _role, ...tripRow } = trip(myRole);
+  await db.trips.put({ ...tripRow, deleted_at: null });
+  await db.memberships.put({ trip_id: TRIP_ID, role: myRole });
   const calls: Call[] = [];
   const fn = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -67,8 +76,6 @@ function stubApi(
       });
     if (overrides[key]) return Promise.resolve(overrides[key]());
     if (key === "GET /api/auth/me") return Promise.resolve(Response.json(ME));
-    if (key === `GET /api/trips/${TRIP_ID}`)
-      return Promise.resolve(Response.json(trip(myRole)));
     if (key === `GET /api/trips/${TRIP_ID}/members`)
       return Promise.resolve(Response.json(members(myRole)));
     if (key === `POST /api/trips/${TRIP_ID}/members`)
@@ -116,7 +123,7 @@ const err = (status: number, code: string, message: string) => () =>
 
 describe("members screen as owner", () => {
   it("lists members with their roles", async () => {
-    stubApi("owner");
+    await stubApi("owner");
     renderMembers();
     const bob = await screen.findByRole("listitem", { name: /Bob/ });
     expect(within(bob).getByText("bob@example.com")).toBeInTheDocument();
@@ -124,7 +131,7 @@ describe("members screen as owner", () => {
   });
 
   it("invites by email with a role", async () => {
-    const { calls } = stubApi("owner");
+    const { calls } = await stubApi("owner");
     const user = userEvent.setup();
     renderMembers();
     await user.type(await screen.findByLabelText("Email"), "Cy@Example.com");
@@ -139,7 +146,7 @@ describe("members screen as owner", () => {
   });
 
   it("shows a notice when the person is already a member", async () => {
-    stubApi("owner", {
+    await stubApi("owner", {
       [`POST /api/trips/${TRIP_ID}/members`]: err(
         409,
         "conflict",
@@ -156,7 +163,7 @@ describe("members screen as owner", () => {
   });
 
   it("changes a member's role", async () => {
-    const { calls } = stubApi("owner");
+    const { calls } = await stubApi("owner");
     const user = userEvent.setup();
     renderMembers();
     await user.selectOptions(
@@ -171,7 +178,7 @@ describe("members screen as owner", () => {
   });
 
   it("removes a member", async () => {
-    const { calls } = stubApi("owner");
+    const { calls } = await stubApi("owner");
     const user = userEvent.setup();
     renderMembers();
     await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
@@ -183,7 +190,7 @@ describe("members screen as owner", () => {
   });
 
   it("shows the last-owner error", async () => {
-    stubApi("owner", {
+    await stubApi("owner", {
       [`DELETE /api/trips/${TRIP_ID}/members/u1`]: err(
         409,
         "conflict",
@@ -201,7 +208,7 @@ describe("members screen as owner", () => {
 
 describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
   it("is read-only: no invite, role pickers or remove buttons", async () => {
-    stubApi(role);
+    await stubApi(role);
     renderMembers();
     await screen.findByRole("listitem", { name: /Bob/ });
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
@@ -216,7 +223,7 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
   });
 
   it("lets the member leave the trip", async () => {
-    const { calls } = stubApi(role);
+    const { calls } = await stubApi(role);
     const user = userEvent.setup();
     const router = renderMembers();
     await user.click(await screen.findByRole("button", { name: "Leave trip" }));
@@ -230,13 +237,23 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
 });
 
 describe("members screen errors", () => {
-  it("shows an error when the trip cannot be loaded", async () => {
-    stubApi("owner", {
-      [`GET /api/trips/${TRIP_ID}`]: err(404, "not_found", "Not found"),
-    });
+  it("shows an error when the trip is not on this device", async () => {
+    await stubApi("owner");
+    await db.trips.clear();
     renderMembers();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /could not load/i,
+    );
+  });
+});
+
+describe("members screen offline", () => {
+  it("disables inviting and role changes and says why", async () => {
+    await stubApi("owner");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderMembers();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /only be managed online/i,
     );
   });
 });

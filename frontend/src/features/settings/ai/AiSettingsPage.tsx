@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../../../shared/api/apiFetch'
+import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
 import {
   aiSettingsQuery,
   aiUsageQuery,
@@ -46,6 +47,17 @@ function errorMessage(error: unknown): string {
 
 export function AiSettingsPage() {
   const { data, isPending, isError } = useQuery(aiSettingsQuery)
+  const online = useOnlineStatus()
+  if (!online && data === undefined) {
+    return (
+      <section className="ai-settings">
+        <h1 className="ai-settings__title">AI settings</h1>
+        <p role="status" className="ai-settings__notice">
+          AI settings need a connection.
+        </p>
+      </section>
+    )
+  }
   if (isPending) return <section className="ai-settings" aria-busy="true" />
   if (isError) {
     return (
@@ -73,10 +85,16 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
     onMutate: () => setAnnouncement(''),
   })
   const [announcement, setAnnouncement] = useState('')
+  const online = useOnlineStatus()
 
   return (
     <section className="ai-settings">
       <h1 className="ai-settings__title">AI settings</h1>
+      {!online && (
+        <p role="status" className="ai-settings__notice">
+          You&apos;re offline. AI settings can only be changed online.
+        </p>
+      )}
       <p className="ai-settings__text">
         Add your own API key to turn on AI features. Itinerary drafts need a strong model, so pick the best one
         your provider offers. Your key is stored encrypted and is never shown again.
@@ -88,7 +106,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
           state={p}
           isActive={settings.active_provider === p.provider}
           onUse={() => active.mutate(p.provider)}
-          busy={active.isPending}
+          busy={active.isPending || !online}
         />
       ))}
 
@@ -96,7 +114,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
         <button
           type="button"
           className="ai-settings__button ai-settings__button--quiet"
-          disabled={active.isPending}
+          disabled={active.isPending || !online}
           onClick={() => active.mutate(null)}
         >
           Turn AI off
@@ -135,6 +153,7 @@ function ProviderCard({
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const id = `ai-${provider}`
+  const online = useOnlineStatus()
 
   function applyState(next: ProviderState) {
     client.setQueryData<AiSettings>(aiSettingsQuery.queryKey, (old) =>
@@ -256,7 +275,7 @@ function ProviderCard({
       />
 
       <div className="ai-settings__actions">
-        <button type="submit" className="ai-settings__button" disabled={save.isPending}>
+        <button type="submit" className="ai-settings__button" disabled={save.isPending || !online}>
           {save.isPending ? 'Checking…' : 'Save and check'}
         </button>
         {state.status === 'valid' && !isActive && (
@@ -273,7 +292,7 @@ function ProviderCard({
           <button
             type="button"
             className="ai-settings__button ai-settings__button--danger"
-            disabled={remove.isPending}
+            disabled={remove.isPending || !online}
             onClick={() => remove.mutate()}
           >
             Remove key

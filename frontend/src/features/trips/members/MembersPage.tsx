@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { meQuery } from "../../auth/api";
-import { tripQuery } from "../api";
+import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
+import { useTrip } from "../hooks";
 import {
   changeRole,
   inviteMember,
@@ -31,7 +32,8 @@ function RoleOptions() {
 export function MembersPage({ tripId }: { tripId: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const trip = useQuery(tripQuery(tripId));
+  const trip = useTrip(tripId);
+  const online = useOnlineStatus();
   const me = useQuery(meQuery);
   const members = useQuery(membersQuery(tripId));
   const [email, setEmail] = useState("");
@@ -89,7 +91,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
             className="members__select"
             aria-label={`Role for ${name}`}
             value={member.role}
-            disabled={setRole.isPending}
+            disabled={!online || setRole.isPending}
             onChange={(e) =>
               setRole.mutate({
                 userId: member.user_id,
@@ -106,7 +108,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
           <button
             type="button"
             className="members__button members__button--danger"
-            disabled={remove.isPending}
+            disabled={!online || remove.isPending}
             onClick={() => remove.mutate(member.user_id)}
           >
             Leave trip
@@ -117,7 +119,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
               type="button"
               className="members__button members__button--danger"
               aria-label={`Remove ${name}`}
-              disabled={remove.isPending}
+              disabled={!online || remove.isPending}
               onClick={() => remove.mutate(member.user_id)}
             >
               Remove
@@ -134,13 +136,19 @@ export function MembersPage({ tripId }: { tripId: string }) {
         Back to trip
       </Link>
       <h1 className="members__title">Members</h1>
-      {(trip.isError || members.isError) && (
+      {!online && (
+        <p role="status" className="members__notice">
+          Members can only be managed online.
+        </p>
+      )}
+      {online && (trip.missing || members.isError) && (
         <p role="alert" className="members__notice">
           Could not load the members of this trip.
         </p>
       )}
       {(trip.isPending || members.isPending) &&
-        !trip.isError &&
+        online &&
+        !trip.missing &&
         !members.isError && <div aria-busy="true" />}
       {trip.data && members.data && (
         <>
@@ -174,7 +182,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
               <button
                 type="submit"
                 className="members__button"
-                disabled={invite.isPending}
+                disabled={!online || invite.isPending}
               >
                 Invite
               </button>

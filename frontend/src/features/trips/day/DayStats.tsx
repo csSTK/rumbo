@@ -1,3 +1,4 @@
+import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { ClockIcon, RouteIcon } from "./icons";
 import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
 
@@ -15,6 +16,7 @@ interface Props {
 
 /** Stat chips: drive time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
 export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry }: Props) {
+  const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
   const known = summary.count - summary.unknown > 0;
   if (!showDrive && !budget && summary.applicable) return null;
@@ -39,7 +41,10 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
         <span className="day-stats__chip day-stats__chip--muted">
           Drive time unknown
           {canEdit && (
-            <button type="button" className="day-stats__retry" disabled={retrying} onClick={onRetry}>
+            <button type="button" className="day-stats__retry" disabled={retrying || !online}
+              title={online ? undefined : "Needs a connection"}
+              onClick={onRetry}
+            >
               Retry
             </button>
           )}

@@ -79,4 +79,13 @@ describe('SyncRunner', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(calls.lastIndexOf('stop')).toBeGreaterThan(calls.lastIndexOf('start'))
   })
+
+  it('looks for the session again when the app comes online after an offline start', async () => {
+    const client = new QueryClient()
+    mount(client)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(user('late'))))
+    act(() => void window.dispatchEvent(new Event('online')))
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.getMeta('userId')).toBe('late')
+  })
 })

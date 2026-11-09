@@ -1,0 +1,36 @@
+import { db } from "../../shared/offline/db";
+import { useLive } from "../../shared/offline/useLive";
+import type { Day, Leg, Trip } from "./api";
+import { readDays, readLegs, readTrip, readTrips } from "./local";
+
+/** Trips on this device (what sync has stored plus local edits). */
+export function useTrips(): { data: Trip[] | undefined; isPending: boolean } {
+  const state = useLive(() => readTrips(db), []);
+  // Before the first pull an empty store only means "not loaded yet".
+  const pending = !state || (!state.synced && state.trips.length === 0);
+  return { data: pending ? undefined : state.trips, isPending: pending };
+}
+
+/** One trip; `missing` when it is not on this device (deleted, no access, or never synced). */
+export function useTrip(id: string): { data: Trip | undefined; isPending: boolean; missing: boolean } {
+  const state = useLive(() => readTrip(db, id), [id]);
+  const pending = !state || (state.trip === null && !state.synced);
+  return {
+    data: state?.trip ?? undefined,
+    isPending: pending,
+    missing: !pending && state.trip === null,
+  };
+}
+
+export function useDays(tripId: string): Day[] | undefined {
+  return useLive(() => readDays(db, tripId), [tripId]);
+}
+
+export function useLegs(tripId: string): Leg[] | undefined {
+  return useLive(() => readLegs(db, tripId), [tripId]);
+}
+
+/** Number of local changes not yet confirmed by the server. */
+export function usePendingChanges(): number | undefined {
+  return useLive(() => db.outbox.count(), []);
+}

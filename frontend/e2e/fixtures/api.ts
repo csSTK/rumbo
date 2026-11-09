@@ -1,10 +1,12 @@
-import { test as base, expect } from '@playwright/test'
+import { test as base, expect, type Request } from '@playwright/test'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 interface MockResponse {
   status?: number
   body?: unknown
+  /** Computes the body per request (e.g. a fake server that keeps state). Wins over `body`. */
+  respond?: (request: Request) => unknown
 }
 
 export interface ApiMock {
@@ -20,7 +22,23 @@ export interface ApiMock {
  */
 export const test = base.extend<{ api: ApiMock }>({
   api: async ({ page }, use) => {
-    const mocks = new Map<string, MockResponse>()
+    // The sync engine pulls as soon as someone is signed in; by default there is nothing to pull.
+    const mocks = new Map<string, MockResponse>([
+      [
+        'GET /api/sync',
+        {
+          body: {
+            cursor: 'c0',
+            memberships: [],
+            trips: [],
+            days: [],
+            stops: [],
+            places: [],
+            route_legs: [],
+          },
+        },
+      ],
+    ])
     const unmocked: string[] = []
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -33,7 +51,8 @@ export const test = base.extend<{ api: ApiMock }>({
         await route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })
         return
       }
-      await route.fulfill({ status: mocked.status ?? 200, json: mocked.body ?? null })
+      const body = mocked.respond ? mocked.respond(request) : mocked.body
+      await route.fulfill({ status: mocked.status ?? 200, json: body ?? null })
     })
 
     await use({

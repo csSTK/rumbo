@@ -215,8 +215,15 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
         }
       }
+      // A trip created here is not in the server's memberships until its create is pushed.
+      const createdTrips = new Set(
+        (await db.outbox.toArray()).filter((e) => e.table === 'trips' && e.base_version === null).map((e) => e.id),
+      )
+      const keep = (await db.memberships.bulkGet([...createdTrips])).filter(
+        (m): m is Membership => m !== undefined && !memberships.some((s) => s.trip_id === m.trip_id),
+      )
       await db.memberships.clear()
-      await db.memberships.bulkPut(memberships)
+      await db.memberships.bulkPut([...memberships, ...keep])
 
       const allowed = new Set(memberships.map((m) => m.trip_id))
       // Trips with a pending create (their own, or a child's) are not in memberships yet.

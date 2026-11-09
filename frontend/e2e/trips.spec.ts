@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const trip = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -34,50 +35,28 @@ async function blockTiles(page: import('@playwright/test').Page) {
   )
 }
 
-function stop(id: string, name: string, lng: number, lat: number, position: number) {
-  return {
-    id,
-    day_id: 'x',
-    position,
-    place_id: `p-${id}`,
-    place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT' },
-    kind: 'sight',
-    planned_arrival: null,
-    planned_departure: null,
-    duration_minutes: null,
-    notes: null,
-    source: 'manual',
-    version: 1,
-    created_at: trip.created_at,
-    updated_at: trip.updated_at,
-  }
+function seedServer() {
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', trip.id, 0)
+  server.addDay('d2', trip.id, 1)
+  const places: [string, string, number, number][] = [
+    ['s1', 'Lisbon', -9.14, 38.72],
+    ['s2', 'Sintra', -9.38, 38.8],
+    ['s3', 'Faro', -7.93, 37.02],
+  ]
+  for (const [id, name, lng, lat] of places) server.addPlace(`p-${id}`, name, lng, lat)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  server.addStop('s3', 'd2', 0, 'p-s3')
+  return server
 }
-
-const days = ['d1', 'd2'].map((id, i) => ({
-  id,
-  trip_id: trip.id,
-  position: i,
-  title: null,
-  notes: null,
-  overnight_stop_id: null,
-  version: 1,
-  created_at: trip.created_at,
-  updated_at: trip.updated_at,
-  stops:
-    i === 0
-      ? [stop('s1', 'Lisbon', -9.14, 38.72, 0), stop('s2', 'Sintra', -9.38, 38.8, 1)]
-      : [stop('s3', 'Faro', -7.93, 37.02, 0)],
-}))
 
 test('trip map shows markers for the selected day', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
-  api.mock('GET', `/api/trips/${trip.id}`, { body: trip })
-  api.mock('GET', `/api/trips/${trip.id}/days`, { body: days })
-  api.mock('GET', `/api/trips/${trip.id}/legs`, { body: [] })
+  serveSync(api, seedServer())
   api.mock('GET', `/api/trips/${trip.id}/feasibility`, { body: [] })
   await page.goto(`/trips/${trip.id}`)
-
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Faro' })).toBeVisible()
   await page.getByRole('button', { name: 'Day 2' }).click()
@@ -87,26 +66,11 @@ test('trip map shows markers for the selected day', async ({ page, api }) => {
 
 test('create a trip, see it in the list and open it', async ({ page, api }) => {
   api.signedIn()
-  const trips: unknown[] = []
-  await page.route('**/api/trips', async (route) => {
-    const request = route.request()
-    if (request.method() === 'POST') {
-      const body = request.postDataJSON()
-      trips.push({ ...trip, ...body })
-      await route.fulfill({ status: 201, json: trips[trips.length - 1] })
-    } else {
-      await route.fulfill({ json: trips })
-    }
-  })
-  await page.route(/\/api\/trips\/[0-9a-f-]{36}$/, (route) =>
-    route.fulfill({ json: trips[0] }),
-  )
-  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/days$/, (route) =>
-    route.fulfill({ json: [] }),
-  )
-  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/(legs|feasibility)$/, (route) =>
-    route.fulfill({ json: [] }),
-  )
+  const server = new FakeSyncServer({ trip: { ...trip, id: '22222222-2222-4222-8222-222222222222' } })
+  server.trips = []
+  server.memberships = []
+  serveSync(api, server)
+  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
   await blockTiles(page)
 
   await page.goto('/')
@@ -125,6 +89,7 @@ test('create a trip, see it in the list and open it', async ({ page, api }) => {
   const card = page.getByRole('link', { name: /Lofoten/ })
   await expect(card).toBeVisible()
   await expect(dialog).toBeHidden()
+  await expect.poll(() => server.pushes.flat().map((c) => c.table)).toContain('trips')
   await card.click()
   await expect(page.getByRole('heading', { level: 1, name: 'Lofoten' })).toBeVisible()
 })

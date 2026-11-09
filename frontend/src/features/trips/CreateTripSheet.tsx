@@ -1,21 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { db } from "../../shared/offline/db";
 import {
-  createTrip,
   STYLE_LABEL,
-  tripsQuery,
   VEHICLE_LABEL,
   type TravelStyle,
   type TripCreate,
   type VehicleProfile,
 } from "./api";
+import { writeCreateTrip } from "./local";
 import "./create-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 const VEHICLES = Object.keys(VEHICLE_LABEL) as VehicleProfile[];
 
 export function CreateTripSheet({ onClose }: { onClose: () => void }) {
-  const client = useQueryClient();
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
@@ -35,13 +33,12 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const create = useMutation({
-    mutationFn: (body: TripCreate) => createTrip(body),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: tripsQuery.queryKey });
-      onClose();
-    },
-  });
+  const [failed, setFailed] = useState(false);
+
+  /** Saved on this device first; the sync engine sends it when there is a connection. */
+  function create(body: TripCreate) {
+    writeCreateTrip(db, body).then(onClose, () => setFailed(true));
+  }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,7 +56,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
       minor = Math.round(amount * 100);
     }
     setProblem(null);
-    create.mutate({
+    create({
       id: crypto.randomUUID(),
       title: trimmed,
       start_date: start || null,
@@ -74,9 +71,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
 
   const message =
     problem ??
-    (create.isError
-      ? "Could not create the trip. Check the values and try again."
-      : null);
+    (failed ? "Could not save the trip on this device. Try again." : null);
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -223,7 +218,6 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
           <button
             type="submit"
             className="sheet__button"
-            disabled={create.isPending}
           >
             Create trip
           </button>

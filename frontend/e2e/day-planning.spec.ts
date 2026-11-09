@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures/api'
+import { type ApiMock, expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -37,79 +38,24 @@ async function blockTiles(page: Page) {
   )
 }
 
-interface FakeStop {
-  id: string
-  day_id: string
-  position: number
-  place_id: string
-  place: { id: string; name: string; longitude: number; latitude: number; country_code: string }
-  kind: string
-  planned_arrival: null
-  planned_departure: null
-  duration_minutes: null
-  notes: string | null
-  source: string
-  version: number
-  created_at: string
-  updated_at: string
+/** Fake sync server plus the online-only endpoints (warnings, place search). */
+function fakeBackend(api: ApiMock) {
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  return server
 }
 
-function stop(id: string, name: string, lng: number, lat: number, position: number): FakeStop {
-  return {
-    id,
-    day_id: 'd1',
-    position,
-    place_id: `p-${id}`,
-    place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT' },
-    kind: 'sight',
-    planned_arrival: null,
-    planned_departure: null,
-    duration_minutes: null,
-    notes: null,
-    source: 'manual',
-    version: 1,
-    created_at: NOW,
-    updated_at: NOW,
-  }
-}
-
-/** Stateful fake of the trip, days, stops and place search endpoints. */
-async function fakeBackend(page: Page) {
-  const day = {
-    id: 'd1',
-    trip_id: TRIP_ID,
-    position: 0,
-    title: null,
-    notes: null,
-    overnight_stop_id: null,
-    version: 1,
-    created_at: NOW,
-    updated_at: NOW,
-    stops: [stop('s1', 'Lisbon', -9.14, 38.72, 0), stop('s2', 'Sintra', -9.38, 38.8, 1)],
-  }
-  await page.route(`**/api/trips/${TRIP_ID}`, (route) => route.fulfill({ json: trip }))
-  await page.route(`**/api/trips/${TRIP_ID}/days`, (route) => route.fulfill({ json: [day] }))
-  await page.route(`**/api/trips/${TRIP_ID}/legs`, (route) =>
-    route.fulfill({
-      json: day.stops.slice(1).map((s, i) => ({
-        from_stop_id: day.stops[i].id,
-        to_stop_id: s.id,
-        status: 'computed',
-        mode: 'drive',
-        distance_m: 30000,
-        duration_s: 1800,
-        geometry: [
-          [day.stops[i].place.longitude, day.stops[i].place.latitude],
-          [s.place.longitude, s.place.latitude],
-        ],
-        toll_countries: [],
-      })),
-    }),
-  )
+async function onlineEndpoints(page: Page, server: FakeSyncServer) {
   await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) =>
     route.fulfill({
       json:
-        day.stops.length > 2
+        server.liveStops('d1').length > 2
           ? [
               {
                 severity: 'warning',
@@ -138,30 +84,12 @@ async function fakeBackend(page: Page) {
       ],
     }),
   )
-  await page.route(`**/api/trips/${TRIP_ID}/days/d1/stops`, (route) => {
-    const created = stop('s3', 'Porto', -8.61, 41.15, day.stops.length)
-    day.stops.push(created)
-    return route.fulfill({ status: 201, json: created })
-  })
-  await page.route(new RegExp(`/api/trips/${TRIP_ID}/stops/[^/]+$`), (route) => {
-    const request = route.request()
-    const id = request.url().split('/').pop()
-    const i = day.stops.findIndex((s) => s.id === id)
-    if (request.method() === 'DELETE') {
-      day.stops.splice(i, 1)
-      return route.fulfill({ status: 204 })
-    }
-    const [moved] = day.stops.splice(i, 1)
-    day.stops.splice(request.postDataJSON().position, 0, moved)
-    day.stops.forEach((s, k) => (s.position = k))
-    return route.fulfill({ json: moved })
-  })
 }
 
 test('plan a day: add, reorder and remove stops; the map follows', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
-  await fakeBackend(page)
+  await onlineEndpoints(page, fakeBackend(api))
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -195,7 +123,7 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
 test('the sheet snaps between peek, half and full', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
-  await fakeBackend(page)
+  await onlineEndpoints(page, fakeBackend(api))
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await expect(sheet).toHaveAttribute('data-snap', 'half')
@@ -209,7 +137,7 @@ test('the sheet snaps between peek, half and full', async ({ page, api }) => {
 test('stats follow the day and warnings update after an edit', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
-  await fakeBackend(page)
+  await onlineEndpoints(page, fakeBackend(api))
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })

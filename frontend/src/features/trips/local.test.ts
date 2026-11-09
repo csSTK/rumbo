@@ -1,0 +1,190 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { RumboDb } from '../../shared/offline/db'
+import {
+  readDays,
+  readLegs,
+  readTrip,
+  readTrips,
+  writeAddStop,
+  writeCreateDay,
+  writeCreateTrip,
+  writeDeleteStop,
+  writePatchStop,
+} from './local'
+
+const T = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+let db: RumboDb
+
+const trip = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  version: 1,
+  title: id,
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  created_at: NOW,
+  updated_at: NOW,
+  deleted_at: null,
+  ...extra,
+})
+const day = (id: string, position: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  version: 1,
+  trip_id: T,
+  position,
+  title: null,
+  notes: null,
+  overnight_stop_id: null,
+  deleted_at: null,
+  ...extra,
+})
+const stop = (id: string, day_id: string, position: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  version: 1,
+  day_id,
+  position,
+  place_id: `p-${id}`,
+  kind: 'sight',
+  planned_arrival: null,
+  planned_departure: null,
+  duration_minutes: null,
+  notes: null,
+  source: 'manual',
+  deleted_at: null,
+  ...extra,
+})
+const place = (id: string, name: string) => ({
+  id,
+  version: 1,
+  name,
+  longitude: -9,
+  latitude: 38,
+  country_code: 'PT',
+  deleted_at: null,
+})
+
+async function seed() {
+  await db.setMeta('cursor', 'c')
+  await db.trips.put(trip(T))
+  await db.memberships.put({ trip_id: T, role: 'editor' })
+  await db.days.bulkPut([day('d1', 0), day('d2', 1)])
+  await db.places.bulkPut([place('p-s1', 'Lisbon'), place('p-s2', 'Sintra'), place('p-s3', 'Faro')])
+  await db.stops.bulkPut([stop('s1', 'd1', 0), stop('s2', 'd1', 1), stop('s3', 'd2', 0)])
+}
+
+beforeEach(async () => {
+  db = new RumboDb(`test-${Math.random()}`)
+  await seed()
+})
+
+describe('reading', () => {
+  it('lists trips with their role and hides tombstones', async () => {
+    await db.trips.put(trip('gone', { deleted_at: NOW }))
+    await db.memberships.put({ trip_id: 'gone', role: 'owner' })
+    const { trips, synced } = await readTrips(db)
+    expect(synced).toBe(true)
+    expect(trips.map((t) => [t.id, t.role])).toEqual([[T, 'editor']])
+  })
+
+  it('returns the trip with its membership role, or null when deleted or unknown', async () => {
+    expect((await readTrip(db, T)).trip).toMatchObject({ id: T, title: T, role: 'editor' })
+    await db.trips.update(T, { deleted_at: NOW })
+    expect((await readTrip(db, T)).trip).toBeNull()
+    expect((await readTrip(db, 'nope')).trip).toBeNull()
+  })
+
+  it('is not synced before the first pull', async () => {
+    await db.meta.clear()
+    expect((await readTrips(db)).synced).toBe(false)
+  })
+
+  it('builds days with ordered stops and their places', async () => {
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.id)).toEqual(['d1', 'd2'])
+    expect(days[0].stops.map((s) => [s.id, s.place.name])).toEqual([
+      ['s1', 'Lisbon'],
+      ['s2', 'Sintra'],
+    ])
+  })
+
+  it('hides deleted stops, deleted days (with their stops) and the days of deleted trips', async () => {
+    await db.stops.update('s1', { deleted_at: NOW })
+    await db.days.update('d2', { deleted_at: NOW })
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.id)).toEqual(['d1'])
+    expect(days[0].stops.map((s) => s.id)).toEqual(['s2'])
+    await db.trips.update(T, { deleted_at: NOW })
+    expect(await readDays(db, T)).toEqual([])
+  })
+
+  it('reads legs between live stops only', async () => {
+    await db.route_legs.bulkPut([
+      { id: 'l1', version: 1, trip_id: T, from_stop_id: 's1', to_stop_id: 's2', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], deleted_at: null },
+      { id: 'l2', version: 1, trip_id: T, from_stop_id: 's2', to_stop_id: 's3', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [], deleted_at: NOW },
+    ])
+    expect(await readLegs(db, T)).toEqual([
+      { from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'] },
+    ])
+  })
+})
+
+describe('writing', () => {
+  it('creates a trip locally, queues it and makes the creator the owner', async () => {
+    await writeCreateTrip(db, { id: 'new', title: 'Alps', travel_style: 'backpacking' })
+    expect((await readTrip(db, 'new')).trip).toMatchObject({ title: 'Alps', role: 'owner', version: 0 })
+    expect(await db.outbox.get('trips:new')).toMatchObject({ base_version: null, data: { title: 'Alps' } })
+  })
+
+  it('creates a day at the end', async () => {
+    const id = await writeCreateDay(db, T)
+    expect((await readDays(db, T)).map((d) => d.id)).toEqual(['d1', 'd2', id])
+    expect(await db.outbox.get(`days:${id}`)).toMatchObject({
+      base_version: null,
+      data: { trip_id: T, position: 2 },
+    })
+  })
+
+  it('adds a stop at the end of the day and caches its place without queueing it', async () => {
+    const id = await writeAddStop(db, 'd1', {
+      id: 'p-porto', name: 'Porto', longitude: -8.6, latitude: 41.1, address: null,
+      country_code: 'PT', timezone: 'Europe/Lisbon', category: null,
+    })
+    const d1 = (await readDays(db, T))[0]
+    expect(d1.stops.map((s) => s.place.name)).toEqual(['Lisbon', 'Sintra', 'Porto'])
+    expect(await db.outbox.get(`stops:${id}`)).toMatchObject({
+      data: { day_id: 'd1', place_id: 'p-porto', position: 2 },
+    })
+    expect(await db.outbox.get('places:p-porto')).toBeUndefined()
+  })
+
+  it('reorders with contiguous local positions but queues only the moved stop', async () => {
+    await writePatchStop(db, 's2', { position: 0 })
+    const stops = (await readDays(db, T))[0].stops
+    expect(stops.map((s) => [s.id, s.position])).toEqual([['s2', 0], ['s1', 1]])
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 1, data: { position: 0 } })
+    expect(await db.outbox.get('stops:s1')).toBeUndefined()
+  })
+
+  it('patches fields of a stop', async () => {
+    await writePatchStop(db, 's1', { notes: 'hi', kind: 'food' })
+    expect((await readDays(db, T))[0].stops[0]).toMatchObject({ notes: 'hi', kind: 'food' })
+    expect((await db.outbox.get('stops:s1'))?.data).toEqual({ notes: 'hi', kind: 'food' })
+  })
+
+  it('deletes a stop as a tombstone, closes the gap and clears the overnight stop', async () => {
+    await db.days.update('d1', { overnight_stop_id: 's1' })
+    await writeDeleteStop(db, 's1')
+    const d1 = (await readDays(db, T))[0]
+    expect(d1.stops.map((s) => [s.id, s.position])).toEqual([['s2', 0]])
+    expect(d1.overnight_stop_id).toBeNull()
+    expect(await db.stops.get('s1')).toMatchObject({ deleted_at: expect.any(String) })
+    expect(await db.outbox.get('stops:s1')).toMatchObject({ deleted: true })
+  })
+})

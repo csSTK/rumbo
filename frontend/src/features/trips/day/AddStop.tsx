@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { placeSearchQuery } from "../api";
+import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
+import { type PlaceResult, placeSearchQuery } from "../api";
 import { PlusIcon } from "./icons";
 
 interface Props {
   near: [number, number] | null;
-  onPick: (placeId: string) => void;
+  onPick: (place: PlaceResult) => void;
 }
 
 /** Search a place and add it to the day. */
@@ -13,13 +14,14 @@ export function AddStop({ near, onPick }: Props) {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const id = useId();
+  const online = useOnlineStatus();
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
     return () => clearTimeout(t);
   }, [text]);
 
-  const enabled = q.length >= 2;
+  const enabled = online && q.length >= 2;
   const results = useQuery({ ...placeSearchQuery(q, near), enabled });
 
   return (
@@ -36,7 +38,9 @@ export function AddStop({ near, onPick }: Props) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         autoComplete="off"
+        disabled={!online}
       />
+      {!online && <p className="day-sheet__hint">Place search needs a connection.</p>}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
           Place search failed.
@@ -52,7 +56,7 @@ export function AddStop({ near, onPick }: Props) {
               className="add-stop__result"
               aria-label={`Add ${p.name}`}
               onClick={() => {
-                onPick(p.id);
+                onPick(p);
                 setText("");
                 setQ("");
               }}

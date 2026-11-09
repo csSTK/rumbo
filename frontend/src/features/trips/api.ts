@@ -23,7 +23,7 @@ export interface Trip {
 }
 
 export interface TripCreate {
-  /** Client-generated so trips can be created offline later. */
+  /** Client-generated: trips are created locally first and synced later. */
   id: string;
   title: string;
   start_date?: string | null;
@@ -32,18 +32,6 @@ export interface TripCreate {
   vehicle_profile?: VehicleProfile | null;
   daily_budget_minor?: number | null;
   daily_budget_currency?: string | null;
-}
-
-export const tripsQuery = queryOptions({
-  queryKey: ["trips"],
-  queryFn: () => apiFetch<Trip[]>("/trips"),
-});
-
-export function tripQuery(id: string) {
-  return queryOptions({
-    queryKey: ["trips", id],
-    queryFn: () => apiFetch<Trip>(`/trips/${id}`),
-  });
 }
 
 export interface PlaceBrief {
@@ -78,20 +66,6 @@ export interface Day {
   overnight_stop_id: string | null;
   version: number;
   stops: Stop[];
-}
-
-export function daysQuery(tripId: string) {
-  return queryOptions({
-    queryKey: ["trips", tripId, "days"],
-    queryFn: () => apiFetch<Day[]>(`/trips/${tripId}/days`),
-  });
-}
-
-export function createTrip(body: TripCreate): Promise<Trip> {
-  return apiFetch<Trip>("/trips", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
 }
 
 export const STYLE_LABEL: Record<TravelStyle, string> = {
@@ -176,34 +150,12 @@ export function placeSearchQuery(q: string, near: [number, number] | null) {
   });
 }
 
-export function createDay(tripId: string): Promise<Day> {
-  return apiFetch<Day>(`/trips/${tripId}/days`, { method: "POST", body: "{}" });
-}
-
-export function addStop(tripId: string, dayId: string, placeId: string): Promise<Stop> {
-  return apiFetch<Stop>(`/trips/${tripId}/days/${dayId}/stops`, {
-    method: "POST",
-    body: JSON.stringify({ place_id: placeId }),
-  });
-}
-
 export interface StopPatch {
   position?: number;
   kind?: StopKind;
   planned_arrival?: string | null;
   planned_departure?: string | null;
   notes?: string | null;
-}
-
-export function patchStop(tripId: string, stopId: string, body: StopPatch): Promise<Stop> {
-  return apiFetch<Stop>(`/trips/${tripId}/stops/${stopId}`, {
-    method: "PATCH",
-    body: JSON.stringify(body),
-  });
-}
-
-export function deleteStop(tripId: string, stopId: string): Promise<void> {
-  return apiFetch<void>(`/trips/${tripId}/stops/${stopId}`, { method: "DELETE" });
 }
 
 export interface Leg {
@@ -233,13 +185,6 @@ export interface Issue {
   stop_id: string | null;
   code: IssueCode;
   message: string;
-}
-
-export function legsQuery(tripId: string) {
-  return queryOptions({
-    queryKey: ["trips", tripId, "legs"],
-    queryFn: () => apiFetch<Leg[]>(`/trips/${tripId}/legs`),
-  });
 }
 
 export function feasibilityQuery(tripId: string) {
