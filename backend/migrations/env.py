@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from rumbo.ai_settings import models as _ai_settings_models  # noqa: F401  (registers tables)
 from rumbo.auth import models as _auth_models  # noqa: F401  (registers tables)
 from rumbo.common.db import Base
 from rumbo.config import get_settings

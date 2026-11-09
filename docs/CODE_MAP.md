@@ -23,6 +23,9 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
 - backend/src/rumbo/common/crypto.py: `SecretCipher` (AES-GCM, HKDF key from RUMBO_SECRET_KEY, `v1:` versioned tokens, `SecretDecryptionError`), `key_hint`, cached `get_cipher()`
 - backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
+- backend/src/rumbo/ai_settings/models.py: UserAiSettings (active_provider, null = AI off), UserAiProviderConfig (composite PK user_id+provider; `api_key_ciphertext` bytes + `api_key_hint`, status valid/invalid), AiUsage (tokens per feature); CHECK-constrained enums, cascade on user delete
+- backend/migrations/versions/20261109_0004_ai_settings_tables.py: creates the three AI settings tables (revision 0004)
+- backend/tests/ai_settings/: model constraint tests and migration up/down
 - backend/src/rumbo/trips/models.py: Trip, TripMember (composite PK), Place (shared cache, `GeographyPoint` type = (lon, lat) tuple over geography(Point,4326)), Day, Stop; sync columns, CHECK-constrained enums
 - backend/src/rumbo/trips/access.py: membership/role checks reused by all trip-scoped routes: `get_trip_access` and `require_trip_role(min_role)` dependency (non-member or deleted trip 404, role too low 403)
 - backend/src/rumbo/trips/schemas.py: TripCreate (optional client id, date order, ISO currency), TripUpdate (PATCH, nulls rejected for title/style), TripOut (incl. caller's role), InviteRequest, RoleUpdate, MemberOut
