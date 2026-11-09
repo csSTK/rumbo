@@ -1,0 +1,105 @@
+import logging
+from typing import Annotated, Any
+
+import httpx
+from fastapi import Depends
+
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.routing.base import (
+    LonLat,
+    Profile,
+    RoutedLeg,
+    RoutingError,
+    RoutingNotConfiguredError,
+    RoutingQuotaError,
+    Unroutable,
+)
+from rumbo.integrations.routing.simplify import simplify_line
+
+logger = logging.getLogger(__name__)
+# Defensive: httpx logs request URLs at INFO. The key travels in a header, but stay quiet anyway.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+BASE_URL = "https://api.openrouteservice.org"
+# ORS has no motorbike profile; EV range/charging is handled in feasibility, not by routing.
+ORS_PROFILES: dict[str, str] = {
+    "car": "driving-car",
+    "camper": "driving-hgv",
+    "ev": "driving-car",
+    "motorbike": "driving-car",
+}
+# ORS error codes for "no route": 2009 route not found, 2010 no routable point near coordinate.
+_UNROUTABLE_CODES = {2009, 2010}
+# Geometry is only drawn on a map and stored for offline use: 100 m is invisible at trip zoom.
+SIMPLIFY_TOLERANCE_M = 100.0
+
+
+class OrsRouter:
+    """OpenRouteService directions. The key is only sent upstream (header); never logged."""
+
+    def __init__(
+        self,
+        api_key: str | None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 20,
+    ) -> None:
+        self._api_key = api_key
+        self._transport = transport
+        self._timeout = timeout
+
+    def __repr__(self) -> str:
+        return "OrsRouter()"
+
+    async def route(
+        self, origin: LonLat, destination: LonLat, profile: Profile
+    ) -> RoutedLeg | Unroutable:
+        if not self._api_key:
+            raise RoutingNotConfiguredError("Routing is not configured")
+        url = f"{BASE_URL}/v2/directions/{ORS_PROFILES[profile]}/geojson"
+        body = {"coordinates": [list(origin), list(destination)]}
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
+                response = await c.post(url, json=body, headers={"Authorization": self._api_key})
+        except httpx.HTTPError as exc:
+            # Request errors can carry the URL: log only the type.
+            logger.warning("ORS request failed: %s", type(exc).__name__)
+            raise RoutingError("Routing provider unavailable") from None
+        if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+            raise RoutingQuotaError("Routing quota exceeded")
+        if response.status_code != httpx.codes.OK:
+            if _error_code(response) in _UNROUTABLE_CODES:
+                return Unroutable()
+            logger.warning("ORS returned status %s", response.status_code)
+            raise RoutingError("Routing provider unavailable")
+        return _parse(response)
+
+
+def _error_code(response: httpx.Response) -> int | None:
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, int) else None
+
+
+def _parse(response: httpx.Response) -> RoutedLeg:
+    """Untrusted provider data: anything malformed is an error."""
+    try:
+        feature: Any = response.json()["features"][0]
+        summary = feature["properties"]["summary"]
+        distance_m = round(float(summary["distance"]))
+        duration_s = round(float(summary["duration"]))
+        coords = feature["geometry"]["coordinates"]
+        line = [(float(c[0]), float(c[1])) for c in coords]
+        if len(line) < 2 or distance_m < 0 or duration_s < 0:
+            raise ValueError
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise RoutingError("Routing provider returned an invalid response") from None
+    return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M))
+
+
+def get_router(settings: Annotated[Settings, Depends(get_settings)]) -> OrsRouter:
+    """FastAPI dependency (override in tests). Without a key, `route` raises."""
+    key = settings.ors_key
+    return OrsRouter(key.get_secret_value() if key else None)

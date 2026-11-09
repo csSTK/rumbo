@@ -1,0 +1,170 @@
+import json
+import logging
+from typing import Any
+
+import httpx
+import pytest
+
+from rumbo.integrations.routing import (
+    OrsRouter,
+    RoutedLeg,
+    RoutingError,
+    RoutingNotConfiguredError,
+    RoutingQuotaError,
+    Unroutable,
+    simplify_line,
+)
+
+KEY = "super-secret-ors-key"
+A = (-9.14, 38.72)
+B = (-8.61, 41.15)
+
+
+def _geojson(
+    coords: list[list[float]], distance: float = 313400.4, duration: float = 11800.6
+) -> dict[str, Any]:
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"summary": {"distance": distance, "duration": duration}},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        ],
+    }
+
+
+def _router(transport: httpx.MockTransport) -> OrsRouter:
+    return OrsRouter(KEY, transport=transport)
+
+
+def _ok(body: object) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda r: httpx.Response(200, json=body))
+
+
+async def test_route_returns_rounded_distance_duration_and_geometry() -> None:
+    coords = [[-9.14, 38.72], [-8.9, 39.5], [-8.61, 41.15]]
+    leg = await _router(_ok(_geojson(coords))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert (leg.distance_m, leg.duration_s) == (313400, 11801)
+    assert leg.geometry[0] == A and leg.geometry[-1] == B
+
+
+@pytest.mark.parametrize(
+    ("profile", "ors_profile"),
+    [
+        ("car", "driving-car"),
+        ("camper", "driving-hgv"),
+        ("ev", "driving-car"),
+        ("motorbike", "driving-car"),
+    ],
+)
+async def test_profiles_map_to_ors_profiles(profile: str, ors_profile: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_geojson([[*A], [*B]]))
+
+    await _router(httpx.MockTransport(handler)).route(A, B, profile)  # type: ignore[arg-type]
+    req = seen[0]
+    assert req.method == "POST"
+    assert req.url.path == f"/v2/directions/{ors_profile}/geojson"
+    assert json.loads(req.content)["coordinates"] == [[*A], [*B]]
+
+
+async def test_key_is_sent_in_header_not_url() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_geojson([[*A], [*B]]))
+
+    await _router(httpx.MockTransport(handler)).route(A, B, "car")
+    assert seen[0].headers["Authorization"] == KEY
+    assert KEY not in str(seen[0].url)
+
+
+async def test_no_key_raises_not_configured_with_status_503() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    with pytest.raises(RoutingNotConfiguredError) as info:
+        await OrsRouter(None, transport=httpx.MockTransport(handler)).route(A, B, "car")
+    assert info.value.http_status == 503
+    assert not called
+
+
+async def test_429_raises_quota_error_with_status_429() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(429, json={"error": "quota"}))
+    with pytest.raises(RoutingQuotaError) as info:
+        await _router(transport).route(A, B, "car")
+    assert info.value.http_status == 429
+
+
+@pytest.mark.parametrize("code", [2009, 2010])
+async def test_no_route_found_is_unroutable_result(code: int) -> None:
+    body = {"error": {"code": code, "message": "Route could not be found"}}
+    transport = httpx.MockTransport(lambda r: httpx.Response(404, json=body))
+    result = await _router(transport).route(A, B, "car")
+    assert isinstance(result, Unroutable)
+
+
+@pytest.mark.parametrize("status", [401, 403, 500, 502, 503])
+async def test_other_upstream_statuses_raise_routing_error_502(status: int) -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(status, text="boom"))
+    with pytest.raises(RoutingError) as info:
+        await _router(transport).route(A, B, "car")
+    assert info.value.http_status == 502
+    assert KEY not in str(info.value)
+
+
+async def test_network_error_raises_routing_error_without_key(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot connect to {request.url} key={KEY}", request=request)
+
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(RoutingError) as info:
+        await _router(httpx.MockTransport(handler)).route(A, B, "car")
+    assert info.value.http_status == 502
+    assert KEY not in str(info.value)
+    assert KEY not in caplog.text
+
+
+@pytest.mark.parametrize("body", [{}, {"features": []}, {"features": [{"geometry": None}]}, "x"])
+async def test_malformed_response_raises_routing_error(body: object) -> None:
+    with pytest.raises(RoutingError):
+        await _router(_ok(body)).route(A, B, "car")
+
+
+async def test_long_geometry_is_simplified_and_keeps_endpoints() -> None:
+    # A nearly straight line with tiny wiggles (well under tolerance).
+    coords = [[-9.0 + i * 0.001, 38.0 + i * 0.001 + (0.000001 * (i % 2))] for i in range(1000)]
+    leg = await _router(_ok(_geojson(coords))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert len(leg.geometry) < 10
+    assert leg.geometry[0] == (coords[0][0], coords[0][1])
+    assert leg.geometry[-1] == (coords[-1][0], coords[-1][1])
+
+
+def test_simplify_keeps_real_corners() -> None:
+    line = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0)]
+    assert simplify_line(line, tolerance_m=100) == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+
+
+def test_simplify_handles_short_and_degenerate_lines() -> None:
+    assert simplify_line([(1.0, 2.0)], tolerance_m=100) == [(1.0, 2.0)]
+    assert simplify_line([(1.0, 2.0), (3.0, 4.0)], tolerance_m=100) == [(1.0, 2.0), (3.0, 4.0)]
+    loop = [(1.0, 2.0), (1.0, 2.5), (1.0, 2.0)]
+    assert simplify_line(loop, tolerance_m=100) == loop
+
+
+def test_repr_does_not_leak_key() -> None:
+    assert KEY not in repr(_router(_ok({})))

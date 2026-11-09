@@ -1,10 +1,11 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     Index,
     String,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import ColumnElement
@@ -26,6 +28,7 @@ VEHICLE_PROFILES = ("car", "camper", "ev", "motorbike")
 MEMBER_ROLES = ("owner", "editor", "viewer")
 STOP_KINDS = ("sight", "food", "sleep", "fuel", "charging", "transport", "other")
 STOP_SOURCES = ("manual", "ai", "import")
+LEG_MODES = ("drive", "walk", "transit", "ferry", "flight")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -67,6 +70,44 @@ class GeographyPoint(UserDefinedType[tuple[float, float]]):
 
 @compiles(GeographyPoint)
 def _compile_geography(type_: GeographyPoint, compiler: Any, **kw: Any) -> str:
+    return type_.get_col_spec()
+
+
+class GeographyLineString(UserDefinedType[list[tuple[float, float]]]):
+    """PostGIS `geography(LineString, 4326)`; Python side is a list of `(longitude, latitude)`."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return "geography(LineString, 4326)"
+
+    def bind_processor(self, dialect: Any) -> Any:
+        def process(value: list[tuple[float, float]] | None) -> str | None:
+            if value is None:
+                return None
+            coords = ", ".join(f"{float(lon)!r} {float(lat)!r}" for lon, lat in value)
+            return f"SRID=4326;LINESTRING({coords})"
+
+        return process
+
+    def bind_expression(self, bindvalue: Any) -> ColumnElement[Any]:
+        return func.ST_GeogFromText(bindvalue, type_=self)
+
+    def column_expression(self, col: Any) -> ColumnElement[Any]:
+        return func.ST_AsText(col, type_=self)
+
+    def result_processor(self, dialect: Any, coltype: Any) -> Any:
+        def process(value: str | None) -> list[tuple[float, float]] | None:
+            if value is None:
+                return None
+            body = value.removeprefix("LINESTRING(").removesuffix(")")
+            return [(float(p.split()[0]), float(p.split()[1])) for p in body.split(",")]
+
+        return process
+
+
+@compiles(GeographyLineString)
+def _compile_geography_line(type_: GeographyLineString, compiler: Any, **kw: Any) -> str:
     return type_.get_col_spec()
 
 
@@ -187,3 +228,39 @@ class Stop(SyncMixin, Base):
     duration_minutes: Mapped[int | None] = mapped_column(default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
+
+
+class RouteLeg(SyncMixin, Base):
+    """Derived: the server recomputes legs when stops change; clients never edit them."""
+
+    __tablename__ = "route_legs"
+    __table_args__ = (
+        CheckConstraint(_in("mode", LEG_MODES), name="mode"),
+        CheckConstraint("distance_m >= 0", name="distance_m"),
+        CheckConstraint("duration_s >= 0", name="duration_s"),
+        Index(
+            "uq_route_legs_from_stop_id_to_stop_id",
+            "from_stop_id",
+            "to_stop_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    from_stop_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stops.id", ondelete="CASCADE"))
+    to_stop_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("stops.id", ondelete="CASCADE"), index=True
+    )
+    mode: Mapped[str] = mapped_column(String(10))
+    distance_m: Mapped[int]
+    duration_s: Mapped[int]
+    geometry: Mapped[list[tuple[float, float]] | None] = mapped_column(
+        GeographyLineString(), default=None
+    )
+    toll_countries: Mapped[list[str]] = mapped_column(
+        ARRAY(String(2)), default=list, server_default=text("'{}'")
+    )
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

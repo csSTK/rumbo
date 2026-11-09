@@ -14,7 +14,7 @@ One line per file or folder: `path: what it is`.
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
 - backend/migrations/env.py: async Alembic env, target metadata is `Base.metadata`
 - backend/migrations/script.py.mako: revision file template
-- backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions; 0003 creates trips, trip_members, places (GIST on location), days, stops (partial unique positions among non-deleted rows)
+- backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions; 0003 creates trips, trip_members, places (GIST on location), days, stops (partial unique positions among non-deleted rows); 0005 creates route_legs
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
 - backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`, `get_or_create_user`
 - backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
@@ -134,3 +134,7 @@ One line per file or folder: `path: what it is`.
 - .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - docs/CODE_MAP.md: this file
+- backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg`, `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py)
+- backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair, `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array)
+- backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
+- backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification); backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
