@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     database_url: str = Field(validation_alias="DATABASE_URL")
     secret_key: SecretStr = Field(validation_alias="RUMBO_SECRET_KEY")
 
+    # Public URL of the app (magic links and post-login redirects point here).
+    public_app_url: str = Field(default="http://localhost:5173", validation_alias="PUBLIC_APP_URL")
+    # Session/CSRF cookies are Secure; only switch off for plain-http local dev.
+    cookie_secure: bool = Field(default=True, validation_alias="RUMBO_COOKIE_SECURE")
+
     # Outgoing mail (Mailpit in dev: localhost:1025, no TLS, no auth).
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT")

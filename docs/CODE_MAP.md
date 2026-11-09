@@ -16,7 +16,12 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/script.py.mako: revision file template
 - backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
-- backend/tests/auth/: model tests and migration upgrade/downgrade test (throwaway DB)
+- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete
+- backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`
+- backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut
+- backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
+- backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
+- backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client)
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)

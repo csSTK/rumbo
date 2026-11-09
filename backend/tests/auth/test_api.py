@@ -1,0 +1,204 @@
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import MagicLinkToken, Session, User
+from rumbo.common.auth import hash_token
+from tests.auth.conftest import FakeMailer, sign_in
+
+
+async def test_link_returns_202_and_mails_link_for_new_and_known_user(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    new = await auth_client.post("/api/auth/link", json={"email": "New@Example.com"})
+    assert new.status_code == 202
+    known = await auth_client.post("/api/auth/link", json={"email": "new@example.com"})
+    assert known.status_code == 202
+    assert new.content == known.content
+    assert [m["to"] for m in mailer.sent] == ["new@example.com"] * 2
+    assert "https://app.test/api/auth/verify?token=" in mailer.sent[0]["text"]
+    users = (await db_session.scalars(select(User))).all()
+    assert len(users) == 1
+
+
+async def test_link_stores_only_token_hash(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    token = mailer.last_token()
+    row = await db_session.scalar(select(MagicLinkToken))
+    assert row is not None
+    assert row.token_hash == hash_token(token) != token
+
+
+async def test_link_response_same_when_mail_fails(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    ok = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    mailer.fail = True
+    failed = await auth_client.post("/api/auth/link", json={"email": "b@example.com"})
+    assert failed.status_code == ok.status_code == 202
+    assert failed.content == ok.content
+
+
+async def test_link_rejects_invalid_or_header_injecting_email(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    for bad in ["nope", "a@example.com\nBcc: x@example.com", ""]:
+        r = await auth_client.post("/api/auth/link", json={"email": bad})
+        assert r.status_code == 422
+    assert mailer.sent == []
+
+
+async def test_link_rate_limited_per_email_silently(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    codes = [
+        (await auth_client.post("/api/auth/link", json={"email": "a@example.com"})).status_code
+        for _ in range(10)
+    ]
+    assert set(codes) == {202}
+    assert 0 < len(mailer.sent) < 10
+
+
+async def test_link_rate_limited_per_ip(auth_client: AsyncClient, mailer: FakeMailer) -> None:
+    for i in range(60):
+        r = await auth_client.post("/api/auth/link", json={"email": f"u{i}@example.com"})
+        assert r.status_code == 202
+    assert len(mailer.sent) < 60
+
+
+async def test_verify_sets_session_cookies_and_redirects(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    r = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
+    assert r.status_code == 303
+    assert r.headers["location"] == "https://app.test/"
+    cookies = r.headers.get_list("set-cookie")
+    session_cookie = next(c for c in cookies if c.startswith("rumbo_session="))
+    assert "HttpOnly" in session_cookie
+    assert "Secure" in session_cookie
+    assert "samesite=lax" in session_cookie.lower()
+    assert "Max-Age=2592000" in session_cookie
+    csrf_cookie = next(c for c in cookies if c.startswith("rumbo_csrf="))
+    assert "HttpOnly" not in csrf_cookie
+    sessions = (await db_session.scalars(select(Session))).all()
+    assert len(sessions) == 1
+    raw = auth_client.cookies.get("rumbo_session")
+    assert raw and sessions[0].session_hash == hash_token(raw) != raw
+
+
+async def test_unknown_used_and_expired_tokens_rejected_identically(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    unknown = await auth_client.get("/api/auth/verify", params={"token": "nope"})
+
+    await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    used_token = mailer.last_token()
+    assert (
+        await auth_client.get("/api/auth/verify", params={"token": used_token})
+    ).status_code == 303
+    auth_client.cookies.clear()
+    used = await auth_client.get("/api/auth/verify", params={"token": used_token})
+
+    await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    await db_session.execute(
+        update(MagicLinkToken)
+        .where(MagicLinkToken.token_hash == hash_token(mailer.last_token()))
+        .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    expired = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
+
+    for r in (unknown, used, expired):
+        assert r.status_code == unknown.status_code == 303
+        assert r.headers["location"] == unknown.headers["location"]
+        assert "set-cookie" not in r.headers
+    assert "error" in unknown.headers["location"]
+
+
+async def test_verify_without_token_is_rejected(auth_client: AsyncClient) -> None:
+    r = await auth_client.get("/api/auth/verify")
+    assert r.status_code == 422
+
+
+async def test_token_expires_after_15_minutes(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    row = await db_session.scalar(select(MagicLinkToken))
+    assert row is not None
+    delta = row.expires_at - datetime.now(UTC)
+    assert timedelta(minutes=14) < delta <= timedelta(minutes=15)
+
+
+async def test_me_requires_session(auth_client: AsyncClient) -> None:
+    r = await auth_client.get("/api/auth/me")
+    assert r.status_code == 401
+    assert r.json()["code"] == "unauthorized"
+
+
+async def test_me_rejects_garbage_cookie(auth_client: AsyncClient) -> None:
+    auth_client.cookies.set("rumbo_session", "garbage")
+    assert (await auth_client.get("/api/auth/me")).status_code == 401
+
+
+async def test_me_returns_current_user(auth_client: AsyncClient, mailer: FakeMailer) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert r.json()["email"] == "a@example.com"
+
+
+async def test_expired_session_is_401(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    await db_session.execute(update(Session).values(expires_at=datetime.now(UTC) - timedelta(1)))
+    assert (await auth_client.get("/api/auth/me")).status_code == 401
+
+
+async def test_session_slides_forward_on_use(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    old = datetime.now(UTC) + timedelta(days=10)
+    await db_session.execute(
+        update(Session).values(expires_at=old, last_seen_at=datetime.now(UTC) - timedelta(days=2))
+    )
+    r = await auth_client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert any(c.startswith("rumbo_session=") for c in r.headers.get_list("set-cookie"))
+    row = await db_session.scalar(select(Session))
+    assert row is not None
+    await db_session.refresh(row)
+    assert row.expires_at > datetime.now(UTC) + timedelta(days=29)
+
+
+async def test_logout_without_csrf_header_is_403(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.post("/api/auth/logout")
+    assert r.status_code == 403
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": "wrong"})
+    assert r.status_code == 403
+    assert (await auth_client.get("/api/auth/me")).status_code == 200
+
+
+async def test_logout_without_session_is_401(auth_client: AsyncClient) -> None:
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": "x"})
+    assert r.status_code == 401
+
+
+async def test_logout_deletes_session_and_clears_cookies(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    csrf = auth_client.cookies["rumbo_csrf"]
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 204
+    assert (await db_session.scalars(select(Session))).all() == []
+    assert (await auth_client.get("/api/auth/me")).status_code == 401

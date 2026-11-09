@@ -1,0 +1,86 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import RedirectResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth import service
+from rumbo.auth.models import Session, User
+from rumbo.auth.schemas import LinkRequest, UserOut
+from rumbo.common.auth import (
+    clear_session_cookies,
+    current_session,
+    current_user,
+    set_session_cookies,
+)
+from rumbo.common.db import get_session
+from rumbo.common.ratelimit import RateLimiter
+from rumbo.config import Settings, get_settings
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Silent limits (the response never changes, so they leak nothing). Per process.
+_EMAIL_LIMIT = 5
+_IP_LIMIT = 20
+_WINDOW_SECONDS = 3600
+
+
+def _limiters(request: Request) -> tuple[RateLimiter, RateLimiter]:
+    state = request.app.state
+    if not hasattr(state, "link_limiters"):
+        state.link_limiters = (
+            RateLimiter(_EMAIL_LIMIT, _WINDOW_SECONDS),
+            RateLimiter(_IP_LIMIT, _WINDOW_SECONDS),
+        )
+    limiters: tuple[RateLimiter, RateLimiter] = state.link_limiters
+    return limiters
+
+
+@router.post("/link", status_code=status.HTTP_202_ACCEPTED)
+async def request_link(
+    body: LinkRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, str]:
+    by_email, by_ip = _limiters(request)
+    ip = request.client.host if request.client else "unknown"
+    # Evaluate both so each records the attempt.
+    email_ok = by_email.allow(body.email)
+    ip_ok = by_ip.allow(ip)
+    if email_ok and ip_ok:
+        await service.request_magic_link(db, settings, body.email)
+    return {"status": "accepted"}
+
+
+@router.get("/verify")
+async def verify(
+    token: str,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RedirectResponse:
+    base = settings.public_app_url.rstrip("/")
+    user = await service.consume_magic_link(db, token)
+    if user is None:
+        # Same answer for unknown, used and expired tokens.
+        return RedirectResponse(f"{base}/login?error=invalid_link", status.HTTP_303_SEE_OTHER)
+    session_token, csrf_token = await service.create_session(db, user)
+    response = RedirectResponse(f"{base}/", status.HTTP_303_SEE_OTHER)
+    set_session_cookies(response, settings, session_token, csrf_token)
+    return response
+
+
+@router.get("/me")
+async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
+    return UserOut(id=user.id, email=user.email, display_name=user.display_name)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    session: Annotated[Session, Depends(current_session)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    await service.delete_session(db, session)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response)
+    return response
