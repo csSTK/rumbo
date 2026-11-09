@@ -16,15 +16,19 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/script.py.mako: revision file template
 - backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions; 0003 creates trips, trip_members, places (GIST on location), days, stops (partial unique positions among non-deleted rows)
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
-- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`
+- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`, `get_or_create_user`
 - backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
 - backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut (incl. home_currency, locale, theme), SettingsUpdate (PATCH body: ISO 4217 code list, de/en, system/light/dark, display_name max 100, nulls and unknown fields rejected)
 - backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
 - backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
 - backend/src/rumbo/trips/models.py: Trip, TripMember (composite PK), Place (shared cache, `GeographyPoint` type = (lon, lat) tuple over geography(Point,4326)), Day, Stop; sync columns, CHECK-constrained enums
+- backend/src/rumbo/trips/access.py: membership/role checks reused by all trip-scoped routes: `get_trip_access` and `require_trip_role(min_role)` dependency (non-member or deleted trip 404, role too low 403)
+- backend/src/rumbo/trips/schemas.py: TripCreate (optional client id, date order, ISO currency), TripUpdate (PATCH, nulls rejected for title/style), TripOut (incl. caller's role), InviteRequest, RoleUpdate, MemberOut
+- backend/src/rumbo/trips/service.py: trip CRUD via the ORM (version bump, soft delete), members: invite (get-or-create user + magic link), change role, remove/leave; last owner is protected (409)
+- backend/src/rumbo/trips/router.py: `/api/trips` (list/create), `/{id}` (get/patch/delete), `/{id}/members` (list, invite) and `/{id}/members/{user_id}` (role, remove/leave)
 - backend/src/rumbo/pois/: package marker only (campsites/charging/tolls later; Place lives in trips/models.py)
-- backend/tests/trips/: model constraint tests (`test_models.py`) and migration up/down (`test_migration.py`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
+- backend/tests/trips/: model constraint tests (`test_models.py`), migration up/down (`test_migration.py`), trips/members API incl. roles and last-owner rule (`test_api.py`, `conftest.py` with multi-user `make_actor`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)

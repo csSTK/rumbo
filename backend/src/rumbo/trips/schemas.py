@@ -1,0 +1,116 @@
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+
+from rumbo.auth.schemas import CurrencyCode
+
+TravelStyle = Literal["road_trip", "backpacking"]
+VehicleProfile = Literal["car", "camper", "ev", "motorbike"]
+Role = Literal["owner", "editor", "viewer"]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+NonNegInt = Annotated[int, Field(ge=0, le=2_000_000_000)]
+
+
+def _check_dates(start: date | None, end: date | None) -> None:
+    if start is not None and end is not None and end < start:
+        raise ValueError("end_date must not be before start_date")
+
+
+def _http_url(value: str | None) -> str | None:
+    if value is not None and not value.startswith(("https://", "http://")):
+        raise ValueError("cover_image_url must be an http(s) URL")
+    return value
+
+
+class TripCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Optional so offline clients can create trips with their own id.
+    id: uuid.UUID | None = None
+    title: Title
+    start_date: date | None = None
+    end_date: date | None = None
+    travel_style: TravelStyle
+    vehicle_profile: VehicleProfile | None = None
+    max_drive_minutes_per_day: NonNegInt | None = None
+    ev_range_km: NonNegInt | None = None
+    daily_budget_minor: NonNegInt | None = None
+    daily_budget_currency: CurrencyCode | None = None
+    cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+    _check_url = field_validator("cover_image_url")(_http_url)
+
+    def model_post_init(self, __context: object) -> None:
+        _check_dates(self.start_date, self.end_date)
+
+
+class TripUpdate(BaseModel):
+    """PATCH body: only sent fields change. `title` and `travel_style` cannot be null."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    travel_style: TravelStyle | None = None
+    vehicle_profile: VehicleProfile | None = None
+    max_drive_minutes_per_day: NonNegInt | None = None
+    ev_range_km: NonNegInt | None = None
+    daily_budget_minor: NonNegInt | None = None
+    daily_budget_currency: CurrencyCode | None = None
+    cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+    _check_url = field_validator("cover_image_url")(_http_url)
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("title", "travel_style"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+        _check_dates(self.start_date, self.end_date)
+
+
+class TripOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    start_date: date | None
+    end_date: date | None
+    travel_style: str
+    vehicle_profile: str | None
+    max_drive_minutes_per_day: int | None
+    ev_range_km: int | None
+    daily_budget_minor: int | None
+    daily_budget_currency: str | None
+    cover_image_url: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    role: Role
+
+
+class InviteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    role: Role
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def _normalize(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class RoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+
+
+class MemberOut(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    display_name: str
+    role: Role

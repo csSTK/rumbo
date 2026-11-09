@@ -17,18 +17,24 @@ logger = logging.getLogger(__name__)
 MAGIC_LINK_TTL = timedelta(minutes=15)
 
 
+async def get_or_create_user(db: AsyncSession, email: str) -> User:
+    """The user with this (already normalized) email, created if missing. Does not commit."""
+    await db.execute(
+        insert(User)
+        .values(email=email, inbox_token=new_inbox_token())
+        .on_conflict_do_nothing(index_elements=[User.email])
+    )
+    return (await db.scalars(select(User).where(User.email == email))).one()
+
+
 async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -> None:
     """Create the user if needed and mail a single-use login link.
 
     Never raises for mail problems and behaves the same for new and known users, so the caller
     cannot be used to find out which addresses have an account.
     """
-    await db.execute(
-        insert(User)
-        .values(email=email, inbox_token=new_inbox_token())
-        .on_conflict_do_nothing(index_elements=[User.email])
-    )
-    user_id = await db.scalar(select(User.id).where(User.email == email))
+    user = await get_or_create_user(db, email)
+    user_id = user.id
     token = secrets.token_urlsafe(32)
     db.add(
         MagicLinkToken(

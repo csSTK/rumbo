@@ -9,6 +9,7 @@ from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
 from rumbo.common.db import get_session
 from rumbo.common.errors import register_error_handlers
+from rumbo.trips.router import router as trips_router
 
 
 class HealthResponse(BaseModel):
@@ -35,6 +36,7 @@ def create_app() -> FastAPI:
 
     api.include_router(auth_router)
     api.include_router(me_router)
+    api.include_router(trips_router)
     app.include_router(api)
     return app
 
