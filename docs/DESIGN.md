@@ -34,6 +34,7 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | `--color-danger-bg` / `--color-danger-ink` | `#FFE6DF` / `#A33A1E` | blocking issues, destructive actions |
 | `--color-success-bg` / `--color-success-ink` | `#DCEFE6` / `#0F5A3E` | booked, settled |
 | `--color-scrim` | `rgba(15,37,48,0.32)` | modal backdrop behind confirm dialogs |
+| `--opacity-disabled` | `0.5` | disabled controls (both themes) |
 
 ### Color, dark ("Glass Coast at night")
 

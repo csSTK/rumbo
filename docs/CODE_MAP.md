@@ -199,4 +199,5 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/assistant/apply.py: confirm / reject of a stored proposal: editor role re-checked, every op re-validated against the current trip, all ops applied through the itinerary services in one transaction (all or nothing); stale or failed -> proposal `rejected` + 409
 - backend/src/rumbo/assistant/router.py: also `POST /api/chat-sessions/{id}/messages` (SSE, needs `require_ai`), `POST /api/chat-messages/{id}/confirm|reject`
 - backend/tests/assistant/test_chat.py: orchestration tests with a scripted fake `LlmClient` (`conftest.py`): streaming, prompt shape, loop caps, role gating, nothing written before confirm, confirm/reject/stale/rollback, provider errors
+- backend/tests/assistant/conftest.py: signed-in clients, trip fixtures, scripted fake LlmClient (`ScriptedClient`, `reply`, `tool`)
 - backend/tests/ai_settings/test_metered.py: `metered_client` tests: cancellation (anyio scope) still records usage and closes, auth error marks the config invalid, limit checked before the client is built
