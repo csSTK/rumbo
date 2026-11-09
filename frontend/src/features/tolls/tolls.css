@@ -1,0 +1,79 @@
+.toll-card {
+  margin-bottom: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.toll-card__title {
+  margin: 0 0 var(--space-3);
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.toll-card__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toll-card__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--size-touch);
+}
+
+.toll-card__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.toll-card__country {
+  color: var(--color-ink);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+}
+
+.toll-card__type,
+.toll-card__days {
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  font-variant-numeric: tabular-nums;
+}
+
+.toll-card__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-5);
+  margin-right: calc(var(--space-5) * -1);
+  border-radius: var(--radius-chip);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.toll-card__link:active {
+  transform: scale(var(--press-scale));
+}
+
+.toll-card__link:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toll-card__link:active {
+    transform: none;
+  }
+}

@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
 import { usePendingChanges } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
+import { useTolls } from "../../tolls/api";
+import { TollCard } from "../../tolls/TollCard";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -54,6 +56,7 @@ export function DaySheet({
   onChargerMarkers,
 }: Props) {
   const edits = useDayEdits(tripId);
+  const tolls = useTolls().data;
   const online = useOnlineStatus();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const rows = useRef<HTMLElement[]>([]);
@@ -146,7 +149,9 @@ export function DaySheet({
             canEdit={canEdit}
             retrying={retryingLegs}
             onRetry={onRetryLegs}
+            tolls={tolls}
           />
+          {!selected && <TollCard days={days} legs={legs} tolls={tolls} />}
           {!online && (
             <p className="day-sheet__hint">
               Warnings and drive times can only be refreshed online.

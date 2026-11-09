@@ -1,4 +1,5 @@
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
+import { tollBadgeText, type TollInfo } from "../../tolls/api";
 import { ClockIcon, RouteIcon } from "./icons";
 import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
 
@@ -11,13 +12,16 @@ interface Props {
   dayCount: number | null;
   canEdit: boolean;
   retrying: boolean;
+  /** The cached toll table; unset until known. */
+  tolls?: TollInfo[];
   onRetry: () => void;
 }
 
 /** Stat chips: drive time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
-export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry }: Props) {
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, tolls }: Props) {
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
+  const tollText = tollBadgeText(summary.tollCountries, tolls);
   const known = summary.count - summary.unknown > 0;
   if (!showDrive && !budget && summary.applicable) return null;
   return (
@@ -50,8 +54,8 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
           )}
         </span>
       )}
-      {summary.tollCountries.length > 0 && (
-        <span className="day-stats__chip day-stats__chip--muted">Tolls: {summary.tollCountries.join(", ")}</span>
+      {tollText && (
+        <span className="day-stats__chip day-stats__chip--muted">{tollText}</span>
       )}
       {budget && (
         <span className="day-stats__chip">{formatBudget(budget.minor, budget.currency, dayCount)}</span>

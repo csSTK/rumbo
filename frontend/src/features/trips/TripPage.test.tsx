@@ -132,6 +132,8 @@ interface Routing {
   issues: unknown[]
   /** Answer of GET /days/d1/schedule (404 when unset). */
   schedule?: unknown
+  /** Answer of GET /tolls; unset: the 404 default. */
+  tolls?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
@@ -158,6 +160,7 @@ async function setup(
       const method = init?.method ?? 'GET'
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
+      if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
         calls.push(`GET ${url}`)
@@ -460,6 +463,23 @@ describe('route lines, stats and warnings', () => {
     ])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
+  })
+
+  it('shows the toll type in the day badge and a toll card with days in the trip view', async () => {
+    const tolls = [
+      { country_code: 'ES', toll_type: 'distance', info_url: 'https://example.test/es' },
+      { country_code: 'PT', toll_type: 'distance', info_url: 'https://example.test/pt' },
+    ]
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], tolls }, {}, [
+      leg('s1', 's2', { toll_countries: ['PT'] }),
+    ])
+    renderPage()
+    const card = await screen.findByRole('region', { name: 'Tolls and vignettes' })
+    expect(within(card).getByText('Distance-based tolls')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: /Portugal/ })).toHaveAttribute('href', 'https://example.test/pt')
+    await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+    expect(screen.queryByRole('region', { name: 'Tolls and vignettes' })).not.toBeInTheDocument()
     expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
   })
 

@@ -1,0 +1,59 @@
+import { type Day, type Leg } from "../trips/api";
+import { legsForDay } from "../trips/day/stats";
+import { countryName, TOLL_TYPE_LABEL, type TollInfo } from "./api";
+import "./tolls.css";
+
+interface Props {
+  days: Day[];
+  legs: Leg[];
+  tolls: TollInfo[] | undefined;
+}
+
+/** Trip view card: every country the route passes that charges tolls or needs a vignette, with the days it applies to. */
+export function TollCard({ days, legs, tolls }: Props) {
+  if (!tolls) return null;
+  const info = new Map(tolls.map((t) => [t.country_code, t]));
+  const daysByCountry = new Map<string, number[]>();
+  days.forEach((d, i) => {
+    const countries = new Set(legsForDay(days, d, legs).flatMap((l) => l.toll_countries));
+    for (const c of countries) daysByCountry.set(c, [...(daysByCountry.get(c) ?? []), i + 1]);
+  });
+  const rows = [...daysByCountry.entries()]
+    .filter(([code]) => {
+      const t = info.get(code)?.toll_type;
+      return t !== undefined && t !== "none";
+    })
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (rows.length === 0) return null;
+  return (
+    <section className="toll-card" aria-label="Tolls and vignettes">
+      <h2 className="toll-card__title">Tolls and vignettes</h2>
+      <ul className="toll-card__list">
+        {rows.map(([code, dayNumbers]) => {
+          const t = info.get(code)!;
+          const name = countryName(code);
+          return (
+            <li key={code} className="toll-card__row" aria-label={name}>
+              <span className="toll-card__main">
+                <span className="toll-card__country">{name}</span>
+                <span className="toll-card__type">{TOLL_TYPE_LABEL[t.toll_type]}</span>
+              </span>
+              <span className="toll-card__days">
+                {dayNumbers.length === 1 ? `Day ${dayNumbers[0]}` : `Days ${dayNumbers.join(", ")}`}
+              </span>
+              <a
+                className="toll-card__link"
+                href={t.info_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Toll info for ${name}`}
+              >
+                Info
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

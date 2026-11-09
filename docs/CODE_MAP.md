@@ -165,6 +165,8 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/day/stats.test.ts: per-day and trip leg stats tests
 - frontend/src/features/trips/members/: members screen at /trips/$tripId/members (online-only, controls disabled offline with a hint): api.ts, MembersPage.tsx (role from the local store), members.css; MembersPage.test.tsx
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
+- frontend/src/features/tolls/: toll and vignette info. api.ts (`tollsQuery`/`useTolls`: GET /api/tolls, kept in Dexie `meta` key `tolls` and served from it when the request fails; `tollBadgeText`, `countryName` via Intl.DisplayNames), TollCard.tsx (+ test, tolls.css): trip view card of toll countries with type, days and info link; DayStats shows the day badge from it
+- frontend/e2e/tolls.spec.ts: trip view toll card (type, days, link) and the day badge; `fixtures/api.ts` answers GET /api/tolls with an empty table by default
 - frontend/e2e/day-planning.spec.ts: plan a day against the FakeSyncServer (add via search, reorder, detail, remove, map markers, sheet snaps)
 - frontend/e2e/day-planning.spec.ts also covers stat chips and warnings updating after an edit (legs derived by the fake server, feasibility mocked)
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)

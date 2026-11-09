@@ -41,6 +41,8 @@ export const test = base.extend<{ api: ApiMock }>({
     ])
     // The trip page asks for the AI config to decide whether to show the assistant button.
     mocks.set('GET /api/ai-settings', { body: { active_provider: null, providers: [] } })
+    // The day view asks for the toll table; by default it is empty.
+    mocks.set('GET /api/tolls', { body: [] })
     const unmocked: string[] = []
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
