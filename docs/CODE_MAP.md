@@ -53,7 +53,7 @@ One line per file or folder: `path: what it is`.
 - backend/tests/pois/test_search_api.py: search endpoint tests with a fake geocoder (cache reuse, revive, auth, key secrecy); backend/tests/integrations/geocoding/test_maptiler.py: adapter tests with httpx.MockTransport
 - backend/tests/trips/: model constraint tests (`test_models.py`), migration up/down (`test_migration.py`), trips/members API incl. roles and last-owner rule (`test_api.py`, `conftest.py` with multi-user `make_actor`), days/stops API and start-date shift (`test_itinerary.py`), leg recompute with a fake router (`test_legs.py`; `Actor.app` allows dependency overrides); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
-- backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
+- backend/tests/common/test_db.py: PostGIS available, mixin (test-only `Widget` on its own `_TestBase` metadata, never on `rumbo.common.db.Base`), self-contained rollback isolation test
 - backend/tests/common/test_crypto.py: crypto round trip, tamper, wrong key, malformed token and hint tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
@@ -72,6 +72,7 @@ One line per file or folder: `path: what it is`.
 - backend/tests/integrations/llm/test_openai_compatible.py: OpenAI-compatible harness running the contract suite, plus request-shape tests (tools, strict schema, usage normalization, SSRF pinning)
 - backend/tests/integrations/llm/test_gemini.py: Gemini harness running the contract suite, plus request-shape tests (function calls, thought signatures, safety refusals, usage, SSRF pinning)
 - backend/tests/integrations/email/test_smtp.py: SmtpMailer against an in-process aiosmtpd server, no-credentials-in-logs, template tests
+- backend/tests/integrations/email/test_smtp_tls.py: SmtpMailer starttls and tls modes (and mismatches, untrusted cert) against in-process aiosmtpd with a per-run self-signed cert
 - backend/**/__init__.py: package markers (src/rumbo, common, tests)
 
 ## Frontend (`frontend/`)
@@ -84,16 +85,17 @@ One line per file or folder: `path: what it is`.
 - frontend/index.html: Vite entry HTML
 - frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
 - frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
-- frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port)
+- frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port; preview server only started when the run can include pwa specs, E2E_SKIP_BUILD=1 skips the build)
 - frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
+- frontend/e2e-config/servers.ts: needsPreview(): from the Playwright CLI args, whether the pwa preview server is needed; servers.test.ts is its Vitest test
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + OfflineBanner + RouterProvider + SyncRunner/conflict warning/update prompt
 - frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members, /settings and /settings/ai guarded, /login) and root layout; createAppRouter(queryClient, history?)
-- frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
+- frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark (incl. scrim), type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
-- frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature/app CSS has no hardcoded values
+- frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature, app and shared CSS (except shared/styles) has no hardcoded values
 - frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api (adds X-CSRF-Token from the rumbo_csrf cookie on non-GET), ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
 - frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, logout) and SessionUser type
@@ -141,6 +143,7 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
 - frontend/e2e/home.spec.ts: start page (tagline) smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
+- frontend/e2e/tokens.spec.ts: computed-style check of ink/accent/pop and start page colors in light, dark, data-theme overrides, and reduced-motion duration/animation collapse (emulateMedia)
 - frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 
 ## Root and tooling
@@ -156,7 +159,9 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg` (incl. ISO `countries`), `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv; requests `countryinfo`, maps European ORS country ids to ISO codes; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py)
 - backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair, `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array)
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
-- backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification); backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
+- backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification)
+- backend/tests/integrations/routing/test_simplify.py: `simplify_line` tolerance is metres with cos(lat) correction (50 m off-line point kept at 10 m, dropped at 100 m, low and high latitude)
+- backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
 - backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
 - backend/src/rumbo/sync/schemas.py: sync wire types: per-table row schemas (TripRow, DayRow, StopRow, PlaceRow, RouteLegRow), `PlaceCreate`, `SyncChange` (table, id, base_version, deleted, data), `SyncPush`, `ChangeResult` (applied / conflict / rejected + server row), `SyncPullResponse` (rows per table + `memberships` + `cursor`), `TableName`
 - backend/src/rumbo/sync/tables.py: per-table registry `TABLES` (`SyncTable`: visibility and pull predicates, row serializer, create/update/delete handlers that call the trips/itinerary services); places are create-only, route_legs read-only; a new synced table (Booking, Expense) is one entry here plus its row schema and `TableName`
