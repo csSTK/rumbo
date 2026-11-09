@@ -93,3 +93,17 @@ class HintsOut(BaseModel):
     anchor: HintAnchorOut | None
     options: list[PoiOut]
     links: list[HintLinkOut]
+
+
+class AiHintOut(BaseModel):
+    """One AI-written budget tip. `url` is None unless it points at an allowlisted host."""
+
+    text: str
+    kind: Literal["accommodation", "transport", "general"]
+    url: str | None = None
+
+
+class AiHintsOut(BaseModel):
+    ai: bool
+    fallback_reason: Literal["no_key", "limit", "error"] | None = None
+    hints: list[AiHintOut]

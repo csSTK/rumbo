@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     )
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
+    ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
 
     @model_validator(mode="after")
     def _refuse_dev_login_on_secure_host(self) -> "Settings":

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.ai_settings.deps import AiAccess
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
@@ -25,9 +26,12 @@ from rumbo.integrations.pois import (
     PoiSource,
     get_poi_source,
 )
+from rumbo.planner.router import optional_ai
+from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import suggest_chargers
-from rumbo.pois.hints import build_hints
+from rumbo.pois.hints import _stops, build_hints
 from rumbo.pois.schemas import (
+    AiHintsOut,
     ChargingSuggestionsOut,
     HintsOut,
     PlaceOut,
@@ -232,6 +236,42 @@ async def day_hints(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
     await session.commit()
     return hints
+
+
+@trip_router.post("/{trip_id}/days/{day_id}/hints/ai", dependencies=[Depends(_rate_limit)])
+async def day_hints_ai(
+    day_id: uuid.UUID,
+    access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    ai: Annotated[AiAccess | None, Depends(optional_ai)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AiHintsOut:
+    """Short AI budget tips for the day. Needs the caller's own key; without one (or on any AI
+    problem) it returns no hints with `ai: false` and a `fallback_reason`, never an AI error."""
+    day = await session.scalar(
+        select(Day).where(Day.id == day_id, Day.trip_id == access.trip.id, Day.deleted_at.is_(None))
+    )
+    if day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+    stops = [p.name for _, p in await _stops(session, day.id)]
+    if not stops or ai is None:
+        return await ai_hints(
+            session,
+            ai,
+            settings,
+            access.trip.travel_style,
+            stops,
+            HintsOut(anchor=None, options=[], links=[]),
+        )
+    try:
+        async with session.begin_nested():
+            hints = await build_hints(session, source, cache, access.trip, day)
+    except PoiError:
+        hints = HintsOut(anchor=None, options=[], links=[])  # tips still work without places
+    await session.commit()
+    return await ai_hints(session, ai, settings, access.trip.travel_style, stops, hints)
 
 
 async def _run(
