@@ -37,3 +37,36 @@ def test_settings_load_from_env_file_regardless_of_cwd(
     settings = Settings(_env_file=env_file)  # type: ignore[call-arg]
     assert settings.database_url == "postgresql+asyncpg://a:b@c/d"
     assert settings.secret_key.get_secret_value() == "fromfile"
+
+
+def test_smtp_settings_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s")
+    for var in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TLS"):
+        monkeypatch.delenv(var, raising=False)
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.smtp_host == "localhost"
+    assert s.smtp_port == 1025
+    assert s.smtp_tls == "none"
+    assert s.smtp_user is None
+    assert s.smtp_password is None
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USER", "u")
+    monkeypatch.setenv("SMTP_PASSWORD", "pw")
+    monkeypatch.setenv("SMTP_FROM", "Rumbo <no-reply@example.com>")
+    monkeypatch.setenv("SMTP_TLS", "starttls")
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert (s.smtp_host, s.smtp_port, s.smtp_tls) == ("smtp.example.com", 587, "starttls")
+    assert s.smtp_password is not None and s.smtp_password.get_secret_value() == "pw"
+    assert "pw" not in repr(s)
+    assert s.smtp_from == "Rumbo <no-reply@example.com>"
+
+
+def test_smtp_tls_rejects_unknown_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s")
+    monkeypatch.setenv("SMTP_TLS", "bogus")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)  # type: ignore[call-arg]

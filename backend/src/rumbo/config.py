@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,6 +19,16 @@ class Settings(BaseSettings):
 
     database_url: str = Field(validation_alias="DATABASE_URL")
     secret_key: SecretStr = Field(validation_alias="RUMBO_SECRET_KEY")
+
+    # Outgoing mail (Mailpit in dev: localhost:1025, no TLS, no auth).
+    smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
+    smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT")
+    smtp_user: str | None = Field(default=None, validation_alias="SMTP_USER")
+    smtp_password: SecretStr | None = Field(default=None, validation_alias="SMTP_PASSWORD")
+    smtp_from: str = Field(default="Rumbo <login@rumbo.localhost>", validation_alias="SMTP_FROM")
+    smtp_tls: Literal["none", "starttls", "tls"] = Field(
+        default="none", validation_alias="SMTP_TLS"
+    )
 
 
 @lru_cache

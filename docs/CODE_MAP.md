@@ -8,7 +8,7 @@ One line per file or folder: `path: what it is`.
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`
-- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
+- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention) and `IdTimestampMixin` (UUID pk, created_at/updated_at)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
@@ -21,7 +21,10 @@ One line per file or folder: `path: what it is`.
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
-- backend/tests/test_config.py: settings read from env vars
+- backend/tests/test_config.py: settings read from env vars, SMTP defaults and validation
+- backend/src/rumbo/integrations/email/smtp.py: `SmtpMailer` (aiosmtplib, none/starttls/tls, never logs credentials), `MailError`, `get_mailer()` from Settings
+- backend/src/rumbo/integrations/email/templates.py: `render_magic_link(url, language)` plain-text + HTML, de/en (en fallback)
+- backend/tests/integrations/email/test_smtp.py: SmtpMailer against an in-process aiosmtpd server, no-credentials-in-logs, template tests
 - backend/**/__init__.py: package markers (src/rumbo, common, tests)
 
 ## Frontend (`frontend/`)
@@ -57,8 +60,8 @@ One line per file or folder: `path: what it is`.
 
 ## Root and tooling
 
-- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`
-- .env.example: documented env vars (DB_*, DATABASE_URL, RUMBO_SECRET_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
+- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`; Mailpit service (SMTP 1025, UI 8025)
+- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
