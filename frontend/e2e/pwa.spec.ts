@@ -1,14 +1,37 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 
 // Runs against the production build served by `vite preview` (project "pwa").
 
-async function untilControlled(page: import('@playwright/test').Page) {
+async function untilControlled(page: Page) {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
   // First load is not controlled; a reload puts the page under the worker.
   await page.reload()
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+}
+
+// Fetches an /api path from inside the page, so the service worker sees the request too.
+// Status and content type are returned unparsed so the caller can check them first.
+async function fetchFromPage(page: Page, path: string) {
+  return page.evaluate(async (p) => {
+    const res = await fetch(p)
+    return { status: res.status, contentType: res.headers.get('content-type') ?? '', text: await res.text() }
+  }, path)
+}
+
+// Asserts the mock's JSON answer before parsing. If the service worker answers /api with the
+// app shell (index.html), the body is HTML: report that as the cause, not a JSON syntax error.
+async function expectApiJson(page: Page, path: string, body: unknown) {
+  const res = await fetchFromPage(page, path)
+  expect(res.status, `${path}: expected HTTP 200 from the mock, got ${res.status}`).toBe(200)
+  expect(
+    res.contentType,
+    `${path}: expected application/json, got "${res.contentType}". ` +
+      'An HTML body means the service worker served the app shell or a cached page for /api.',
+  ).toContain('application/json')
+  expect(JSON.parse(res.text), `${path}: JSON body`).toEqual(body)
 }
 
 test('manifest and icons meet the installability criteria', async ({ page, request, api }) => {
@@ -61,13 +84,12 @@ test('/api requests are never served from cache', async ({ page, api }) => {
   await page.goto('/')
   await untilControlled(page)
 
-  const get = () => page.evaluate(() => fetch('/api/ping').then((r) => r.json()))
-  expect(await get()).toEqual({ n: 1 })
+  await expectApiJson(page, '/api/ping', { n: 1 })
   api.mock('GET', '/api/ping', { body: { n: 2 } })
-  expect(await get()).toEqual({ n: 2 })
+  // A cached copy of the first answer would come back here instead of the new mock response.
+  await expectApiJson(page, '/api/ping', { n: 2 })
 
-  // Workbox writes to the cache asynchronously: watch for a while before concluding.
-  const cachedApiPaths = async () =>
+  const cachedApiPaths = () =>
     page.evaluate(async () => {
       const urls: string[] = []
       for (const name of await caches.keys()) {
@@ -75,8 +97,11 @@ test('/api requests are never served from cache', async ({ page, api }) => {
       }
       return urls.filter((p) => p.startsWith('/api'))
     })
-  // Sample the caches repeatedly (expect.poll waits between samples) and collect every /api
-  // path ever seen. The poll only ends once enough samples exist; any entry fails the test.
+  // Absence check for the cache. Workbox writes to the cache asynchronously, after the response
+  // has already been returned, so one look right after the fetch could miss a late write. The
+  // poll takes a sample every 200ms and records every /api path seen; it resolves once 5 samples
+  // exist (about 1s), and only then is the collected list asserted empty. The 5s timeout is an
+  // upper bound for slow runs, not the expected wait.
   const seen: string[] = []
   let samples = 0
   await expect
@@ -88,10 +113,10 @@ test('/api requests are never served from cache', async ({ page, api }) => {
       { intervals: [200], timeout: 5000 },
     )
     .toBeGreaterThanOrEqual(5)
-  expect(seen).toEqual([])
+  expect(seen, 'cache entries for /api paths (must be none)').toEqual([])
 
-  // A navigation to /api/... must not be answered with the app shell.
+  // A navigation to /api/... must not be answered with the app shell: no #root, the mock JSON.
   await page.goto('/api/x')
-  await expect(page.locator('#root')).toHaveCount(0)
-  expect(await page.content()).toContain('"n":3')
+  await expect(page.locator('#root'), '/api/x navigation rendered the app shell').toHaveCount(0)
+  expect(await page.content(), '/api/x navigation body').toContain('"n":3')
 })
