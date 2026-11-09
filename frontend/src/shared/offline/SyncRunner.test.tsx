@@ -117,14 +117,37 @@ describe('SyncRunner', () => {
     await vi.waitFor(() => expect(client.getQueryData(['trips'])).toBeUndefined())
   })
 
-  it('clears cached queries of the previous user but keeps the session', async () => {
+  it('keeps queries that loaded before the first start (nothing stored, nothing stale)', async () => {
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('first'))
+    client.setQueryData(['ai-settings'], { providers: [] })
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.getMeta('userId')).toBe('first')
+    expect(client.getQueryData(['ai-settings'])).toEqual({ providers: [] })
+  })
+
+  it('keeps queries when a different user was stored by an earlier page load', async () => {
     await seed('old')
     const client = new QueryClient()
     client.setQueryData(meQuery.queryKey, user('new'))
-    client.setQueryData(['trips'], [{ id: 'old-trip' }])
+    client.setQueryData(['ai-settings'], { providers: [] })
     mount(client)
     await vi.waitFor(() => expect(calls).toContain('start'))
-    expect(client.getQueryData(['trips'])).toBeUndefined()
-    expect(client.getQueryData(meQuery.queryKey)).toMatchObject({ id: 'new' })
+    expect(await db.trips.count()).toBe(0)
+    expect(client.getQueryData(['ai-settings'])).toEqual({ providers: [] })
+  })
+
+  it('drops cached queries when the user changes within the session', async () => {
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('a'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    client.setQueryData(['trips'], [{ id: 'a-trip' }])
+    await act(async () => {
+      client.setQueryData(meQuery.queryKey, user('b'))
+    })
+    await vi.waitFor(() => expect(client.getQueryData(['trips'])).toBeUndefined())
+    expect(client.getQueryData(meQuery.queryKey)).toMatchObject({ id: 'b' })
   })
 })

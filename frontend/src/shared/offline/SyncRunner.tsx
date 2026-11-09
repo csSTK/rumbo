@@ -32,15 +32,20 @@ export function SyncRunner() {
       previous.current = undefined
       return
     }
+    // The query cache lives in memory, so after a page load it cannot hold another user's data;
+    // only a user change within this session leaves stale queries behind.
+    const switched = previous.current !== undefined && previous.current !== userId
     previous.current = userId
     void (async () => {
       await syncEngine.stop() // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
         await Promise.all([db.clearAll(), clearOfflineTiles()])
+        await db.setMeta(USER_KEY, userId)
+      }
+      if (switched) {
         // Drop the previous user's cached data, but keep the session query just filled.
         client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
-        await db.setMeta(USER_KEY, userId)
       }
       if (!cancelled) syncEngine.start()
     })()
