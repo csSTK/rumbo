@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     overpass_query_timeout: int = Field(default=25, gt=0, validation_alias="OVERPASS_QUERY_TIMEOUT")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
+    share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
 
     # Where uploaded documents (document vault) are stored, encrypted. Mount a volume here.
     storage_dir: Path = Field(default=BACKEND_DIR / "storage", validation_alias="RUMBO_STORAGE_DIR")

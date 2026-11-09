@@ -1,0 +1,323 @@
+import uuid
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+
+from rumbo.common.auth import hash_token
+from rumbo.common.ratelimit import RateLimiter
+from rumbo.integrations.routing import get_router
+from rumbo.trips.models import Day, RouteLeg, Stop, Trip, TripMember, TripShareLink
+from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
+from tests.trips.test_legs import FakeRouter, _use
+
+
+def _anon(actor) -> AsyncClient:  # type: ignore[no-untyped-def]
+    """A client without cookies against the same app."""
+    return AsyncClient(
+        transport=ASGITransport(app=actor.app, client=("198.51.100.7", 1)),
+        base_url="https://app.test",
+    )
+
+
+async def _share(actor, trip: str) -> str:  # type: ignore[no-untyped-def]
+    r = await actor.post(f"/api/trips/{trip}/share-link")
+    assert r.status_code == 201, r.text
+    return r.json()["token"]
+
+
+async def _setup(make_actor, db_session):  # type: ignore[no-untyped-def]
+    owner = await make_actor("owner@example.com")
+    _use(owner, FakeRouter())
+    t = await _trip(
+        owner,
+        start_date="2027-05-01",
+        end_date="2027-05-03",
+        vehicle_profile="car",
+        daily_budget_minor=5000,
+        daily_budget_currency="EUR",
+    )
+    p1 = await _place(db_session, "Lisbon")
+    p2 = await _place(db_session, "Porto")
+    d1 = await _day(owner, t, title="Day one", notes="secret note")
+    d2 = await _day(owner, t, title="Day two")
+    s1 = await _stop(owner, t, d1["id"], p1, kind="sight", notes="private stop note")
+    s2 = await _stop(owner, t, d1["id"], p2, kind="food", planned_arrival="12:00:00")
+    s3 = await _stop(owner, t, d2["id"], p1, kind="sleep")
+    return owner, t, [d1, d2], [s1, s2, s3]
+
+
+async def test_owner_creates_link_and_token_is_stored_hashed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    assert len(token) >= 32
+    rows = list(await db_session.scalars(select(TripShareLink)))
+    assert len(rows) == 1
+    assert rows[0].token_hash == hash_token(token) and token not in rows[0].token_hash
+    assert rows[0].revoked_at is None and rows[0].trip_id == uuid.UUID(t)
+
+
+async def test_creating_again_revokes_the_old_link(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    old = await _share(owner, t)
+    new = await _share(owner, t)
+    assert old != new
+    anon = _anon(owner)
+    assert (await anon.get(f"/api/shared/{old}")).status_code == 404
+    assert (await anon.get(f"/api/shared/{new}")).status_code == 200
+    active = list(
+        await db_session.scalars(select(TripShareLink).where(TripShareLink.revoked_at.is_(None)))
+    )
+    assert len(active) == 1
+
+
+async def test_only_owner_creates_and_revokes(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    editor = await make_actor("editor@example.com")
+    viewer = await make_actor("viewer@example.com")
+    stranger = await make_actor("stranger@example.com")
+    for actor, role in ((editor, "editor"), (viewer, "viewer")):
+        user_id = (await actor.get("/api/me")).json()["id"]
+        db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=uuid.UUID(user_id), role=role))
+    await db_session.commit()
+    token = await _share(owner, t)
+    for actor, code in ((editor, 403), (viewer, 403), (stranger, 404)):
+        assert (await actor.post(f"/api/trips/{t}/share-link")).status_code == code
+        assert (await actor.delete(f"/api/trips/{t}/share-link")).status_code == code
+    # Still active after the failed attempts.
+    assert (await _anon(owner).get(f"/api/shared/{token}")).status_code == 200
+
+
+async def test_create_and_revoke_need_sign_in(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    anon = _anon(owner)
+    assert (await anon.post(f"/api/trips/{t}/share-link")).status_code == 401
+    assert (await anon.delete(f"/api/trips/{t}/share-link")).status_code == 401
+
+
+async def test_revoke_makes_token_404_and_is_idempotent(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    anon = _anon(owner)
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 200
+    assert (await owner.delete(f"/api/trips/{t}/share-link")).status_code == 204
+    assert (await owner.delete(f"/api/trips/{t}/share-link")).status_code == 204
+    revoked = await anon.get(f"/api/shared/{token}")
+    unknown = await anon.get("/api/shared/not-a-real-token")
+    assert revoked.status_code == unknown.status_code == 404
+    assert revoked.json() == unknown.json()
+
+
+async def test_deleted_trip_link_is_404(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    assert (await owner.delete(f"/api/trips/{t}")).status_code == 204
+    assert (await _anon(owner).get(f"/api/shared/{token}")).status_code == 404
+
+
+def _keys(value, path=""):  # type: ignore[no-untyped-def]
+    """Every key path of a JSON value; list items are written as `[]`."""
+    out: set[str] = set()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            out.add(f"{path}.{k}" if path else k)
+            out |= _keys(v, f"{path}.{k}" if path else k)
+    elif isinstance(value, list):
+        for item in value:
+            out |= _keys(item, f"{path}[]")
+    return out
+
+
+async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, stops = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    r = await _anon(owner).get(f"/api/shared/{token}")
+    assert r.status_code == 200, r.text
+    assert "set-cookie" not in r.headers
+    body = r.json()
+    assert _keys(body) == {
+        "trip",
+        "trip.title",
+        "trip.start_date",
+        "trip.end_date",
+        "trip.travel_style",
+        "days",
+        "days[].position",
+        "days[].title",
+        "days[].stops",
+        "days[].stops[].id",
+        "days[].stops[].position",
+        "days[].stops[].kind",
+        "days[].stops[].planned_arrival",
+        "days[].stops[].planned_departure",
+        "days[].stops[].duration_minutes",
+        "days[].stops[].place",
+        "days[].stops[].place.name",
+        "days[].stops[].place.longitude",
+        "days[].stops[].place.latitude",
+        "legs",
+        "legs[].from_stop_id",
+        "legs[].to_stop_id",
+        "legs[].mode",
+        "legs[].distance_m",
+        "legs[].duration_s",
+        "legs[].geometry",
+    }
+    text = r.text
+    for secret in ("secret note", "private stop note", "owner@example.com", "5000", "EUR"):
+        assert secret not in text
+
+
+async def test_public_view_content_and_order(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, stops = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    body = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    assert body["trip"]["title"] == "Portugal"
+    assert body["trip"]["start_date"] == "2027-05-01"
+    assert [d["title"] for d in body["days"]] == ["Day one", "Day two"]
+    assert [s["place"]["name"] for s in body["days"][0]["stops"]] == ["Lisbon", "Porto"]
+    assert body["days"][0]["stops"][1]["planned_arrival"] == "12:00:00"
+    assert len(body["legs"]) == 2 and body["legs"][0]["geometry"]
+
+
+async def test_shared_endpoint_is_rate_limited_per_ip(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    owner.app.state.share_limiter = RateLimiter(3, 60)
+    anon = _anon(owner)
+    codes = [(await anon.get(f"/api/shared/{token}")).status_code for _ in range(5)]
+    assert codes == [200, 200, 200, 429, 429]
+    # Unknown tokens count too, so tokens cannot be guessed at speed.
+    other = AsyncClient(
+        transport=ASGITransport(app=owner.app, client=("198.51.100.99", 1)),
+        base_url="https://app.test",
+    )
+    assert (await other.get("/api/shared/nope")).status_code == 404
+
+
+async def test_copy_needs_sign_in_and_csrf(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    anon = _anon(owner)
+    r = await anon.post(f"/api/shared/{token}/copy", json={"start_date": "2028-01-10"})
+    assert r.status_code == 401
+    r = await owner.client.post(f"/api/shared/{token}/copy", json={"start_date": "2028-01-10"})
+    assert r.status_code == 403  # no CSRF header
+
+
+async def test_copy_clones_itinerary_for_caller_with_shifted_dates(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, stops = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    router = FakeRouter()
+    copier.app.dependency_overrides[get_router] = lambda: router
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new = r.json()
+    assert new["id"] != t and new["role"] == "owner"
+    assert new["start_date"] == "2028-01-10" and new["end_date"] == "2028-01-12"
+    assert new["title"] == "Portugal"
+    assert new["daily_budget_minor"] is None  # budget is not shared
+
+    copied = await _days(copier, new["id"])
+    assert [d["title"] for d in copied] == ["Day one", "Day two"]
+    assert [[s["place"]["name"] for s in d["stops"]] for d in copied] == [
+        ["Lisbon", "Porto"],
+        ["Lisbon"],
+    ]
+    assert [[s["kind"] for s in d["stops"]] for d in copied] == [["sight", "food"], ["sleep"]]
+    assert copied[0]["stops"][1]["planned_arrival"] == "12:00:00"
+    assert all(s["notes"] is None for d in copied for s in d["stops"])
+    assert all(d["notes"] is None for d in copied)
+    assert [s["position"] for s in copied[0]["stops"]] == [0, 1]
+    # New rows, not the originals.
+    assert {s["id"] for d in copied for s in d["stops"]}.isdisjoint({s["id"] for s in stops})
+    # Legs recomputed after the commit.
+    assert len(router.calls) == 2
+    n_legs = len(
+        list(
+            await db_session.scalars(
+                select(RouteLeg).where(
+                    RouteLeg.trip_id == uuid.UUID(new["id"]), RouteLeg.deleted_at.is_(None)
+                )
+            )
+        )
+    )
+    assert n_legs == 2
+    # The caller owns it; the original is untouched.
+    members = list(
+        await db_session.scalars(
+            select(TripMember).where(TripMember.trip_id == uuid.UUID(new["id"]))
+        )
+    )
+    me = (await copier.get("/api/me")).json()["id"]
+    assert [(str(m.user_id), m.role) for m in members] == [(me, "owner")]
+    assert len(await _days(owner, t)) == 2
+
+
+async def test_copy_of_revoked_or_unknown_token_is_404(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    await owner.delete(f"/api/trips/{t}/share-link")
+    copier = await make_actor("copier@example.com")
+    for tok in (token, "nope"):
+        r = await copier.post(f"/api/shared/{tok}/copy", {"start_date": "2028-01-10"})
+        assert r.status_code == 404
+    assert (await copier.get("/api/trips")).json() == []
+
+
+async def test_copy_validates_start_date(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    for body in ({}, {"start_date": "nope"}, {"start_date": "2028-01-10", "extra": 1}):
+        assert (await owner.post(f"/api/shared/{token}/copy", body)).status_code == 422
+
+
+async def test_copy_failure_leaves_no_partial_trip(make_actor, db_session, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips import itinerary_service
+
+    owner, t, *_ = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    original = itinerary_service.create_stop
+    calls = 0
+
+    async def flaky(*args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("boom")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(itinerary_service, "create_stop", flaky)
+    with pytest.raises(RuntimeError):
+        await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    db_session.expire_all()
+    assert len(list(await db_session.scalars(select(Trip)))) == 1
+    assert len(list(await db_session.scalars(select(Day)))) == 2
+    assert len(list(await db_session.scalars(select(Stop)))) == 3
+
+
+async def test_owner_reads_share_link_status_without_token(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    r = await owner.get(f"/api/trips/{t}/share-link")
+    assert r.status_code == 200 and r.json() == {"active": False, "created_at": None}
+    token = await _share(owner, t)
+    r = await owner.get(f"/api/trips/{t}/share-link")
+    body = r.json()
+    assert set(body) == {"active", "created_at"} and body["active"] is True
+    assert body["created_at"] is not None and token not in r.text
+    await owner.delete(f"/api/trips/{t}/share-link")
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["active"] is False
+
+
+async def test_share_link_status_is_owner_only(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    editor = await make_actor("editor@example.com")
+    stranger = await make_actor("stranger@example.com")
+    uid = (await editor.get("/api/me")).json()["id"]
+    db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=uuid.UUID(uid), role="editor"))
+    await db_session.commit()
+    assert (await editor.get(f"/api/trips/{t}/share-link")).status_code == 403
+    assert (await stranger.get(f"/api/trips/{t}/share-link")).status_code == 404
+    assert (await _anon(owner).get(f"/api/trips/{t}/share-link")).status_code == 401

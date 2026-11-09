@@ -1,0 +1,236 @@
+"""Share links: a read-only public view of a trip and "copy to my trips".
+
+The link token is random (`secrets.token_urlsafe`), returned once and stored as a SHA-256
+hash. A trip has at most one active link: creating a new one revokes the old one (the
+trip row is locked so concurrent creates cannot leave two). Unknown, revoked and
+deleted-trip tokens are indistinguishable (404). Copying clones only what the public view
+shows (no notes, no budget) into a new trip owned by the caller, in ONE transaction through
+the itinerary services; legs are routed after the commit.
+"""
+
+import logging
+import secrets
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import cast
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import User
+from rumbo.common.auth import hash_token
+from rumbo.integrations.routing import Router
+from rumbo.planner.apply import _AtomicSession, _DeferRouting
+from rumbo.trips import itinerary_service, legs
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
+from rumbo.trips.models import Day, Place, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.schemas import TripOut
+from rumbo.trips.service import _out
+from rumbo.trips.sharing_schemas import (
+    SharedDay,
+    SharedLeg,
+    SharedPlace,
+    SharedStop,
+    SharedTripInfo,
+    SharedTripOut,
+    ShareLinkOut,
+    ShareLinkStatus,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def link_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Shared trip not found")
+
+
+async def create_link(db: AsyncSession, access: TripAccess) -> ShareLinkOut:
+    trip_id = access.trip.id
+    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
+    now = datetime.now(UTC)
+    await db.execute(
+        update(TripShareLink)
+        .where(TripShareLink.trip_id == trip_id, TripShareLink.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    token = secrets.token_urlsafe(32)
+    link = TripShareLink(
+        trip_id=trip_id, token_hash=hash_token(token), created_by_user_id=access.user.id
+    )
+    db.add(link)
+    await db.commit()
+    await db.refresh(link)
+    return ShareLinkOut(token=token, created_at=link.created_at)
+
+
+async def link_status(db: AsyncSession, access: TripAccess) -> ShareLinkStatus:
+    created_at = await db.scalar(
+        select(TripShareLink.created_at).where(
+            TripShareLink.trip_id == access.trip.id, TripShareLink.revoked_at.is_(None)
+        )
+    )
+    return ShareLinkStatus(active=created_at is not None, created_at=created_at)
+
+
+async def revoke_link(db: AsyncSession, access: TripAccess) -> None:
+    """Idempotent: no active link is fine."""
+    await db.execute(
+        update(TripShareLink)
+        .where(TripShareLink.trip_id == access.trip.id, TripShareLink.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await db.commit()
+
+
+async def resolve_trip(db: AsyncSession, token: str) -> Trip:
+    """The trip behind an active link, else 404 (same answer for every failure)."""
+    trip = await db.scalar(
+        select(Trip)
+        .join(TripShareLink, TripShareLink.trip_id == Trip.id)
+        .where(
+            TripShareLink.token_hash == hash_token(token),
+            TripShareLink.revoked_at.is_(None),
+            Trip.deleted_at.is_(None),
+        )
+    )
+    if trip is None:
+        raise link_not_found()
+    return trip
+
+
+async def _live_itinerary(
+    db: AsyncSession, trip_id: uuid.UUID
+) -> list[tuple[Day, list[tuple[Stop, Place]]]]:
+    days = list(
+        await db.scalars(
+            select(Day)
+            .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+    )
+    rows = await db.execute(
+        select(Stop, Place)
+        .join(Place, Place.id == Stop.place_id)
+        .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
+        .order_by(Stop.day_id, Stop.position)
+    )
+    by_day: dict[uuid.UUID, list[tuple[Stop, Place]]] = {d.id: [] for d in days}
+    for stop, place in rows.all():
+        by_day[stop.day_id].append((stop, place))
+    return [(d, by_day[d.id]) for d in days]
+
+
+async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
+    itinerary = await _live_itinerary(db, trip.id)
+    computed = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
+    return SharedTripOut(
+        trip=SharedTripInfo(
+            title=trip.title,
+            start_date=trip.start_date,
+            end_date=trip.end_date,
+            travel_style=trip.travel_style,
+        ),
+        days=[
+            SharedDay(
+                position=day.position,
+                title=day.title,
+                stops=[
+                    SharedStop(
+                        id=stop.id,
+                        position=stop.position,
+                        kind=stop.kind,
+                        planned_arrival=stop.planned_arrival,
+                        planned_departure=stop.planned_departure,
+                        duration_minutes=stop.duration_minutes,
+                        place=SharedPlace(
+                            name=place.name,
+                            longitude=place.location[0],
+                            latitude=place.location[1],
+                        ),
+                    )
+                    for stop, place in stops
+                ],
+            )
+            for day, stops in itinerary
+        ],
+        legs=[
+            SharedLeg(
+                from_stop_id=leg.from_stop_id,
+                to_stop_id=leg.to_stop_id,
+                mode=leg.mode or "drive",
+                distance_m=leg.distance_m or 0,
+                duration_s=leg.duration_s or 0,
+                geometry=leg.geometry,
+            )
+            for leg in computed
+        ],
+    )
+
+
+async def copy_trip(
+    db: AsyncSession, user: User, routing: Router, token: str, start_date: date
+) -> TripOut:
+    source = await resolve_trip(db, token)
+    itinerary = await _live_itinerary(db, source.id)
+    if source.start_date is not None and source.end_date is not None:
+        span = source.end_date - source.start_date
+    else:
+        span = timedelta(days=max(len(itinerary) - 1, 0))
+
+    trip = Trip(
+        title=source.title,
+        start_date=start_date,
+        end_date=start_date + span,
+        travel_style=source.travel_style,
+        vehicle_profile=source.vehicle_profile,
+        max_drive_minutes_per_day=source.max_drive_minutes_per_day,
+        ev_range_km=source.ev_range_km,
+    )
+    atomic = cast(AsyncSession, _AtomicSession(db))
+    deferred = cast(Router, _DeferRouting())
+    try:
+        db.add(trip)
+        await db.flush()
+        db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
+        await db.flush()
+        access = TripAccess(trip=trip, user=user, role="owner")
+        for day, stops in itinerary:
+            new_day = await itinerary_service.create_day(
+                atomic, access, deferred, DayCreate(title=day.title)
+            )
+            new_ids: dict[uuid.UUID, uuid.UUID] = {}
+            for stop, _place in stops:
+                created = await itinerary_service.create_stop(
+                    atomic,
+                    access,
+                    deferred,
+                    new_day.id,
+                    StopCreate(
+                        place_id=stop.place_id,
+                        kind=cast(StopKind, stop.kind),
+                        planned_arrival=stop.planned_arrival,
+                        planned_departure=stop.planned_departure,
+                        duration_minutes=stop.duration_minutes,
+                    ),
+                )
+                new_ids[stop.id] = created.id
+            if day.overnight_stop_id in new_ids:
+                await itinerary_service.update_day(
+                    atomic,
+                    access,
+                    deferred,
+                    new_day.id,
+                    DayUpdate(overnight_stop_id=new_ids[day.overnight_stop_id]),
+                )
+        pairs = await legs.consecutive_pairs(db, trip.id)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    try:
+        await legs.compute(db, trip, routing, pairs)
+    except Exception as exc:  # derived data; the copy is already saved
+        logger.warning("Leg routing after trip copy failed: %s", type(exc).__name__)
+    return _out(trip, "owner")
