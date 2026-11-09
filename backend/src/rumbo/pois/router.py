@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Hashable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,13 +26,24 @@ from rumbo.integrations.pois import (
     get_poi_source,
 )
 from rumbo.pois.charging import suggest_chargers
-from rumbo.pois.schemas import ChargingSuggestionsOut, PlaceOut, PoiOut, parse_near
+from rumbo.pois.schemas import (
+    ChargingSuggestionsOut,
+    PlaceOut,
+    PoiOut,
+    TollCountryOut,
+    parse_near,
+)
 from rumbo.pois.service import PoiCache, find_pois, new_cache, to_out, upsert_places
+from rumbo.pois.tolls import COUNTRY_TOLLS
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.models import RouteLeg
 
 router = APIRouter(prefix="/places", tags=["places"])
 trip_router = APIRouter(prefix="/trips", tags=["places"])
+tolls_router = APIRouter(prefix="/tolls", tags=["tolls"])
+
+# The toll table only changes with a release, so clients may keep it for a week.
+_TOLLS_CACHE_CONTROL = "private, max-age=604800"
 
 _RATE_WINDOW_SECONDS = 60
 
@@ -213,3 +224,15 @@ async def _run(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
     await session.commit()
     return pois
+
+
+@tolls_router.get("")
+async def list_tolls(
+    response: Response,
+    user: Annotated[User, Depends(current_user)],
+) -> list[TollCountryOut]:
+    response.headers["Cache-Control"] = _TOLLS_CACHE_CONTROL
+    return [
+        TollCountryOut(country_code=code, toll_type=info.toll_type, info_url=info.info_url)
+        for code, info in sorted(COUNTRY_TOLLS.items())
+    ]

@@ -4,6 +4,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rumbo.pois.tolls import TollType
+
 
 class PlaceOut(BaseModel):
     """A cached place as the client sees it (no provider reference or keys)."""
@@ -60,3 +62,11 @@ class ChargingTargetOut(BaseModel):
 class ChargingSuggestionsOut(BaseModel):
     ev_range_km: int
     targets: list[ChargingTargetOut]
+
+
+class TollCountryOut(BaseModel):
+    """Toll rule for one European country; country names are localized by the client."""
+
+    country_code: str  # ISO 3166-1 alpha-2
+    toll_type: TollType
+    info_url: str | None  # official page; None when no passenger-car toll

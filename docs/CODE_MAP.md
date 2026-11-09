@@ -7,7 +7,7 @@ One line per file or folder: `path: what it is`.
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
-- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`)
+- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`) and the tolls router (`/api/tolls`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50)
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
@@ -72,9 +72,9 @@ One line per file or folder: `path: what it is`.
 - backend/tests/planner/test_reflow.py: reflow runs with scripted LLM (one-day proposal, keep, retry, key/limit/viewer/404) and apply/discard/stale tests
 - backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
 - backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
-- backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)
+- backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
-- backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`
+- backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`, `TollCountryOut` (country_code, toll_type, info_url; names are localized by the frontend)
 - backend/src/rumbo/pois/cache.py: `TtlCache` (in-process, TTL + size bound, injectable clock)
 - backend/src/rumbo/pois/router.py (also): `GET /api/places/nearby?near=lon,lat&category=(repeat)&radius_km` and `GET /api/trips/{id}/pois?leg_id&category=&radius_km` (viewer; corridor from the RouteLeg geometry, 404 foreign leg, 422 no geometry); per-user limit `POI_RATE_LIMIT`/min (429, app.state limiter), 502 on `PoiError`; cache and limiter live on `app.state`
 - backend/src/rumbo/pois/service.py (also): `find_pois` (one provider call per category, results filtered/deduped, cached 24h per rounded point or leg id+version unless a failure or a result as long as `POI_LIMIT`, then `upsert_places` with ref `osm:<type>/<id>`, country `ZZ`, tz via tzfpy, opening_hours filled when empty); schemas.py `PoiOut`
@@ -210,7 +210,7 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/integrations/pois/: `PoiSource` protocol, `PoiCategory` (campsite, fuel, charging, hostel, guest_house), `PoiResult`, `PoiError`/`PoiTimeoutError`/`PoiRateLimitedError` (base.py); `OverpassClient` + `get_poi_source` (overpass.py; `search_around` point+radius and `search_along` sampled polyline corridor, `out center` capped, malformed elements dropped, descriptive User-Agent; config `OVERPASS_URL`, `OVERPASS_TIMEOUT`, `OVERPASS_QUERY_TIMEOUT`); hostel/guest_house are reserved for budget hints (rumbo-p9s), the map UI offers campsite/fuel/charging
 - backend/tests/integrations/pois/test_overpass.py: Overpass adapter tests with httpx.MockTransport (query shape per category, corridor sampling, node/way parsing, cap, malformed, 429/timeout errors)
 - backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
-- backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
+- backend/tests/pois/test_tolls.py: toll table and toll-country filter tests, ISO alpha-2 and https link checks; backend/tests/pois/test_tolls_api.py: GET /api/tolls (auth, all entries sorted, schema, values, Cache-Control)
 - backend/src/rumbo/sync/schemas.py: sync wire types: per-table row schemas (TripRow, DayRow, StopRow, PlaceRow, RouteLegRow), `PlaceCreate`, `SyncChange` (table, id, base_version, deleted, data), `SyncPush`, `ChangeResult` (applied / conflict / rejected + server row), `SyncPullResponse` (rows per table + `memberships` + `cursor`), `TableName`
 - backend/src/rumbo/sync/tables.py: per-table registry `TABLES` (`SyncTable`: visibility and pull predicates, row serializer, create/update/delete handlers that call the trips/itinerary services); places are create-only, route_legs read-only; a new synced table (Booking, Expense) is one entry here plus its row schema and `TableName`
 - backend/src/rumbo/sync/service.py: `pull` (cursor = least(clock, oldest other open transaction start) with 2 s overlap, `full_trips`) and `push` (per-row, one commit per change, trip row lock before the version check, idempotent creates/deletes, no-op updates skip the version bump)

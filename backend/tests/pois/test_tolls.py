@@ -1,3 +1,6 @@
+import re
+from urllib.parse import urlparse
+
 from rumbo.pois.tolls import COUNTRY_TOLLS, TollType, countries_needing_tolls
 
 
@@ -37,3 +40,17 @@ def test_filter_omits_countries_without_tolls() -> None:
 
 def test_filter_on_empty_input() -> None:
     assert countries_needing_tolls([]) == []
+
+
+def test_country_codes_are_uppercase_iso_alpha2() -> None:
+    for code in COUNTRY_TOLLS:
+        assert re.fullmatch(r"[A-Z]{2}", code), code
+
+
+def test_toll_info_links_are_https_urls_with_a_host() -> None:
+    for code, info in COUNTRY_TOLLS.items():
+        if info.info_url is None:
+            continue
+        parsed = urlparse(info.info_url)
+        assert parsed.scheme == "https", code
+        assert parsed.netloc, code
