@@ -14,7 +14,9 @@ One line per file or folder: `path: what it is`.
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
 - backend/migrations/env.py: async Alembic env, target metadata is `Base.metadata`
 - backend/migrations/script.py.mako: revision file template
-- backend/migrations/versions/: migrations; 0001 enables the postgis extension
+- backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions
+- backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
+- backend/tests/auth/: model tests and migration upgrade/downgrade test (throwaway DB)
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
