@@ -6,7 +6,7 @@ Providers (like Shipir): three clients behind one `LlmClient` interface in `back
 
 | Provider | Client | Default base URL / model |
 | --- | --- | --- |
-| Anthropic (native) | official `anthropic` SDK | `claude-opus-5-5` |
+| Anthropic (native) | official `anthropic` SDK (pinned <1: 1.x uses httpx2, which can't take the SSRF-safe httpx client) | `claude-opus-5-5` |
 | OpenAI-compatible | official `openai` SDK with `base_url` (OpenAI, OpenRouter, NVIDIA, Ollama, ...) | user sets base URL and model |
 | Google Gemini (native) | `google-genai` SDK | user sets model |
 
