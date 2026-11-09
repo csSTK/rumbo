@@ -81,6 +81,9 @@ One line per file or folder: `path: what it is`.
 - backend/tests/documents/test_api.py, backend/tests/common/test_storage.py: vault API (round trip, types, size, 404 for others, ciphertext on disk, delete, trip link) and storage/bytes-crypto tests
 - backend/migrations/versions/20261109_0010_documents_table.py: creates documents (revision 0010)
 - backend/tests/documents/: model constraint and FK tests (`test_models.py`), migration up/down (`test_migration.py`)
+- backend/src/rumbo/polls/models.py: group voting tables. `Poll` (trip cascade, day SET NULL, creator SET NULL, `status` CHECK `POLL_STATUSES` open|closed), `PollOption` (poll cascade, place FK, unique `(id, poll_id)`), `PollVote` (poll and user cascade, composite FK `(option_id, poll_id)` so a vote names an option of its own poll, unique `(poll_id, user_id)`); `__init__.py` is empty
+- backend/migrations/versions/20261109_0011_polls_tables.py: creates polls, poll_options, poll_votes (revision 0011)
+- backend/tests/polls/: model constraint, cascade and composite FK tests (`test_models.py`), migration up/down (`test_migration.py`)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`, `TollCountryOut` (country_code, toll_type, info_url; names are localized by the frontend)

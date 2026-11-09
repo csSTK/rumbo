@@ -13,6 +13,7 @@ from rumbo.common.db import Base
 from rumbo.config import get_settings
 from rumbo.documents import models as _documents_models  # noqa: F401  (registers tables)
 from rumbo.planner import models as _planner_models  # noqa: F401  (registers tables)
+from rumbo.polls import models as _polls_models  # noqa: F401  (registers tables)
 from rumbo.trips import models as _trips_models  # noqa: F401  (registers tables)
 
 config = context.config
