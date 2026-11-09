@@ -89,6 +89,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/day/: day view. GlassSheet.tsx (drag handle, peek/half/full snaps, spring release with velocity, reduced motion; sheet.css), GlassSheet.test.tsx (height reaches snaps, interrupt, reduced motion), sheetSnap.ts (snap heights, momentum projection, spring), DaySheet.tsx (day pills, stop list, add day), StopRow.tsx (time tile, pointer/keyboard reorder, remove), StopDetail.tsx (view/edit stop), AddStop.tsx (place search), useDayEdits.ts (mutations, optimistic reorder/remove), icons.tsx, day.css
 - frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
+- frontend/e2e/day-planning.spec.ts: plan a day with a stateful mocked API (add via search, reorder, detail, remove, map markers, sheet snaps)
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)
 - frontend/src/features/map/: MapLibre map; `mapStyle.ts` builds the Glass Coast style (OpenFreeMap keyless vector tiles, land/water/road from `--color-map-*` read at runtime), `TripMap.tsx` markers (destination in pop), fit bounds, restyle on theme change; map.css
 - frontend/src/test/maplibre-mock.ts: MockMap/MockMarker for unit tests (jsdom has no WebGL)
@@ -109,4 +110,3 @@ One line per file or folder: `path: what it is`.
 - .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - docs/CODE_MAP.md: this file
-- frontend/e2e/day-planning.spec.ts: plan a day with a stateful mocked API (add via search, reorder, detail, remove, map markers, sheet snaps)

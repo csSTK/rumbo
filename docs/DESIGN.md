@@ -66,8 +66,11 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 
 Start page (tagline "Find your course."), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
 
+## Map style
+
+MapLibre with a custom style built at runtime from the `--color-map-*` tokens (light/dark), on keyless OpenFreeMap vector tiles, so no tile API key reaches the client.
+
 ## Not decided yet
 
 - App icon and logo mark.
 - Final dark palette check against real map tiles.
-- MapLibre style: build a custom style from the map colors above (MapTiler supports custom styles).
