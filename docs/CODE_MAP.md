@@ -21,6 +21,7 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut (incl. home_currency, locale, theme), SettingsUpdate (PATCH body: ISO 4217 code list, de/en, system/light/dark, display_name max 100, nulls and unknown fields rejected)
 - backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
+- backend/src/rumbo/common/crypto.py: `SecretCipher` (AES-GCM, HKDF key from RUMBO_SECRET_KEY, `v1:` versioned tokens, `SecretDecryptionError`), `key_hint`, cached `get_cipher()`
 - backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
 - backend/src/rumbo/trips/models.py: Trip, TripMember (composite PK), Place (shared cache, `GeographyPoint` type = (lon, lat) tuple over geography(Point,4326)), Day, Stop; sync columns, CHECK-constrained enums
 - backend/src/rumbo/trips/access.py: membership/role checks reused by all trip-scoped routes: `get_trip_access` and `require_trip_role(min_role)` dependency (non-member or deleted trip 404, role too low 403)
@@ -39,6 +40,7 @@ One line per file or folder: `path: what it is`.
 - backend/tests/trips/: model constraint tests (`test_models.py`), migration up/down (`test_migration.py`), trips/members API incl. roles and last-owner rule (`test_api.py`, `conftest.py` with multi-user `make_actor`), days/stops API and start-date shift (`test_itinerary.py`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
+- backend/tests/common/test_crypto.py: crypto round trip, tamper, wrong key, malformed token and hint tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars, SMTP defaults and validation
