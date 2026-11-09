@@ -1,15 +1,29 @@
 import uuid
 
-from sqlalchemy import String, text
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import MetaData, String, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import NullPool
 
-from rumbo.common.db import Base, IdTimestampMixin
+from rumbo.common.db import IdTimestampMixin
 
 
-class Widget(IdTimestampMixin, Base):
+class _TestBase(DeclarativeBase):
+    # Own metadata: test-only models must never reach rumbo.common.db.Base.metadata,
+    # which migrations and schema-drift checks read.
+    metadata = MetaData()
+
+
+class Widget(IdTimestampMixin, _TestBase):
     __tablename__ = "test_widget_models"
     name: Mapped[str] = mapped_column(String(20))
+
+
+async def _probe_exists(executor: AsyncSession | AsyncConnection) -> bool:
+    regclass = (
+        await executor.execute(text("SELECT to_regclass('public.rollback_probe')"))
+    ).scalar_one()
+    return regclass is not None
 
 
 async def test_postgis_is_available(db_session: AsyncSession) -> None:
@@ -34,15 +48,22 @@ async def test_mixin_provides_uuid_pk_and_timestamps(db_session: AsyncSession) -
     assert widget.updated_at is not None
 
 
-async def test_state_is_rolled_back_between_tests_first(db_session: AsyncSession) -> None:
+async def test_rollback_isolation(db_session: AsyncSession, database_url: str) -> None:
+    # Self-contained: the probe table is created here and only here, so the test does not
+    # depend on another test running first. The initial check fails if any earlier test
+    # left the table behind (a leak).
+    assert await _probe_exists(db_session) is False
+
     await db_session.execute(text("CREATE TABLE rollback_probe (id int)"))
     await db_session.execute(text("INSERT INTO rollback_probe VALUES (1)"))
     count = (await db_session.execute(text("SELECT count(*) FROM rollback_probe"))).scalar_one()
     assert count == 1
 
-
-async def test_state_is_rolled_back_between_tests_second(db_session: AsyncSession) -> None:
-    exists = (
-        await db_session.execute(text("SELECT to_regclass('public.rollback_probe')"))
-    ).scalar_one()
-    assert exists is None
+    # The writes live only in the fixture's open transaction: an independent connection
+    # must not see them. A committed write would show up here.
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as other:
+            assert await _probe_exists(other) is False
+    finally:
+        await engine.dispose()
