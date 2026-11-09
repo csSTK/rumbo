@@ -188,10 +188,11 @@ async def test_ciphertext_copied_to_another_user_is_rejected(  # type: ignore[no
         api_key_hint=stolen.api_key_hint,
         status="valid",
     )
+    n = len(fake_factory.clients)  # includes the save-time check client
     with pytest.raises(AiError) as e:
         service.build_client_for(moved)
     _assert_generic_500(e)
-    assert fake_factory.clients == [fake_factory.clients[0]]  # only the save-time check client
+    assert len(fake_factory.clients) == n  # no client is built from the copied key
 
 
 async def test_ciphertext_copied_to_another_provider_is_rejected(  # type: ignore[no-untyped-def]
