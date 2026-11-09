@@ -10,6 +10,7 @@ import {
   STYLE_LABEL,
   tripQuery,
 } from "./api";
+import { DaySheet } from "./day/DaySheet";
 import "./trips.css";
 
 // MapLibre is large; load it only on trip pages.
@@ -37,7 +38,7 @@ function markersFor(days: Day[], day: Day | null): MapMarker[] {
   return markers;
 }
 
-/** Trip page: full-bleed map with the trip header floating above; the day view comes later. */
+/** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
 export function TripPage({ tripId }: { tripId: string }) {
   const { data, isPending, isError } = useQuery(tripQuery(tripId));
   const days = useQuery(daysQuery(tripId));
@@ -88,28 +89,14 @@ export function TripPage({ tripId }: { tripId: string }) {
           </>
         )}
       </div>
-      {dayList && dayList.length > 0 && (
-        <div className="trip-page__days" role="group" aria-label="Days">
-          <button
-            type="button"
-            className="trip-page__pill"
-            aria-pressed={selected === null}
-            onClick={() => setSelectedId(null)}
-          >
-            Trip
-          </button>
-          {dayList.map((d, i) => (
-            <button
-              key={d.id}
-              type="button"
-              className="trip-page__pill"
-              aria-pressed={selected?.id === d.id}
-              onClick={() => setSelectedId(d.id)}
-            >
-              Day {i + 1}
-            </button>
-          ))}
-        </div>
+      {dayList && (
+        <DaySheet
+          tripId={tripId}
+          days={dayList}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          canEdit={data?.role !== "viewer" && data !== undefined}
+        />
       )}
     </section>
   );

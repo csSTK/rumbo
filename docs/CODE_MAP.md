@@ -85,7 +85,8 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/api.ts: Trip types, tripsQuery/tripQuery, createTrip (POST /trips with client UUID), label and date/budget formatters
 - frontend/src/features/trips/TripListPage.tsx: trip list (glass cards, empty/error states, New trip button); trips.css; TripListPage.test.tsx covers list, create and open flows
 - frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
-- frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header (title, dates, style, budget, Members link) and a minimal Trip/Day N selector (day view replaces it later); TripPage.test.tsx covers markers per selected day
+- frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header (title, dates, style, budget, Members link) and the DaySheet; markers derive from the days query so edits show on the map; TripPage.test.tsx covers markers per day and the day view flows (add day/stop, reorder, remove, detail, viewer read-only)
+- frontend/src/features/trips/day/: day view. GlassSheet.tsx (drag handle, peek/half/full snaps, spring release with velocity, reduced motion; sheet.css), GlassSheet.test.tsx (height reaches snaps, interrupt, reduced motion), sheetSnap.ts (snap heights, momentum projection, spring), DaySheet.tsx (day pills, stop list, add day), StopRow.tsx (time tile, pointer/keyboard reorder, remove), StopDetail.tsx (view/edit stop), AddStop.tsx (place search), useDayEdits.ts (mutations, optimistic reorder/remove), icons.tsx, day.css
 - frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
 - frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it; trip map markers per selected day (tile host mocked)
@@ -108,3 +109,4 @@ One line per file or folder: `path: what it is`.
 - .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - docs/CODE_MAP.md: this file
+- frontend/e2e/day-planning.spec.ts: plan a day with a stateful mocked API (add via search, reorder, detail, remove, map markers, sheet snaps)

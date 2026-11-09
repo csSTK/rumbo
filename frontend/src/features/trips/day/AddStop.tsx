@@ -1,0 +1,70 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { placeSearchQuery } from "../api";
+import { PlusIcon } from "./icons";
+
+interface Props {
+  near: [number, number] | null;
+  onPick: (placeId: string) => void;
+}
+
+/** Search a place and add it to the day. */
+export function AddStop({ near, onPick }: Props) {
+  const [text, setText] = useState("");
+  const [q, setQ] = useState("");
+  const id = useId();
+
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), 250);
+    return () => clearTimeout(t);
+  }, [text]);
+
+  const enabled = q.length >= 2;
+  const results = useQuery({ ...placeSearchQuery(q, near), enabled });
+
+  return (
+    <div className="add-stop">
+      <label htmlFor={id} className="add-stop__label">
+        Add a stop
+      </label>
+      <input
+        id={id}
+        type="search"
+        className="add-stop__input"
+        aria-label="Search places"
+        placeholder="Search a place"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        autoComplete="off"
+      />
+      {enabled && results.isError && (
+        <p role="alert" className="day-sheet__notice">
+          Place search failed.
+        </p>
+      )}
+      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">No places found.</p>}
+      <div className="add-stop__results">
+        {enabled &&
+          results.data?.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="add-stop__result"
+              aria-label={`Add ${p.name}`}
+              onClick={() => {
+                onPick(p.id);
+                setText("");
+                setQ("");
+              }}
+            >
+              <span className="stop-row__text">
+                <span className="stop-row__name">{p.name}</span>
+                <span className="stop-row__meta">{p.address ?? p.country_code}</span>
+              </span>
+              <PlusIcon />
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}

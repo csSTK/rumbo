@@ -1,0 +1,136 @@
+import { useRef, useState } from "react";
+import type { Day } from "../api";
+import { AddStop } from "./AddStop";
+import { GlassSheet } from "./GlassSheet";
+import { PlusIcon } from "./icons";
+import { StopDetail } from "./StopDetail";
+import { StopRow } from "./StopRow";
+import { useDayEdits } from "./useDayEdits";
+import "./day.css";
+
+interface Props {
+  tripId: string;
+  days: Day[];
+  selectedId: string | null;
+  onSelect: (dayId: string | null) => void;
+  canEdit: boolean;
+}
+
+/** The day view: day pills, the selected day's stops, add stop, stop detail. */
+export function DaySheet({ tripId, days, selectedId, onSelect, canEdit }: Props) {
+  const edits = useDayEdits(tripId);
+  const [openStopId, setOpenStopId] = useState<string | null>(null);
+  const rows = useRef<HTMLElement[]>([]);
+  const selected = days.find((d) => d.id === selectedId) ?? null;
+  const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
+  const last = selected?.stops[selected.stops.length - 1];
+  const near: [number, number] | null = last
+    ? [last.place.longitude, last.place.latitude]
+    : null;
+
+  function select(id: string | null) {
+    setOpenStopId(null);
+    onSelect(id);
+  }
+
+  return (
+    <GlassSheet label="Day plan">
+      <div className="day-sheet__pills" role="group" aria-label="Days">
+        <button
+          type="button"
+          className="day-sheet__pill"
+          aria-pressed={selected === null}
+          onClick={() => select(null)}
+        >
+          Trip
+        </button>
+        {days.map((d, i) => (
+          <button
+            key={d.id}
+            type="button"
+            className="day-sheet__pill"
+            aria-pressed={selected?.id === d.id}
+            onClick={() => select(d.id)}
+          >
+            Day {i + 1}
+          </button>
+        ))}
+        {canEdit && (
+          <button
+            type="button"
+            className="day-sheet__pill day-sheet__pill--add"
+            aria-label="Add day"
+            disabled={edits.newDay.isPending}
+            onClick={() => edits.newDay.mutate(undefined, { onSuccess: (d) => select(d.id) })}
+          >
+            <PlusIcon />
+          </button>
+        )}
+      </div>
+
+      {(edits.failed || edits.rolledBack) && (
+        <p role="alert" className="day-sheet__notice">
+          {edits.rolledBack
+            ? "Could not save that change. Your list was restored."
+            : "Could not add that. Try again."}
+        </p>
+      )}
+
+      {!selected && (
+        <p className="day-sheet__hint">
+          {days.length === 0
+            ? canEdit
+              ? "No days yet. Add a day to start planning."
+              : "No days planned yet."
+            : "Pick a day to see and plan its stops."}
+        </p>
+      )}
+
+      {selected && openStop && (
+        <StopDetail
+          key={openStop.id}
+          stop={openStop}
+          canEdit={canEdit}
+          onBack={() => setOpenStopId(null)}
+          onSave={(body) => edits.patch.mutate({ stopId: openStop.id, body })}
+          onRemove={() => {
+            edits.remove.mutate(openStop.id);
+            setOpenStopId(null);
+          }}
+        />
+      )}
+
+      {selected && !openStop && (
+        <>
+          {selected.stops.length === 0 && <p className="day-sheet__hint">No stops yet.</p>}
+          <ul className="day-sheet__stops">
+            {selected.stops.map((s, i) => (
+              <StopRow
+                key={s.id}
+                stop={s}
+                index={i}
+                count={selected.stops.length}
+                rows={rows}
+                overnight={
+                  selected.overnight_stop_id
+                    ? s.id === selected.overnight_stop_id
+                    : false
+                }
+                canEdit={canEdit}
+                onMove={(to) => edits.patch.mutate({ stopId: s.id, body: { position: to } })}
+                onRemove={() => edits.remove.mutate(s.id)}
+                onOpen={() => setOpenStopId(s.id)}
+              />
+            ))}
+          </ul>
+          {canEdit && (
+            <AddStop
+              near={near}
+              onPick={(placeId) => edits.add.mutate({ dayId: selected.id, placeId })}
+            />
+          )}
+        </>
+      )}
+    </GlassSheet>
+  );
+}

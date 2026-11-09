@@ -140,3 +140,68 @@ export function formatDailyBudget(
     return `${minor / 100} ${currency} / day`;
   }
 }
+
+export type StopKind = "sight" | "food" | "sleep" | "fuel" | "charging" | "transport" | "other";
+
+export const STOP_KINDS: StopKind[] = ["sight", "food", "sleep", "fuel", "charging", "transport", "other"];
+
+export const STOP_KIND_LABEL: Record<StopKind, string> = {
+  sight: "Sight",
+  food: "Food",
+  sleep: "Sleep",
+  fuel: "Fuel",
+  charging: "Charging",
+  transport: "Transport",
+  other: "Other",
+};
+
+export interface PlaceResult {
+  id: string;
+  name: string;
+  longitude: number;
+  latitude: number;
+  address: string | null;
+  country_code: string;
+  timezone: string | null;
+  category: string | null;
+}
+
+export function placeSearchQuery(q: string, near: [number, number] | null) {
+  const params = new URLSearchParams({ q });
+  if (near) params.set("near", `${near[0]},${near[1]}`);
+  return queryOptions({
+    queryKey: ["places", "search", q, near],
+    queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
+    staleTime: 60_000,
+  });
+}
+
+export function createDay(tripId: string): Promise<Day> {
+  return apiFetch<Day>(`/trips/${tripId}/days`, { method: "POST", body: "{}" });
+}
+
+export function addStop(tripId: string, dayId: string, placeId: string): Promise<Stop> {
+  return apiFetch<Stop>(`/trips/${tripId}/days/${dayId}/stops`, {
+    method: "POST",
+    body: JSON.stringify({ place_id: placeId }),
+  });
+}
+
+export interface StopPatch {
+  position?: number;
+  kind?: StopKind;
+  planned_arrival?: string | null;
+  planned_departure?: string | null;
+  notes?: string | null;
+}
+
+export function patchStop(tripId: string, stopId: string, body: StopPatch): Promise<Stop> {
+  return apiFetch<Stop>(`/trips/${tripId}/stops/${stopId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteStop(tripId: string, stopId: string): Promise<void> {
+  return apiFetch<void>(`/trips/${tripId}/stops/${stopId}`, { method: "DELETE" });
+}

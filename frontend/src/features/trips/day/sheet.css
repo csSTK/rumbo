@@ -1,0 +1,65 @@
+.glass-sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  border: thin solid var(--color-glass-border);
+  border-bottom: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  overflow: hidden;
+}
+
+.glass-sheet__handle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.glass-sheet__handle:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.glass-sheet__grip {
+  width: var(--size-touch);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  opacity: 0.5;
+  transition: opacity var(--duration-press) var(--ease-out);
+}
+
+.glass-sheet__handle:active .glass-sheet__grip {
+  opacity: 1;
+}
+
+.glass-sheet__body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-7) max(var(--space-7), env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* At peek height the sheet is dragged, not scrolled. */
+.glass-sheet__body[data-scroll='off'] {
+  overflow-y: hidden;
+}
