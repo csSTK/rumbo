@@ -12,6 +12,9 @@ import {
 import { SharedTripPage } from '../features/sharing/SharedTripPage'
 import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
+import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
+import { BookingsPage } from '../features/bookings/BookingsPage'
+import { NewBookingPage } from '../features/bookings/NewBookingPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
@@ -73,6 +76,36 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: function Members() {
       const { tripId } = membersRoute.useParams()
       return <MembersPage tripId={tripId} />
+    },
+  })
+
+  const bookingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/bookings',
+    beforeLoad: () => requireSession(queryClient),
+    component: function Bookings() {
+      const { tripId } = bookingsRoute.useParams()
+      return <BookingsPage tripId={tripId} />
+    },
+  })
+
+  const newBookingRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/bookings/new',
+    beforeLoad: () => requireSession(queryClient),
+    component: function NewBooking() {
+      const { tripId } = newBookingRoute.useParams()
+      return <NewBookingPage tripId={tripId} />
+    },
+  })
+
+  const bookingRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/bookings/$bookingId',
+    beforeLoad: () => requireSession(queryClient),
+    component: function BookingDetail() {
+      const { tripId, bookingId } = bookingRoute.useParams()
+      return <BookingDetailPage tripId={tripId} bookingId={bookingId} />
     },
   })
 
@@ -154,7 +187,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
   })
 }

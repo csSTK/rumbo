@@ -1,0 +1,69 @@
+import { Link } from '@tanstack/react-router'
+import { useBookings } from './hooks'
+import { useDays, useTrip } from '../trips/hooks'
+import { formatPrice, typeLabel, type Booking } from './api'
+import { groupBookings } from './group'
+import './bookings.css'
+
+export function timeRange(b: Booking): string | null {
+  if (!b.starts_at) return null
+  const t = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return b.ends_at ? `${t(b.starts_at)} – ${t(b.ends_at)}` : t(b.starts_at)
+}
+
+/** All bookings of a trip, grouped by the trip day they start on. */
+export function BookingsPage({ tripId }: { tripId: string }) {
+  const trip = useTrip(tripId)
+  const bookings = useBookings(tripId)
+  const days = useDays(tripId)
+  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const groups = bookings && days ? groupBookings(bookings, days.length, trip.data?.start_date ?? null) : []
+
+  return (
+    <section className="bookings">
+      <Link to="/trips/$tripId" params={{ tripId }} className="bookings__back">
+        Back to trip
+      </Link>
+      <h1 className="bookings__title">Bookings</h1>
+      {trip.missing && (
+        <p role="alert" className="bookings__notice">
+          Could not load this trip.
+        </p>
+      )}
+      {canEdit && (
+        <Link to="/trips/$tripId/bookings/new" params={{ tripId }} className="bookings__button bookings__button--link">
+          Add booking
+        </Link>
+      )}
+      {bookings === undefined && !trip.missing && <div aria-busy="true" />}
+      {bookings?.length === 0 && <p className="bookings__empty">No bookings yet.</p>}
+      {groups.map((g) => (
+        <section key={g.key} className="bookings__group" aria-labelledby={`group-${g.key}`}>
+          <h2 id={`group-${g.key}`} className="bookings__group-title">
+            {g.label}
+          </h2>
+          <ul className="bookings__list">
+            {g.bookings.map((b) => (
+              <li key={b.id}>
+                <Link
+                  to="/trips/$tripId/bookings/$bookingId"
+                  params={{ tripId, bookingId: b.id }}
+                  className="bookings__card"
+                >
+                  <span className="bookings__chip">{typeLabel(b.type)}</span>
+                  <span className="bookings__name">{b.provider ?? typeLabel(b.type)}</span>
+                  <span className="bookings__meta">
+                    {[timeRange(b), b.confirmation_code, b.price_minor != null && b.currency ? formatPrice(b.price_minor, b.currency) : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {b.has_attachment && <span className="bookings__ticket-mark">Ticket</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </section>
+  )
+}

@@ -1,0 +1,116 @@
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: '2026-11-10',
+  end_date: '2026-11-12',
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+}
+
+// 1x1 transparent PNG.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+function backend(api: Parameters<typeof serveSync>[0], role = 'owner') {
+  const server = new FakeSyncServer({ trip, role })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addPlace('p1', 'Lisbon', -9.14, 38.72)
+  server.addStop('s1', 'd1', 0, 'p1')
+  server.addBooking('b-train', TRIP_ID, {
+    type: 'train',
+    provider: 'CP Comboios',
+    confirmation_code: 'XYZ789',
+    starts_at: new Date(2026, 10, 11, 9, 30).toISOString(),
+    details: { seat: '12A' },
+  })
+  server.addBooking('b-kayak', TRIP_ID, { type: 'activity', provider: 'Kayak tour' })
+  serveSync(api, server)
+  return server
+}
+
+test('lists bookings by day, creates and edits one', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await expect(page.getByRole('heading', { name: 'Bookings' })).toBeVisible()
+  await expect(page.getByRole('region', { name: /^Day 2/ }).getByText('CP Comboios')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Undated' }).getByText('Kayak tour')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Add booking' }).click()
+  await page.getByLabel('Type').selectOption('flight')
+  await page.getByLabel('Flight number').fill('TP123')
+  await page.getByLabel('Provider').fill('TAP')
+  await page.getByLabel('Starts').fill('2026-11-10T07:15')
+  await page.getByLabel('Linked stop').selectOption('s1')
+  await page.getByRole('button', { name: 'Save booking' }).click()
+
+  const day1 = page.getByRole('region', { name: /^Day 1/ })
+  await expect(day1.getByText('TAP', { exact: true })).toBeVisible()
+  await expect.poll(() => server.bookings.find((b) => b.provider === 'TAP')?.details).toEqual({ flight_number: 'TP123' })
+  expect(server.bookings.find((b) => b.provider === 'TAP')?.stop_id).toBe('s1')
+
+  await day1.getByText('TAP', { exact: true }).click()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Provider').fill('TAP Air Portugal')
+  await page.getByLabel('Seat').fill('3C')
+  await page.getByRole('button', { name: 'Save booking' }).click()
+  await expect(page.getByRole('heading', { name: 'TAP Air Portugal' })).toBeVisible()
+  await expect.poll(() => server.bookings.find((b) => b.provider === 'TAP Air Portugal')?.details).toEqual({
+    flight_number: 'TP123',
+    seat: '3C',
+  })
+})
+
+test('uploads a ticket and views it as an image', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  let attached = false
+  await page.route('**/api/trips/*/bookings/b-kayak/attachment', async (route) => {
+    const method = route.request().method()
+    if (method === 'POST') {
+      attached = true
+      const row = server.bookings.find((b) => b.id === 'b-kayak')!
+      row.has_attachment = true
+      row.version += 1
+      await route.fulfill({ json: row })
+    } else {
+      await route.fulfill({ contentType: 'image/png', body: PNG })
+    }
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings/b-kayak`)
+  await expect(page.getByText('No ticket attached.')).toBeVisible()
+  await page.getByLabel('Ticket file').setInputFiles({ name: 'qr.png', mimeType: 'image/png', buffer: PNG })
+  await expect(page.getByRole('img', { name: 'Ticket' })).toBeVisible()
+  expect(attached).toBe(true)
+  await expect(page.getByRole('button', { name: 'Remove ticket' })).toBeVisible()
+})
+
+test('a viewer sees bookings without edit controls', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, 'viewer')
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await expect(page.getByText('CP Comboios')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Add booking' })).toHaveCount(0)
+  await page.getByText('CP Comboios').click()
+  await expect(page.getByRole('heading', { name: 'CP Comboios' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+})

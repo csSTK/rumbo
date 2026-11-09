@@ -25,6 +25,7 @@
   --color-success-bg: #dcefe6;
   --color-success-ink: #0f5a3e;
   --color-scrim: rgb(15 37 48 / 32%);
+  --color-qr-surface: #ffffff;
   --shadow-float: 0 1.25rem 2.5rem rgb(15 37 48 / 12%);
   --shadow-focus: 0 0 0 0.1875rem rgb(11 110 143 / 40%);
 
@@ -116,6 +117,7 @@
     --color-success-bg: #14392c;
     --color-success-ink: #8fd6b6;
     --color-scrim: rgb(0 0 0 / 45%);
+    --color-qr-surface: #ffffff;
     --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
     --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
   }
@@ -145,6 +147,7 @@
   --color-success-bg: #14392c;
   --color-success-ink: #8fd6b6;
   --color-scrim: rgb(0 0 0 / 45%);
+  --color-qr-surface: #ffffff;
   --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
   --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
 }

@@ -34,6 +34,17 @@ describe('apiFetch', () => {
   })
 })
 
+describe('apiFetch uploads', () => {
+  it('leaves the Content-Type of a FormData body to the browser', async () => {
+    const fn = mockFetch(Response.json({ ok: true }))
+    const body = new FormData()
+    body.append('file', new Blob(['x'], { type: 'image/png' }), 'qr.png')
+    await apiFetch('/upload', { method: 'POST', body })
+    const headers = fn.mock.calls[0][1].headers as Headers
+    expect(headers.has('Content-Type')).toBe(false)
+  })
+})
+
 describe('apiFetch CSRF', () => {
   afterEach(() => {
     document.cookie = 'rumbo_csrf=; max-age=0'

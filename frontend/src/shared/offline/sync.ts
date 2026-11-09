@@ -24,6 +24,7 @@ interface PullResponse {
   days: SyncedRow[]
   stops: SyncedRow[]
   places: SyncedRow[]
+  bookings?: SyncedRow[]
   route_legs: SyncedRow[]
 }
 
@@ -209,7 +210,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const response of responses) {
         for (const table of SYNC_TABLES) {
           const rows = db.table<SyncedRow, string>(table)
-          for (const row of response[table]) {
+          for (const row of response[table] ?? []) {
             if (pending.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
             const existing = await rows.get(row.id)
             if (existing && existing.version >= row.version) continue
@@ -233,6 +234,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
+        else if (e.table === 'bookings' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
         else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
           if (typeof day?.trip_id === 'string') allowed.add(day.trip_id)
@@ -243,16 +245,19 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
         const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
         await db.stops.bulkDelete(stopIds)
         await db.route_legs.bulkDelete(legIds)
+        await db.bookings.bulkDelete(bookingIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),
           ...dayIds.map((id) => `days:${id}`),
           ...stopIds.map((id) => `stops:${id}`),
           ...legIds.map((id) => `route_legs:${id}`),
+          ...bookingIds.map((id) => `bookings:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }

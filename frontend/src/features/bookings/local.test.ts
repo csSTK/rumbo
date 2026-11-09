@@ -1,0 +1,68 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { RumboDb } from '../../shared/offline/db'
+import { readBooking, readBookings, writeCreateBooking, writeDeleteBooking, writePatchBooking } from './local'
+
+const T1 = '11111111-1111-4111-8111-111111111111'
+let db: RumboDb
+
+beforeEach(async () => {
+  db = new RumboDb(`test-${crypto.randomUUID()}`)
+  await db.trips.put({ id: T1, version: 1, deleted_at: null, title: 'Lofoten' })
+})
+
+const input = {
+  type: 'train' as const,
+  stop_id: null,
+  provider: 'Renfe',
+  confirmation_code: 'ABC123',
+  starts_at: '2026-11-10T08:00:00.000Z',
+  ends_at: null,
+  price_minor: 4550,
+  currency: 'EUR',
+  details: { seat: '12A' },
+}
+
+describe('bookings local store', () => {
+  it('creates a booking locally and queues it with the trip id', async () => {
+    const id = await writeCreateBooking(db, T1, input)
+    const list = await readBookings(db, T1)
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ id, trip_id: T1, provider: 'Renfe', has_attachment: false, source: 'manual' })
+    const entry = await db.outbox.get(`bookings:${id}`)
+    expect(entry).toMatchObject({ table: 'bookings', base_version: null, deleted: false })
+    expect(entry?.data).toMatchObject({ trip_id: T1, type: 'train', price_minor: 4550, details: { seat: '12A' } })
+  })
+
+  it('sorts by start time, undated last, and hides tombstones and deleted trips', async () => {
+    const a = await writeCreateBooking(db, T1, { ...input, starts_at: '2026-11-11T08:00:00.000Z' })
+    const b = await writeCreateBooking(db, T1, { ...input, starts_at: '2026-11-10T08:00:00.000Z' })
+    const c = await writeCreateBooking(db, T1, { ...input, starts_at: null })
+    expect((await readBookings(db, T1)).map((x) => x.id)).toEqual([b, a, c])
+    await db.bookings.update(a, { version: 2, deleted_at: '2026-11-09T10:00:00Z' })
+    expect((await readBookings(db, T1)).map((x) => x.id)).toEqual([b, c])
+    await db.trips.update(T1, { deleted_at: '2026-11-09T10:00:00Z' })
+    expect(await readBookings(db, T1)).toEqual([])
+  })
+
+  it('patches fields and keeps the first base version', async () => {
+    const id = await writeCreateBooking(db, T1, input)
+    await db.outbox.clear()
+    await db.bookings.update(id, { version: 3 })
+    await writePatchBooking(db, id, { provider: 'Iryo', details: { seat: '1B' } })
+    expect(await readBooking(db, id)).toMatchObject({ provider: 'Iryo', details: { seat: '1B' }, confirmation_code: 'ABC123' })
+    expect(await db.outbox.get(`bookings:${id}`)).toMatchObject({ base_version: 3, data: { provider: 'Iryo' } })
+  })
+
+  it('deleting a never-synced booking forgets it; a synced one becomes a tombstone', async () => {
+    const id = await writeCreateBooking(db, T1, input)
+    await writeDeleteBooking(db, id)
+    expect(await db.outbox.get(`bookings:${id}`)).toBeUndefined()
+    expect(await readBooking(db, id)).toBeNull()
+
+    await db.bookings.put({ id: 'b2', version: 2, deleted_at: null, trip_id: T1, type: 'bus', details: {}, has_attachment: false, source: 'manual' })
+    await writeDeleteBooking(db, 'b2')
+    expect(await db.outbox.get('bookings:b2')).toMatchObject({ deleted: true, base_version: 2 })
+    expect(await readBooking(db, 'b2')).toBeNull()
+  })
+})

@@ -170,6 +170,13 @@ export function TripPage({ tripId }: { tripId: string }) {
               Share
             </button>
           )}
+          <Link
+            to="/trips/$tripId/bookings"
+            params={{ tripId }}
+            className="trip-page__back"
+          >
+            Bookings
+          </Link>
         </div>
         {isPending && <div aria-busy="true" />}
         {missing && (

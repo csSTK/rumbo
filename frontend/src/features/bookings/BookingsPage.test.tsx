@@ -1,0 +1,213 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from '../../app/router'
+import { db } from '../../shared/offline/db'
+
+const TRIP = '11111111-1111-4111-8111-111111111111'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
+type Role = 'owner' | 'editor' | 'viewer'
+
+const at = (d: number, h: number) => new Date(2026, 10, d, h).toISOString()
+
+function booking(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id, version: 1, deleted_at: null, trip_id: TRIP, stop_id: null, type: 'train', provider: 'Renfe',
+    confirmation_code: 'ABC123', starts_at: at(10, 8), ends_at: null, start_place_id: null, end_place_id: null,
+    price_minor: 4550, currency: 'EUR', details: { seat: '12A' }, has_attachment: false, source: 'manual',
+    created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', ...over,
+  }
+}
+
+interface Call { method: string; url: string; body?: unknown }
+
+async function setup(role: Role, rows: Record<string, unknown>[] = [], attachment?: { type: string }, serverRow?: Record<string, unknown>) {
+  await db.clearAll()
+  await db.setMeta('cursor', 'c0')
+  await db.trips.put({
+    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: '2026-11-10', end_date: '2026-11-12',
+    travel_style: 'road_trip', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+  })
+  await db.memberships.put({ trip_id: TRIP, role })
+  await db.days.bulkPut([
+    { id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null },
+    { id: 'd2', version: 1, deleted_at: null, trip_id: TRIP, position: 1, title: null, notes: null, overnight_stop_id: null },
+  ])
+  await db.places.put({ id: 'p1', version: 1, deleted_at: null, name: 'Bergen', longitude: 5, latitude: 60, country_code: 'NO' })
+  await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd1', place_id: 'p1', position: 0, kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' })
+  await db.bookings.bulkPut(rows as never)
+  const calls: Call[] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    if (method === 'GET' && url.endsWith('/attachment') && attachment)
+      return Promise.resolve(new Response(new Blob(['x'], { type: attachment.type }), { headers: { 'Content-Type': attachment.type } }))
+    calls.push({ method, url, body: init?.body })
+    if (method === 'GET' && serverRow && url === `/api/trips/${TRIP}/bookings/${serverRow.id}`) return Promise.resolve(Response.json(serverRow))
+    if (method === 'POST' && url.endsWith('/attachment')) {
+      const id = url.split('/').at(-2)!
+      return Promise.resolve(Response.json(booking(id, { version: 2, has_attachment: true })))
+    }
+    if (method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
+    return Promise.reject(new Error(`unexpected ${method} ${url}`))
+  }))
+  return { calls }
+}
+
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(client, createMemoryHistory({ initialEntries: [path] }))
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return router
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('bookings list', () => {
+  it('groups bookings by trip day with an Undated group', async () => {
+    await setup('owner', [
+      booking('b1'),
+      booking('b2', { type: 'campsite', provider: 'Fjord Camp', details: {}, starts_at: at(11, 15) }),
+      booking('b3', { type: 'activity', provider: 'Kayak tour', details: {}, starts_at: null }),
+    ])
+    renderAt(`/trips/${TRIP}/bookings`)
+    const day1 = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(within(day1).getByText('Renfe')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: /^Day 2/ })).getByText('Fjord Camp')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Undated' })).getByText('Kayak tour')).toBeInTheDocument()
+  })
+
+  it('shows an empty state and hides adding from viewers', async () => {
+    await setup('viewer')
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByText(/no bookings yet/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Add booking' })).not.toBeInTheDocument()
+  })
+})
+
+describe('booking form', () => {
+  it('shows the fields of the chosen type and queues a create', async () => {
+    await setup('editor')
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/new`)
+    await user.selectOptions(await screen.findByLabelText('Type'), 'flight')
+    expect(screen.getByLabelText('Flight number')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Carriage')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/flight number/i)
+
+    await user.type(screen.getByLabelText('Flight number'), 'LH123')
+    await user.type(screen.getByLabelText('Provider'), 'Lufthansa')
+    await user.type(screen.getByLabelText('Price'), '120.50')
+    await user.clear(screen.getByLabelText('Currency'))
+    await user.type(screen.getByLabelText('Currency'), 'eur')
+    await user.type(screen.getByLabelText('Starts'), '2026-11-10T08:30')
+    await user.selectOptions(screen.getByLabelText('Linked stop'), 's1')
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+
+    await screen.findByRole('heading', { name: 'Bookings' })
+    const [entry] = await db.outbox.where('table').equals('bookings').toArray()
+    expect(entry.data).toMatchObject({
+      trip_id: TRIP, type: 'flight', provider: 'Lufthansa', price_minor: 12050, currency: 'EUR',
+      stop_id: 's1', details: { flight_number: 'LH123' },
+      starts_at: new Date(2026, 10, 10, 8, 30).toISOString(),
+    })
+    expect(entry.base_version).toBeNull()
+  })
+
+  it('edits an existing booking', async () => {
+    await setup('editor', [booking('b1')])
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Carriage')).toBeInTheDocument()
+    const provider = screen.getByLabelText('Provider')
+    await user.clear(provider)
+    await user.type(provider, 'Iryo')
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    await screen.findByRole('heading', { name: 'Iryo' })
+    expect((await db.outbox.get('bookings:b1'))?.data).toMatchObject({ provider: 'Iryo', type: 'train' })
+  })
+
+  it('does not offer editing to viewers', async () => {
+    await setup('viewer', [booking('b1')])
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    await screen.findByRole('heading', { name: 'Renfe' })
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ticket file')).not.toBeInTheDocument()
+  })
+
+  it('deletes after a confirmation', async () => {
+    await setup('owner', [booking('b1')])
+    const user = userEvent.setup()
+    const router = renderAt(`/trips/${TRIP}/bookings/b1`)
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${TRIP}/bookings`))
+    expect((await db.outbox.get('bookings:b1'))?.deleted).toBe(true)
+  })
+})
+
+describe('ticket', () => {
+  it('uploads a ticket with multipart form data and the CSRF-less apiFetch', async () => {
+    const { calls } = await setup('editor', [booking('b1')])
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    const file = new File(['%PDF'], 'ticket.pdf', { type: 'application/pdf' })
+    await user.upload(await screen.findByLabelText('Ticket file'), file)
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    const post = calls.find((c) => c.method === 'POST')!
+    expect(post.url).toBe(`/api/trips/${TRIP}/bookings/b1/attachment`)
+    expect((post.body as FormData).get('file')).toBeInstanceOf(File)
+    expect(await screen.findByRole('button', { name: 'Remove ticket' })).toBeInTheDocument()
+  })
+
+  it('shows an image ticket inline', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:qr', revokeObjectURL: () => undefined }))
+    await setup('editor', [booking('b1', { has_attachment: true })], { type: 'image/png' })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    const img = await screen.findByRole('img', { name: 'Ticket' })
+    expect(img).toHaveAttribute('src', 'blob:qr')
+  })
+
+  it('offers a PDF ticket as an Open ticket link', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:pdf', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })], { type: 'application/pdf' })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    const link = await screen.findByRole('link', { name: 'Open ticket' })
+    expect(link).toHaveAttribute('href', 'blob:pdf')
+  })
+
+  it('takes the server version after removing a ticket, so a later edit does not conflict', async () => {
+    const server = booking('b1', { version: 5, has_attachment: false })
+    await setup('editor', [booking('b1', { has_attachment: true })], { type: 'image/png' }, server)
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:qr', revokeObjectURL: () => undefined }))
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    await user.click(await screen.findByRole('button', { name: 'Remove ticket' }))
+    await screen.findByText('No ticket attached.')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.clear(screen.getByLabelText('Provider'))
+    await user.type(screen.getByLabelText('Provider'), 'Iryo')
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    await waitFor(async () => expect((await db.outbox.get('bookings:b1'))?.base_version).toBe(5))
+  })
+
+  it('disables upload offline and says why', async () => {
+    await setup('editor', [booking('b1')])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByLabelText('Ticket file')).toBeDisabled()
+    expect(screen.getByText(/tickets can only be added online/i)).toBeInTheDocument()
+  })
+})

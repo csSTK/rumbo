@@ -35,6 +35,7 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | `--color-success-bg` / `--color-success-ink` | `#DCEFE6` / `#0F5A3E` | booked, settled |
 | `--color-scrim` | `rgba(15,37,48,0.32)` | modal backdrop behind confirm dialogs |
 | `--opacity-disabled` | `0.5` | disabled controls (both themes) |
+| `--color-qr-surface` | `#FFFFFF` in both themes | backdrop behind QR codes and ticket images (scanners need a light background) |
 
 ### Color, dark ("Glass Coast at night")
 

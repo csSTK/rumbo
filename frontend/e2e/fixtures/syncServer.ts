@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'days' | 'stops' | 'places'
+  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings'
   id: string
   base_version: number | null
   deleted: boolean
@@ -22,6 +22,7 @@ export class FakeSyncServer {
   days: Row[] = []
   stops: Row[] = []
   places: Row[] = []
+  bookings: Row[] = []
   legs: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
   /** Every batch of changes the client pushed. */
@@ -36,6 +37,15 @@ export class FakeSyncServer {
     this.places.push({
       id, version: 1, name, longitude, latitude, address: null, country_code: 'PT',
       timezone: 'Europe/Lisbon', category: null, created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+  }
+
+  addBooking(id: string, trip_id: string, extra: Record<string, unknown> = {}) {
+    this.bookings.push({
+      id, version: 1, trip_id, stop_id: null, type: 'other', provider: null, confirmation_code: null,
+      starts_at: null, ends_at: null, start_place_id: null, end_place_id: null, price_minor: null,
+      currency: null, details: {}, has_attachment: false, source: 'manual',
+      created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
     })
   }
 
@@ -67,6 +77,7 @@ export class FakeSyncServer {
       days: this.days,
       stops: this.stops,
       places: this.places,
+      bookings: this.bookings,
       route_legs: this.legs,
     }
   }
@@ -100,6 +111,11 @@ export class FakeSyncServer {
     if (!row) {
       const { position, ...data } = c.data
       row = { version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, ...data, id: c.id, position: 0 } as Row
+      if (c.table === 'bookings') {
+        delete row.position
+        row.source = 'manual'
+        row.has_attachment = false
+      }
       if (c.table === 'trips') {
         delete row.position
         this.memberships.push({ trip_id: c.id, role: 'owner' })

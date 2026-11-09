@@ -121,6 +121,32 @@ describe('pull', () => {
     expect(await db.route_legs.count()).toBe(0)
   })
 
+  it('stores pulled bookings and drops them with their trip', async () => {
+    const booking = { id: 'b1', trip_id: T1, version: 1, deleted_at: null, type: 'train' }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], bookings: [booking] })) })
+    await engine.syncNow()
+    expect(await db.bookings.get('b1')).toMatchObject({ type: 'train' })
+    route({ get: () => Response.json(pullBody({ memberships: [] })) })
+    await engine.syncNow()
+    expect(await db.bookings.count()).toBe(0)
+  })
+
+  it('pushes a booking create after its trip and stops', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await enqueueChange(db, 'bookings', 'b1', { trip_id: T1, type: 'train' })
+    await enqueueChange(db, 'stops', 's1', { day_id: D1, place_id: 'p1', position: 0 })
+    let tables: unknown[] = []
+    route({
+      post: (body) => {
+        tables = body.changes.map((c) => c.table)
+        return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, ...(c.data as object) } })) })
+      },
+    })
+    await engine.syncNow()
+    expect(tables).toEqual(['stops', 'bookings'])
+  })
+
   it('does not overwrite a row that has a pending local edit', async () => {
     await db.trips.put(tripRow() as never)
     await db.memberships.put({ trip_id: T1, role: 'owner' })

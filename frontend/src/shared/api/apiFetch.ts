@@ -40,7 +40,8 @@ function readCookie(name: string): string | null {
  */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  // FormData gets its multipart Content-Type (with boundary) from the browser.
+  if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   if (!SAFE_METHODS.has((init.method ?? 'GET').toUpperCase())) {

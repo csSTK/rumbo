@@ -92,6 +92,16 @@ describe('trip routes', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
   })
+
+  it.each(['/trips/abc/bookings', '/trips/abc/bookings/new', '/trips/abc/bookings/b1'])(
+    'guards %s like the other pages',
+    async (path) => {
+      mockMe(unauthorized())
+      const router = renderAt(path)
+      expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe('/login')
+    },
+  )
 })
 
 describe('shared trip route', () => {
