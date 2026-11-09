@@ -7,7 +7,7 @@ One line per file or folder: `path: what it is`.
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
-- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
+- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50)
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
@@ -204,7 +204,7 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
 - backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification)
 - backend/tests/integrations/routing/test_simplify.py: `simplify_line` tolerance is metres with cos(lat) correction (50 m off-line point kept at 10 m, dropped at 100 m, low and high latitude)
-- backend/src/rumbo/integrations/pois/: `PoiSource` protocol, `PoiCategory` (campsite, fuel, charging, hostel, guest_house), `PoiResult`, `PoiError`/`PoiTimeoutError`/`PoiRateLimitedError` (base.py); `OverpassClient` + `get_poi_source` (overpass.py; `search_around` point+radius and `search_along` sampled polyline corridor, `out center` capped, malformed elements dropped, descriptive User-Agent; config `OVERPASS_URL`, `OVERPASS_TIMEOUT`, `OVERPASS_QUERY_TIMEOUT`)
+- backend/src/rumbo/integrations/pois/: `PoiSource` protocol, `PoiCategory` (campsite, fuel, charging, hostel, guest_house), `PoiResult`, `PoiError`/`PoiTimeoutError`/`PoiRateLimitedError` (base.py); `OverpassClient` + `get_poi_source` (overpass.py; `search_around` point+radius and `search_along` sampled polyline corridor, `out center` capped, malformed elements dropped, descriptive User-Agent; config `OVERPASS_URL`, `OVERPASS_TIMEOUT`, `OVERPASS_QUERY_TIMEOUT`); hostel/guest_house are reserved for budget hints (rumbo-p9s), the map UI offers campsite/fuel/charging
 - backend/tests/integrations/pois/test_overpass.py: Overpass adapter tests with httpx.MockTransport (query shape per category, corridor sampling, node/way parsing, cap, malformed, 429/timeout errors)
 - backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
 - backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
