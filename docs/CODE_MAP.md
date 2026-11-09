@@ -12,7 +12,8 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
 - backend/src/rumbo/jobs/auth_cleanup.py: `purge_auth(session, now)` deletes expired/used magic-link tokens and expired sessions (every 6 h); jobs/registry.py: `JOBS` list the worker schedules
-- backend/tests/jobs/: purge (only expired/used rows go), runner (fake clock, failure logged, advisory lock skip) and worker registration tests
+- backend/src/rumbo/jobs/chat_cleanup.py: `purge_chat_sessions(session, now)` deletes chat sessions idle for more than `CHAT_RETENTION_DAYS` (90; messages cascade) (daily)
+- backend/tests/jobs/: purge (only expired/used rows go), chat cleanup (90-day retention with fake clock, cascade, registry), runner (fake clock, failure logged, advisory lock skip) and worker registration tests
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors (an exception's own `code` attribute wins)
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention), `IdTimestampMixin` (UUID pk, created_at/updated_at) and `SyncMixin` (adds version, bumped on every ORM update, and deleted_at soft delete)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
