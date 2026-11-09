@@ -1,4 +1,5 @@
 import { liveQuery } from 'dexie'
+import { ApiError } from '../api/apiFetch'
 import { fetchAttachment } from '../../features/bookings/api'
 import { db } from './db'
 
@@ -27,6 +28,8 @@ export function attachmentCount(tripId: string): Promise<number> {
 }
 
 let epoch = 0
+/** Tickets the server answered 404 for, by booking id and the version asked: not retried until the version changes. */
+const missing = new Map<string, number>()
 let chain: Promise<unknown> = Promise.resolve()
 
 /**
@@ -65,7 +68,7 @@ async function reconcile(started: number): Promise<{ failed: number }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { failed }
   for (const [id, { trip, version }] of wanted) {
     if (epoch !== started) break
-    if ((await db.attachments.get(id))?.version === version) continue
+    if ((await db.attachments.get(id))?.version === version || missing.get(id) === version) continue
     try {
       const blob = await fetchAttachment(trip, id)
       const data = await blob.arrayBuffer()
@@ -74,8 +77,9 @@ async function reconcile(started: number): Promise<{ failed: number }> {
         await db.attachment_files.put({ booking_id: id, data })
         await db.attachments.put({ booking_id: id, trip_id: trip, version, type: blob.type, size: data.byteLength })
       })
-    } catch {
-      failed += 1
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) missing.set(id, version)
+      else failed += 1
     }
   }
   return { failed }
@@ -115,6 +119,7 @@ export function startAttachmentSync(): void {
 /** Stops the loop and waits for a run in flight; writes of that run are dropped (call before a wipe). */
 export async function stopAttachmentSync(): Promise<void> {
   epoch += 1
+  missing.clear()
   subscription?.unsubscribe()
   subscription = null
   window.removeEventListener('online', onOnline)

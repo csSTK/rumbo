@@ -192,5 +192,51 @@ describe('OfflineMapControl', () => {
       expect(await db.offline_trips.count()).toBe(0)
       await waitFor(() => expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument())
     })
+
+    it('still stores the tickets when the tile download fails', async () => {
+      await seedTicket()
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input)
+          if (url === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
+          if (url.endsWith('/attachment')) return new Response(new Uint8Array(5), { headers: { 'Content-Type': 'image/png' } })
+          return new Response('x', { status: 500 })
+        }),
+      )
+      const user = userEvent.setup()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/failed/i)
+      await waitFor(async () => expect(await readAttachment('b1')).toBeDefined())
+      expect(await db.offline_trips.get('t1')).toBeDefined()
+    })
+
+    it('makes tickets available without Cache Storage', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const user = userEvent.setup()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
+      expect(await screen.findByText(/1 ticket/, {}, SLOW)).toBeInTheDocument()
+      expect(await readAttachment('b1')).toBeDefined()
+      await user.click(screen.getByRole('button', { name: 'Remove offline tickets' }))
+      await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
+    })
+
+    it('marks a trip whose map was downloaded earlier', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      const { unmount } = render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      await screen.findByText(/Available offline/, {}, SLOW)
+      unmount()
+      await db.offline_trips.clear()
+      await db.attachments.clear()
+      await db.attachment_files.clear()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
+      expect(await db.offline_trips.get('t1')).toBeDefined()
+    })
   })
 })

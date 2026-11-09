@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { db } from '../../shared/offline/db'
 import { attachmentBytes, attachmentCount, markTripOffline, unmarkTripOffline } from '../../shared/offline/attachments'
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
@@ -39,6 +40,7 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
       trip: await readTripTiles(tripId),
       ticketBytes: await attachmentBytes(tripId),
       tickets: await attachmentCount(tripId),
+      marked: (await db.offline_trips.get(tripId)) !== undefined,
     }),
     [tripId],
   )
@@ -49,6 +51,12 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
   const info = stored?.trip
 
   useEffect(() => () => abort.current?.abort(), [])
+  // A map downloaded before tickets were kept: mark the trip so its tickets are stored too.
+  const complete = info?.complete === true
+  const marked = stored?.marked
+  useEffect(() => {
+    if (complete && marked === false) void markTripOffline(tripId)
+  }, [complete, marked, tripId])
   useEffect(() => {
     let live = true
     void navigator.storage?.estimate?.().then((e) => {
@@ -59,22 +67,25 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
     }
   }, [info?.bytes, info?.complete, stored?.ticketBytes])
 
-  if (!tileCacheSupported() || stored === undefined) return null
+  if (stored === undefined) return null
+  if (!tileCacheSupported()) return <TicketsOnly tripId={tripId} online={online} stored={stored} />
 
   const download = async () => {
     const controller = new AbortController()
     abort.current = controller
     setPhase({ kind: 'downloading', done: 0, total: plan.count })
+    // The tickets do not depend on the map: they are stored even if the tile download fails.
+    const ticketRun = markTripOffline(tripId).catch(() => ({ failed: 1 }))
     try {
       await downloadTripTiles(tripId, plan, {
         signal: controller.signal,
         onProgress: (done, total) => setPhase({ kind: 'downloading', done, total }),
       })
-      // Marks the trip offline: its tickets are downloaded now and refreshed on sync.
-      const tickets = await markTripOffline(tripId)
+      const tickets = await ticketRun
       setPhase(tickets.failed > 0 ? { kind: 'ticketsFailed' } : { kind: 'idle' })
     } catch (error) {
       const cancelled = error instanceof DOMException && error.name === 'AbortError'
+      await ticketRun
       setPhase(cancelled ? { kind: 'idle' } : { kind: 'failed' })
     } finally {
       abort.current = null
@@ -162,6 +173,54 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
           Device storage: {formatBytes(device.usage)} of {formatBytes(device.quota)} used
         </p>
       )}
+    </div>
+  )
+}
+
+interface TicketsOnlyProps {
+  tripId: string
+  online: boolean
+  stored: { ticketBytes: number; tickets: number; marked: boolean }
+}
+
+/** Browsers without Cache Storage cannot keep map tiles, but can still keep the booking tickets. */
+function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="offline-map">
+      {stored.marked && (
+        <p className="offline-map__status" aria-live="polite">
+          Tickets available offline ·{' '}
+          <span className="offline-map__figure">{formatBytes(stored.ticketBytes)}</span>
+          {stored.tickets > 0 && (
+            <>
+              , <span className="offline-map__figure">{stored.tickets === 1 ? '1 ticket' : `${stored.tickets} tickets`}</span>
+            </>
+          )}
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="offline-map__error">
+          Some tickets could not be downloaded. They are retried when you are back online.
+        </p>
+      )}
+      {!online && !stored.marked && <p className="offline-map__hint">Connect to the internet to download tickets.</p>}
+      <div className="offline-map__actions">
+        {stored.marked ? (
+          <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void unmarkTripOffline(tripId)}>
+            Remove offline tickets
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="offline-map__button"
+            disabled={!online}
+            onClick={() => void markTripOffline(tripId).then((r) => setFailed(r.failed > 0))}
+          >
+            Make tickets available offline
+          </button>
+        )}
+      </div>
     </div>
   )
 }

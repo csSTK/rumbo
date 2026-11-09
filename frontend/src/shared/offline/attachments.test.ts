@@ -146,4 +146,18 @@ describe('offline attachments', () => {
     expect(await db.attachments.count()).toBe(0)
     expect(await db.attachment_files.count()).toBe(0)
   })
+
+  it('does not retry a ticket the server no longer has until the booking version changes', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    ;(fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      fetched.push(url)
+      return Response.json({ code: 'not_found', message: 'x' }, { status: 404 })
+    })
+    expect(await markTripOffline(TRIP)).toEqual({ failed: 0 })
+    expect(await reconcileAttachments()).toEqual({ failed: 0 })
+    expect(fetched).toHaveLength(1)
+    await db.bookings.update('b1', { version: 2 })
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(2)
+  })
 })
