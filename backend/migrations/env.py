@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from rumbo.ai_settings import models as _ai_settings_models  # noqa: F401  (registers tables)
 from rumbo.assistant import models as _assistant_models  # noqa: F401  (registers tables)
 from rumbo.auth import models as _auth_models  # noqa: F401  (registers tables)
+from rumbo.bookings import models as _bookings_models  # noqa: F401  (registers tables)
 from rumbo.common.db import Base
 from rumbo.config import get_settings
 from rumbo.documents import models as _documents_models  # noqa: F401  (registers tables)
