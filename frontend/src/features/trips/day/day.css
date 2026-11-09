@@ -497,3 +497,21 @@
     transform: none;
   }
 }
+
+.add-stop__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.add-stop__row .add-stop__result {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-stop__row .day-sheet__text-button {
+  flex: none;
+  align-self: center;
+  padding: 0 var(--space-3);
+}

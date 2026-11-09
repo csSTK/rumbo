@@ -7,10 +7,12 @@ import { PlusIcon } from "./icons";
 interface Props {
   near: [number, number] | null;
   onPick: (place: PlaceResult) => void;
+  /** Collects the result as a candidate for a vote (editors). */
+  onAddToVote?: (place: PlaceResult) => void;
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, onPick }: Props) {
+export function AddStop({ near, onPick, onAddToVote }: Props) {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const id = useId();
@@ -50,23 +52,34 @@ export function AddStop({ near, onPick }: Props) {
       <div className="add-stop__results">
         {enabled &&
           results.data?.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="add-stop__result"
-              aria-label={`Add ${p.name}`}
-              onClick={() => {
-                onPick(p);
-                setText("");
-                setQ("");
-              }}
-            >
-              <span className="stop-row__text">
-                <span className="stop-row__name">{p.name}</span>
-                <span className="stop-row__meta">{p.address ?? p.country_code}</span>
-              </span>
-              <PlusIcon />
-            </button>
+            <div key={p.id} className="add-stop__row">
+              <button
+                type="button"
+                className="add-stop__result"
+                aria-label={`Add ${p.name}`}
+                onClick={() => {
+                  onPick(p);
+                  setText("");
+                  setQ("");
+                }}
+              >
+                <span className="stop-row__text">
+                  <span className="stop-row__name">{p.name}</span>
+                  <span className="stop-row__meta">{p.address ?? p.country_code}</span>
+                </span>
+                <PlusIcon />
+              </button>
+              {onAddToVote && (
+                <button
+                  type="button"
+                  className="day-sheet__text-button"
+                  aria-label={`Add ${p.name} to vote`}
+                  onClick={() => onAddToVote(p)}
+                >
+                  Add to vote
+                </button>
+              )}
+            </div>
           ))}
       </div>
     </div>

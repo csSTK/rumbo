@@ -1,0 +1,61 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import type { MapMarker } from '../map/TripMap'
+import { pollsQuery } from './api'
+import { PollCard } from './PollCard'
+import { VoteTray } from './VoteTray'
+import type { VoteTray as Tray } from './useVoteTray'
+import './polls.css'
+
+interface Props {
+  tripId: string
+  dayId: string
+  dayLabel: string
+  canEdit: boolean
+  tray: Tray
+  /** Options of the open polls to draw on the map; empty when unmounted. */
+  onMarkers: (markers: MapMarker[]) => void
+}
+
+/** Votes of the selected day (and the tray that starts a new one). Online only; offline shows the last counts read-only. */
+export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers }: Props) {
+  const online = useOnlineStatus()
+  const result = useQuery({ ...pollsQuery(tripId, dayId), enabled: online })
+  const polls = (result.data ?? []).filter((p) => p.day_id === dayId)
+
+  const open = polls.filter((p) => p.status === 'open')
+  const optionKey = open.flatMap((p) => p.options.map((o) => o.id)).join()
+  useEffect(() => {
+    onMarkers(
+      open.flatMap((p) =>
+        p.options.map((o) => ({
+          id: `poll-${o.id}`,
+          name: o.place.name,
+          lngLat: [o.place.longitude, o.place.latitude] as [number, number],
+          destination: false,
+          poi: true,
+        })),
+      ),
+    )
+    // The marker set only changes with the options shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optionKey, onMarkers])
+  useEffect(() => () => onMarkers([]), [onMarkers])
+
+  if (polls.length === 0 && (!canEdit || tray.candidates.length === 0)) return null
+  return (
+    <section className="polls" aria-label="Votes">
+      <h2 className="polls__title">Votes</h2>
+      {result.isError && online && (
+        <p role="alert" className="day-sheet__notice">
+          Could not load the votes.
+        </p>
+      )}
+      {polls.map((p) => (
+        <PollCard key={p.id} tripId={tripId} poll={p} dayId={dayId} dayLabel={dayLabel} canEdit={canEdit} online={online} />
+      ))}
+      {canEdit && <VoteTray tripId={tripId} dayId={dayId} tray={tray} />}
+    </section>
+  )
+}

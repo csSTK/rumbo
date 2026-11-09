@@ -23,6 +23,8 @@ export interface PoiSearchProps {
   legs: Leg[];
   canEdit: boolean;
   onAdd: (dayId: string, poi: Poi, category: PoiCategory) => void;
+  /** Collects a result as a candidate for a vote (editors). */
+  onAddToVote?: (poi: Poi) => void;
   /** Result markers for the map; an empty list when the search is cleared or unmounted. */
   onMarkers: (markers: MapMarker[]) => void;
 }
@@ -33,7 +35,7 @@ const isCategory = (value: string | null): value is PoiCategory =>
   POI_CATEGORIES.includes(value as PoiCategory);
 
 /** Category chips, "near the last stop" or "along a leg", results as list and map markers. Online only. */
-export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onMarkers }: PoiSearchProps) {
+export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddToVote, onMarkers }: PoiSearchProps) {
   const online = useOnlineStatus();
   const scopeName = useId();
   const [categories, setCategories] = useState<PoiCategory[]>([]);
@@ -198,6 +200,11 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onMark
               <button type="button" className="day-sheet__primary" onClick={() => add(opened)}>
                 Add as stop
               </button>
+              {onAddToVote && (
+                <button type="button" className="day-sheet__secondary" onClick={() => onAddToVote(opened)}>
+                  Add to vote
+                </button>
+              )}
             </>
           )}
         </div>

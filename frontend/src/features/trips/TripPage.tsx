@@ -80,6 +80,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [proposed, setProposed] = useState<MapMarker[]>([]);
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
+  const [pollMarkers, setPollMarkers] = useState<MapMarker[]>([]);
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
   // Warnings are computed by the server, so they are fetched online only (offline: last result).
   const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
@@ -122,8 +123,8 @@ export function TripPage({ tripId }: { tripId: string }) {
     [dayList, selected],
   );
   const markers = useMemo(
-    () => [...itineraryMarkers, ...proposed, ...poiMarkers, ...chargerMarkers],
-    [itineraryMarkers, proposed, poiMarkers, chargerMarkers],
+    () => [...itineraryMarkers, ...proposed, ...poiMarkers, ...pollMarkers, ...chargerMarkers],
+    [itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(
@@ -227,6 +228,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           retryingLegs={retry.isPending}
           onPoiMarkers={setPoiMarkers}
           onChargerMarkers={setChargerMarkers}
+          onPollMarkers={setPollMarkers}
         />
       )}
     </section>

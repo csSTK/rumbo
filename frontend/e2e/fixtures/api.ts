@@ -49,10 +49,10 @@ export const test = base.extend<{ api: ApiMock }>({
       const request = route.request()
       const url = new URL(request.url())
       const key = `${request.method()} ${url.pathname}`
-      // The trip page lists planner runs for the draft button; by default a trip has none.
+      // The trip page lists planner runs for the draft button and the day view lists votes; by default a trip has none.
       const mocked =
         mocks.get(key) ??
-        (request.method() === 'GET' && /^\/api\/trips\/[^/]+\/planner-runs$/.test(url.pathname) ? { body: [] } : undefined)
+        (request.method() === 'GET' && /^\/api\/trips\/[^/]+\/(planner-runs|polls)$/.test(url.pathname) ? { body: [] } : undefined)
       // The day view asks for the stop ETAs; by default a day has none.
       const schedule = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/([^/]+)\/schedule$/)
       // The day view also asks for budget hints; by default there are none.

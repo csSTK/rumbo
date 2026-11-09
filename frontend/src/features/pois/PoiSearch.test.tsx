@@ -188,4 +188,22 @@ describe('PoiSearch', () => {
     await waitFor(() => expect(onMarkers).toHaveBeenLastCalledWith([]))
     expect(within(document.body).queryByRole('button', { name: 'Details for Ionity Sintra' })).not.toBeInTheDocument()
   })
+
+  it('offers Add to vote in the details of a result for editors', async () => {
+    stubApi()
+    const onAddToVote = vi.fn()
+    renderSearch({ onAddToVote })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add to vote' }))
+    expect(onAddToVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1', name: 'Ionity Sintra' }))
+  })
+
+  it('has no Add to vote for viewers', async () => {
+    stubApi()
+    renderSearch({ onAddToVote: vi.fn(), canEdit: false })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+  })
 })

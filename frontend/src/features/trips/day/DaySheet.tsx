@@ -10,6 +10,8 @@ import { useDayWeather } from "../../weather/api";
 import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
+import { PollsSection } from "../../polls/PollsSection";
+import { useVoteTray } from "../../polls/useVoteTray";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
 import { POI_STOP_KIND } from "../../pois/api";
@@ -39,6 +41,8 @@ interface Props {
   onPoiMarkers: (markers: MapMarker[]) => void;
   /** Charger suggestions to draw on the map. */
   onChargerMarkers: (markers: MapMarker[]) => void;
+  /** Options of the open votes to draw on the map. */
+  onPollMarkers: (markers: MapMarker[]) => void;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -56,11 +60,13 @@ export function DaySheet({
   retryingLegs,
   onPoiMarkers,
   onChargerMarkers,
+  onPollMarkers,
 }: Props) {
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
   const weather = useDayWeather(tripId, selectedId);
   const online = useOnlineStatus();
+  const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const rows = useRef<HTMLElement[]>([]);
   const selected = days.find((d) => d.id === selectedId) ?? null;
@@ -221,6 +227,7 @@ export function DaySheet({
             <AddStop
               near={near}
               onPick={(place) => void edits.add(selected.id, place)}
+              onAddToVote={tray.add}
             />
           )}
           <BudgetIdeas
@@ -238,7 +245,17 @@ export function DaySheet({
             legs={legs}
             canEdit={canEdit}
             onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
+            onAddToVote={tray.add}
             onMarkers={onPoiMarkers}
+          />
+          <PollsSection
+            key={`polls-${selected.id}`}
+            tripId={tripId}
+            dayId={selected.id}
+            dayLabel={`Day ${days.findIndex((d) => d.id === selected.id) + 1}`}
+            canEdit={canEdit}
+            tray={tray}
+            onMarkers={onPollMarkers}
           />
         </>
       )}
