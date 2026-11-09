@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.types import UserDefinedType
 
-from rumbo.common.db import Base, SyncMixin
+from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
 
 TRAVEL_STYLES = ("road_trip", "backpacking")
 VEHICLE_PROFILES = ("car", "camper", "ev", "motorbike")
@@ -264,3 +264,25 @@ class RouteLeg(SyncMixin, Base):
         ARRAY(String(2)), default=list, server_default=text("'{}'")
     )
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TripShareLink(IdTimestampMixin, Base):
+    """Read-only public link to a trip. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "trip_share_links"
+    __table_args__ = (UniqueConstraint("token_hash", name="uq_trip_share_links_token_hash"),)
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE", name="fk_trip_share_links_trip_id_trips"),
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            name="fk_trip_share_links_created_by_user_id_users",
+        ),
+        default=None,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
