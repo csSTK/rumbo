@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.router import router as ai_settings_router
+from rumbo.assistant.router import router as assistant_router
 from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
 from rumbo.common.db import get_session
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     api.include_router(itinerary_router)
     api.include_router(planner_router)
     api.include_router(sync_router)
+    api.include_router(assistant_router)
     app.include_router(api)
     return app
 

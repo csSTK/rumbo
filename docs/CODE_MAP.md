@@ -182,3 +182,9 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/offline/sync.test.ts, SyncConflictWarning.test.tsx: engine and warning tests (fake-indexeddb registered in src/test/setup.ts, mocked fetch)
 - frontend/src/shared/offline/useOnlineStatus.ts (+ test), useLive.ts: `useOnlineStatus` (navigator.onLine via events), `useLive` (Dexie liveQuery as a hook)
 - frontend/src/shared/offline/OfflineBanner.tsx (+ test), offline-banner.css: thin strip in an always-mounted role=status region "You're offline. Changes are saved on this device..." (mounted in app/App.tsx); SyncRunner also re-reads the session on `online` after an offline start
+- backend/src/rumbo/assistant/models.py: `ChatSession` (per user and trip, `last_message_at`), `ChatMessage` (append-only; `position` per session, role, provider-neutral JSONB content blocks, optional `proposal` + `proposal_status`); both FK-cascade from trip/user
+- backend/migrations/versions/20261109_0006_chat_tables.py: creates chat_sessions and chat_messages (revision 0006)
+- backend/src/rumbo/assistant/schemas.py: ChatSessionCreate (title 1-200), ChatSessionOut, ChatMessageOut
+- backend/src/rumbo/assistant/service.py: owner-only sessions (list/create need trip membership, other users' sessions 404), `append_message` (role/shape/200 KB validation, bumps `last_message_at`), `resolve_proposal` (pending -> confirmed|rejected once), before_update guard that rejects any other message change
+- backend/src/rumbo/assistant/router.py: `GET/POST /api/trips/{id}/chat-sessions`, `DELETE /api/chat-sessions/{id}`, `GET /api/chat-sessions/{id}/messages`; no AI key required
+- backend/tests/assistant/: API (privacy, membership, cascade, ordering), service (append rules, proposal transition, append-only) and migration tests
