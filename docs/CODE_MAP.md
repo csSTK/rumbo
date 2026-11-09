@@ -8,7 +8,7 @@ One line per file or folder: `path: what it is`.
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
-- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
+- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors (an exception's own `code` attribute wins)
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention), `IdTimestampMixin` (UUID pk, created_at/updated_at) and `SyncMixin` (adds version, bumped on every ORM update, and deleted_at soft delete)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
@@ -116,6 +116,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
 - frontend/src/features/trips/TripPage.tsx: /trips/$tripId: full-bleed lazy-loaded map with floating glass header (title, dates, style, budget, Members link) and the DaySheet; markers derive from the days query so edits show on the map; legs/feasibility queries feed route lines, stat chips and warnings, retry via POST /legs/recompute; TripPage.test.tsx covers markers per day and the day view flows (add day/stop, reorder, remove, detail, viewer read-only)
 - frontend/src/features/trips/day/: day view. GlassSheet.tsx (drag handle, peek/half/full snaps, spring release with velocity, reduced motion; sheet.css), GlassSheet.test.tsx (height reaches snaps, interrupt, reduced motion), sheetSnap.ts (snap heights, momentum projection, spring), DaySheet.tsx (day pills, stop list, add day), StopRow.tsx (time tile, pointer/keyboard reorder, remove), StopDetail.tsx (view/edit stop), AddStop.tsx (place search), useDayEdits.ts (mutations, optimistic reorder/remove; refetches legs and feasibility right after each edit), stats.ts (legs per day, summary, formatters), DayStats.tsx (drive time, distance, toll, budget chips; unknown drive time with Retry for editors), Warnings.tsx (warning chips with details and suggested fix), icons.tsx, day.css
+- frontend/src/features/trips/day/stats.test.ts: per-day and trip leg stats tests
 - frontend/src/features/trips/members/: members screen at /trips/$tripId/members: api.ts (members query, invite, change role, remove/leave), MembersPage.tsx (owner: invite form, role pickers, remove; editor/viewer: read-only list and Leave trip), members.css; MembersPage.test.tsx covers owner and read-only flows
 - frontend/e2e/members.spec.ts: owner invite and last-owner error, viewer read-only
 - frontend/e2e/day-planning.spec.ts: plan a day with a stateful mocked API (add via search, reorder, detail, remove, map markers, sheet snaps)
@@ -133,7 +134,7 @@ One line per file or folder: `path: what it is`.
 ## Root and tooling
 
 - docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`; Mailpit service (SMTP 1025, UI 8025)
-- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
+- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, ORS_KEY, MAPTILER_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
@@ -144,3 +145,4 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair, `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array)
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
 - backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification); backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
+- backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
