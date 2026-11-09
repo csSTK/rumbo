@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../shared/api/apiFetch'
 import { syncEngine } from '../../shared/offline/instance'
-import { feasibilityQuery } from '../trips/api'
+import { feasibilityQuery, scheduleKeys } from '../trips/api'
 import { applyRun, discardRun, type DraftIssue, type PlannerRun, runsQuery } from './api'
 
 function Issues({ issues }: { issues: DraftIssue[] }) {
@@ -48,6 +48,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
         // The server wrote days and stops: pull them and refresh the warnings.
         await syncEngine.syncNow()
         void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })
+        void client.invalidateQueries({ queryKey: scheduleKeys(tripId) })
       }
     },
     onError: () => void client.invalidateQueries({ queryKey: runsQuery(tripId).queryKey }),
@@ -58,7 +59,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
 
   return (
     <div className="planner__card">
-      <p className="planner__prompt">{run.prompt}</p>
+      {run.prompt && <p className="planner__prompt">{run.prompt}</p>}
       <Issues issues={proposal.issues.filter((i) => i.day_index === null)} />
       {proposal.assumptions.length > 0 && (
         <ul className="planner__assumptions" aria-label="Assumptions">

@@ -29,6 +29,8 @@ export interface DraftIssue {
 }
 
 export interface DraftProposal {
+  /** Reflow proposals only: the day they replace. */
+  day_id?: string
   days: DraftDay[]
   assumptions: string[]
   issues: DraftIssue[]
@@ -79,3 +81,9 @@ export const runsQuery = (tripId: string) =>
 
 /** Runs that still need the user's attention (in progress or waiting for a decision). */
 export const isOpenRun = (r: PlannerRun) => r.status === 'running' || r.status === 'proposed' || r.status === 'failed'
+
+export const createReflow = (tripId: string, dayId: string) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs`, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'reflow', day_id: dayId }),
+  })

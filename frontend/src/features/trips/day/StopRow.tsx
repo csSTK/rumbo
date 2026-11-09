@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { Stop } from "../api";
+import type { Stop, StopEta } from "../api";
 import { STOP_KIND_LABEL, type StopKind } from "../api";
 import { GripIcon, TrashIcon } from "./icons";
 
@@ -13,8 +13,21 @@ export function stopMeta(stop: Stop): string {
   return parts.join(" · ");
 }
 
+/** "Arrives ~10:30 · Leaves ~11:30"; `~` marks a computed time, none a fixed one. A stop whose arrival is unknown may still carry a fixed departure. */
+export function etaLabel(eta: StopEta): string | null {
+  const clock = (t: string | null, fixed: boolean) => (t ? `${fixed ? "" : "~"}${t.slice(0, 5)}` : null);
+  const arrival = clock(eta.arrival, eta.arrival_fixed);
+  const departure = clock(eta.departure, eta.departure_fixed);
+  const parts: string[] = [];
+  if (arrival) parts.push(`Arrives ${arrival}${eta.next_day ? " (next day)" : ""}`);
+  else if (eta.unknown) parts.push("Arrival unknown");
+  if (departure) parts.push(`Leaves ${departure}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 interface Props {
   stop: Stop;
+  eta?: StopEta;
   index: number;
   overnight: boolean;
   canEdit: boolean;
@@ -32,7 +45,7 @@ function centerOf(el: HTMLElement): number {
   return box.top + box.height / 2;
 }
 
-export function StopRow({ stop, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count }: Props) {
+export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count }: Props) {
   const item = useRef<HTMLLIElement>(null);
   const drag = useRef<{ startY: number } | null>(null);
 
@@ -73,6 +86,7 @@ export function StopRow({ stop, index, overnight, canEdit, onMove, onRemove, onO
   }
 
   const time = timeLabel(stop.planned_arrival);
+  const etaText = eta ? etaLabel(eta) : null;
   return (
     <li
       ref={(el) => {
@@ -106,6 +120,11 @@ export function StopRow({ stop, index, overnight, canEdit, onMove, onRemove, onO
         <span className="stop-row__text">
           <span className="stop-row__name">{stop.place.name}</span>
           <span className="stop-row__meta">{stopMeta(stop)}</span>
+          {etaText && (
+            <span className="stop-row__eta" data-unknown={eta?.unknown ? "" : undefined}>
+              {etaText}
+            </span>
+          )}
         </span>
       </button>
       {canEdit && (

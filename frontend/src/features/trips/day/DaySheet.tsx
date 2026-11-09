@@ -1,5 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { Day, Issue, Leg } from "../api";
+import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
+import { usePendingChanges } from "../hooks";
+import { FixDay } from "../../planner/FixDay";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
 import { DayStats } from "./DayStats";
@@ -18,6 +21,7 @@ interface Props {
   selectedId: string | null;
   onSelect: (dayId: string | null) => void;
   canEdit: boolean;
+  role: "owner" | "editor" | "viewer";
   legs: Leg[];
   issues: Issue[];
   dailyBudget: { minor: number; currency: string } | null;
@@ -32,6 +36,7 @@ export function DaySheet({
   selectedId,
   onSelect,
   canEdit,
+  role,
   legs,
   issues,
   dailyBudget,
@@ -48,6 +53,12 @@ export function DaySheet({
   const near: [number, number] | null = last
     ? [last.place.longitude, last.place.latitude]
     : null;
+
+  // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
+  const pending = usePendingChanges();
+  const schedule = useQuery({ ...scheduleQuery(tripId, selected?.id ?? ""), enabled: online && selected !== null });
+  const etas = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
+  const etaOutdated = !online || (pending ?? 0) > 0;
 
   const summary = summarize(legsForDay(days, selected, legs));
   const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
@@ -144,11 +155,15 @@ export function DaySheet({
       {selected && !openStop && (
         <>
           {selected.stops.length === 0 && <p className="day-sheet__hint">No stops yet.</p>}
+          {etas.size > 0 && etaOutdated && (
+            <p className="day-sheet__hint">Times may be outdated until you are online and synced.</p>
+          )}
           <ul className="day-sheet__stops">
             {selected.stops.map((s, i) => (
               <StopRow
                 key={s.id}
                 stop={s}
+                eta={etas.get(s.id)}
                 index={i}
                 count={selected.stops.length}
                 rows={rows}
@@ -164,6 +179,7 @@ export function DaySheet({
               />
             ))}
           </ul>
+          <FixDay key={selected.id} tripId={tripId} dayId={selected.id} role={role} />
           {canEdit && (
             <AddStop
               near={near}

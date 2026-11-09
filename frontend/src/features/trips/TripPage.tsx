@@ -11,6 +11,7 @@ import {
   formatDateRange,
   type Leg,
   recomputeLegs,
+  scheduleKeys,
   STYLE_LABEL,
 } from "./api";
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
@@ -93,6 +94,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   useEffect(() => {
     if (lastPending.current !== 0 && pending === 0) {
       void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
+      void client.invalidateQueries({ queryKey: scheduleKeys(tripId) });
     }
     lastPending.current = pending;
   }, [pending, client, tripId]);
@@ -197,6 +199,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           selectedId={selectedId}
           onSelect={setSelectedId}
           canEdit={data?.role !== "viewer" && data !== undefined}
+          role={data.role}
           legs={legs}
           issues={issuesResult.data ?? []}
           dailyBudget={

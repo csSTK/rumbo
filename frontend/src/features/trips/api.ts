@@ -197,3 +197,33 @@ export function feasibilityQuery(tripId: string) {
 export function recomputeLegs(tripId: string): Promise<Leg[]> {
   return apiFetch<Leg[]>(`/trips/${tripId}/legs/recompute`, { method: "POST" });
 }
+
+export interface StopEta {
+  stop_id: string
+  arrival: string | null
+  departure: string | null
+  arrival_fixed: boolean
+  departure_fixed: boolean
+  duration_minutes: number
+  duration_is_default: boolean
+  unknown: boolean
+  next_day: boolean
+}
+
+export interface DaySchedule {
+  day_id: string
+  day_start: string
+  stops: StopEta[]
+  issues: Issue[]
+}
+
+/** Server-computed arrival/departure per stop. Cached, so offline the last result stays visible. */
+export const scheduleQuery = (tripId: string, dayId: string) =>
+  queryOptions({
+    queryKey: ['schedule', tripId, dayId],
+    queryFn: () => apiFetch<DaySchedule>(`/trips/${tripId}/days/${dayId}/schedule`),
+    gcTime: Infinity,
+  })
+
+/** Query key prefix of every day's schedule of a trip, to refetch them after edits synced. */
+export const scheduleKeys = (tripId: string) => ['schedule', tripId] as const

@@ -51,6 +51,12 @@ export const test = base.extend<{ api: ApiMock }>({
       const mocked =
         mocks.get(key) ??
         (request.method() === 'GET' && /^\/api\/trips\/[^/]+\/planner-runs$/.test(url.pathname) ? { body: [] } : undefined)
+      // The day view asks for the stop ETAs; by default a day has none.
+      const schedule = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/([^/]+)\/schedule$/)
+      if (!mocked && schedule) {
+        await route.fulfill({ json: { day_id: schedule[1], day_start: '09:00:00', stops: [], issues: [] } })
+        return
+      }
       if (!mocked) {
         unmocked.push(key)
         await route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })

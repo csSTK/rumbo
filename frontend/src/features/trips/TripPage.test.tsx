@@ -89,6 +89,10 @@ interface Routing {
   /** Computed legs; the server derives them, so they only show up in the store after a pull. */
   legs: Record<string, unknown>[]
   issues: unknown[]
+  /** Answer of GET /days/d1/schedule (404 when unset). */
+  schedule?: unknown
+  /** AI settings answer; unset: the 404 default. */
+  ai?: unknown
 }
 
 /**
@@ -110,6 +114,8 @@ async function setup(
     vi.fn((url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
+      if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
+      if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
       if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
         calls.push(`${method} ${url}`)
@@ -484,5 +490,121 @@ describe('route lines, stats and warnings', () => {
     })
     renderPage()
     expect(await screen.findByRole('button', { name: /No overnight stop/ })).toBeInTheDocument()
+  })
+})
+
+function eta(stopId: string, over: Record<string, unknown> = {}) {
+  return {
+    stop_id: stopId,
+    arrival: null,
+    departure: null,
+    arrival_fixed: false,
+    departure_fixed: false,
+    duration_minutes: 60,
+    duration_is_default: false,
+    unknown: false,
+    next_day: false,
+    ...over,
+  }
+}
+
+function scheduleOf(stops: Record<string, unknown>[]) {
+  return { day_id: 'd1', day_start: '09:00:00', stops, issues: [] }
+}
+
+const VALID_AI = {
+  active_provider: 'anthropic',
+  providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }],
+}
+
+describe('TripPage ETAs', () => {
+  it('shows the arrival and departure of every stop of the selected day', async () => {
+    await setup([twoStopDay()], 'owner', {
+      legs: [],
+      issues: [],
+      schedule: scheduleOf([
+        eta('s1', { arrival: '09:00:00', departure: '10:00:00', arrival_fixed: true }),
+        eta('s2', { arrival: '10:30:00', departure: '11:30:00' }),
+      ]),
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrives 09:00 · Leaves ~10:00')).toBeInTheDocument()
+    expect(screen.getByText('Arrives ~10:30 · Leaves ~11:30')).toBeInTheDocument()
+  })
+
+  it('shows a stop with unknown arrival but a fixed departure without an arrival time', async () => {
+    await setup([twoStopDay()], 'owner', {
+      legs: [],
+      issues: [],
+      schedule: scheduleOf([
+        eta('s1', { arrival: '09:00:00', departure: '10:00:00' }),
+        eta('s2', { unknown: true, departure: '14:00:00', departure_fixed: true }),
+      ]),
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrival unknown · Leaves 14:00')).toBeInTheDocument()
+  })
+
+  it('says when a stop is reached the next day', async () => {
+    await setup([twoStopDay()], 'owner', {
+      legs: [],
+      issues: [],
+      schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '00:30:00', next_day: true })]),
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrives ~00:30 (next day)')).toBeInTheDocument()
+  })
+
+  it('refreshes the ETAs once an edit has synced', async () => {
+    const routing: Routing = {
+      legs: [],
+      issues: [],
+      schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
+    }
+    await setup([twoStopDay()], 'owner', routing)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
+    routing.schedule = scheduleOf([eta('s2', { arrival: '09:00:00' }), eta('s1', { arrival: '11:00:00' })])
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+    expect(await screen.findByText(/Times may be outdated/)).toBeInTheDocument()
+    await db.outbox.clear() // the sync confirmed the edit
+    await waitFor(() => expect(screen.getByText('Arrives ~09:00')).toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument())
+  })
+
+  it('keeps the last ETAs offline and marks them as possibly outdated', async () => {
+    await setup([twoStopDay()], 'owner', {
+      legs: [],
+      issues: [],
+      schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
+    expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
+    setOnline(false)
+    expect(screen.getByText('Arrives ~10:30')).toBeInTheDocument()
+    expect(screen.getByText(/Times may be outdated/)).toBeInTheDocument()
+  })
+
+  it('shows a disabled Fix this day button offline', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    setOnline(false)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(screen.getByRole('button', { name: 'Fix this day' })).toBeDisabled()
+  })
+
+  it('offers Fix this day to editors with a valid AI key, not to viewers', async () => {
+    await setup([twoStopDay()], 'viewer', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Fix this day' })).not.toBeInTheDocument()
   })
 })
