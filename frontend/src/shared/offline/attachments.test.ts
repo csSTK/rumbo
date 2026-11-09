@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from './db'
+import {
+  attachmentBytes,
+  markTripOffline,
+  readAttachment,
+  reconcileAttachments,
+  startAttachmentSync,
+  stopAttachmentSync,
+  unmarkTripOffline,
+} from './attachments'
+
+const TRIP = 't1'
+const bookingRow = (id: string, over: Record<string, unknown> = {}) => ({
+  id, version: 1, deleted_at: null, trip_id: TRIP, has_attachment: true, ...over,
+})
+
+let fetched: string[]
+let fail = false
+
+beforeEach(async () => {
+  await db.clearAll()
+  fetched = []
+  fail = false
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  await db.trips.put({ id: TRIP, version: 1, deleted_at: null })
+  await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    fetched.push(url)
+    if (fail) return Response.json({ code: 'x', message: 'x' }, { status: 500 })
+    return new Response(new TextEncoder().encode('ticket-bytes'), { headers: { 'Content-Type': 'image/png' } })
+  }))
+})
+afterEach(async () => {
+  await stopAttachmentSync()
+  vi.unstubAllGlobals()
+})
+
+describe('offline attachments', () => {
+  it('downloads the tickets of a trip marked offline and reads them back', async () => {
+    await db.bookings.bulkPut([bookingRow('b1', { version: 3 }), bookingRow('b2', { has_attachment: false }), bookingRow('b3', { deleted_at: 'x' })])
+    expect(await markTripOffline(TRIP)).toEqual({ failed: 0 })
+    expect(fetched).toEqual([`/api/trips/${TRIP}/bookings/b1/attachment`])
+    const stored = await readAttachment('b1')
+    expect(stored?.version).toBe(3)
+    expect(stored?.blob.type).toBe('image/png')
+    expect(stored?.blob.size).toBe('ticket-bytes'.length)
+    expect(await readAttachment('b2')).toBeUndefined()
+    expect(await attachmentBytes(TRIP)).toBe('ticket-bytes'.length)
+  })
+
+  it('stores nothing for trips that are not marked offline', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await reconcileAttachments()
+    expect(fetched).toEqual([])
+    expect(await readAttachment('b1')).toBeUndefined()
+  })
+
+  it('refetches only when the booking version changes', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(1)
+    await db.bookings.update('b1', { version: 2 })
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(2)
+    expect((await readAttachment('b1'))?.version).toBe(2)
+  })
+
+  it('drops the blob when the ticket is removed or the booking deleted', async () => {
+    await db.bookings.bulkPut([bookingRow('b1'), bookingRow('b2')])
+    await markTripOffline(TRIP)
+    await db.bookings.update('b1', { version: 2, has_attachment: false })
+    await db.bookings.update('b2', { version: 2, deleted_at: '2026-11-09' })
+    await reconcileAttachments()
+    expect(await readAttachment('b1')).toBeUndefined()
+    expect(await readAttachment('b2')).toBeUndefined()
+    expect(await attachmentBytes(TRIP)).toBe(0)
+  })
+
+  it('removes tickets and the mark when the trip leaves the device', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await db.trips.delete(TRIP)
+    await db.bookings.delete('b1')
+    await reconcileAttachments()
+    expect(await readAttachment('b1')).toBeUndefined()
+    expect(await db.offline_trips.count()).toBe(0)
+    expect(await db.attachment_files.count()).toBe(0)
+  })
+
+  it('removes tickets when the membership is gone', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await db.memberships.delete(TRIP)
+    await reconcileAttachments()
+    expect(await readAttachment('b1')).toBeUndefined()
+    expect(await db.offline_trips.count()).toBe(0)
+  })
+
+  it('unmarking a trip removes its tickets', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await unmarkTripOffline(TRIP)
+    expect(await readAttachment('b1')).toBeUndefined()
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(1)
+  })
+
+  it('keeps the stored ticket and reports failures when the download fails', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await db.bookings.update('b1', { version: 2 })
+    fail = true
+    expect(await reconcileAttachments()).toEqual({ failed: 1 })
+    expect((await readAttachment('b1'))?.version).toBe(1)
+  })
+
+  it('does not fetch while offline and catches up when the connection returns', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    await markTripOffline(TRIP)
+    expect(fetched).toEqual([])
+    startAttachmentSync()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(async () => expect(await readAttachment('b1')).toBeDefined())
+  })
+
+  it('refreshes on sync when a booking version changes', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    startAttachmentSync()
+    await db.bookings.update('b1', { version: 2 })
+    await vi.waitFor(async () => expect((await readAttachment('b1'))?.version).toBe(2))
+  })
+
+  it('writes nothing after the sync was stopped (sign-out wipe)', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await markTripOffline(TRIP)
+    await db.bookings.update('b1', { version: 2 })
+    const pending = reconcileAttachments()
+    await stopAttachmentSync()
+    await db.clearAll()
+    await pending
+    expect(await db.attachments.count()).toBe(0)
+    expect(await db.attachment_files.count()).toBe(0)
+  })
+})

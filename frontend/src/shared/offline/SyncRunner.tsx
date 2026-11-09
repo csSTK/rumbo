@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { meQuery, type SessionUser } from '../../features/auth/api'
 import { clearOfflineTiles } from '../../features/map/offlineTiles'
+import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { syncEngine } from './instance'
 
@@ -24,7 +25,7 @@ export function SyncRunner() {
     let cancelled = false
     if (userId === undefined) {
       if (previous.current !== undefined) {
-        void syncEngine.stop().then(async () => {
+        void Promise.all([syncEngine.stop(), stopAttachmentSync()]).then(async () => {
           await Promise.all([db.clearAll(), clearOfflineTiles()])
           client.clear()
         })
@@ -37,7 +38,7 @@ export function SyncRunner() {
     const switched = previous.current !== undefined && previous.current !== userId
     previous.current = userId
     void (async () => {
-      await syncEngine.stop() // a run for the previous user must not write after the wipe
+      await Promise.all([syncEngine.stop(), stopAttachmentSync()]) // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
         await Promise.all([db.clearAll(), clearOfflineTiles()])
@@ -47,7 +48,10 @@ export function SyncRunner() {
         // Drop the previous user's cached data, but keep the session query just filled.
         client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
       }
-      if (!cancelled) syncEngine.start()
+      if (!cancelled) {
+        syncEngine.start()
+        startAttachmentSync()
+      }
     })()
     return () => {
       cancelled = true
@@ -62,7 +66,7 @@ export function SyncRunner() {
     return () => window.removeEventListener('online', onOnline)
   }, [userId, client])
 
-  useEffect(() => () => void syncEngine.stop(), [])
+  useEffect(() => () => void Promise.all([syncEngine.stop(), stopAttachmentSync()]), [])
 
   return null
 }

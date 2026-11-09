@@ -1,37 +1,60 @@
 import { useEffect, useState } from 'react'
+import { readAttachment } from '../../shared/offline/attachments'
 import { fetchAttachment } from './api'
 
-type Ticket = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; url: string; type: string }
+type Ticket = { state: 'loading' } | { state: 'unavailable' } | { state: 'error'; message: string } | { state: 'ready'; url: string; type: string }
 
-/** The booking's attached file: an image (a QR code or scan) shown large, a PDF as an "Open ticket" link. Needs a connection. */
-export function TicketView({ tripId, bookingId, online }: { tripId: string; bookingId: string; online: boolean }) {
+/**
+ * The booking's attached file: an image (a QR code or scan) shown large, a PDF as an "Open ticket" link.
+ * Read from the device first (trips marked offline keep their tickets); the network is the fallback,
+ * and a stored file of an older booking version is only used when there is no connection.
+ */
+export function TicketView({
+  tripId,
+  bookingId,
+  version,
+  online,
+}: {
+  tripId: string
+  bookingId: string
+  version: number
+  online: boolean
+}) {
   const [ticket, setTicket] = useState<Ticket>({ state: 'loading' })
 
   useEffect(() => {
-    if (!online) return
     let url: string | null = null
     let cancelled = false
+    const show = (blob: Blob) => {
+      url = URL.createObjectURL(blob)
+      setTicket({ state: 'ready', url, type: blob.type })
+    }
     setTicket({ state: 'loading' })
-    fetchAttachment(tripId, bookingId).then(
-      (blob) => {
+    void (async () => {
+      const local = await readAttachment(bookingId).catch(() => undefined)
+      if (cancelled) return
+      if (local && (local.version === version || !online)) return show(local.blob)
+      if (!online) return setTicket({ state: 'unavailable' })
+      try {
+        const blob = await fetchAttachment(tripId, bookingId)
+        if (!cancelled) show(blob)
+      } catch (error: unknown) {
         if (cancelled) return
-        url = URL.createObjectURL(blob)
-        setTicket({ state: 'ready', url, type: blob.type })
-      },
-      (error: unknown) => {
-        if (!cancelled) setTicket({ state: 'error', message: error instanceof Error ? error.message : 'Could not load the ticket.' })
-      },
-    )
+        if (local) show(local.blob)
+        else setTicket({ state: 'error', message: error instanceof Error ? error.message : 'Could not load the ticket.' })
+      }
+    })()
     return () => {
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [tripId, bookingId, online])
+  }, [tripId, bookingId, version, online])
 
-  if (!online) {
+  if (ticket.state === 'unavailable') {
     return (
       <p role="status" className="bookings__hint">
-        The ticket can only be opened online for now.
+        This ticket is not stored on this device. Connect to the internet to open it, or make the trip available
+        offline.
       </p>
     )
   }

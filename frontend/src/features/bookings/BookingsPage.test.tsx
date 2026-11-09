@@ -188,6 +188,46 @@ describe('ticket', () => {
     expect(link).toHaveAttribute('href', 'blob:pdf')
   })
 
+  it('opens a ticket from the local store without asking the network', async () => {
+    const createObjectURL = vi.fn(() => 'blob:local')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })])
+    await db.attachments.put({ booking_id: 'b1', trip_id: TRIP, version: 1, type: 'image/png', size: 3 })
+    await db.attachment_files.put({ booking_id: 'b1', data: new Uint8Array([1, 2, 3]).buffer })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByRole('img', { name: 'Ticket' })).toHaveAttribute('src', 'blob:local')
+    const blob = (createObjectURL.mock.calls as unknown as [Blob][])[0][0]
+    expect(blob.type).toBe('image/png')
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/attachment'))).toHaveLength(0)
+  })
+
+  it('opens a stored PDF ticket offline', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:pdf-local', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })])
+    await db.attachments.put({ booking_id: 'b1', trip_id: TRIP, version: 1, type: 'application/pdf', size: 4 })
+    await db.attachment_files.put({ booking_id: 'b1', data: new Uint8Array([37, 80, 68, 70]).buffer })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByRole('link', { name: 'Open ticket' })).toHaveAttribute('href', 'blob:pdf-local')
+  })
+
+  it('goes to the network when the stored ticket is for an older version', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:fresh', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { version: 4, has_attachment: true })], { type: 'image/png' })
+    await db.attachments.put({ booking_id: 'b1', trip_id: TRIP, version: 2, type: 'image/png', size: 3 })
+    await db.attachment_files.put({ booking_id: 'b1', data: new Uint8Array([1, 2, 3]).buffer })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByRole('img', { name: 'Ticket' })).toHaveAttribute('src', 'blob:fresh')
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/attachment'))).toHaveLength(1)
+  })
+
+  it('says the ticket is not stored when offline without a local copy', async () => {
+    await setup('viewer', [booking('b1', { has_attachment: true })])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByText(/not stored on this device/i)).toBeInTheDocument()
+  })
+
   it('takes the server version after removing a ticket, so a later edit does not conflict', async () => {
     const server = booking('b1', { version: 5, has_attachment: false })
     await setup('editor', [booking('b1', { has_attachment: true })], { type: 'image/png' }, server)

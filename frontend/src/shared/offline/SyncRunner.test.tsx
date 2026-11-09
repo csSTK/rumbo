@@ -71,6 +71,37 @@ describe('SyncRunner', () => {
     await vi.waitFor(() => expect(clearTiles).toHaveBeenCalled())
   })
 
+  it('wipes stored tickets on sign-out and on a user change', async () => {
+    const put = async () => {
+      // The ticket's trip is on the device and marked offline, so the tickets are legitimate until the wipe.
+      await db.trips.put({ id: 't', version: 1, deleted_at: null })
+      await db.memberships.put({ trip_id: 't', role: 'owner' })
+      await db.bookings.put({ id: 'b', version: 1, deleted_at: null, trip_id: 't', has_attachment: true })
+      await db.attachments.put({ booking_id: 'b', trip_id: 't', version: 1, type: 'image/png', size: 3 })
+      await db.attachment_files.put({ booking_id: 'b', data: new ArrayBuffer(3) })
+      await db.offline_trips.put({ trip_id: 't' })
+    }
+    await seed('u1')
+    await put()
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.attachments.count()).toBe(1)
+    act(() => void client.removeQueries({ queryKey: meQuery.queryKey }))
+    await vi.waitFor(async () => expect(await db.attachment_files.count()).toBe(0))
+    expect(await db.attachments.count()).toBe(0)
+    expect(await db.offline_trips.count()).toBe(0)
+
+    await seed('old')
+    await put()
+    const other = new QueryClient()
+    other.setQueryData(meQuery.queryKey, user('new'))
+    mount(other)
+    await vi.waitFor(async () => expect(await db.getMeta('userId')).toBe('new'))
+    expect(await db.attachment_files.count()).toBe(0)
+  })
+
   it('keeps the data of the same user', async () => {
     await seed('same')
     const client = new QueryClient()

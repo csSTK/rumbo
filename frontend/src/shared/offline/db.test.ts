@@ -44,3 +44,34 @@ describe('RumboDb upgrade', () => {
     await db.delete()
   })
 })
+
+describe('RumboDb attachments', () => {
+  it('keeps the earlier data when the attachment tables are added', async () => {
+    const name = `upgrade-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(2).stores({ bookings: 'id, trip_id' })
+    await old.table('trips').put({ id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.trips.count()).toBe(1)
+    expect(await db.attachments.count()).toBe(0)
+    await db.delete()
+  })
+
+  it('clearAll wipes tickets and offline marks', async () => {
+    const db = new RumboDb(`wipe-${crypto.randomUUID()}`)
+    await db.attachments.put({ booking_id: 'b', trip_id: 't', version: 1, type: 'image/png', size: 3 })
+    await db.attachment_files.put({ booking_id: 'b', data: new ArrayBuffer(3) })
+    await db.offline_trips.put({ trip_id: 't' })
+    await db.clearAll()
+    expect(await db.attachments.count()).toBe(0)
+    expect(await db.attachment_files.count()).toBe(0)
+    expect(await db.offline_trips.count()).toBe(0)
+    await db.delete()
+  })
+})

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { attachmentBytes, attachmentCount, markTripOffline, unmarkTripOffline } from '../../shared/offline/attachments'
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import {
@@ -24,12 +25,23 @@ interface Props {
   points: LngLat[]
 }
 
-type Phase = { kind: 'idle' } | { kind: 'downloading'; done: number; total: number } | { kind: 'failed' }
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'downloading'; done: number; total: number }
+  | { kind: 'failed' }
+  | { kind: 'ticketsFailed' }
 
-/** "Make available offline": downloads the map tiles around this trip's routes and stops. */
+/** "Make available offline": downloads the map tiles around this trip's routes and stops, and keeps its booking tickets on the device. */
 export function OfflineMapControl({ tripId, routes, points }: Props) {
   const online = useOnlineStatus()
-  const stored = useLive(async () => ({ trip: await readTripTiles(tripId) }), [tripId])
+  const stored = useLive(
+    async () => ({
+      trip: await readTripTiles(tripId),
+      ticketBytes: await attachmentBytes(tripId),
+      tickets: await attachmentCount(tripId),
+    }),
+    [tripId],
+  )
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -45,7 +57,7 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
     return () => {
       live = false
     }
-  }, [info?.bytes, info?.complete])
+  }, [info?.bytes, info?.complete, stored?.ticketBytes])
 
   if (!tileCacheSupported() || stored === undefined) return null
 
@@ -58,7 +70,9 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
         signal: controller.signal,
         onProgress: (done, total) => setPhase({ kind: 'downloading', done, total }),
       })
-      setPhase({ kind: 'idle' })
+      // Marks the trip offline: its tickets are downloaded now and refreshed on sync.
+      const tickets = await markTripOffline(tripId)
+      setPhase(tickets.failed > 0 ? { kind: 'ticketsFailed' } : { kind: 'idle' })
     } catch (error) {
       const cancelled = error instanceof DOMException && error.name === 'AbortError'
       setPhase(cancelled ? { kind: 'idle' } : { kind: 'failed' })
@@ -67,7 +81,7 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
     }
   }
   const remove = async () => {
-    await deleteTripTiles(tripId)
+    await Promise.all([deleteTripTiles(tripId), unmarkTripOffline(tripId)])
     setPhase({ kind: 'idle' })
   }
 
@@ -88,7 +102,13 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
     <div className="offline-map">
       {ready && !downloading && (
         <p className="offline-map__status" aria-live="polite">
-          Available offline · <span className="offline-map__figure">{formatBytes(info.bytes)}</span>
+          Available offline ·{' '}
+          <span className="offline-map__figure">{formatBytes(info.bytes + (stored.ticketBytes ?? 0))}</span>
+          {stored.tickets > 0 && (
+            <>
+              , <span className="offline-map__figure">{stored.tickets === 1 ? '1 ticket' : `${stored.tickets} tickets`}</span>
+            </>
+          )}
         </p>
       )}
       {downloading && (
@@ -112,6 +132,11 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
       {phase.kind === 'failed' && (
         <p role="alert" className="offline-map__error">
           The download failed. Your progress is kept.
+        </p>
+      )}
+      {phase.kind === 'ticketsFailed' && (
+        <p role="alert" className="offline-map__error">
+          Some tickets could not be downloaded. They are retried when you are back online.
         </p>
       )}
       {hint && <p className="offline-map__hint">{hint}</p>}

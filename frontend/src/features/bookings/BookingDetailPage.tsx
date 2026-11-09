@@ -162,7 +162,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
           <section className="bookings__ticket" aria-label="Ticket">
             <h2 className="bookings__group-title">Ticket</h2>
             {booking.has_attachment ? (
-              <TicketView tripId={tripId} bookingId={bookingId} online={online} />
+              <TicketView tripId={tripId} bookingId={bookingId} version={booking.version} online={online} />
             ) : (
               <p className="bookings__hint">No ticket attached.</p>
             )}

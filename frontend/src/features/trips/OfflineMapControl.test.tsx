@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TILEJSON_URL, clearTileIndex } from '../map/offlineTiles'
 import { FakeCache } from '../../test/fakeCaches'
+import { db } from '../../shared/offline/db'
+import { readAttachment } from '../../shared/offline/attachments'
 import { OfflineMapControl } from './OfflineMapControl'
 
 // Downloads go through fake-indexeddb; allow for a loaded CI machine.
@@ -16,7 +18,8 @@ let cache: FakeCache
 let gate: Promise<void> | null = null
 let releaseTiles: () => void = () => undefined
 
-beforeEach(() => {
+beforeEach(async () => {
+  await db.clearAll()
   cache = new FakeCache()
   vi.stubGlobal('caches', { open: async () => cache })
   vi.stubGlobal(
@@ -159,5 +162,35 @@ describe('OfflineMapControl', () => {
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     const status = await screen.findByText(/Available offline/, {}, SLOW)
     expect(status).toHaveAttribute('aria-live', 'polite')
+  })
+
+  describe('booking tickets', () => {
+    const seedTicket = async () => {
+      await db.trips.put({ id: 't1', version: 1, deleted_at: null })
+      await db.memberships.put({ trip_id: 't1', role: 'owner' })
+      await db.bookings.put({ id: 'b1', version: 1, deleted_at: null, trip_id: 't1', has_attachment: true })
+    }
+
+    it('downloads the tickets with the map and counts them in the stored size', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+      expect(await readAttachment('b1')).toBeDefined()
+      expect(await screen.findByText(/1 ticket/)).toBeInTheDocument()
+      expect(await db.offline_trips.get('t1')).toBeDefined()
+    })
+
+    it('removes the tickets with the offline map', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      await user.click(await screen.findByRole('button', { name: 'Remove offline map' }, SLOW))
+      await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
+      expect(await db.offline_trips.count()).toBe(0)
+      await waitFor(() => expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument())
+    })
   })
 })

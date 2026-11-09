@@ -51,6 +51,22 @@ export interface DocumentFile {
   data: ArrayBuffer
 }
 
+/** What is known about a stored ticket (the bytes live in `attachment_files`, so sizes are cheap to read). */
+export interface AttachmentInfo {
+  booking_id: string
+  trip_id: string
+  /** The booking's `version` when the file was downloaded; a newer booking version means refetch. */
+  version: number
+  type: string
+  size: number
+}
+
+export interface AttachmentFile {
+  booking_id: string
+  /** Raw bytes; a Blob is rebuilt on read (Blobs in IndexedDB are unreliable on some iOS versions). */
+  data: ArrayBuffer
+}
+
 export class RumboDb extends Dexie {
   trips!: EntityTable<SyncedRow, 'id'>
   days!: EntityTable<SyncedRow, 'id'>
@@ -62,6 +78,10 @@ export class RumboDb extends Dexie {
   outbox!: EntityTable<OutboxEntry, 'key'>
   meta!: EntityTable<{ key: string; value: unknown }, 'key'>
   document_files!: EntityTable<DocumentFile, 'id'>
+  /** Trips marked "available offline": their booking tickets are kept on the device. */
+  offline_trips!: EntityTable<{ trip_id: string }, 'trip_id'>
+  attachments!: EntityTable<AttachmentInfo, 'booking_id'>
+  attachment_files!: EntityTable<AttachmentFile, 'booking_id'>
 
   constructor(name = 'rumbo') {
     super(name)
@@ -80,6 +100,12 @@ export class RumboDb extends Dexie {
     this.version(3)
       .stores({ bookings: 'id, trip_id' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // Tickets for trips marked offline. Part of this database so `clearAll` wipes them with the rest.
+    this.version(4).stores({
+      offline_trips: 'trip_id',
+      attachments: 'booking_id, trip_id',
+      attachment_files: 'booking_id',
+    })
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {
