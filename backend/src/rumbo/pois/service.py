@@ -1,9 +1,14 @@
+from collections.abc import Awaitable, Callable, Hashable
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from tzfpy import get_tz
 
 from rumbo.integrations.geocoding import GeocodedPlace
-from rumbo.pois.schemas import PlaceOut
+from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
+from rumbo.pois.cache import TtlCache
+from rumbo.pois.schemas import PlaceOut, PoiOut
 from rumbo.trips.models import Place
 
 
@@ -70,3 +75,82 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
         "timezone": g.timezone,
         "category": g.category,
     }
+
+
+# --- POI search (Overpass) -------------------------------------------------------------------
+
+POI_LIMIT = 50  # per category; a result this long may be truncated and is never cached
+POI_CACHE_TTL = 24 * 3600
+POI_CACHE_SIZE = 512
+UNKNOWN_COUNTRY = (
+    "ZZ"  # OSM results carry no country; ISO "user-assigned", matches the sync pattern
+)
+
+_FALLBACK_NAMES = {
+    PoiCategory.CAMPSITE: "Campsite",
+    PoiCategory.FUEL: "Fuel station",
+    PoiCategory.CHARGING: "Charging station",
+    PoiCategory.HOSTEL: "Hostel",
+    PoiCategory.GUEST_HOUSE: "Guest house",
+}
+
+PoiCache = TtlCache[list[PoiResult]]
+
+
+def new_cache() -> PoiCache:
+    return TtlCache(POI_CACHE_TTL, POI_CACHE_SIZE)
+
+
+async def find_pois(
+    db: AsyncSession,
+    source: PoiSource,
+    cache: PoiCache,
+    categories: list[PoiCategory],
+    *,
+    cache_key: Hashable,
+    search: Callable[[PoiSource, list[PoiCategory], int], Awaitable[list[PoiResult]]],
+) -> list[PoiOut]:
+    """Search each category on its own (so one cannot crowd out another under the provider's
+    result cap), then store everything in `places` in one go. A provider failure raises
+    `PoiError` before anything is written; failed and possibly truncated answers are not cached."""
+    found: list[PoiResult] = []
+    for category in dict.fromkeys(categories):
+        key = (cache_key, category)
+        results = cache.get(key)
+        if results is None:
+            results = [
+                r for r in await search(source, [category], POI_LIMIT) if r.category == category
+            ]
+            if len(results) < POI_LIMIT:
+                cache.set(key, results)
+        found.extend(results)
+    unique = list({r.osm_id: r for r in found}.values())
+    prepared = [(r, g) for r in unique if (g := _to_geocoded(r)) is not None]
+    places = await upsert_places(db, [g for _, g in prepared])
+    out: list[PoiOut] = []
+    for (r, _), place in zip(prepared, places, strict=True):
+        if r.opening_hours and place.opening_hours is None:
+            place.opening_hours = r.opening_hours
+        out.append(
+            PoiOut(
+                **to_out(place).model_dump(), opening_hours=place.opening_hours, details=r.details
+            )
+        )
+    await db.flush()
+    return out
+
+
+def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
+    timezone = get_tz(r.longitude, r.latitude)
+    if not timezone:
+        return None
+    return GeocodedPlace(
+        name=r.name or _FALLBACK_NAMES[r.category],
+        longitude=r.longitude,
+        latitude=r.latitude,
+        address=None,
+        country_code=UNKNOWN_COUNTRY,
+        timezone=timezone,
+        category=r.category.value,
+        external_ref=f"osm:{r.osm_id}",
+    )

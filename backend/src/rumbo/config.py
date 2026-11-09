@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     )
     overpass_timeout: float = Field(default=30, gt=0, validation_alias="OVERPASS_TIMEOUT")
     overpass_query_timeout: int = Field(default=25, gt=0, validation_alias="OVERPASS_QUERY_TIMEOUT")
+    # POI searches per user per minute (each can reach the shared Overpass instance).
+    poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
 
     # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
     # local Ollama on the same host). Off by default (SSRF protection).

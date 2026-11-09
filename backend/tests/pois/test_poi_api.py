@@ -1,0 +1,280 @@
+import itertools
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.config import Settings
+from rumbo.integrations.pois import (
+    PoiCategory,
+    PoiError,
+    PoiResult,
+    PoiTimeoutError,
+    get_poi_source,
+)
+from rumbo.pois.service import POI_LIMIT
+from rumbo.trips.models import Day, Place, RouteLeg, Stop
+
+NEARBY = "/api/places/nearby"
+LINE = [(-9.14, 38.72), (-8.9, 39.5), (-8.61, 41.15)]
+
+
+def _poi(osm_id: str, category: PoiCategory = PoiCategory.CAMPSITE, **kw) -> PoiResult:  # type: ignore[no-untyped-def]
+    values = {
+        "osm_id": osm_id,
+        "name": f"POI {osm_id}",
+        "longitude": -9.1,
+        "latitude": 38.7,
+        "category": category,
+    }
+    return PoiResult(**{**values, **kw})
+
+
+class FakeSource:
+    def __init__(self) -> None:
+        self.by_category: dict[PoiCategory, list[PoiResult]] = {
+            PoiCategory.CAMPSITE: [_poi("node/1", opening_hours="Mo-Su 08:00-20:00")],
+            PoiCategory.FUEL: [_poi("node/2", PoiCategory.FUEL)],
+        }
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, object, int, list[PoiCategory], int | None]] = []
+
+    async def _answer(self, kind, where, radius_m, categories, limit):  # type: ignore[no-untyped-def]
+        self.calls.append((kind, where, radius_m, list(categories), limit))
+        if self.error:
+            raise self.error
+        return [r for c in categories for r in self.by_category.get(c, [])]
+
+    async def search_around(self, point, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
+        return await self._answer("around", point, radius_m, categories, limit)
+
+    async def search_along(self, line, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
+        return await self._answer("along", line, radius_m, categories, limit)
+
+
+@pytest.fixture
+def source() -> FakeSource:
+    return FakeSource()
+
+
+@pytest.fixture
+async def alice(make_actor, source: FakeSource):  # type: ignore[no-untyped-def]
+    actor = await make_actor("alice@example.com")
+    actor.app.dependency_overrides[get_poi_source] = lambda: source
+    return actor
+
+
+async def _count(db: AsyncSession) -> int:
+    return await db.scalar(select(func.count()).select_from(Place)) or 0
+
+
+async def _trip_with_leg(actor, db: AsyncSession, geometry=LINE):  # type: ignore[no-untyped-def]
+    trip = (await actor.post("/api/trips", {"title": "T", "travel_style": "road_trip"})).json()
+    day = Day(trip_id=uuid.UUID(trip["id"]), position=0)
+    db.add(day)
+    await db.flush()
+    place = Place(name="P", location=(-9.5, 38.78), country_code="PT", timezone="Europe/Lisbon")
+    db.add(place)
+    await db.flush()
+    a = Stop(day_id=day.id, position=0, place_id=place.id)
+    b = Stop(day_id=day.id, position=1, place_id=place.id)
+    db.add_all([a, b])
+    await db.flush()
+    leg = RouteLeg(
+        trip_id=day.trip_id,
+        from_stop_id=a.id,
+        to_stop_id=b.id,
+        mode="drive",
+        distance_m=1000,
+        duration_s=60,
+        geometry=geometry,
+        computed_at=datetime.now(UTC),
+    )
+    db.add(leg)
+    await db.flush()
+    return trip["id"], str(leg.id)
+
+
+async def test_nearby_requires_sign_in(alice, source) -> None:  # type: ignore[no-untyped-def]
+    alice.client.cookies.clear()
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite")
+    assert r.status_code == 401
+    assert source.calls == []
+
+
+async def test_nearby_upserts_places_with_ref_category_and_hours(
+    alice, source, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite&radius_km=5")
+    assert r.status_code == 200, r.text
+    [item] = r.json()
+    assert item["name"] == "POI node/1" and item["category"] == "campsite"
+    assert item["opening_hours"] == "Mo-Su 08:00-20:00"
+    assert "external_ref" not in item
+    assert source.calls[0][0] == "around" and source.calls[0][2] == 5000
+    place = await db_session.scalar(select(Place))
+    assert place is not None
+    assert place.external_ref == "osm:node/1"
+    assert place.category == "campsite"
+    assert place.opening_hours == "Mo-Su 08:00-20:00"
+    assert str(place.id) == item["id"]
+    assert place.timezone == "Europe/Lisbon"
+
+
+async def test_second_identical_query_is_served_from_cache(
+    alice, source, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    first = (await alice.get(url)).json()
+    second = (await alice.get(url)).json()
+    assert first == second
+    assert len(source.calls) == 1
+    assert await _count(db_session) == 1
+
+
+async def test_cache_key_rounds_the_point_and_separates_categories(alice, source) -> None:  # type: ignore[no-untyped-def]
+    await alice.get(f"{NEARBY}?near=-9.1001,38.7001&category=campsite")
+    await alice.get(f"{NEARBY}?near=-9.1002,38.7002&category=campsite")
+    assert len(source.calls) == 1
+    await alice.get(f"{NEARBY}?near=-9.1001,38.7001&category=fuel")
+    assert len(source.calls) == 2
+
+
+async def test_each_category_is_queried_on_its_own(alice, source) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite&category=fuel")
+    assert {i["category"] for i in r.json()} == {"campsite", "fuel"}
+    assert [c[3] for c in source.calls] == [[PoiCategory.CAMPSITE], [PoiCategory.FUEL]]
+
+
+async def test_truncated_results_are_not_cached(alice, source) -> None:  # type: ignore[no-untyped-def]
+    ids = itertools.count(100)
+    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    # A full answer (as long as the cap) may be truncated: ask the provider again next time.
+    source.by_category[PoiCategory.CAMPSITE] = [_poi(f"node/{next(ids)}") for _ in range(POI_LIMIT)]
+    await alice.get(url)
+    await alice.get(url)
+    assert len(source.calls) == 2
+    assert source.calls[0][4] == POI_LIMIT
+    # A shorter answer is complete and cached.
+    source.by_category[PoiCategory.CAMPSITE] = [_poi("node/1")]
+    await alice.get(url.replace("38.7", "40.7"))
+    await alice.get(url.replace("38.7", "40.7"))
+    assert len(source.calls) == 3
+
+
+async def test_provider_failure_is_502_without_writes_or_cache(
+    alice, source, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    url = f"{NEARBY}?near=-9.1,38.7&category=campsite&category=fuel"
+    for error in (PoiError("x"), PoiTimeoutError("t")):
+        source.error = error
+        assert (await alice.get(url)).status_code == 502
+        assert await _count(db_session) == 0
+    source.error = None
+    assert (await alice.get(url)).status_code == 200
+    assert await _count(db_session) == 2
+
+
+async def test_failure_after_one_category_succeeded_writes_nothing(
+    alice, source, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    real = source.search_around
+
+    async def flaky(point, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
+        if categories == [PoiCategory.FUEL]:
+            raise PoiError("boom")
+        return await real(point, radius_m, categories, limit)
+
+    source.search_around = flaky  # type: ignore[method-assign]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite&category=fuel")
+    assert r.status_code == 502
+    assert await _count(db_session) == 0
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "near=-9.1,38.7",
+        "category=campsite",
+        "near=abc&category=campsite",
+        "near=200,38.7&category=campsite",
+        "near=-9.1,38.7&category=casino",
+        "near=-9.1,38.7&category=campsite&radius_km=0",
+        "near=-9.1,38.7&category=campsite&radius_km=51",
+    ],
+)
+async def test_nearby_validates_input(alice, source, query: str) -> None:  # type: ignore[no-untyped-def]
+    assert (await alice.get(f"{NEARBY}?{query}")).status_code == 422
+    assert source.calls == []
+
+
+async def test_nearby_rate_limit_is_per_user(make_actor, source, settings: Settings) -> None:  # type: ignore[no-untyped-def]
+    limit = settings.poi_rate_limit
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    for actor in (a, b):
+        actor.app.dependency_overrides[get_poi_source] = lambda: source
+    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    for _ in range(limit):
+        assert (await a.get(url)).status_code == 200
+    assert (await a.get(url)).status_code == 429
+    assert (await b.get(url)).status_code == 200
+
+
+async def test_trip_pois_use_the_leg_corridor(alice, source, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}&radius_km=3")
+    assert r.status_code == 200, r.text
+    assert [i["name"] for i in r.json()] == ["POI node/1"]
+    kind, line, radius, _, _ = source.calls[0]
+    assert kind == "along" and radius == 3000
+    assert [tuple(p) for p in line] == LINE  # type: ignore[attr-defined]
+    await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}&radius_km=3")
+    assert len(source.calls) == 1
+
+
+async def test_trip_pois_non_member_gets_404(make_actor, alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    bob = await make_actor("bob@example.com")
+    bob.app.dependency_overrides[get_poi_source] = lambda: source
+    r = await bob.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 404
+    assert source.calls == []
+
+
+async def test_trip_pois_viewer_may_search(make_actor, alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    await alice.post(f"/api/trips/{trip_id}/members", {"email": "v@example.com", "role": "viewer"})
+    v = await make_actor("v@example.com")
+    v.app.dependency_overrides[get_poi_source] = lambda: source
+    r = await v.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 200
+
+
+async def test_trip_pois_unknown_leg_or_other_trips_leg_is_404(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    other_trip, _ = await _trip_with_leg(alice, db_session)
+    for lid in (str(uuid.uuid4()),):
+        r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={lid}")
+        assert r.status_code == 404
+    r = await alice.get(f"/api/trips/{other_trip}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 404
+    assert source.calls == []
+
+
+async def test_trip_pois_leg_without_geometry_is_422(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session, geometry=None)
+    r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 422
+    assert source.calls == []
+
+
+async def test_trip_pois_provider_failure_is_502(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    base = await _count(db_session)
+    source.error = PoiTimeoutError("t")
+    r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 502
+    assert await _count(db_session) == base

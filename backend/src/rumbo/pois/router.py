@@ -1,21 +1,39 @@
+import uuid
+from collections.abc import Awaitable, Callable, Hashable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
+from rumbo.common.ratelimit import RateLimiter
+from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding import (
     Geocoder,
     GeocodingError,
     GeocodingNotConfiguredError,
     get_geocoder,
 )
-from rumbo.pois.schemas import PlaceOut, parse_near
-from rumbo.pois.service import to_out, upsert_places
+from rumbo.integrations.pois import (
+    LonLat,
+    PoiCategory,
+    PoiError,
+    PoiResult,
+    PoiSource,
+    get_poi_source,
+)
+from rumbo.pois.schemas import PlaceOut, PoiOut, parse_near
+from rumbo.pois.service import PoiCache, find_pois, new_cache, to_out, upsert_places
+from rumbo.trips.access import TripAccess, require_trip_role
+from rumbo.trips.models import RouteLeg
 
 router = APIRouter(prefix="/places", tags=["places"])
+trip_router = APIRouter(prefix="/trips", tags=["places"])
+
+_RATE_WINDOW_SECONDS = 60
 
 
 def _near(
@@ -48,3 +66,103 @@ async def search_places(
     places = await upsert_places(session, results)
     await session.commit()
     return [to_out(p) for p in places]
+
+
+def _poi_cache(request: Request) -> PoiCache:
+    state = request.app.state
+    if not hasattr(state, "poi_cache"):
+        state.poi_cache = new_cache()
+    cache: PoiCache = state.poi_cache
+    return cache
+
+
+def _rate_limit(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Per-user limit shared by both POI endpoints (they reach the shared Overpass instance)."""
+    state = request.app.state
+    if not hasattr(state, "poi_limiter"):
+        state.poi_limiter = RateLimiter(settings.poi_rate_limit, _RATE_WINDOW_SECONDS)
+    if not state.poi_limiter.allow(str(user.id)):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many POI searches")
+
+
+Categories = Annotated[list[PoiCategory], Query(min_length=1, max_length=len(PoiCategory))]
+
+
+@router.get("/nearby", dependencies=[Depends(_rate_limit)])
+async def nearby_pois(
+    near: Annotated[str, Query(description="lon,lat")],
+    category: Categories,
+    user: Annotated[User, Depends(current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    radius_km: Annotated[float, Query(ge=0.1, le=50)] = 10,
+) -> list[PoiOut]:
+    try:
+        lon, lat = parse_near(near)
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "near: invalid value") from None
+    # Round to ~1 km so nearby searches share cache entries; query the rounded point so the
+    # cached answer matches its key.
+    point: LonLat = (round(lon, 2), round(lat, 2))
+    radius_m = round(radius_km * 1000)
+
+    async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
+        return await src.search_around(point, radius_m, cats, limit)
+
+    return await _run(session, source, cache, category, ("around", point, radius_m), search)
+
+
+@trip_router.get("/{trip_id}/pois", dependencies=[Depends(_rate_limit)])
+async def trip_pois(
+    leg_id: uuid.UUID,
+    category: Categories,
+    access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    radius_km: Annotated[float, Query(ge=0.1, le=25)] = 5,
+) -> list[PoiOut]:
+    """POIs within `radius_km` of one route leg's geometry."""
+    leg = await session.scalar(
+        select(RouteLeg).where(
+            RouteLeg.id == leg_id,
+            RouteLeg.trip_id == access.trip.id,
+            RouteLeg.deleted_at.is_(None),
+        )
+    )
+    if leg is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Leg not found")
+    line = leg.geometry
+    if not line or len(line) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Leg has no route geometry")
+    radius_m = round(radius_km * 1000)
+
+    async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
+        return await src.search_along(line, radius_m, cats, limit)
+
+    # The version changes when the leg is recomputed, which retires the old cache entries.
+    key = ("along", leg.id, leg.version, radius_m)
+    return await _run(session, source, cache, category, key, search)
+
+
+async def _run(
+    session: AsyncSession,
+    source: PoiSource,
+    cache: PoiCache,
+    categories: list[PoiCategory],
+    key: Hashable,
+    search: Callable[[PoiSource, list[PoiCategory], int], Awaitable[list[PoiResult]]],
+) -> list[PoiOut]:
+    try:
+        pois = await find_pois(session, source, cache, categories, cache_key=key, search=search)
+    except PoiError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
+    await session.commit()
+    return pois

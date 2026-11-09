@@ -32,3 +32,11 @@ def parse_near(value: str) -> tuple[float, float]:
     if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
         raise ValueError("near is out of range")
     return lon, lat
+
+
+class PoiOut(PlaceOut):
+    """A place found by a POI search."""
+
+    opening_hours: str | None
+    # Selected raw OSM tags (charging: capacity, socket:*).
+    details: dict[str, str]
