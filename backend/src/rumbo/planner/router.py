@@ -5,14 +5,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
-from rumbo.ai_settings.deps import AiAccess, require_ai
+from rumbo.ai_settings.deps import AiAccess, AiKeyRequired, require_ai
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding import Geocoder, get_geocoder
 from rumbo.integrations.routing import Router, get_router
-from rumbo.planner import apply, runs, service
+from rumbo.planner import apply, runs, service, wording
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
     DraftJob,
@@ -32,6 +32,29 @@ AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 @router.get("/feasibility")
 async def feasibility(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[IssueOut]:
     return await service.check_trip(db, access.trip)
+
+
+async def optional_ai(user: Annotated[User, Depends(current_user)], db: Db) -> AiAccess | None:
+    """The caller's own valid AI access, or None (AI problems never fail the request)."""
+    try:
+        return await require_ai(user, db)
+    except AiKeyRequired:
+        return None
+
+
+@router.post("/feasibility/explain")
+async def explain_feasibility(
+    trip_id: uuid.UUID,
+    access: AnyMember,
+    db: Db,
+    ai: Annotated[AiAccess | None, Depends(optional_ai)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> wording.Explained:
+    """The issues of GET /feasibility with short AI wording and a suggested fix (text only).
+    Needs the caller's own key; without one (or on any AI problem) it returns the plain
+    messages with `ai: false` and a `fallback_reason`, never an AI error."""
+    issues = await service.check_trip(db, access.trip)
+    return await wording.explain(db, ai, issues, settings)
 
 
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]

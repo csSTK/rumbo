@@ -54,6 +54,9 @@ class Settings(BaseSettings):
         default=100, ge=0, validation_alias="RUMBO_AI_LIMIT_EXTRACTIONS"
     )
     ai_daily_limit_chat: int = Field(default=200, ge=0, validation_alias="RUMBO_AI_LIMIT_CHAT")
+    ai_daily_limit_feasibility_text: int = Field(
+        default=100, ge=0, validation_alias="RUMBO_AI_LIMIT_FEASIBILITY_TEXT"
+    )
 
 
 @lru_cache

@@ -259,6 +259,7 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "draft": settings.ai_daily_limit_drafts,
         "extraction": settings.ai_daily_limit_extractions,
         "chat": settings.ai_daily_limit_chat,
+        "feasibility_text": settings.ai_daily_limit_feasibility_text,
     }.get(feature)
 
 
