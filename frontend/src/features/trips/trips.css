@@ -1,0 +1,187 @@
+.trips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  width: 100%;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: calc(var(--size-touch) + var(--space-10)) var(--space-7)
+    calc(var(--size-touch) + var(--space-10) + var(--space-9));
+}
+
+.trips__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trips__empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-9);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.trips__empty-title {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+}
+
+.trips__empty-text {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.trips__notice {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.trips__new {
+  position: fixed;
+  bottom: max(var(--space-9), env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-10);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: var(--shadow-float);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trips__new:active {
+  transform: scale(var(--press-scale));
+}
+
+.trips__new:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.trip-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-9);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trip-card:active {
+  transform: scale(var(--press-scale));
+}
+
+.trip-card:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.trip-card__title {
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  overflow-wrap: anywhere;
+}
+
+.trip-card__meta {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.trip-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.trip-card__chip {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-chip);
+  background: var(--color-surface-tint);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+}
+
+.trip-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: var(--space-9) var(--space-7);
+  animation: trip-page-in var(--duration-slow) var(--ease-out) both;
+}
+
+.trip-page__back {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
+}
+
+.trip-page__title {
+  margin: 0;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  line-height: var(--text-display-leading);
+  letter-spacing: var(--text-display-tracking);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.trip-page__meta {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+@keyframes trip-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset));
+  }
+}

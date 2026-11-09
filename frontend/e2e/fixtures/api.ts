@@ -10,7 +10,7 @@ interface MockResponse {
 export interface ApiMock {
   /** Register a response for `method` + `path` (no query string). */
   mock(method: Method, path: string, response?: MockResponse): void
-  /** Mock GET /api/auth/me as a signed-in user so guarded pages render. */
+  /** Mock GET /api/auth/me as a signed-in user (and an empty GET /api/trips) so guarded pages render. */
   signedIn(): void
 }
 
@@ -44,6 +44,7 @@ export const test = base.extend<{ api: ApiMock }>({
         mocks.set('GET /api/auth/me', {
           body: { id: 'u1', email: 'ada@example.com', display_name: null },
         })
+        if (!mocks.has('GET /api/trips')) mocks.set('GET /api/trips', { body: [] })
       },
     })
 

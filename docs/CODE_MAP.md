@@ -59,7 +59,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-- frontend/src/app/router.tsx: TanStack Router code-based routes (/ and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
+- frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
@@ -77,12 +77,17 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/settings/api.ts: settingsQuery (GET /me) and updateSettings (PATCH /me)
 - frontend/src/features/settings/theme.ts: applyTheme (data-theme on html, remembered in localStorage) and initTheme (called in main.tsx); theme.test.ts
 - frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, disabled AI entry
-- frontend/src/features/home/HomePage.tsx: start page (tagline and subline); HomePage.test.tsx is its Vitest test
-- frontend/src/features/home/home.css: start page styles (tokens only)
+- frontend/src/features/home/HomePage.tsx: tagline and subline header of the trip list; HomePage.test.tsx is its Vitest test
+- frontend/src/features/home/home.css: header styles (tokens only)
+- frontend/src/features/trips/api.ts: Trip types, tripsQuery/tripQuery, createTrip (POST /trips with client UUID), label and date/budget formatters
+- frontend/src/features/trips/TripListPage.tsx: trip list (glass cards, empty/error states, New trip button); trips.css; TripListPage.test.tsx covers list, create and open flows
+- frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); create-trip-sheet.css
+- frontend/src/features/trips/TripPage.tsx: /trips/$tripId shell (title, dates, style, budget); map and day view come later
+- frontend/e2e/trips.spec.ts: create a trip, see it in the list, open it
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
-- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me); unmocked /api calls get 501 and fail the test
+- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me and an empty GET /api/trips); unmocked /api calls get 501 and fail the test
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
-- frontend/e2e/home.spec.ts: start page smoke test (by role/text)
+- frontend/e2e/home.spec.ts: start page (tagline) smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
 - frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 

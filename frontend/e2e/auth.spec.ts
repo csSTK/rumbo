@@ -23,6 +23,7 @@ test('requesting a link shows the check-your-mail screen', async ({ page, api })
 test('after verifying the link the user reaches the trip list', async ({ page, api }) => {
   // The backend redirects the mailed link to / with the session cookie set; /me now succeeds.
   api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
 })
@@ -48,6 +49,7 @@ test('a failed link request shows an error', async ({ page, api }) => {
 
 test('signing out returns to sign-in and sends the CSRF header', async ({ page, api, context }) => {
   api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
   api.mock('POST', '/api/auth/logout', { status: 204 })
   await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
   await page.goto('/')

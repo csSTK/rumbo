@@ -12,14 +12,15 @@ import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { HomePage } from '../features/home/HomePage'
+import { TripListPage } from '../features/trips/TripListPage'
+import { TripPage } from '../features/trips/TripPage'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
-function TripListPlaceholder() {
+function TripListRoute() {
   const navigate = useNavigate()
   return (
     <>
-      <HomePage />
+      <TripListPage />
       <SignOutButton onSignedOut={() => void navigate({ to: '/login' })} />
       <Link to="/settings" className="settings-link">
         Settings
@@ -37,12 +38,21 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     ),
   })
 
-  // No trip list yet: the home page stands in for it.
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
     beforeLoad: () => requireSession(queryClient),
-    component: TripListPlaceholder,
+    component: TripListRoute,
+  })
+
+  const tripRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId',
+    beforeLoad: () => requireSession(queryClient),
+    component: function Trip() {
+      const { tripId } = tripRoute.useParams()
+      return <TripPage tripId={tripId} />
+    },
   })
 
   const settingsRoute = createRoute({
@@ -72,7 +82,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, settingsRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, settingsRoute, loginRoute]),
     history,
   })
 }
