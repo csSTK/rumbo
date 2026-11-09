@@ -1,0 +1,280 @@
+/**
+ * Visual regression: one screenshot per main page, at phone and desktop size (the `visual-phone`
+ * and `visual-desktop` projects), plus dark mode for login and the trip list. Run with
+ * `pnpm e2e:visual` (Docker); re-generate baselines deliberately with `pnpm e2e:visual:update`.
+ * APIs are mocked with fixed ids and a fixed clock; the MapLibre canvas is hidden via fixtures/visual.css.
+ */
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+import { type ApiMock, expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const STYLE = fileURLToPath(new URL('./fixtures/visual.css', import.meta.url))
+const FIXED_TIME = new Date('2026-11-09T10:00:00Z')
+const NOW = '2026-11-09T10:00:00Z'
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const OTHER_TRIP_ID = '22222222-2222-4222-8222-222222222222'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: '2027-05-03',
+  end_date: '2027-05-09',
+  travel_style: 'road_trip',
+  vehicle_profile: 'camper',
+  max_drive_minutes_per_day: 300,
+  ev_range_km: null,
+  daily_budget_minor: 6000,
+  daily_budget_currency: 'EUR',
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+  role: 'owner',
+}
+const otherTrip = {
+  ...trip,
+  id: OTHER_TRIP_ID,
+  title: 'Interrail Balkans',
+  travel_style: 'backpacking',
+  vehicle_profile: 'foot',
+  start_date: '2027-07-12',
+  end_date: '2027-07-30',
+  daily_budget_minor: 4000,
+  role: 'editor',
+}
+
+const me = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' }
+const unauthorized = { status: 401, body: { code: 'unauthorized', message: 'Not signed in' } }
+
+const TILEJSON = {
+  tilejson: '3.0.0',
+  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
+  minzoom: 0,
+  maxzoom: 14,
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(FIXED_TIME)
+  // No network: tile hosts answer with an empty TileJSON / empty tiles.
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: TILEJSON })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+})
+
+/** Waits for fonts, then compares the page against the baseline `name` (map canvas hidden). */
+async function shot(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page).toHaveScreenshot(`${name}.png`, { stylePath: STYLE })
+}
+
+function tripServer() {
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-sintra', 'Sintra', -9.38, 38.8)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addPlace('p-faro', 'Faro', -7.93, 37.02)
+  server.addStop('s1', 'd1', 0, 'p-lisbon')
+  server.addStop('s2', 'd1', 1, 'p-sintra')
+  server.addStop('s3', 'd1', 2, 'p-porto', { kind: 'campsite' })
+  server.addStop('s4', 'd2', 0, 'p-faro')
+  return server
+}
+
+function aiConfig(api: ApiMock, status: 'valid' | 'not_set') {
+  api.mock('GET', '/api/ai-settings', {
+    body: {
+      active_provider: status === 'valid' ? 'anthropic' : null,
+      providers: [{ provider: 'anthropic', status, hint: null, base_url: null, model: null }],
+    },
+  })
+}
+
+async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = []) {
+  api.signedIn()
+  serveSync(api, tripServer())
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: feasibility })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
+}
+
+test.describe('login', () => {
+  for (const scheme of ['light', 'dark'] as const) {
+    test.describe(scheme, () => {
+      test.use({ colorScheme: scheme })
+
+      test(`login (${scheme})`, async ({ page, api }) => {
+        api.mock('GET', '/api/auth/me', unauthorized)
+        api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+        await page.goto('/login')
+        await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Rumbo' })).toBeVisible()
+        await shot(page, `login-${scheme}`)
+      })
+    })
+  }
+
+  test('login with dev button', async ({ page, api }) => {
+    api.mock('GET', '/api/auth/me', unauthorized)
+    api.mock('GET', '/api/auth/config', { body: { dev_login: true } })
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Sign in instantly (dev)' })).toBeVisible()
+    await shot(page, 'login-dev')
+  })
+})
+
+test.describe('trip list', () => {
+  for (const scheme of ['light', 'dark'] as const) {
+    test.describe(scheme, () => {
+      test.use({ colorScheme: scheme })
+
+      test(`trip list empty (${scheme})`, async ({ page, api }) => {
+        api.signedIn()
+        await page.goto('/')
+        await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+        await shot(page, `trips-empty-${scheme}`)
+      })
+
+      test(`trip list with trips (${scheme})`, async ({ page, api }) => {
+        api.signedIn()
+        const server = tripServer()
+        server.trips.push({ deleted_at: null, ...otherTrip })
+        server.memberships.push({ trip_id: OTHER_TRIP_ID, role: 'editor' })
+        serveSync(api, server)
+        await page.goto('/')
+        await expect(page.getByText('Interrail Balkans')).toBeVisible()
+        await expect(page.getByText('Portugal')).toBeVisible()
+        await shot(page, `trips-list-${scheme}`)
+      })
+    })
+  }
+})
+
+test.describe('trip', () => {
+  test('trip detail with map and day view', async ({ page, api }) => {
+    await openTrip(page, api)
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+    await expect(sheet.getByRole('listitem')).toHaveCount(3)
+    await shot(page, 'trip-detail')
+  })
+
+  test('day planning with route warnings', async ({ page, api }) => {
+    await openTrip(page, api, [
+      { severity: 'warning', day_id: 'd1', stop_id: null, code: 'day_overfull', message: 'Day 1 has more than fits in a day.' },
+      { severity: 'warning', day_id: 'd1', stop_id: 's3', code: 'drive_time_exceeded', message: 'Driving to Porto takes longer than your daily limit.' },
+    ])
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowUp')
+    await expect(sheet).toHaveAttribute('data-snap', 'full')
+    await expect(sheet.getByRole('button', { name: /Warning: Day 1 has more/ })).toBeVisible()
+    await shot(page, 'day-planning-warnings')
+  })
+
+  test('chat sheet open', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, tripServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    aiConfig(api, 'valid')
+    const session = { id: 'sess-1', trip_id: TRIP_ID, title: null, created_at: NOW, last_message_at: NOW }
+    api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+    api.mock('POST', `/api/trips/${TRIP_ID}/chat-sessions`, { status: 201, body: session })
+    const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body:
+          sse('text', { delta: 'Faro has a lovely old town and is an easy drive from Lisbon.' }) +
+          sse('proposal', {
+            message_id: 'm1',
+            summary: 'Add Faro to day 1',
+            ops: [{ op: 'add_stop', label: 'Add Faro' }],
+            status: 'pending',
+          }) +
+          sse('done', { message_id: 'm1', limit_reached: false }),
+      }),
+    )
+    await page.goto(`/trips/${TRIP_ID}`)
+    await page.getByRole('button', { name: 'Ask the assistant' }).click()
+    const chat = page.getByRole('region', { name: 'Assistant' })
+    await chat.getByRole('textbox', { name: 'Message' }).fill('Should I add Faro?')
+    await chat.getByRole('button', { name: 'Send' }).click()
+    await expect(chat.getByRole('group', { name: 'Proposed changes' })).toBeVisible()
+    await shot(page, 'chat-sheet')
+  })
+
+  test('draft review', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, tripServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    aiConfig(api, 'valid')
+    const proposal = {
+      days: [
+        {
+          title: 'Lisbon to Porto',
+          notes: null,
+          stops: [
+            { name: 'Porto', place_id: 'p-porto', unresolved: false, longitude: -8.61, latitude: 41.15, kind: 'sight', duration_minutes: 90, reason: 'Ribeira waterfront' },
+            { name: 'Aveiro', place_id: null, unresolved: false, longitude: -8.65, latitude: 40.64, kind: 'sight', duration_minutes: 60, reason: 'Canals' },
+          ],
+        },
+      ],
+      assumptions: ['Camper, no night driving'],
+      issues: [{ severity: 'warning', code: 'drive_time_exceeded', message: 'Long drive on day 1', day_index: 0, stop_index: null }],
+    }
+    api.mock('GET', `/api/trips/${TRIP_ID}/planner-runs`, {
+      body: [
+        {
+          id: 'run-1', trip_id: TRIP_ID, kind: 'draft', status: 'proposed', prompt: 'Lisbon to Porto', proposal,
+          model: 'm', error: null, applied_days: [], created_by_user_id: null, created_at: NOW, updated_at: NOW,
+        },
+      ],
+    })
+    await page.goto(`/trips/${TRIP_ID}`)
+    await page.getByRole('button', { name: 'Draft an itinerary' }).click()
+    const sheet = page.getByRole('region', { name: 'AI draft' })
+    await expect(sheet.getByRole('button', { name: 'Apply day 1' })).toBeVisible()
+    await shot(page, 'draft-review')
+  })
+})
+
+test.describe('settings', () => {
+  test('settings', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/me', { body: me })
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+    await expect(page.getByLabel('Name')).toHaveValue('Ada')
+    await shot(page, 'settings')
+  })
+
+  test('ai settings', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/ai-settings', {
+      body: {
+        active_provider: 'anthropic',
+        providers: [
+          { provider: 'anthropic', status: 'valid', hint: 'sk-ant-…a1b2', base_url: null, model: 'claude-opus-5-5' },
+          { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null },
+          { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null },
+        ],
+      },
+    })
+    api.mock('GET', '/api/ai-settings/usage', {
+      body: {
+        days: 30,
+        by_feature: [{ feature: 'planner', calls: 4, input_tokens: 12000, output_tokens: 3400, cache_read_tokens: 0 }],
+        totals: { calls: 4, input_tokens: 12000, output_tokens: 3400, cache_read_tokens: 0 },
+      },
+    })
+    await page.goto('/settings/ai')
+    await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
+    await expect(page.getByText('sk-ant-…a1b2')).toBeVisible()
+    await shot(page, 'ai-settings')
+  })
+})

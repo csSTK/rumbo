@@ -56,7 +56,19 @@ uv run ruff check . && uv run mypy src    # Lint and type-check
 pnpm test                                 # Vitest
 pnpm lint && pnpm build                   # Lint and production build
 pnpm e2e                                  # Playwright (one-time: pnpm exec playwright install chromium)
+pnpm e2e:visual                           # Screenshot tests against the committed baselines (Docker)
+pnpm e2e:visual:update                    # Re-generate the baselines (Docker), after a deliberate UI change
 ```
+
+### Screenshot (visual) tests
+
+`frontend/e2e/visual.spec.ts` takes a screenshot of each main page at phone (390x844) and desktop
+(1280x800) size, plus dark mode for login and the trip list. Baselines are in
+`frontend/e2e/__screenshots__/<project>/` and are committed. They are rendered inside the official
+Playwright Docker image (version taken from `@playwright/test`), so they are identical on macOS and
+in CI (the container is linux/amd64, so it is slower on Apple Silicon); Docker must be running. The visual projects only exist when `E2E_VISUAL=1`, which only the Docker script sets, so `pnpm e2e` never runs them. When a visual test fails, look at the
+diff under `frontend/test-results/`; if the change is intended, run `pnpm e2e:visual:update` and commit
+the new PNGs. The map canvas is hidden, dates and animations are fixed.
 
 ## Repository layout
 

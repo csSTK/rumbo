@@ -67,3 +67,31 @@ jobs:
           path: frontend/test-results
           retention-days: 7
           if-no-files-found: ignore
+
+  # Screenshot tests run in the official Playwright image (via the same script as local runs), so
+  # the committed baselines match byte for byte regardless of the runner's fonts and GPU.
+  visual:
+    name: visual
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm e2e:visual
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-test-results
+          path: frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore

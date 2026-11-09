@@ -1,0 +1,6 @@
+/* Injected into visual screenshots: the WebGL map canvas renders differently per GPU/driver, and
+   masking it would paint over the sheets that sit on top of the full-screen map. Hide it instead;
+   DOM markers, controls and sheets stay. */
+.maplibregl-canvas {
+  visibility: hidden !important;
+}

@@ -14,7 +14,9 @@
     "test": "vitest run",
     "preview": "vite preview",
     "e2e": "playwright test",
-    "e2e:ui": "playwright test --ui"
+    "e2e:ui": "playwright test --ui",
+    "e2e:visual": "sh e2e-config/visual-docker.sh",
+    "e2e:visual:update": "sh e2e-config/visual-docker.sh --update-snapshots"
   },
   "dependencies": {
     "@fontsource/plus-jakarta-sans": "^5.3.0",

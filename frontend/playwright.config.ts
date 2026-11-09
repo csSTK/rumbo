@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test'
 import { readdirSync } from 'node:fs'
 import { e2ePort } from './e2e-config/port'
 import { needsPreview } from './e2e-config/servers'
@@ -14,6 +14,24 @@ const pwaSpecs = readdirSync(`${import.meta.dirname}/e2e`).filter((f) => /^pwa.*
 const withPreview = needsPreview(process.argv, pwaSpecs)
 const previewBuild = process.env.E2E_SKIP_BUILD ? '' : 'pnpm build && '
 
+const visualProjects: PlaywrightTestConfig['projects'] = [
+    {
+      name: 'visual-phone',
+      testMatch: /visual.*\.spec\.ts/,
+      use: {
+        ...devices['iPhone 13'],
+        defaultBrowserType: 'chromium',
+        viewport: { width: 390, height: 844 },
+        reducedMotion: 'reduce',
+      },
+    },
+    {
+      name: 'visual-desktop',
+      testMatch: /visual.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' },
+    },
+]
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -21,13 +39,25 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL, trace: 'on-first-retry' },
+  // Baselines live in e2e/__screenshots__/<project>/<name>.png, with no platform suffix: they are
+  // only ever generated and compared inside the Playwright Docker image (see `pnpm e2e:visual`).
+  snapshotPathTemplate: '{testDir}/__screenshots__/{projectName}/{arg}{ext}',
+  // x86_64 emulation on Apple Silicon is slow: give the visual run more room.
+  ...(process.env.E2E_VISUAL ? { timeout: 120_000 } : {}),
+  expect: {
+    ...(process.env.E2E_VISUAL ? { timeout: 30_000 } : {}),
+    toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' },
+  },
   projects: [
-    { name: 'chromium', testIgnore: /pwa.*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', testIgnore: /(pwa|visual).*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     {
       name: 'pwa',
       testMatch: /pwa.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: previewURL },
     },
+    // Only defined inside the Docker image (e2e-config/visual-docker.sh sets E2E_VISUAL=1), so a
+    // plain `pnpm e2e` never renders screenshots on a machine that differs from the baselines.
+    ...(process.env.E2E_VISUAL ? visualProjects : []),
   ],
   webServer: [
     {

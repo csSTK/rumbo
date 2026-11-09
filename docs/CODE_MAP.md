@@ -96,7 +96,7 @@ One line per file or folder: `path: what it is`.
 
 ## Frontend (`frontend/`)
 
-- frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui), pinned packageManager and dependencies
+- frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui, e2e:visual, e2e:visual:update), pinned packageManager and dependencies
 - frontend/.gitignore: ignores node_modules, dist, tsbuildinfo, Playwright output
 - frontend/pnpm-lock.yaml: pnpm lockfile
 - frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
@@ -104,7 +104,7 @@ One line per file or folder: `path: what it is`.
 - frontend/index.html: Vite entry HTML
 - frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
 - frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
-- frontend/playwright.config.ts: Playwright: project chromium (Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port; preview server only started when the run can include pwa specs, E2E_SKIP_BUILD=1 skips the build)
+- frontend/playwright.config.ts: Playwright (snapshotPathTemplate without platform suffix): projects visual-phone and visual-desktop (visual*.spec.ts only; defined only when E2E_VISUAL=1, set by visual-docker.sh), chromium (ignores pwa and visual specs; Vite dev server) and project pwa (pwa*.spec.ts, built app via vite preview on its own derived port; preview server only started when the run can include pwa specs, E2E_SKIP_BUILD=1 skips the build)
 - frontend/e2e-config/port.ts: e2ePort(): dev port from the checkout path (20000-39999), E2E_PORT override; port.test.ts is its Vitest test
 - frontend/e2e-config/servers.ts: needsPreview(): from the Playwright CLI args, whether the pwa preview server is needed; servers.test.ts is its Vitest test
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
@@ -164,6 +164,10 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e/pwa-offline-trip.spec.ts: built app + service worker: offline cold start opens the trip from Dexie, edit offline, pushed after reconnect
 - frontend/e2e/offline.spec.ts: trip opens and edits offline (banner, online-only actions disabled), edit pushed via POST /api/sync when back online
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
+- frontend/e2e/visual.spec.ts: screenshot tests (toHaveScreenshot) of login, trip list, trip detail, day planning with warnings, chat sheet, draft review, settings, AI settings at phone and desktop size; dark mode for login and trip list; fixed clock, map canvas hidden
+- frontend/e2e/fixtures/visual.css: stylePath for visual screenshots (hides the WebGL map canvas)
+- frontend/e2e/__screenshots__/: committed visual baselines, one folder per project (visual-phone, visual-desktop); re-generate with pnpm e2e:visual:update
+- frontend/e2e-config/visual-docker.sh: runs the visual projects in the official Playwright Docker image matching @playwright/test (linux/amd64, mounts only frontend/, sets E2E_VISUAL=1; used by pnpm e2e:visual and CI job `visual`)
 - frontend/e2e/home.spec.ts: start page (tagline) smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
 - frontend/e2e/tokens.spec.ts: computed-style check of ink/accent/pop and start page colors in light, dark, data-theme overrides, and reduced-motion duration/animation collapse (emulateMedia)
