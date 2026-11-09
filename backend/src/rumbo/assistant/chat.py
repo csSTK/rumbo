@@ -64,7 +64,7 @@ MAX_TOOL_RESULT_CHARS = 30_000
 MAX_OUTPUT_TOKENS = 4096
 
 Event = tuple[str, dict[str, Any]]
-_PARTS: TypeAdapter[ContentPart] = TypeAdapter(ContentPart)  # type: ignore[arg-type]
+_PARTS: TypeAdapter[ContentPart] = TypeAdapter(ContentPart)  # type: ignore[arg-type, unused-ignore]
 
 ERROR_EVENTS: list[tuple[type[LlmError], str, str]] = [
     (

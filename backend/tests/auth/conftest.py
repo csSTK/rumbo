@@ -40,6 +40,8 @@ def settings() -> Settings:
         database_url="postgresql+asyncpg://x:x@localhost/x",
         secret_key="test-secret",  # type: ignore[arg-type]  # noqa: S106
         public_app_url="https://app.test",
+        cookie_secure=True,
+        dev_login=False,
     )
 
 
