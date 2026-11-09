@@ -19,7 +19,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
 
    The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`.
 
-2. **Start the database** (PostgreSQL 16 + PostGIS):
+2. **Start the database and mail catcher** (PostgreSQL 16 + PostGIS, Mailpit):
 
    ```bash
    docker compose -f docker-compose.dev.yml up -d
@@ -38,6 +38,8 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
    ```bash
    pnpm install && pnpm dev                  # Install and run dev server
    ```
+
+5. **Sign in.** Enter your email on the sign-in screen and open the magic link from Mailpit at http://localhost:8025.
 
 ### Checks
 

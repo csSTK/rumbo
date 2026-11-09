@@ -2,7 +2,7 @@
 
 Trip-planning app for **road trippers** and **budget backpackers**: map-based itineraries, booking import from emails, offline mode, and AI itinerary drafts with feasibility checks. Inspired by stippl.io, but built for specific niches. Product scope and open decisions live in `HANDOFF.md`.
 
-Current state: scaffold done (FastAPI + PostGIS backend, installable PWA frontend, CI); no domain features yet. Per-file map: `docs/CODE_MAP.md`. Draft data model: `docs/DATA_MODEL.md`.
+Current state: scaffold done (FastAPI + PostGIS backend, installable PWA frontend, CI); magic-link login, sessions and user settings done. Per-file map: `docs/CODE_MAP.md`. Draft data model: `docs/DATA_MODEL.md`.
 
 ## Working Rules
 
