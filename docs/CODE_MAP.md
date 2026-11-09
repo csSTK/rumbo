@@ -146,3 +146,9 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
 - backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification); backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
 - backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
+- backend/src/rumbo/sync/schemas.py: sync wire types: per-table row schemas (TripRow, DayRow, StopRow, PlaceRow, RouteLegRow), `PlaceCreate`, `SyncChange` (table, id, base_version, deleted, data), `SyncPush`, `ChangeResult` (applied / conflict / rejected + server row), `SyncPullResponse` (rows per table + `memberships` + `cursor`), `TableName`
+- backend/src/rumbo/sync/tables.py: per-table registry `TABLES` (`SyncTable`: visibility and pull predicates, row serializer, create/update/delete handlers that call the trips/itinerary services); places are create-only, route_legs read-only; a new synced table (Booking, Expense) is one entry here plus its row schema and `TableName`
+- backend/src/rumbo/sync/service.py: `pull` (cursor = least(clock, oldest other open transaction start) with 2 s overlap, `full_trips`) and `push` (per-row, one commit per change, trip row lock before the version check, idempotent creates/deletes, no-op updates skip the version bump)
+- backend/src/rumbo/sync/router.py: `GET /api/sync?since=&full_trips=`, `POST /api/sync` (409 if any row conflicted, same body)
+- backend/tests/sync/test_sync_api.py: sync API tests (pull after push, 409 per row, two-user isolation, roles, legs read-only, places, cursor overlap, memberships)
+- backend/tests/sync/test_sync_concurrency.py: real concurrent transactions on committed data: stale push waits for the trip lock then conflicts; a row from a long-open transaction is returned by the next pull

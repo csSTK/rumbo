@@ -1,0 +1,160 @@
+"""Tests that need real concurrent transactions, so they use their own committed connections."""
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import delete, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from rumbo.auth.models import User
+from rumbo.sync import service
+from rumbo.sync.schemas import SyncChange, SyncPush
+from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
+
+
+@pytest.fixture
+async def committed(
+    database_url: str,
+) -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], uuid.UUID, uuid.UUID]]:
+    """A committed user with a trip they own; removed again afterwards."""
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    user_id, trip_id = uuid.uuid4(), uuid.uuid4()
+    async with maker() as s:
+        s.add(User(id=user_id, email=f"{user_id}@example.com"))
+        await s.flush()
+        s.add(Trip(id=trip_id, title="Start", travel_style="road_trip"))
+        await s.flush()
+        s.add(TripMember(trip_id=trip_id, user_id=user_id, role="owner"))
+        await s.commit()
+    try:
+        yield maker, user_id, trip_id
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id == trip_id))
+            await s.execute(delete(User).where(User.id == user_id))
+            await s.commit()
+        await engine.dispose()
+
+
+async def test_concurrent_stale_push_gets_a_conflict_not_a_lost_update(committed: Any) -> None:
+    maker, user_id, trip_id = committed
+    async with maker() as holder, maker() as pusher:
+        # Another writer is mid-update of the trip: it holds the trip row lock.
+        await holder.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
+        user = await pusher.get(User, user_id)
+        assert user is not None
+        change = SyncChange(table="trips", id=trip_id, base_version=1, data={"title": "Mine"})
+        task = asyncio.create_task(
+            service.push(pusher, user, None, SyncPush(changes=[change]))  # type: ignore[arg-type]
+        )
+        await asyncio.sleep(0.5)
+        # The push must wait for the lock and re-check the version afterwards.
+        assert not task.done()
+        await holder.execute(
+            text("UPDATE trips SET title = 'Theirs', version = 2 WHERE id = :id"), {"id": trip_id}
+        )
+        await holder.commit()
+        response = await asyncio.wait_for(task, 10)
+    assert response.results[0].status == "conflict"
+    async with maker() as s:
+        trip = await s.get(Trip, trip_id)
+        assert trip is not None and trip.title == "Theirs" and trip.version == 2
+
+
+async def test_row_from_a_long_open_transaction_is_returned_by_the_next_pull(
+    committed: Any, db_session: AsyncSession
+) -> None:
+    maker, user_id, trip_id = committed
+    first = await service.pull(db_session, user_id, None, set())
+    assert [t.id for t in first.trips] == [trip_id]
+    async with maker() as writer:
+        started = await writer.scalar(text("SELECT now()"))
+        await writer.execute(
+            text("UPDATE trips SET title = 'Late', version = 2, updated_at = now() WHERE id = :id"),
+            {"id": trip_id},
+        )
+        # The writer stays open across a pull, which cannot see its row yet.
+        await asyncio.sleep(2.5)
+        during = await service.pull(db_session, user_id, service.parse_cursor(first.cursor), set())
+        assert during.trips == [] or during.trips[0].title == "Start"
+        # The cursor must not move past the open transaction's start.
+        assert service.parse_cursor(during.cursor) <= started
+        await writer.commit()
+    after = await service.pull(db_session, user_id, service.parse_cursor(during.cursor), set())
+    assert [t.title for t in after.trips] == ["Late"]
+    assert isinstance(started, datetime)
+
+
+async def test_concurrent_identical_creates_both_end_up_applied(committed: Any) -> None:
+    maker, user_id, _ = committed
+    new_id = uuid.uuid4()
+    change = SyncChange(
+        table="trips", id=new_id, data={"title": "Same", "travel_style": "road_trip"}
+    )
+
+    async def run() -> Any:
+        async with maker() as s:
+            user = await s.get(User, user_id)
+            assert user is not None
+            return await service.push(s, user, None, SyncPush(changes=[change]))  # type: ignore[arg-type]
+
+    try:
+        first, second = await asyncio.gather(run(), run())
+        for response in (first, second):
+            result = response.results[0]
+            assert result.status == "applied", result
+            assert result.row is not None and result.row.version == 1
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id == new_id))
+            await s.commit()
+
+
+async def test_concurrent_stop_creates_keep_positions_contiguous(committed: Any) -> None:
+    maker, user_id, trip_id = committed
+    day_id, place_id = uuid.uuid4(), uuid.uuid4()
+    async with maker() as s:
+        s.add(
+            Place(
+                id=place_id,
+                name="P",
+                location=(-9.5, 38.78),
+                country_code="PT",
+                timezone="Europe/Lisbon",
+            )
+        )
+        s.add(Day(id=day_id, trip_id=trip_id, position=0))
+        await s.commit()
+
+    def stop(i: int) -> SyncChange:
+        return SyncChange(
+            table="stops",
+            id=uuid.uuid4(),
+            data={"day_id": str(day_id), "place_id": str(place_id), "position": 0},
+        )
+
+    async def run(i: int) -> Any:
+        async with maker() as s:
+            user = await s.get(User, user_id)
+            assert user is not None
+            return await service.push(s, user, None, SyncPush(changes=[stop(i)]))  # type: ignore[arg-type]
+
+    try:
+        responses = await asyncio.gather(*(run(i) for i in range(4)))
+        assert [r.results[0].status for r in responses] == ["applied"] * 4
+        async with maker() as s:
+            rows = await s.scalars(
+                select(Stop).where(Stop.day_id == day_id, Stop.deleted_at.is_(None))
+            )
+            assert sorted(r.position for r in rows) == [0, 1, 2, 3]
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id == trip_id))
+            await s.execute(delete(Place).where(Place.id == place_id))
+            await s.commit()

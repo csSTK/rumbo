@@ -1,0 +1,318 @@
+"""Registry of synced tables: one `SyncTable` entry per table.
+
+An entry says which rows a user may see (`visible`), which of those a pull returns
+(`changed`), how a row is serialized (`to_row`) and how a client write is applied. Writes reuse
+the existing feature services (roles, contiguous positions, derived route legs), so sync cannot
+bypass their rules. A table without a handler for an operation is read-only for clients for
+that operation. Adding Booking or Expense later is one new entry here, its row schema and its
+name in `TableName`.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from fastapi import HTTPException
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import ColumnElement, Select, and_, or_, select, true
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import User
+from rumbo.integrations.routing import Router
+from rumbo.sync.schemas import (
+    AnyRow,
+    DayRow,
+    PlaceCreate,
+    PlaceRow,
+    RouteLegRow,
+    StopRow,
+    TripRow,
+)
+from rumbo.trips import itinerary_service as itinerary
+from rumbo.trips import service as trip_service
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopUpdate
+from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
+from rumbo.trips.schemas import TripCreate, TripUpdate
+
+
+class SyncRejected(HTTPException):
+    """A change that is not allowed or invalid; becomes a `rejected` result with `code`."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(status_code, message)
+        self.code = code
+
+
+@dataclass
+class Ctx:
+    db: AsyncSession
+    user: User
+    routing: Router
+
+
+Data = dict[str, Any]
+TripIdOf = Callable[[Ctx, Any], Awaitable[uuid.UUID]]
+Create = Callable[[Ctx, uuid.UUID, Data], Awaitable[None]]
+Update = Callable[[Ctx, Any, TripAccess, Data], Awaitable[None]]
+Delete = Callable[[Ctx, Any, TripAccess], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class SyncTable:
+    name: str
+    model: type[Any]
+    to_row: Callable[[Any], AnyRow]
+    # SQL predicate: rows of the user's trips.
+    visible: Callable[[uuid.UUID], ColumnElement[bool]]
+    # SQL predicate: visible rows to pull. `lo` None = everything; `full` = trips to send whole.
+    changed: Callable[[uuid.UUID, datetime | None, set[uuid.UUID]], ColumnElement[bool]]
+    # Keys of a client row's `data` that the server owns and silently drops.
+    ignored: frozenset[str] = frozenset()
+    # Shared across users (a cache): lookups are not scoped to the user's trips.
+    shared: bool = False
+    trip_id_of: TripIdOf | None = None
+    create: Create | None = None
+    update: Update | None = None
+    delete: Delete | None = None
+    delete_role: str = "editor"
+
+
+_UUID = TypeAdapter(uuid.UUID)
+
+
+def _uuid(data: Data, key: str) -> uuid.UUID:
+    try:
+        return _UUID.validate_python(data.pop(key))
+    except (KeyError, ValidationError):
+        raise SyncRejected(422, "invalid", f"{key} must be a UUID") from None
+
+
+def _member_trips(user_id: uuid.UUID) -> Select[Any]:
+    return select(TripMember.trip_id).where(TripMember.user_id == user_id)
+
+
+def _days_of(trips: Select[Any] | set[uuid.UUID]) -> Select[Any]:
+    return select(Day.id).where(Day.trip_id.in_(trips))
+
+
+def _fresh(model: Any, lo: datetime | None, extra: ColumnElement[bool]) -> ColumnElement[bool]:
+    return true() if lo is None else or_(model.updated_at > lo, extra)
+
+
+# --- trips ---
+
+
+def _trip_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Trip.id.in_(_member_trips(uid))
+
+
+def _trip_changed(uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]) -> ColumnElement[bool]:
+    return and_(_trip_visible(uid), _fresh(Trip, lo, Trip.id.in_(full)))
+
+
+async def _trip_id_of_trip(ctx: Ctx, row: Trip) -> uuid.UUID:
+    return row.id
+
+
+async def _create_trip(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    await trip_service.create_trip(ctx.db, ctx.user, TripCreate(id=id, **data))
+
+
+async def _update_trip(ctx: Ctx, row: Trip, access: TripAccess, data: Data) -> None:
+    await trip_service.update_trip(ctx.db, access, TripUpdate(**data))
+
+
+async def _delete_trip(ctx: Ctx, row: Trip, access: TripAccess) -> None:
+    await trip_service.delete_trip(ctx.db, access)
+
+
+# --- days ---
+
+
+def _day_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Day.trip_id.in_(_member_trips(uid))
+
+
+def _day_changed(uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]) -> ColumnElement[bool]:
+    return and_(_day_visible(uid), _fresh(Day, lo, Day.trip_id.in_(full)))
+
+
+async def _trip_id_of_day(ctx: Ctx, row: Day) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_day(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    data.pop("overnight_stop_id", None)  # a new day has no stops yet; set it with an update
+    access = await _access(ctx, trip_id, "editor")
+    await itinerary.create_day(ctx.db, access, ctx.routing, DayCreate(id=id, **data))
+
+
+async def _update_day(ctx: Ctx, row: Day, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "A day cannot move to another trip")
+    await itinerary.update_day(ctx.db, access, ctx.routing, row.id, DayUpdate(**data))
+
+
+async def _delete_day(ctx: Ctx, row: Day, access: TripAccess) -> None:
+    await itinerary.delete_day(ctx.db, access, ctx.routing, row.id)
+
+
+# --- stops ---
+
+
+def _stop_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Stop.day_id.in_(_days_of(_member_trips(uid)))
+
+
+def _stop_changed(uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]) -> ColumnElement[bool]:
+    return and_(_stop_visible(uid), _fresh(Stop, lo, Stop.day_id.in_(_days_of(full))))
+
+
+async def _trip_id_of_stop(ctx: Ctx, row: Stop) -> uuid.UUID:
+    trip_id = await ctx.db.scalar(select(Day.trip_id).where(Day.id == row.day_id))
+    if trip_id is None:
+        raise SyncRejected(404, "not_found", "Day not found")
+    return trip_id
+
+
+async def _create_stop(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    day_id = _uuid(data, "day_id")
+    trip_id = await ctx.db.scalar(select(Day.trip_id).where(Day.id == day_id))
+    if trip_id is None:
+        raise SyncRejected(404, "not_found", "Day not found")
+    access = await _access(ctx, trip_id, "editor")
+    await itinerary.create_stop(ctx.db, access, ctx.routing, day_id, StopCreate(id=id, **data))
+
+
+async def _update_stop(ctx: Ctx, row: Stop, access: TripAccess, data: Data) -> None:
+    await itinerary.update_stop(ctx.db, access, ctx.routing, row.id, StopUpdate(**data))
+
+
+async def _delete_stop(ctx: Ctx, row: Stop, access: TripAccess) -> None:
+    await itinerary.delete_stop(ctx.db, access, ctx.routing, row.id)
+
+
+# --- places (shared cache: clients may add their own, never edit) ---
+
+
+def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Place.id.in_(select(Stop.place_id).where(Stop.day_id.in_(_days_of(_member_trips(uid)))))
+
+
+def _place_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    # A place also counts as changed when a stop starts referencing it, even if the place is old.
+    newly_used = select(Stop.place_id).where(
+        or_(Stop.updated_at > lo if lo is not None else true(), Stop.day_id.in_(_days_of(full)))
+    )
+    return and_(_place_visible(uid), _fresh(Place, lo, Place.id.in_(newly_used)))
+
+
+def _place_row(place: Place) -> PlaceRow:
+    longitude, latitude = place.location
+    return PlaceRow(
+        id=place.id,
+        version=place.version,
+        created_at=place.created_at,
+        updated_at=place.updated_at,
+        deleted_at=place.deleted_at,
+        name=place.name,
+        longitude=longitude,
+        latitude=latitude,
+        address=place.address,
+        country_code=place.country_code,
+        timezone=place.timezone,
+        category=place.category,
+        opening_hours=place.opening_hours,
+        price_hint_minor=place.price_hint_minor,
+        price_hint_currency=place.price_hint_currency,
+    )
+
+
+async def _create_place(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    body = PlaceCreate(**data)
+    values = body.model_dump(exclude={"longitude", "latitude"})
+    ctx.db.add(Place(id=id, location=(body.longitude, body.latitude), **values))
+    try:
+        await ctx.db.commit()
+    except IntegrityError:
+        await ctx.db.rollback()
+        raise SyncRejected(409, "id_taken", "A place with this id already exists") from None
+
+
+# --- shared helpers ---
+
+
+async def _access(ctx: Ctx, trip_id: uuid.UUID, min_role: str) -> TripAccess:
+    from rumbo.trips.access import get_trip_access
+
+    return await get_trip_access(ctx.db, ctx.user, trip_id, min_role)
+
+
+TABLES: dict[str, SyncTable] = {
+    t.name: t
+    for t in (
+        SyncTable(
+            "trips",
+            Trip,
+            TripRow.model_validate,
+            _trip_visible,
+            _trip_changed,
+            ignored=frozenset({"role"}),
+            trip_id_of=_trip_id_of_trip,
+            create=_create_trip,
+            update=_update_trip,
+            delete=_delete_trip,
+            delete_role="owner",
+        ),
+        SyncTable(
+            "places",
+            Place,
+            _place_row,
+            _place_visible,
+            _place_changed,
+            shared=True,
+            create=_create_place,
+        ),
+        SyncTable(
+            "days",
+            Day,
+            DayRow.model_validate,
+            _day_visible,
+            _day_changed,
+            trip_id_of=_trip_id_of_day,
+            create=_create_day,
+            update=_update_day,
+            delete=_delete_day,
+        ),
+        SyncTable(
+            "stops",
+            Stop,
+            StopRow.model_validate,
+            _stop_visible,
+            _stop_changed,
+            ignored=frozenset({"source"}),
+            trip_id_of=_trip_id_of_stop,
+            create=_create_stop,
+            update=_update_stop,
+            delete=_delete_stop,
+        ),
+        # Derived by the server when stops change; clients only read them.
+        SyncTable(
+            "route_legs",
+            RouteLeg,
+            RouteLegRow.model_validate,
+            lambda uid: RouteLeg.trip_id.in_(_member_trips(uid)),
+            lambda uid, lo, full: and_(
+                RouteLeg.trip_id.in_(_member_trips(uid)),
+                _fresh(RouteLeg, lo, RouteLeg.trip_id.in_(full)),
+            ),
+        ),
+    )
+}

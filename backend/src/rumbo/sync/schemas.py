@@ -1,0 +1,168 @@
+import uuid
+from datetime import date, datetime, time
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from rumbo.auth.schemas import CurrencyCode
+
+# One name per synced table; the registry in `tables.py` has one entry for each.
+TableName = Literal["trips", "days", "stops", "places", "route_legs"]
+MAX_CHANGES = 500
+
+
+class SyncRow(BaseModel):
+    """Columns every synced table shares."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+
+
+class TripRow(SyncRow):
+    title: str
+    start_date: date | None
+    end_date: date | None
+    travel_style: str
+    vehicle_profile: str | None
+    max_drive_minutes_per_day: int | None
+    ev_range_km: int | None
+    daily_budget_minor: int | None
+    daily_budget_currency: str | None
+    cover_image_url: str | None
+
+
+class DayRow(SyncRow):
+    trip_id: uuid.UUID
+    position: int
+    title: str | None
+    notes: str | None
+    overnight_stop_id: uuid.UUID | None
+
+
+class StopRow(SyncRow):
+    day_id: uuid.UUID
+    position: int
+    place_id: uuid.UUID
+    kind: str
+    planned_arrival: time | None
+    planned_departure: time | None
+    duration_minutes: int | None
+    notes: str | None
+    source: str
+
+
+class PlaceRow(SyncRow):
+    """No provider reference: that stays on the server."""
+
+    name: str
+    longitude: float
+    latitude: float
+    address: str | None
+    country_code: str
+    timezone: str
+    category: str | None
+    opening_hours: str | None
+    price_hint_minor: int | None
+    price_hint_currency: str | None
+
+
+class RouteLegRow(SyncRow):
+    trip_id: uuid.UUID
+    from_stop_id: uuid.UUID
+    to_stop_id: uuid.UUID
+    mode: str
+    distance_m: int
+    duration_s: int
+    geometry: list[tuple[float, float]] | None
+    toll_countries: list[str]
+    computed_at: datetime
+
+
+AnyRow = TripRow | DayRow | StopRow | PlaceRow | RouteLegRow
+
+
+class PlaceCreate(BaseModel):
+    """Client-created place (no `external_ref`: provider places come from search)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    longitude: Annotated[float, Field(ge=-180, le=180)]
+    latitude: Annotated[float, Field(ge=-90, le=90)]
+    address: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    country_code: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
+    timezone: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    category: Annotated[str, StringConstraints(max_length=50)] | None = None
+    opening_hours: Annotated[str, StringConstraints(max_length=5000)] | None = None
+    price_hint_minor: Annotated[int, Field(ge=0, le=2_000_000_000)] | None = None
+    price_hint_currency: CurrencyCode | None = None
+
+
+class Membership(BaseModel):
+    trip_id: uuid.UUID
+    role: Literal["owner", "editor", "viewer"]
+
+
+class SyncPullResponse(BaseModel):
+    """Changed rows per table plus the trips the caller can currently access.
+
+    `memberships` is the full list on every pull: a trip the client holds that is missing here
+    was deleted or the user lost access, so the client drops it and its children. A trip that
+    appears here but is unknown to the client is fetched in full with `full_trips`.
+    """
+
+    cursor: str
+    memberships: list[Membership]
+    trips: list[TripRow]
+    days: list[DayRow]
+    stops: list[StopRow]
+    places: list[PlaceRow]
+    route_legs: list[RouteLegRow]
+
+
+class SyncChange(BaseModel):
+    """One row the client wants to write.
+
+    `base_version` is the version the client last saw (null = create). `data` holds the row's
+    client-editable columns; server-owned keys (id, version, timestamps, ...) are ignored. For
+    updates only the keys that differ from the server row are applied.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    table: TableName
+    id: uuid.UUID
+    base_version: Annotated[int, Field(ge=1)] | None = None
+    deleted: bool = False
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class SyncPush(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[SyncChange] = Field(max_length=MAX_CHANGES)
+
+
+class ChangeResult(BaseModel):
+    """`applied`: stored (or already identical); `row` is the server row.
+    `conflict`: stale `base_version` or the id exists with other content; `row` is the current
+    server row. `rejected`: not allowed or invalid; see `code` (forbidden, not_found, read_only,
+    invalid, id_taken)."""
+
+    table: TableName
+    id: uuid.UUID
+    status: Literal["applied", "conflict", "rejected"]
+    row: AnyRow | None = None
+    code: str | None = None
+    message: str | None = None
+
+
+class SyncPushResponse(BaseModel):
+    """No cursor: clients keep the cursor of their last pull."""
+
+    results: list[ChangeResult]
