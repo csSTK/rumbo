@@ -8,15 +8,16 @@ dependencies = [
     "alembic>=1.14,<2",
     "asyncpg>=0.30,<1",
     "fastapi[standard]>=0.115,<1",
+    "httpx>=0.27,<1",
     "pydantic-settings>=2.6,<3",
     "sqlalchemy[asyncio]>=2,<3",
+    "tzfpy>=2,<3",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8,<9",
     "pytest-asyncio>=0.24,<2",
-    "httpx>=0.27,<1",
     "ruff>=0.8,<1",
     "mypy>=1.13,<2",
     "testcontainers[postgres]>=4,<5",

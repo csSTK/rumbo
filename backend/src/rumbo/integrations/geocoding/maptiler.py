@@ -1,0 +1,117 @@
+import logging
+from typing import Annotated, Any
+from urllib.parse import quote
+
+import httpx
+from fastapi import Depends
+from tzfpy import get_tz
+
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.geocoding.base import (
+    GeocodedPlace,
+    GeocodingError,
+    GeocodingNotConfiguredError,
+)
+
+logger = logging.getLogger(__name__)
+# httpx logs every request URL at INFO, and MapTiler takes the key as a query parameter.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+BASE_URL = "https://api.maptiler.com/geocoding"
+MAX_RESULTS = 10
+
+
+class MapTilerGeocoder:
+    """MapTiler forward geocoding. The key is only sent upstream; never logged or put in errors."""
+
+    def __init__(
+        self,
+        api_key: str | None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 10,
+    ) -> None:
+        self._api_key = api_key
+        self._transport = transport
+        self._timeout = timeout
+
+    def __repr__(self) -> str:
+        return "MapTilerGeocoder()"
+
+    async def search(
+        self, query: str, near: tuple[float, float] | None = None
+    ) -> list[GeocodedPlace]:
+        if not self._api_key:
+            raise GeocodingNotConfiguredError("Place search is not configured")
+        params: dict[str, str] = {"key": self._api_key, "limit": str(MAX_RESULTS)}
+        if near is not None:
+            params["proximity"] = f"{near[0]},{near[1]}"
+        url = f"{BASE_URL}/{quote(query, safe='')}.json"
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
+                response = await c.get(url, params=params)
+        except httpx.HTTPError as exc:
+            # Request errors can carry the URL (with the key): log only the type.
+            logger.warning("MapTiler request failed: %s", type(exc).__name__)
+            raise GeocodingError("Geocoding provider unavailable") from None
+        if response.status_code != httpx.codes.OK:
+            logger.warning("MapTiler returned status %s", response.status_code)
+            raise GeocodingError("Geocoding provider unavailable")
+        try:
+            body = response.json()
+            features = body["features"]
+            if not isinstance(features, list):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            raise GeocodingError("Geocoding provider returned an invalid response") from None
+        places = (_parse_feature(f) for f in features)
+        return [p for p in places if p is not None]
+
+
+def _parse_feature(feature: Any) -> GeocodedPlace | None:
+    """Untrusted provider data: anything malformed or incomplete is dropped."""
+    try:
+        center = feature["center"]
+        lon, lat = float(center[0]), float(center[1])
+        name = str(feature["text"]).strip()
+        ref = str(feature["id"])
+        country = _country_code(feature)
+        if not name or not country or not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            return None
+        timezone = get_tz(lon, lat)
+        if not timezone:
+            return None
+        categories = (feature.get("properties") or {}).get("categories")
+        category = str(categories[0]) if isinstance(categories, list) and categories else None
+        address = feature.get("place_name")
+        return GeocodedPlace(
+            name=name[:300],
+            longitude=lon,
+            latitude=lat,
+            address=str(address) if address else None,
+            country_code=country.upper(),
+            timezone=timezone,
+            category=category[:50] if category else None,
+            external_ref=f"maptiler:{ref}"[:100],
+        )
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def _country_code(feature: dict[str, Any]) -> str | None:
+    candidates = [(feature.get("properties") or {}).get("country_code")]
+    candidates += [
+        c.get("country_code")
+        for c in feature.get("context") or []
+        if str(c.get("id", "")).startswith("country")
+    ]
+    for code in candidates:
+        if isinstance(code, str) and len(code) == 2 and code.isalpha():
+            return code
+    return None
+
+
+def get_geocoder(settings: Annotated[Settings, Depends(get_settings)]) -> MapTilerGeocoder:
+    """FastAPI dependency (override in tests). Without a key, `search` raises."""
+    key = settings.maptiler_key
+    return MapTilerGeocoder(key.get_secret_value() if key else None)

@@ -1,0 +1,186 @@
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.config import Settings
+from rumbo.integrations.geocoding import (
+    GeocodedPlace,
+    GeocodingError,
+    GeocodingNotConfiguredError,
+    get_geocoder,
+)
+from rumbo.trips.models import Place
+from tests.auth.conftest import FakeMailer, sign_in
+
+KEY = "super-secret-maptiler-key"
+
+
+def _result(ref: str = "maptiler:poi.1", name: str = "Cabo da Roca") -> GeocodedPlace:
+    return GeocodedPlace(
+        name=name,
+        longitude=-9.5,
+        latitude=38.78,
+        address="Colares, Portugal",
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        category="natural",
+        external_ref=ref,
+    )
+
+
+class FakeGeocoder:
+    def __init__(self) -> None:
+        self.results: list[GeocodedPlace] = [_result()]
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, tuple[float, float] | None]] = []
+
+    async def search(
+        self, query: str, near: tuple[float, float] | None = None
+    ) -> list[GeocodedPlace]:
+        self.calls.append((query, near))
+        if self.error:
+            raise self.error
+        return self.results
+
+
+@pytest.fixture
+def geocoder(auth_client: AsyncClient) -> FakeGeocoder:
+    fake = FakeGeocoder()
+    app = auth_client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[get_geocoder] = lambda: fake
+    return fake
+
+
+async def _count(db: AsyncSession) -> int:
+    return await db.scalar(select(func.count()).select_from(Place)) or 0
+
+
+async def test_search_requires_sign_in(auth_client: AsyncClient, geocoder: FakeGeocoder) -> None:
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 401
+    assert geocoder.calls == []
+
+
+async def test_search_returns_places_and_stores_them(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 200
+    [item] = r.json()
+    assert item["name"] == "Cabo da Roca"
+    assert (item["longitude"], item["latitude"]) == (-9.5, 38.78)
+    assert (item["country_code"], item["timezone"]) == ("PT", "Europe/Lisbon")
+    assert "external_ref" not in item
+    place = await db_session.scalar(select(Place))
+    assert place is not None and str(place.id) == item["id"]
+    assert place.external_ref == "maptiler:poi.1"
+    assert place.location == (-9.5, 38.78)
+
+
+async def test_same_result_is_stored_once_and_reused(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    first = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    second = (await auth_client.get("/api/places/search", params={"q": "roca"})).json()
+    assert first[0]["id"] == second[0]["id"]
+    assert await _count(db_session) == 1
+
+
+async def test_cache_is_shared_across_users(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    a = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    await auth_client.post("/api/auth/logout")
+    auth_client.cookies.clear()
+    await sign_in(auth_client, mailer, "b@example.com")
+    b = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    assert a[0]["id"] == b[0]["id"]
+    assert await _count(db_session) == 1
+
+
+async def test_soft_deleted_cached_place_is_revived(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    first = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    await db_session.execute(update(Place).values(deleted_at=func.now()))
+    second = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    assert second[0]["id"] == first[0]["id"]
+    place = await db_session.scalar(select(Place))
+    assert place is not None and place.deleted_at is None
+    assert await _count(db_session) == 1
+
+
+async def test_near_is_parsed_and_passed(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "cabo", "near": "-9.1,38.7"})
+    assert r.status_code == 200
+    assert geocoder.calls == [("cabo", (-9.1, 38.7))]
+
+
+@pytest.mark.parametrize("near", ["abc", "1", "1,2,3", "200,10", "10,100", "nan,1"])
+async def test_invalid_near_is_rejected(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, near: str
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "cabo", "near": near})
+    assert r.status_code == 422
+    assert geocoder.calls == []
+
+
+@pytest.mark.parametrize("q", ["", "x" * 201])
+async def test_invalid_query_is_rejected(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, q: str
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": q})
+    assert r.status_code == 422
+
+
+async def test_upstream_failure_returns_502_without_key(
+    auth_client: AsyncClient,
+    mailer: FakeMailer,
+    geocoder: FakeGeocoder,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await sign_in(auth_client, mailer)
+    geocoder.error = GeocodingError("Geocoding provider unavailable")
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 502
+    assert r.json()["code"] == "error"
+    assert KEY not in r.text and KEY not in caplog.text
+
+
+async def test_missing_key_returns_503(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    geocoder.error = GeocodingNotConfiguredError("not configured")
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 503
+
+
+def test_maptiler_key_is_a_secret_setting() -> None:
+    s = Settings(
+        database_url="postgresql+asyncpg://x:x@localhost/x",
+        secret_key="s",  # type: ignore[arg-type]  # noqa: S106
+        maptiler_key=KEY,  # type: ignore[arg-type]
+    )
+    assert KEY not in repr(s) and KEY not in str(s)
+    assert s.maptiler_key is not None and s.maptiler_key.get_secret_value() == KEY
+
+
+async def test_search_without_key_raises_not_configured() -> None:
+    settings = Settings(
+        database_url="postgresql+asyncpg://x:x@localhost/x",
+        secret_key="s",  # type: ignore[arg-type]  # noqa: S106
+        maptiler_key=None,
+    )
+    with pytest.raises(GeocodingNotConfiguredError):
+        await get_geocoder(settings).search("x")

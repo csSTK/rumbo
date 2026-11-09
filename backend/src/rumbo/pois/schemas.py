@@ -1,0 +1,34 @@
+import math
+import uuid
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class PlaceOut(BaseModel):
+    """A cached place as the client sees it (no provider reference or keys)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    longitude: float
+    latitude: float
+    address: str | None
+    country_code: str
+    timezone: str
+    category: str | None
+
+
+Query = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+def parse_near(value: str) -> tuple[float, float]:
+    """Parse `lon,lat`; raises ValueError when malformed or out of range."""
+    parts = value.split(",")
+    if len(parts) != 2:
+        raise ValueError("near must be 'longitude,latitude'")
+    lon, lat = float(parts[0]), float(parts[1])
+    if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError("near is out of range")
+    return lon, lat

@@ -35,6 +35,9 @@ class Settings(BaseSettings):
         default="none", validation_alias="SMTP_TLS"
     )
 
+    # MapTiler key for place search (server-side only; never sent to the client).
+    maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")
+
 
 @lru_cache
 def get_settings() -> Settings:
