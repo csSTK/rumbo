@@ -1,0 +1,86 @@
+.sync-warning {
+  position: fixed;
+  inset-inline: var(--space-7);
+  top: max(var(--space-7), env(safe-area-inset-top));
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--content-narrow);
+  max-height: 60dvh;
+  margin-inline: auto;
+  padding: var(--space-7);
+  overflow-y: auto;
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-bar);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  animation: sync-warning-in var(--duration-base) var(--ease-out) both;
+}
+
+.sync-warning__title {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-chip);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.sync-warning__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sync-warning__text {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  overflow-wrap: anywhere;
+}
+
+.sync-warning__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.sync-warning__button {
+  min-height: 2.75rem;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.sync-warning__button:active {
+  transform: scale(var(--press-scale));
+}
+
+.sync-warning__button--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+@keyframes sync-warning-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--enter-offset)));
+  }
+}

@@ -152,3 +152,10 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/sync/router.py: `GET /api/sync?since=&full_trips=`, `POST /api/sync` (409 if any row conflicted, same body)
 - backend/tests/sync/test_sync_api.py: sync API tests (pull after push, 409 per row, two-user isolation, roles, legs read-only, places, cursor overlap, memberships)
 - backend/tests/sync/test_sync_concurrency.py: real concurrent transactions on committed data: stale push waits for the trip lock then conflicts; a row from a long-open transaction is returned by the next pull
+- frontend/src/shared/offline/db.ts: Dexie `RumboDb` (trips, days, stops, places, route_legs, memberships, outbox, meta), `db` app instance, `clearAll`; pulled tombstones (`deleted_at`) are kept, readers filter them
+- frontend/src/shared/offline/outbox.ts: `enqueueChange` (optimistic local write + coalesced outbox entry keeping the first `base_version`), `onOutboxWrite`
+- frontend/src/shared/offline/sync.ts: `createSyncEngine` (push then pull, idempotent by version, membership drop, `full_trips`, backoff + `online` retry, per-row conflict hold and `resolveConflict` mine/theirs, overnight-stop follow-up); `instance.ts` is the app's engine
+- frontend/src/shared/offline/syncState.ts: rejected-row errors store + `useSyncErrors`
+- frontend/src/shared/offline/SyncConflictWarning.tsx: glass warning listing conflicts (Keep mine / Keep theirs) and rejected rows; sync-warning.css
+- frontend/src/shared/offline/SyncRunner.tsx (+ SyncRunner.test.tsx): starts/stops the engine (stop awaits the run in flight) for the signed-in user, clears Dexie on sign-out or user change (mounted in app/App.tsx)
+- frontend/src/shared/offline/sync.test.ts, SyncConflictWarning.test.tsx: engine and warning tests (fake-indexeddb registered in src/test/setup.ts, mocked fetch)

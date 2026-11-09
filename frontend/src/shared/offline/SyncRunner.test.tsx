@@ -1,0 +1,82 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { meQuery } from '../../features/auth/api'
+import { db } from './db'
+import { SyncRunner } from './SyncRunner'
+
+const calls: string[] = []
+vi.mock('./instance', () => ({
+  syncEngine: {
+    start: vi.fn(() => void calls.push('start')),
+    stop: vi.fn(async () => void calls.push('stop')),
+  },
+}))
+
+const user = (id: string) => ({ id, email: `${id}@x.io`, display_name: null })
+
+function mount(client: QueryClient) {
+  return render(
+    <QueryClientProvider client={client}>
+      <SyncRunner />
+    </QueryClientProvider>,
+  )
+}
+
+async function seed(userId: string) {
+  await db.setMeta('userId', userId)
+  await db.trips.put({ id: 't', version: 1 })
+  await db.outbox.put({
+    key: 'trips:t',
+    table: 'trips',
+    id: 't',
+    base_version: 1,
+    deleted: false,
+    data: {},
+    rev: 1,
+  })
+}
+
+beforeEach(async () => {
+  calls.length = 0
+  await db.clearAll()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized', message: 'x' }, { status: 401 })))
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('SyncRunner', () => {
+  it('wipes data (outbox included) of another user before starting', async () => {
+    await seed('old')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('new'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.trips.count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.getMeta('userId')).toBe('new')
+  })
+
+  it('keeps the data of the same user', async () => {
+    await seed('same')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('same'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.trips.count()).toBe(1)
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('stops the engine, then clears everything on sign-out', async () => {
+    await seed('same')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('same'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    await act(async () => {
+      client.removeQueries({ queryKey: meQuery.queryKey })
+    })
+    await vi.waitFor(async () => expect(await db.trips.count()).toBe(0))
+    expect(await db.outbox.count()).toBe(0)
+    expect(calls.lastIndexOf('stop')).toBeGreaterThan(calls.lastIndexOf('start'))
+  })
+})

@@ -1,0 +1,370 @@
+import { ApiError, apiFetch } from '../api/apiFetch'
+import {
+  SYNC_TABLES,
+  type Membership,
+  type OutboxEntry,
+  type RumboDb,
+  type SyncedRow,
+  type SyncTableName,
+} from './db'
+import { onOutboxWrite } from './outbox'
+import { addSyncErrors, type SyncError } from './syncState'
+
+const MAX_CHANGES = 500
+const MAX_PUSH_ROUNDS = 5
+const BACKOFF_BASE_MS = 1000
+const BACKOFF_MAX_MS = 60_000
+const CURSOR_KEY = 'cursor'
+
+interface PullResponse {
+  cursor: string
+  memberships: Membership[]
+  trips: SyncedRow[]
+  days: SyncedRow[]
+  stops: SyncedRow[]
+  places: SyncedRow[]
+  route_legs: SyncedRow[]
+}
+
+interface ChangeResult {
+  table: SyncTableName
+  id: string
+  status: 'applied' | 'conflict' | 'rejected'
+  row?: SyncedRow | null
+  code?: string | null
+  message?: string | null
+}
+
+/** `ok`: in sync; `retry`: network/server trouble, retry scheduled; `stopped`: signed out, no retry. */
+export type SyncOutcome = 'ok' | 'retry' | 'stopped'
+
+export interface SyncEngine {
+  /** Push local changes, then pull. Concurrent calls share one run (a second pass follows). */
+  syncNow(): Promise<SyncOutcome>
+  /** Start syncing: now, on every local write, on `online`, and with backoff after failures. */
+  start(): void
+  /** Stops syncing and waits for the run in flight, so nothing writes after it resolves. */
+  stop(): Promise<void>
+  /** Resolve a conflicted outbox entry: `mine` re-pushes over the server's version, `theirs` keeps the server row. */
+  resolveConflict(key: string, choice: 'mine' | 'theirs'): Promise<void>
+}
+
+function readCookie(name: string): string | null {
+  for (const part of document.cookie.split('; ')) {
+    if (part.startsWith(`${name}=`)) return decodeURIComponent(part.slice(name.length + 1))
+  }
+  return null
+}
+
+/** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
+async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  const csrf = readCookie('rumbo_csrf')
+  if (csrf !== null) headers.set('X-CSRF-Token', csrf)
+  const changes = entries.map((e) => ({
+    table: e.table,
+    id: e.id,
+    base_version: e.base_version,
+    deleted: e.deleted,
+    data: e.data,
+  }))
+  const response = await fetch('/api/sync', {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify({ changes }),
+  })
+  if (response.ok || response.status === 409) {
+    const body = (await response.json().catch(() => null)) as { results?: ChangeResult[] } | null
+    if (body?.results?.length === entries.length) return body.results
+  }
+  throw new ApiError(response.status, { code: 'sync_failed', message: 'Sync push failed' })
+}
+
+export function createSyncEngine(db: RumboDb): SyncEngine {
+  let running: Promise<SyncOutcome> | null = null
+  let again = false
+  let started = false
+  let attempt = 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let detach: (() => void) | null = null
+
+  // ---- push -------------------------------------------------------------------------------
+
+  /** Applies per-row results. Returns true when follow-up entries were queued. */
+  async function applyResults(entries: OutboxEntry[], results: ChangeResult[]): Promise<boolean> {
+    const errors: SyncError[] = []
+    let followUps = false
+    await db.transaction('rw', [...db.tables], async () => {
+      for (const [i, entry] of entries.entries()) {
+        const result = results[i]
+        if (result.table !== entry.table || result.id !== entry.id) continue
+        const current = await db.outbox.get(entry.key)
+        if (!current) {
+          // Deleted locally while a create was in flight: the server has the row now, delete it.
+          const created = result.status === 'applied' && entry.base_version === null && result.row
+          if (created && !result.row!.deleted_at && entry.deleted === false) {
+            await db.outbox.put({
+              key: entry.key,
+              table: entry.table,
+              id: entry.id,
+              base_version: result.row!.version,
+              deleted: true,
+              data: {},
+              rev: 1,
+              before: null,
+            })
+            followUps = true
+          }
+          continue
+        }
+        const unchanged = current.rev === entry.rev
+        const rows = db.table<SyncedRow, string>(entry.table)
+
+        if (result.status === 'applied' && result.row) {
+          const server = result.row
+          if (!unchanged) {
+            // Edited again while the push was in flight: keep the newer edit on the new base.
+            await db.outbox.put({ ...current, base_version: server.version, before: server })
+            const local = await rows.get(entry.id)
+            if (local) await rows.put({ ...local, version: server.version })
+            continue
+          }
+          await db.outbox.delete(entry.key)
+          const wanted = entry.data.overnight_stop_id
+          if (
+            entry.table === 'days' &&
+            entry.base_version === null &&
+            !entry.deleted &&
+            typeof wanted === 'string' &&
+            server.overnight_stop_id !== wanted
+          ) {
+            // The server creates a day before its stops, so it dropped the overnight stop.
+            await rows.put({ ...server, overnight_stop_id: wanted })
+            await db.outbox.put({
+              key: entry.key,
+              table: 'days',
+              id: entry.id,
+              base_version: server.version,
+              deleted: false,
+              data: { overnight_stop_id: wanted },
+              rev: 1,
+            })
+            followUps = true
+          } else {
+            await rows.put(server)
+          }
+        } else if (result.status === 'conflict') {
+          await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
+        } else {
+          if (unchanged) await db.outbox.delete(entry.key)
+          const before = current.before
+          if (unchanged || entry.base_version === null) {
+            if (before) await rows.put(before)
+            else await rows.delete(entry.id)
+          }
+          errors.push({
+            table: entry.table,
+            id: entry.id,
+            code: result.code ?? 'rejected',
+            message: result.message ?? undefined,
+          })
+        }
+      }
+    })
+    addSyncErrors(errors)
+    return followUps
+  }
+
+  /** Pushes everything pending (outside conflicts). Returns true if a further round is needed. */
+  async function push(): Promise<boolean> {
+    const pending = (await db.outbox.toArray())
+      .filter((e) => !e.conflict)
+      .sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table))
+    let followUps = false
+    for (let i = 0; i < pending.length; i += MAX_CHANGES) {
+      const chunk = pending.slice(i, i + MAX_CHANGES)
+      const results = await postChanges(chunk)
+      followUps = (await applyResults(chunk, results)) || followUps
+    }
+    return followUps
+  }
+
+  // ---- pull -------------------------------------------------------------------------------
+
+  function pullUrl(cursor: string | undefined, fullTrips: string[]): string {
+    const params = new URLSearchParams()
+    if (cursor) params.set('since', cursor)
+    for (const id of fullTrips) params.append('full_trips', id)
+    const query = params.toString()
+    return query ? `/sync?${query}` : '/sync'
+  }
+
+  async function applyPull(responses: PullResponse[], cursor: string): Promise<void> {
+    const memberships = responses[responses.length - 1].memberships
+    await db.transaction('rw', [...db.tables], async () => {
+      const pending = new Set((await db.outbox.toArray()).map((e) => e.key))
+      for (const response of responses) {
+        for (const table of SYNC_TABLES) {
+          const rows = db.table<SyncedRow, string>(table)
+          for (const row of response[table]) {
+            if (pending.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
+            const existing = await rows.get(row.id)
+            if (existing && existing.version >= row.version) continue
+            await rows.put(row)
+          }
+        }
+      }
+      await db.memberships.clear()
+      await db.memberships.bulkPut(memberships)
+
+      const allowed = new Set(memberships.map((m) => m.trip_id))
+      // Trips with a pending create (their own, or a child's) are not in memberships yet.
+      const created = (await db.outbox.toArray()).filter((e) => e.base_version === null)
+      for (const e of created) {
+        if (e.table === 'trips') allowed.add(e.id)
+        else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
+        else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
+          const day = await db.days.get(e.data.day_id)
+          if (typeof day?.trip_id === 'string') allowed.add(day.trip_id)
+        }
+      }
+      const goneTrips = (await db.trips.toCollection().primaryKeys()).filter((id) => !allowed.has(id))
+      if (goneTrips.length > 0) {
+        const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
+        const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
+        await db.trips.bulkDelete(goneTrips)
+        await db.days.bulkDelete(dayIds)
+        await db.stops.bulkDelete(stopIds)
+        await db.route_legs.bulkDelete(legIds)
+        const gone = new Set<string>([
+          ...goneTrips.map((id) => `trips:${id}`),
+          ...dayIds.map((id) => `days:${id}`),
+          ...stopIds.map((id) => `stops:${id}`),
+          ...legIds.map((id) => `route_legs:${id}`),
+        ])
+        await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
+      }
+      await db.setMeta(CURSOR_KEY, cursor)
+    })
+  }
+
+  async function pull(): Promise<void> {
+    const cursor = await db.getMeta<string>(CURSOR_KEY)
+    const first = await apiFetch<PullResponse>(pullUrl(cursor, []))
+    const responses = [first]
+    if (cursor) {
+      // Trips we just gained access to: the cursor only covers changes, so fetch them whole.
+      const known = new Set(await db.trips.toCollection().primaryKeys())
+      const fresh = first.memberships.map((m) => m.trip_id).filter((id) => !known.has(id))
+      if (fresh.length > 0) responses.push(await apiFetch<PullResponse>(pullUrl(cursor, fresh)))
+    }
+    // Keep the first cursor: the follow-up request may be newer, but its rows are all applied.
+    await applyPull(responses, first.cursor)
+  }
+
+  // ---- run loop ---------------------------------------------------------------------------
+
+  async function runOnce(): Promise<SyncOutcome> {
+    try {
+      for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
+        if (!(await push())) break
+      }
+      await pull()
+      attempt = 0
+      return 'ok'
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        return 'stopped'
+      }
+      return 'retry'
+    }
+  }
+
+  function scheduleRetry() {
+    if (!started || timer !== null) return
+    const delay = Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS)
+    attempt += 1
+    timer = setTimeout(() => {
+      timer = null
+      void syncNow()
+    }, delay)
+  }
+
+  function syncNow(): Promise<SyncOutcome> {
+    if (running) {
+      again = true
+      return running
+    }
+    running = (async () => {
+      let outcome: SyncOutcome
+      do {
+        again = false
+        outcome = await runOnce()
+      } while (again && outcome === 'ok')
+      return outcome
+    })().finally(() => {
+      running = null
+    })
+    void running.then((outcome) => {
+      if (outcome === 'retry') scheduleRetry()
+    })
+    return running
+  }
+
+  const onOnline = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    attempt = 0
+    void syncNow()
+  }
+
+  return {
+    syncNow,
+    start() {
+      if (started) return
+      started = true
+      window.addEventListener('online', onOnline)
+      const unsubscribe = onOutboxWrite(() => void syncNow())
+      detach = () => {
+        window.removeEventListener('online', onOnline)
+        unsubscribe()
+      }
+      void syncNow()
+    },
+    async stop() {
+      started = false
+      detach?.()
+      detach = null
+      if (timer !== null) clearTimeout(timer)
+      timer = null
+      again = false
+      await running?.catch(() => undefined)
+    },
+    async resolveConflict(key, choice) {
+      await db.transaction('rw', [...db.tables], async () => {
+        const entry = await db.outbox.get(key)
+        if (!entry?.conflict) return
+        const server = entry.conflict.row
+        if (choice === 'theirs') {
+          const rows = db.table<SyncedRow, string>(entry.table)
+          if (server) await rows.put(server)
+          else if (entry.before) await rows.put(entry.before)
+          else await rows.delete(entry.id)
+          await db.outbox.delete(key)
+        } else {
+          const { conflict: _conflict, ...rest } = entry
+          await db.outbox.put({
+            ...rest,
+            base_version: server ? server.version : entry.base_version,
+            rev: entry.rev + 1,
+          })
+        }
+      })
+      if (choice === 'mine') await syncNow()
+    },
+  }
+}

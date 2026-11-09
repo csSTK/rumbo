@@ -1,0 +1,49 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { meQuery, type SessionUser } from '../../features/auth/api'
+import { db } from './db'
+import { syncEngine } from './instance'
+
+const USER_KEY = 'userId'
+
+/**
+ * Runs the sync engine for the signed-in user. The local database belongs to one user: it is
+ * wiped when a different user signs in and when the session ends.
+ */
+export function SyncRunner() {
+  const client = useQueryClient()
+  // Read the cache (not an observer): sign-out removes the query, which an observer would miss.
+  const userId = useSyncExternalStore(
+    (notify) => client.getQueryCache().subscribe(notify),
+    () => client.getQueryData<SessionUser>(meQuery.queryKey)?.id,
+  )
+  const previous = useRef<string | undefined>(undefined)
+
+  useEffect(() => {
+    let cancelled = false
+    if (userId === undefined) {
+      if (previous.current !== undefined) {
+        void syncEngine.stop().then(() => db.clearAll())
+      }
+      previous.current = undefined
+      return
+    }
+    previous.current = userId
+    void (async () => {
+      await syncEngine.stop() // a run for the previous user must not write after the wipe
+      if (cancelled) return
+      if ((await db.getMeta<string>(USER_KEY)) !== userId) {
+        await db.clearAll()
+        await db.setMeta(USER_KEY, userId)
+      }
+      if (!cancelled) syncEngine.start()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
+
+  useEffect(() => () => void syncEngine.stop(), [])
+
+  return null
+}

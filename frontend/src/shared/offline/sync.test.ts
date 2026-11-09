@@ -1,0 +1,556 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RumboDb } from './db'
+import { enqueueChange } from './outbox'
+import { createSyncEngine, type SyncEngine } from './sync'
+import { clearSyncErrors, getSyncErrors } from './syncState'
+
+const T1 = '00000000-0000-4000-8000-000000000001'
+const D1 = '00000000-0000-4000-8000-0000000000d1'
+const NOW = '2026-11-09T10:00:00Z'
+
+function tripRow(over: Record<string, unknown> = {}) {
+  return {
+    id: T1,
+    version: 1,
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    title: 'Coast',
+    ...over,
+  }
+}
+function pullBody(over: Record<string, unknown> = {}) {
+  return {
+    cursor: '2026-11-09T10:00:00Z',
+    memberships: [{ trip_id: T1, role: 'owner' }],
+    trips: [],
+    days: [],
+    stops: [],
+    places: [],
+    route_legs: [],
+    ...over,
+  }
+}
+
+let db: RumboDb
+let engine: SyncEngine
+let fetchMock: ReturnType<typeof vi.fn>
+let n = 0
+
+interface Handlers {
+  get?: () => Response
+  post?: (body: { changes: Record<string, unknown>[] }) => Response
+}
+function route(handlers: Handlers) {
+  fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      return Promise.resolve(handlers.post!(JSON.parse(init.body as string)))
+    }
+    return Promise.resolve(handlers.get ? handlers.get() : Response.json(pullBody()))
+  })
+}
+
+beforeEach(() => {
+  n += 1
+  db = new RumboDb(`test-${n}`)
+  fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  engine = createSyncEngine(db)
+  clearSyncErrors()
+})
+afterEach(async () => {
+  engine.stop()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  await db.delete()
+})
+
+describe('pull', () => {
+  it('stores rows, memberships and the cursor, and sends the cursor encoded next time', async () => {
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.title).toBe('Coast')
+    expect(await db.memberships.toArray()).toEqual([{ trip_id: T1, role: 'owner' }])
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sync')
+    await engine.syncNow()
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/sync?since=2026-11-09T10%3A00%3A00Z')
+  })
+
+  it('asks for trips newly in memberships in full', async () => {
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    const T2 = '00000000-0000-4000-8000-000000000002'
+    route({
+      get: () =>
+        Response.json(
+          pullBody({
+            memberships: [
+              { trip_id: T1, role: 'owner' },
+              { trip_id: T2, role: 'viewer' },
+            ],
+          }),
+        ),
+    })
+    await engine.syncNow()
+    const second = fetchMock.mock.calls.at(-1)![0] as string
+    expect(second).toContain(`full_trips=${T2}`)
+    expect(second).not.toContain(`full_trips=${T1}`)
+  })
+
+  it('never lets an older version overwrite a newer one', async () => {
+    await db.trips.put(tripRow({ version: 3, title: 'New' }) as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    route({ get: () => Response.json(pullBody({ trips: [tripRow({ version: 2, title: 'Old' })] })) })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.title).toBe('New')
+  })
+
+  it('drops local trips and children that are no longer in memberships', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.days.put({ id: D1, trip_id: T1, version: 1 } as never)
+    await db.stops.put({ id: 's1', day_id: D1, version: 1 } as never)
+    await db.route_legs.put({ id: 'l1', trip_id: T1, version: 1 } as never)
+    route({ get: () => Response.json(pullBody({ memberships: [] })) })
+    await engine.syncNow()
+    expect(await db.trips.count()).toBe(0)
+    expect(await db.days.count()).toBe(0)
+    expect(await db.stops.count()).toBe(0)
+    expect(await db.route_legs.count()).toBe(0)
+  })
+
+  it('does not overwrite a row that has a pending local edit', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow({ version: 2, title: 'Theirs' })] })),
+      post: () => new Response('x', { status: 503 }),
+    })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.title).toBe('Mine')
+  })
+})
+
+describe('outbox', () => {
+  it('coalesces edits to one row and keeps the first base_version', async () => {
+    await db.trips.put(tripRow({ version: 4 }) as never)
+    await enqueueChange(db, 'trips', T1, { title: 'A' })
+    await enqueueChange(db, 'trips', T1, { title: 'B', travel_style: 'road' })
+    const entries = await db.outbox.toArray()
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({
+      table: 'trips',
+      id: T1,
+      base_version: 4,
+      deleted: false,
+      data: { title: 'B', travel_style: 'road' },
+    })
+    expect((await db.trips.get(T1))?.title).toBe('B')
+  })
+
+  it('drops a never-pushed create that is deleted again', async () => {
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    await enqueueChange(db, 'trips', T1, {}, { deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.trips.count()).toBe(0)
+  })
+})
+
+describe('push', () => {
+  it('pushes edits made offline once online, then removes them from the outbox', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await enqueueChange(db, 'trips', T1, { title: 'Offline edit' })
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(engine.syncNow()).resolves.toBe('retry')
+    expect(await db.outbox.count()).toBe(1)
+
+    const bodies: { changes: Record<string, unknown>[] }[] = []
+    route({
+      post: (body) => {
+        bodies.push(body)
+        return Response.json({
+          results: [
+            {
+              table: 'trips',
+              id: T1,
+              status: 'applied',
+              row: tripRow({ version: 2, title: 'Offline edit' }),
+            },
+          ],
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(bodies[0].changes).toEqual([
+      { table: 'trips', id: T1, base_version: 1, deleted: false, data: { title: 'Offline edit' } },
+    ])
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.trips.get(T1))?.version).toBe(2)
+  })
+
+  it('retries with backoff and again on the online event', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    fetchMock.mockRejectedValue(new TypeError('offline'))
+    const settle = () => new Promise((r) => setImmediate(r))
+    engine.start()
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(1))
+    await vi.advanceTimersByTimeAsync(1100)
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(2))
+    await vi.advanceTimersByTimeAsync(1100) // the next delay is 2 s, not yet due
+    for (let i = 0; i < 20; i += 1) await settle()
+    expect(fetchMock.mock.calls.length).toBe(2)
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(3))
+  })
+
+  it('treats a 5xx as retry and keeps the entry', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({ post: () => new Response('boom', { status: 503 }) })
+    await expect(engine.syncNow()).resolves.toBe('retry')
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('drops rejected rows from the outbox and surfaces an error', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({
+      post: () =>
+        Response.json({
+          results: [{ table: 'trips', id: T1, status: 'rejected', code: 'forbidden' }],
+        }),
+    })
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors()).toHaveLength(1)
+    expect(getSyncErrors()[0]).toMatchObject({ table: 'trips', id: T1, code: 'forbidden' })
+  })
+
+  it('re-sends a lost overnight_stop_id as a follow-up update', async () => {
+    await enqueueChange(db, 'days', D1, { trip_id: T1, position: 0, overnight_stop_id: 's1' })
+    const bodies: { changes: Record<string, unknown>[] }[] = []
+    route({
+      post: (body) => {
+        bodies.push(body)
+        const row = {
+          id: D1,
+          version: bodies.length,
+          trip_id: T1,
+          position: 0,
+          overnight_stop_id: bodies.length > 1 ? 's1' : null,
+        }
+        return Response.json({ results: [{ table: 'days', id: D1, status: 'applied', row }] })
+      },
+    })
+    await engine.syncNow()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1].changes[0]).toMatchObject({
+      table: 'days',
+      base_version: 1,
+      data: { overnight_stop_id: 's1' },
+    })
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.days.get(D1))?.overnight_stop_id).toBe('s1')
+  })
+})
+
+describe('conflicts', () => {
+  async function makeConflict() {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    const server = tripRow({ version: 2, title: 'Theirs' })
+    const posts: unknown[] = []
+    route({
+      post: (body) => {
+        posts.push(body)
+        if (posts.length === 1) {
+          return Response.json(
+            { results: [{ table: 'trips', id: T1, status: 'conflict', row: server }] },
+            { status: 409 },
+          )
+        }
+        return Response.json({
+          results: [
+            { table: 'trips', id: T1, status: 'applied', row: tripRow({ version: 3, title: 'Mine' }) },
+          ],
+        })
+      },
+    })
+    await engine.syncNow()
+    return posts as { changes: Record<string, unknown>[] }[]
+  }
+
+  it('keeps both versions and holds the entry back from further pushes', async () => {
+    const posts = await makeConflict()
+    const [entry] = await db.outbox.toArray()
+    expect(entry.conflict?.row).toMatchObject({ version: 2, title: 'Theirs' })
+    expect((await db.trips.get(T1))?.title).toBe('Mine')
+    await engine.syncNow()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('keep mine re-pushes with the server version as base', async () => {
+    const posts = await makeConflict()
+    const [entry] = await db.outbox.toArray()
+    await engine.resolveConflict(entry.key, 'mine')
+    expect(posts[1].changes[0]).toMatchObject({ base_version: 2, data: { title: 'Mine' } })
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.trips.get(T1))?.version).toBe(3)
+  })
+
+  it('keep theirs applies the server row and drops the entry', async () => {
+    const posts = await makeConflict()
+    const [entry] = await db.outbox.toArray()
+    await engine.resolveConflict(entry.key, 'theirs')
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.trips.get(T1)).toMatchObject({ version: 2, title: 'Theirs' })
+    expect(posts).toHaveLength(1)
+  })
+
+  it('resolves each conflicting row on its own', async () => {
+    const T2 = '00000000-0000-4000-8000-000000000002'
+    await db.trips.bulkPut([tripRow(), tripRow({ id: T2, title: 'Two' })] as never)
+    await enqueueChange(db, 'trips', T1, { title: 'M1' })
+    await enqueueChange(db, 'trips', T2, { title: 'M2' })
+    route({
+      get: () =>
+        Response.json(
+          pullBody({
+            memberships: [
+              { trip_id: T1, role: 'owner' },
+              { trip_id: T2, role: 'owner' },
+            ],
+          }),
+        ),
+      post: () =>
+        Response.json(
+          {
+            results: [
+              { table: 'trips', id: T1, status: 'conflict', row: tripRow({ version: 2, title: 'S1' }) },
+              {
+                table: 'trips',
+                id: T2,
+                status: 'conflict',
+                row: tripRow({ id: T2, version: 2, title: 'S2' }),
+              },
+            ],
+          },
+          { status: 409 },
+        ),
+    })
+    await engine.syncNow()
+    await engine.resolveConflict(`trips:${T1}`, 'theirs')
+    const left = await db.outbox.toArray()
+    expect(left).toHaveLength(1)
+    expect(left[0].id).toBe(T2)
+    expect((await db.trips.get(T1))?.title).toBe('S1')
+    expect((await db.trips.get(T2))?.title).toBe('M2')
+  })
+})
+
+describe('clear', () => {
+  it('wipes every table', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    await db.setMeta('cursor', 'c')
+    await db.clearAll()
+    expect(await db.trips.count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+  })
+})
+
+describe('review fixes', () => {
+  const T2 = '00000000-0000-4000-8000-000000000002'
+
+  /** Every pending change answers `conflict` (held), so the push succeeds and the pull runs. */
+  function heldResults() {
+    const last = fetchMock.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)
+    const changes = JSON.parse(last![1].body as string).changes as { table: string; id: string }[]
+    return Response.json(
+      { results: changes.map((c) => ({ table: c.table, id: c.id, status: 'conflict' })) },
+      { status: 409 },
+    )
+  }
+
+  it('keeps a trip created offline although memberships cannot contain it yet', async () => {
+    await enqueueChange(db, 'trips', T1, { title: 'New offline' })
+    await enqueueChange(db, 'days', D1, { trip_id: T1, position: 0 })
+    route({
+      get: () => Response.json(pullBody({ memberships: [] })),
+      post: () => heldResults(),
+    })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.title).toBe('New offline')
+    expect(await db.days.get(D1)).toBeDefined()
+    expect(await db.outbox.count()).toBe(2)
+  })
+
+  it('keeps a trip whose only pending create is a child day', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'days', D1, { trip_id: T1, position: 0 })
+    route({
+      get: () => Response.json(pullBody({ memberships: [] })),
+      post: () => heldResults(),
+    })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toBeDefined()
+    expect(await db.days.get(D1)).toBeDefined()
+  })
+
+  it('restores the pre-edit row when an update is rejected', async () => {
+    await db.trips.put(tripRow({ title: 'Original' }) as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Bad' })
+    await enqueueChange(db, 'trips', T1, { title: 'Worse' })
+    route({
+      post: () =>
+        Response.json({ results: [{ table: 'trips', id: T1, status: 'rejected', code: 'invalid' }] }),
+    })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.title).toBe('Original')
+  })
+
+  it('without a server row in a conflict, keep theirs restores the pre-edit row', async () => {
+    await db.trips.put(tripRow({ title: 'Original' }) as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    route({
+      post: () =>
+        Response.json({ results: [{ table: 'trips', id: T1, status: 'conflict' }] }, { status: 409 }),
+    })
+    await engine.syncNow()
+    await engine.resolveConflict(`trips:${T1}`, 'theirs')
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.trips.get(T1)).toMatchObject({ version: 1, title: 'Original' })
+  })
+
+  it('keep theirs after a conflict whose server row is known stores that row', async () => {
+    await db.trips.put(tripRow({ title: 'Original' }) as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    route({
+      post: () =>
+        Response.json(
+          { results: [{ table: 'trips', id: T1, status: 'conflict', row: tripRow({ version: 5, title: 'S' }) }] },
+          { status: 409 },
+        ),
+    })
+    await engine.syncNow()
+    await engine.resolveConflict(`trips:${T1}`, 'theirs')
+    expect(await db.trips.get(T1)).toMatchObject({ version: 5, title: 'S' })
+  })
+
+  it('deleting a create while it is in flight sends a delete follow-up', async () => {
+    await enqueueChange(db, 'trips', T1, { title: 'Doomed' })
+    const bodies: { changes: Record<string, unknown>[] }[] = []
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Response.json(pullBody())
+      const body = JSON.parse(init.body as string)
+      bodies.push(body)
+      if (bodies.length === 1) {
+        await enqueueChange(db, 'trips', T1, {}, { deleted: true })
+        return Response.json({
+          results: [{ table: 'trips', id: T1, status: 'applied', row: tripRow({ title: 'Doomed' }) }],
+        })
+      }
+      return Response.json({
+        results: [
+          {
+            table: 'trips',
+            id: T1,
+            status: 'applied',
+            row: tripRow({ version: 2, deleted_at: NOW }),
+          },
+        ],
+      })
+    })
+    await engine.syncNow()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1].changes[0]).toMatchObject({ table: 'trips', id: T1, base_version: 1, deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.trips.get(T1))?.deleted_at).toBeTruthy()
+  })
+
+  it('an edit during an in-flight push is kept and rebased on the server version', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'First' })
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Response.json(pullBody())
+      await enqueueChange(db, 'trips', T1, { title: 'Second' })
+      return Response.json({
+        results: [{ table: 'trips', id: T1, status: 'applied', row: tripRow({ version: 2, title: 'First' }) }],
+      })
+    })
+    // First run pushes "First"; the entry then carries "Second" on base 2 and is pushed next time.
+    await engine.syncNow()
+    const [entry] = await db.outbox.toArray()
+    expect(entry).toMatchObject({ base_version: 2, data: { title: 'Second' } })
+    expect((await db.trips.get(T1))?.title).toBe('Second')
+  })
+
+  it('401 and 403 stop the engine without scheduling a retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({ post: () => Response.json({ code: 'unauthorized', message: 'no' }, { status: 401 }) })
+    await expect(engine.syncNow()).resolves.toBe('stopped')
+    engine.start()
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(2))
+    await vi.advanceTimersByTimeAsync(120_000)
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+    expect(fetchMock.mock.calls.length).toBe(2)
+  })
+
+  it('stores full_trips rows and keeps the first response cursor', async () => {
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    let call = 0
+    route({
+      get: () => {
+        call += 1
+        const memberships = [
+          { trip_id: T1, role: 'owner' },
+          { trip_id: T2, role: 'viewer' },
+        ]
+        return call === 1
+          ? Response.json(pullBody({ memberships, cursor: 'c-first' }))
+          : Response.json(
+              pullBody({
+                memberships,
+                cursor: 'c-second',
+                trips: [tripRow({ id: T2, title: 'Full' })],
+                days: [{ id: D1, trip_id: T2, version: 1 }],
+              }),
+            )
+      },
+    })
+    await engine.syncNow()
+    expect((await db.trips.get(T2))?.title).toBe('Full')
+    expect(await db.days.get(D1)).toBeDefined()
+    expect(await db.getMeta('cursor')).toBe('c-first')
+  })
+
+  it('applying the same pull twice is idempotent', async () => {
+    const body = pullBody({ trips: [tripRow({ version: 2, title: 'Same' })] })
+    route({ get: () => Response.json(body) })
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await db.trips.toArray()).toHaveLength(1)
+    expect(await db.trips.get(T1)).toMatchObject({ version: 2, title: 'Same' })
+  })
+
+  it('stop() waits for the run in flight', async () => {
+    let release!: (r: Response) => void
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)))
+    const run = engine.syncNow()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    let stopped = false
+    const stopping = engine.stop().then(() => (stopped = true))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(stopped).toBe(false)
+    release(Response.json(pullBody()))
+    await stopping
+    await run
+    expect(stopped).toBe(true)
+  })
+})
