@@ -71,7 +71,7 @@ user request + trip settings
 [LLM] draft ──► DraftProposal (days → stops with name, kind, rough location hint, duration, why)
    │
    ▼
-[code] resolve places ──► match each stop to OSM via geocoding (Photon/Nominatim), within the country/region
+[code] resolve places ──► match each stop via MapTiler geocoding, biased to the region and the previous stop
    │                     unresolved stops are flagged, not guessed
    ▼
 [code] compute legs ────► OpenRouteService (vehicle profile), tolls per country
@@ -86,6 +86,8 @@ user request + trip settings
 ```
 
 The UI shows the draft on the map with issues inline; the user applies all of it, or day by day.
+
+**Run lifecycle and limits (built 2026-11-09):** statuses `running`, `proposed`, `applied`, `discarded`, `failed`. A draft needs the caller's own key; the daily draft limit is checked before the run is created and the repair round shares that count. At most 2 running drafts per user and trip (409). Caps per draft: 80 geocode and 120 route calls. Unresolved stops are flagged and block applying their day (422); other days can be applied one by one. Apply is atomic, appends the days after the existing ones and routes legs after the commit; applying or discarding twice returns 409. Discarding while `running` wins and the pipeline's result is dropped.
 
 **DraftProposal schema (simplified):**
 
@@ -122,7 +124,7 @@ Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after
 
 Weather is out of the MVP (needs a forecast API; dates are usually too far away for a forecast anyway).
 
-The LLM is used only to turn issues into a short, human message with a suggested fix ("Move Évora to day 4; day 3 is 7 h of driving"). The suggested fix is itself a proposal.
+The LLM is used only to turn issues into a short, human message with a suggested fix ("Move Évora to day 4; day 3 is 7 h of driving"). For now the suggested fix is text only (`POST /api/trips/{id}/feasibility/explain`, viewer role plus the caller's own key, daily limit `RUMBO_AI_LIMIT_FEASIBILITY_TEXT`, default 100); applicable fix proposals are tracked in rumbo-11y.40. Any AI problem returns the plain issues with `ai: false` and a `fallback_reason`.
 
 ## 3. Reflow
 
