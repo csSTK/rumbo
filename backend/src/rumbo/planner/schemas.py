@@ -1,8 +1,11 @@
 import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from rumbo.planner.feasibility import Code, Severity
+from rumbo.trips.itinerary_schemas import StopKind
 
 
 class IssueOut(BaseModel):
@@ -11,3 +14,94 @@ class IssueOut(BaseModel):
     stop_id: uuid.UUID | None
     code: Code
     message: str
+
+
+# --- Planner runs -----------------------------------------------------------------------------
+
+RunKind = Literal["draft", "feasibility", "reflow"]
+RunStatus = Literal["running", "proposed", "applied", "discarded", "failed"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Text = Annotated[str, StringConstraints(max_length=2_000)]
+
+
+class DraftStop(BaseModel):
+    """One proposed stop. `place_id` is a place the pipeline resolved (OpenStreetMap/MapTiler
+    via our geocoder), never invented by the model; without one the stop is `unresolved`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    place_id: uuid.UUID | None = None
+    unresolved: bool = False
+    kind: StopKind = "other"
+    duration_minutes: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    reason: Text = ""
+
+    @model_validator(mode="after")
+    def _resolved_xor_flagged(self) -> "DraftStop":
+        if (self.place_id is None) != self.unresolved:
+            raise ValueError("unresolved must be true exactly when place_id is missing")
+        return self
+
+
+class DraftDay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Name | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    stops: Annotated[list[DraftStop], Field(max_length=100)] = []
+
+
+class DraftIssue(BaseModel):
+    """A feasibility finding on the draft; days and stops are addressed by proposal index
+    because they do not exist as rows yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Severity
+    day_index: int | None = None
+    stop_index: int | None = None
+    code: str = Field(max_length=100)
+    message: Text
+
+
+class DraftProposal(BaseModel):
+    """The `proposal` of a `draft` run. Stored validated; untrusted until applied."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: Annotated[list[DraftDay], Field(max_length=60)] = []
+    assumptions: Annotated[list[Text], Field(max_length=50)] = []
+    issues: Annotated[list[DraftIssue], Field(max_length=200)] = []
+
+
+class PlannerRunCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: RunKind = "draft"
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
+
+
+class PlannerRunApply(BaseModel):
+    """`days`: indexes into `proposal.days`; omitted = every day not applied yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: Annotated[list[int], Field(min_length=1, max_length=60)] | None = None
+
+
+class PlannerRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    kind: RunKind
+    status: RunStatus
+    prompt: str
+    proposal: dict[str, Any] | None
+    model: str | None
+    error: str | None
+    applied_days: list[int]
+    created_by_user_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime

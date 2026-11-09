@@ -51,6 +51,13 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/planner/feasibility.py: pure feasibility checks (drive_time_exceeded, day_overfull, closed via `opening-hours-py`, no_overnight, ev_range, budget, unresolved_place) over plain dataclasses; `run_checks`; no I/O, no LLM
 - backend/src/rumbo/planner/{schemas,service,router}.py: `IssueOut`; service loads days/stops/places/live RouteLegs and runs the checks; `GET /api/trips/{id}/feasibility` (viewer role)
 - backend/tests/planner/: unit tests per check (positive + negative) and the feasibility endpoint
+- backend/src/rumbo/planner/models.py: `PlannerRun` (kind draft|feasibility|reflow, status running|proposed|applied|discarded|failed, prompt, JSONB proposal, model, error, `applied_days` = applied proposal day indexes); FK-cascades from trip, SET NULL on user
+- backend/src/rumbo/planner/schemas.py: also `DraftProposal` (days -> `DraftStop` with place_id or `unresolved`, kind, duration, reason; assumptions; issues by day/stop index), `PlannerRunCreate|Apply|Out`
+- backend/src/rumbo/planner/runs.py: create/list/get runs; pipeline hooks `set_proposed` (validates with `DraftProposal`) and `set_failed`, both conditional on `running`
+- backend/src/rumbo/planner/apply.py: `apply_run` (locks the run `FOR UPDATE`, appends draft days after existing ones through the itinerary services in ONE transaction via an atomic session proxy, legs routed after commit; 409 if not proposed / day already applied, 422 for unresolved stops) and `discard_run`
+- backend/src/rumbo/planner/router.py: also `POST|GET /api/trips/{id}/planner-runs`, `GET .../{run}`, `POST .../{run}/apply` (body `{days?: [index]}`), `POST .../{run}/discard`; create/apply/discard need editor, reads viewer; no AI key needed yet
+- backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
+- backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`

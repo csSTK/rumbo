@@ -1,0 +1,165 @@
+"""Apply / discard a planner run's proposal. The only place where a draft changes the itinerary.
+
+Apply writes the selected proposal days (with their stops) through the itinerary services in
+ONE transaction (all or nothing): the run row is locked first (`FOR UPDATE`), so concurrent
+applies/discards of one run serialize and exactly one sees `proposed`. Draft days are APPENDED
+after the trip's existing days, in the order of the proposal. Unresolved stops (no place_id)
+cannot be written: applying a day that has one is rejected with 422 and nothing is written;
+apply the other days one by one instead. Per-day apply records the applied proposal day
+indexes in `applied_days`; the run becomes `applied` once all days are. Legs are routed
+after the commit.
+"""
+
+import logging
+import uuid
+from typing import Any, cast
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.integrations.routing import Router, RoutingNotConfiguredError
+from rumbo.planner.models import PlannerRun
+from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
+from rumbo.planner.schemas import DraftProposal
+from rumbo.trips import itinerary_service, legs
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import DayCreate, StopCreate
+
+logger = logging.getLogger(__name__)
+
+
+class _AtomicSession:
+    """Session proxy for the itinerary services: their `commit()` only flushes, so several
+    service calls form ONE transaction that `apply_run` commits (or rolls back)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def commit(self) -> None:
+        await self._db.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._db, name)
+
+
+class _DeferRouting:
+    """Leg routing runs after the commit, not inside the transaction."""
+
+    async def route(self, *args: Any, **kwargs: Any) -> Any:
+        raise RoutingNotConfiguredError("deferred")
+
+
+def _conflict(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, message)
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+async def _lock_run(db: AsyncSession, trip_id: uuid.UUID, run_id: uuid.UUID) -> PlannerRun:
+    run = await db.scalar(
+        select(PlannerRun)
+        .where(PlannerRun.id == run_id, PlannerRun.trip_id == trip_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if run is None:
+        raise run_not_found()
+    return run
+
+
+async def apply_run(
+    db: AsyncSession,
+    access: TripAccess,
+    routing: Router,
+    run_id: uuid.UUID,
+    days: list[int] | None = None,
+) -> PlannerRun:
+    trip_id = access.trip.id
+    run = await _lock_run(db, trip_id, run_id)
+    if run.status != "proposed":
+        current = run.status
+        await db.rollback()
+        raise _conflict(f"This run is {current} and cannot be applied.")
+    try:
+        proposal = DraftProposal.model_validate(validate_proposal(run.kind, run.proposal))
+    except InvalidProposal:
+        await db.rollback()
+        raise _invalid("The stored proposal is invalid and cannot be applied.") from None
+    done = set(run.applied_days)
+    wanted = (
+        sorted(set(days))
+        if days is not None
+        else [i for i in range(len(proposal.days)) if i not in done]
+    )
+    if days is not None and any(not 0 <= i < len(proposal.days) for i in days):
+        await db.rollback()
+        raise _invalid("A day index is outside the proposal.")
+    if days is not None and (len(set(days)) != len(days) or done & set(wanted)):
+        await db.rollback()
+        raise _conflict("A selected day was already applied.")
+    if not wanted:
+        await db.rollback()
+        raise _conflict("Every day of this run was already applied.")
+    for i in wanted:
+        n = sum(1 for s in proposal.days[i].stops if s.place_id is None)
+        if n:
+            await db.rollback()
+            raise _invalid(
+                f"Day {i + 1} has {n} unresolved stop(s) without a place and cannot be applied."
+            )
+
+    atomic = cast(AsyncSession, _AtomicSession(db))
+    deferred = cast(Router, _DeferRouting())
+    before = await legs.snapshot(db, trip_id)
+    try:
+        for i in wanted:
+            draft = proposal.days[i]
+            day = await itinerary_service.create_day(
+                atomic, access, deferred, DayCreate(title=draft.title, notes=draft.notes)
+            )
+            for stop in draft.stops:
+                if stop.place_id is None:  # checked above; keeps the type narrow
+                    continue
+                await itinerary_service.create_stop(
+                    atomic,
+                    access,
+                    deferred,
+                    day.id,
+                    StopCreate(
+                        place_id=stop.place_id,
+                        kind=stop.kind,
+                        duration_minutes=stop.duration_minutes,
+                        notes=stop.reason or None,
+                    ),
+                )
+        applied = sorted(done | set(wanted))
+        run.applied_days = applied
+        if len(applied) == len(proposal.days):
+            run.status = "applied"
+        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        await db.commit()
+    except Exception:
+        await db.rollback()  # undoes every day and stop written so far
+        raise
+    try:
+        await legs.compute(db, access.trip, routing, new_pairs)
+    except Exception as exc:  # derived data; the itinerary change is already saved
+        logger.warning("Leg routing after planner apply failed: %s", type(exc).__name__)
+    await db.refresh(run)
+    return run
+
+
+async def discard_run(db: AsyncSession, access: TripAccess, run_id: uuid.UUID) -> PlannerRun:
+    """Never touches days or stops. Allowed while `running` or `proposed`."""
+    run = await _lock_run(db, access.trip.id, run_id)
+    if run.status not in ("running", "proposed"):
+        current = run.status
+        await db.rollback()
+        raise _conflict(f"This run is {current} and cannot be discarded.")
+    run.status = "discarded"
+    await db.commit()
+    await db.refresh(run)
+    return run
