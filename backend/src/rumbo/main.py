@@ -16,6 +16,7 @@ from rumbo.planner.router import router as planner_router
 from rumbo.pois.router import router as places_router
 from rumbo.pois.router import tolls_router
 from rumbo.pois.router import trip_router as trip_pois_router
+from rumbo.polls.router import router as polls_router
 from rumbo.sync.router import router as sync_router
 from rumbo.trips.itinerary_router import router as itinerary_router
 from rumbo.trips.router import router as trips_router
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     api.include_router(share_link_router)
     api.include_router(shared_router)
     api.include_router(planner_router)
+    api.include_router(polls_router)
     api.include_router(sync_router)
     api.include_router(assistant_router)
     api.include_router(documents_router)

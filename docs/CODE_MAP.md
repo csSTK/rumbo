@@ -82,8 +82,11 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0010_documents_table.py: creates documents (revision 0010)
 - backend/tests/documents/: model constraint and FK tests (`test_models.py`), migration up/down (`test_migration.py`)
 - backend/src/rumbo/polls/models.py: group voting tables. `Poll` (trip cascade, day SET NULL, creator SET NULL, `status` CHECK `POLL_STATUSES` open|closed), `PollOption` (poll cascade, place FK, unique `(id, poll_id)`), `PollVote` (poll and user cascade, composite FK `(option_id, poll_id)` so a vote names an option of its own poll, unique `(poll_id, user_id)`); `__init__.py` is empty
+- backend/src/rumbo/polls/schemas.py: `PollCreate` (question, optional day_id, 2-10 distinct place_ids), `VoteRequest`, `CloseRequest` (add_winner_to_day, day_id, option_id), `PollOut` with options (votes), total_votes, my_vote_option_id
+- backend/src/rumbo/polls/service.py: polls logic (online only). Create/list/get/delete, vote (replaces; poll row locked, closed -> 409), unvote, `close_poll` (winner = most votes, tie or no votes -> 409 unless `option_id`; winner stop via `itinerary_service.create_stop` in one transaction, legs routed after commit; needs a live day else 422)
+- backend/src/rumbo/polls/router.py: `/api/trips/{id}/polls` (GET/POST, GET/DELETE `/{poll_id}`, POST/DELETE `/{poll_id}/vote`, POST `/{poll_id}/close`); viewer reads and votes, editor creates/closes/deletes
 - backend/migrations/versions/20261109_0011_polls_tables.py: creates polls, poll_options, poll_votes (revision 0011)
-- backend/tests/polls/: model constraint, cascade and composite FK tests (`test_models.py`), migration up/down (`test_migration.py`)
+- backend/tests/polls/: model constraint, cascade and composite FK tests (`test_models.py`), migration up/down (`test_migration.py`), API roles/votes/close/winner tests (`test_api.py`, fixtures re-exported in `conftest.py`)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`, `TollCountryOut` (country_code, toll_type, info_url; names are localized by the frontend)
