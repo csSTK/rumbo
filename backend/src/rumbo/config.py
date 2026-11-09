@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     # MapTiler key for place search (server-side only; never sent to the client).
     maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")
 
+    # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
+    # local Ollama on the same host). Off by default (SSRF protection).
+    ai_allow_private_urls: bool = Field(
+        default=False, validation_alias="RUMBO_AI_ALLOW_PRIVATE_URLS"
+    )
+
 
 @lru_cache
 def get_settings() -> Settings:

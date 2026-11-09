@@ -49,6 +49,8 @@ One line per file or folder: `path: what it is`.
 - backend/tests/test_config.py: settings read from env vars, SMTP defaults and validation
 - backend/src/rumbo/integrations/email/smtp.py: `SmtpMailer` (aiosmtplib, none/starttls/tls, never logs credentials), `MailError`, `get_mailer()` from Settings
 - backend/src/rumbo/integrations/email/templates.py: `render_magic_link(url, language)` plain-text + HTML, de/en (en fallback)
+- backend/src/rumbo/integrations/llm/url_safety.py: SSRF-safe AI base URL check: `validate_base_url` (https only, IP literal forms, blocked ranges, all DNS answers checked, `RUMBO_AI_ALLOW_PRIVATE_URLS` via `Settings.ai_allow_private_urls`); `SafeAsyncTransport` re-validates per request and pins the resolved IP (Host/SNI kept); `create_safe_client` (no redirects)
+- backend/tests/integrations/llm/test_url_safety.py: validator and transport tests with a fake resolver and httpx.MockTransport (no network)
 - backend/tests/integrations/email/test_smtp.py: SmtpMailer against an in-process aiosmtpd server, no-credentials-in-logs, template tests
 - backend/**/__init__.py: package markers (src/rumbo, common, tests)
 

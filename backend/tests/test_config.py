@@ -70,3 +70,14 @@ def test_smtp_tls_rejects_unknown_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SMTP_TLS", "bogus")
     with pytest.raises(ValueError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_ai_allow_private_urls_defaults_false_and_reads_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s3cret")
+    monkeypatch.delenv("RUMBO_AI_ALLOW_PRIVATE_URLS", raising=False)
+    assert Settings(_env_file=None).ai_allow_private_urls is False
+    monkeypatch.setenv("RUMBO_AI_ALLOW_PRIVATE_URLS", "true")
+    assert Settings(_env_file=None).ai_allow_private_urls is True
