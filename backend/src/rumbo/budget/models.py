@@ -149,3 +149,27 @@ class Settlement(SyncMixin, Base):
     amount_minor: Mapped[int]
     currency: Mapped[str] = mapped_column(String(3))
     settled_on: Mapped[date] = mapped_column(Date)
+
+
+class FxRate(Base):
+    """Cache of ECB daily reference rates: units of `currency` per 1 EUR on `rate_date`."""
+
+    __tablename__ = "fx_rates"
+    __table_args__ = (
+        CheckConstraint(_CURRENCY.format(c="currency"), name="currency"),
+        CheckConstraint("rate > 0", name="rate"),
+    )
+
+    rate_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+
+
+class FxFetch(Base):
+    """One row per day and kind ('daily' | 'history') an upstream fetch was attempted, success or
+    not: the once-a-day throttle."""
+
+    __tablename__ = "fx_fetches"
+
+    fetch_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)

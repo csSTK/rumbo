@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 from tests.auth.test_migration import _run, _tables
 from tests.trips.test_migration import BACKEND_DIR, TRIP_TABLES
 
-BUDGET_TABLES = {"expenses", "expense_shares", "settlements"}
+BUDGET_TABLES = {"expenses", "expense_shares", "settlements", "fx_rates", "fx_fetches"}
 
 
 def test_budget_migration_upgrades_and_downgrades(database_url: str) -> None:
@@ -22,7 +22,7 @@ def test_budget_migration_upgrades_and_downgrades(database_url: str) -> None:
     command.upgrade(config, "head")
     assert BUDGET_TABLES <= _tables(url)
 
-    command.downgrade(config, "0005")
+    command.downgrade(config, "0005")  # also drops the fx cache (0007)
     assert not (BUDGET_TABLES & _tables(url))
     assert TRIP_TABLES <= _tables(url)
 
