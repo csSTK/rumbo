@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   useNavigate,
   type RouterHistory,
@@ -10,6 +11,7 @@ import {
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
+import { SettingsPage } from '../features/settings/SettingsPage'
 import { HomePage } from '../features/home/HomePage'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -19,6 +21,9 @@ function TripListPlaceholder() {
     <>
       <HomePage />
       <SignOutButton onSignedOut={() => void navigate({ to: '/login' })} />
+      <Link to="/settings" className="settings-link">
+        Settings
+      </Link>
     </>
   )
 }
@@ -40,6 +45,20 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: TripListPlaceholder,
   })
 
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings',
+    beforeLoad: () => requireSession(queryClient),
+    component: () => (
+      <>
+        <SettingsPage />
+        <Link to="/" className="settings__back">
+          Back
+        </Link>
+      </>
+    ),
+  })
+
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/login',
@@ -53,7 +72,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, settingsRoute, loginRoute]),
     history,
   })
 }

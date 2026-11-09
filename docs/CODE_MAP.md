@@ -47,7 +47,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-- frontend/src/app/router.tsx: TanStack Router code-based routes (/ guarded, /login) and root layout; createAppRouter(queryClient, history?)
+- frontend/src/app/router.tsx: TanStack Router code-based routes (/ and /settings guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
@@ -61,6 +61,10 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
 - frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header
+- frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, disabled AI settings entry); settings.css, SettingsPage.test.tsx
+- frontend/src/features/settings/api.ts: settingsQuery (GET /me) and updateSettings (PATCH /me)
+- frontend/src/features/settings/theme.ts: applyTheme (data-theme on html, remembered in localStorage) and initTheme (called in main.tsx); theme.test.ts
+- frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, disabled AI entry
 - frontend/src/features/home/HomePage.tsx: start page (tagline and subline); HomePage.test.tsx is its Vitest test
 - frontend/src/features/home/home.css: start page styles (tokens only)
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
