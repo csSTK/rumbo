@@ -163,3 +163,30 @@ def test_magic_link_html_escapes_url() -> None:
     mail = render_magic_link('https://x.test/?a=1&b="2"', "en")
     assert "&amp;" in mail.html
     assert '"2"' not in mail.html
+
+
+def test_document_expiry_templates_en_and_de() -> None:
+    from datetime import date
+
+    from rumbo.integrations.email import render_document_expiry
+
+    d = date(2027, 1, 31)
+    en = render_document_expiry("passport", d, 30, "en")
+    de = render_document_expiry("passport", d, 30, "de")
+    assert "passport" in en.text.lower() and "2027-01-31" in en.text and "30" in en.text
+    assert "Reisepass" in de.text and "31.01.2027" in de.text
+    assert en.subject != de.subject
+    assert "passport" in en.html.lower()
+
+
+def test_document_expiry_unknown_language_and_kind_fall_back() -> None:
+    from datetime import date
+
+    from rumbo.integrations.email import render_document_expiry
+
+    d = date(2027, 1, 31)
+    assert (
+        render_document_expiry("passport", d, 7, "fr").subject
+        == render_document_expiry("passport", d, 7, "en").subject
+    )
+    assert render_document_expiry("weird", d, 7, "en").text
