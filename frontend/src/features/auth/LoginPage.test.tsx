@@ -8,11 +8,12 @@ import { LoginPage } from './LoginPage'
 
 afterEach(() => vi.restoreAllMocks())
 
-function setup(invalidLink = false) {
+function setup(invalidLink = false, devLogin = false, onSignedIn?: () => void) {
+  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: devLogin })
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <LoginPage invalidLink={invalidLink} />
+      <LoginPage invalidLink={invalidLink} onSignedIn={onSignedIn} />
     </QueryClientProvider>,
   )
 }
@@ -59,5 +60,32 @@ describe('LoginPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/expired or invalid/i)
     expect(screen.getByLabelText('Email')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send a new link' })).toBeInTheDocument()
+  })
+
+  it('shows no dev sign-in button when the backend has dev login off', async () => {
+    setup(false, false)
+    await screen.findByLabelText('Email')
+    await waitFor(() => expect(api.fetchAuthConfig).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /sign in instantly/i })).not.toBeInTheDocument()
+  })
+
+  it('shows the dev button when enabled; clicking it logs in and continues', async () => {
+    const spy = vi.spyOn(api, 'devLogin').mockResolvedValue(undefined)
+    const onSignedIn = vi.fn()
+    setup(false, true, onSignedIn)
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in instantly (dev)' }))
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalled())
+    expect(spy).toHaveBeenCalledWith('ada@example.com')
+  })
+
+  it('shows an error when dev sign-in fails', async () => {
+    vi.spyOn(api, 'devLogin').mockRejectedValue(
+      new ApiError(422, { code: 'validation_error', message: 'Invalid email' }),
+    )
+    setup(false, true)
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in instantly (dev)' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/could not sign in/i))
   })
 })

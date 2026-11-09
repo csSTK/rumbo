@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service
 from rumbo.auth.models import Session, User
-from rumbo.auth.schemas import LinkRequest, SettingsUpdate, UserOut
+from rumbo.auth.schemas import AuthConfig, LinkRequest, SettingsUpdate, UserOut
 from rumbo.common.auth import (
     clear_session_cookies,
     current_session,
@@ -68,6 +68,33 @@ async def verify(
         return RedirectResponse(f"{base}/login?error=invalid_link", status.HTTP_303_SEE_OTHER)
     session_token, csrf_token = await service.create_session(db, user)
     response = RedirectResponse(f"{base}/", status.HTTP_303_SEE_OTHER)
+    set_session_cookies(response, settings, session_token, csrf_token)
+    return response
+
+
+@router.get("/config")
+async def auth_config(settings: Annotated[Settings, Depends(get_settings)]) -> AuthConfig:
+    return AuthConfig(dev_login=settings.dev_login)
+
+
+def require_dev_login(settings: Annotated[Settings, Depends(get_settings)]) -> None:
+    # A dependency, so it runs before body validation: with the flag off even a bad body gets 404.
+    if not settings.dev_login:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+
+@router.post(
+    "/dev-login",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_dev_login)],
+)
+async def dev_login(
+    body: LinkRequest,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    session_token, csrf_token = await service.dev_login(db, body.email)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token, csrf_token)
     return response
 

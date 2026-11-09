@@ -40,7 +40,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
    pnpm install && pnpm dev                  # Install and run dev server
    ```
 
-5. **Sign in.** Enter your email on the sign-in screen and open the magic link from Mailpit at http://localhost:8025.
+5. **Sign in.** Enter your email on the sign-in screen and open the magic link from Mailpit at http://localhost:8025. For quicker local testing set `RUMBO_DEV_LOGIN=true` (needs `RUMBO_COOKIE_SECURE=false`; refused otherwise) to get a "Sign in instantly (dev)" button that signs in any email without a link.
 
 ### Checks
 

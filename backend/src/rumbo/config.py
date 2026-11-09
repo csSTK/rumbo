@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # Session/CSRF cookies are Secure; only switch off for plain-http local dev.
     cookie_secure: bool = Field(default=True, validation_alias="RUMBO_COOKIE_SECURE")
 
+    # Dev-only: POST /auth/dev-login signs in any email without a magic link. Never enable on
+    # a real host; refused together with Secure cookies.
+    dev_login: bool = Field(default=False, validation_alias="RUMBO_DEV_LOGIN")
+
     # Outgoing mail (Mailpit in dev: localhost:1025, no TLS, no auth).
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT")
@@ -64,6 +68,15 @@ class Settings(BaseSettings):
     ai_daily_limit_feasibility_text: int = Field(
         default=100, ge=0, validation_alias="RUMBO_AI_LIMIT_FEASIBILITY_TEXT"
     )
+
+    @model_validator(mode="after")
+    def _refuse_dev_login_on_secure_host(self) -> "Settings":
+        if self.dev_login and self.cookie_secure:
+            raise ValueError(
+                "RUMBO_DEV_LOGIN=true is refused while RUMBO_COOKIE_SECURE=true "
+                "(dev login is for plain-http local testing only)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _derive_database_url(self) -> "Settings":

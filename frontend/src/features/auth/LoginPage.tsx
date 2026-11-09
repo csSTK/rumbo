@@ -1,17 +1,34 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { requestLink } from './api'
+import { devLogin, fetchAuthConfig, meQuery, requestLink } from './api'
 import './login.css'
 
 interface LoginPageProps {
   /** The mailed link was unknown, used or expired (backend redirected with ?error=invalid_link). */
   invalidLink?: boolean
+  /** Called after a dev sign-in succeeded (the session cookie is set). */
+  onSignedIn?: () => void
 }
 
-export function LoginPage({ invalidLink = false }: LoginPageProps) {
+export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
+
+  const client = useQueryClient()
+  const config = useQuery({
+    queryKey: ['auth', 'config'],
+    queryFn: fetchAuthConfig,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const instant = useMutation({
+    mutationFn: (address: string) => devLogin(address),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: meQuery.queryKey })
+      onSignedIn?.()
+    },
+  })
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -74,6 +91,23 @@ export function LoginPage({ invalidLink = false }: LoginPageProps) {
         <button type="submit" className="login__button" disabled={send.isPending}>
           {send.isPending ? 'Sending…' : invalidLink ? 'Send a new link' : 'Send sign-in link'}
         </button>
+        {config.data?.dev_login && (
+          <>
+            {instant.isError && (
+              <p role="alert" className="login__notice">
+                Could not sign in. Check the address and try again.
+              </p>
+            )}
+            <button
+              type="button"
+              className="login__button login__button--quiet"
+              disabled={instant.isPending || email.trim() === ''}
+              onClick={() => instant.mutate(email.trim())}
+            >
+              Sign in instantly (dev)
+            </button>
+          </>
+        )}
       </form>
     </section>
   )

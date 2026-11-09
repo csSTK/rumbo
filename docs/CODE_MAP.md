@@ -8,7 +8,7 @@ One line per file or folder: `path: what it is`.
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
-- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
+- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
 - backend/src/rumbo/jobs/auth_cleanup.py: `purge_auth(session, now)` deletes expired/used magic-link tokens and expired sessions (every 6 h); jobs/registry.py: `JOBS` list the worker schedules
@@ -21,13 +21,13 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/script.py.mako: revision file template
 - backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions; 0003 creates trips, trip_members, places (GIST on location), days, stops (partial unique positions among non-deleted rows); 0005 creates route_legs
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
-- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`, `get_or_create_user`
-- backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
+- backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`, `get_or_create_user`, `dev_login` (dev only: find-or-create user + session)
+- backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `GET /config` (public `dev_login` flag) and `POST /dev-login` (204, 404 unless `RUMBO_DEV_LOGIN`; same cookies as `/verify`); `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
 - backend/src/rumbo/auth/schemas.py: LinkRequest (validated, lowercased EmailStr), UserOut (incl. home_currency, locale, theme), SettingsUpdate (PATCH body: ISO 4217 code list, de/en, system/light/dark, display_name max 100, nulls and unknown fields rejected)
 - backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
 - backend/src/rumbo/common/crypto.py: `SecretCipher` (AES-GCM, HKDF key from RUMBO_SECRET_KEY, `v1:` versioned tokens, `SecretDecryptionError`), `key_hint`, cached `get_cipher()`
-- backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
+- backend/tests/auth/: model and migration tests; `test_dev_login.py` covers dev login; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
 - backend/src/rumbo/ai_settings/models.py: UserAiSettings (active_provider, null = AI off), UserAiProviderConfig (composite PK user_id+provider; `api_key_ciphertext` bytes + `api_key_hint`, status valid/invalid), AiUsage (tokens per feature); CHECK-constrained enums, cascade on user delete
 - backend/migrations/versions/20261109_0004_ai_settings_tables.py: creates the three AI settings tables (revision 0004)
 - backend/tests/ai_settings/: model constraint tests and migration up/down; API tests (`test_api.py`), `require_ai`/usage/limit tests (`test_access.py`), `conftest.py` (fake client factory, no network)
@@ -117,9 +117,9 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature, app and shared CSS (except shared/styles) has no hardcoded values
 - frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api (adds X-CSRF-Token from the rumbo_csrf cookie on non-GET), ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
-- frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, logout) and SessionUser type
+- frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, fetchAuthConfig, devLogin, logout) and SessionUser type
 - frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login), redirectIfSignedIn; network failures let the offline app through
-- frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state); login.css, LoginPage.test.tsx
+- frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state, dev-only "Sign in instantly" button when /auth/config says so); login.css, LoginPage.test.tsx
 - frontend/src/features/auth/SignOutButton.tsx: sign-out pill (syncs first; confirm dialog when unsynced changes remain; POST /auth/logout, clears session cache); sign-out.css, SignOutButton.test.tsx
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history

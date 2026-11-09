@@ -100,3 +100,9 @@ async def update_settings(db: AsyncSession, user: User, changes: dict[str, str])
         setattr(user, field, value)
     await db.commit()
     return user
+
+
+async def dev_login(db: AsyncSession, email: str) -> tuple[str, str]:
+    """Dev only: find or create the user and open a session, skipping the magic link."""
+    user = await get_or_create_user(db, email)
+    return await create_session(db, user)

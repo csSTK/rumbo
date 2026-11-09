@@ -125,3 +125,29 @@ def test_database_url_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> 
 def test_database_url_escapes_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     s = _settings(monkeypatch, DB_USER="us@r", DB_PASSWORD="p:a/s s@")
     assert s.database_url == "postgresql+asyncpg://us%40r:p%3Aa%2Fs%20s%40@localhost:5432/rumbo"
+
+
+def test_dev_login_defaults_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RUMBO_DEV_LOGIN", raising=False)
+    settings = Settings(database_url="postgresql+asyncpg://u:p@h/db", secret_key="s")  # type: ignore[arg-type]
+    assert settings.dev_login is False
+
+
+def test_dev_login_with_secure_cookies_is_rejected() -> None:
+    with pytest.raises(ValueError, match="RUMBO_DEV_LOGIN"):
+        Settings(
+            database_url="postgresql+asyncpg://u:p@h/db",
+            secret_key="s",  # type: ignore[arg-type]
+            dev_login=True,
+            cookie_secure=True,
+        )
+
+
+def test_dev_login_allowed_with_insecure_cookies() -> None:
+    settings = Settings(
+        database_url="postgresql+asyncpg://u:p@h/db",
+        secret_key="s",  # type: ignore[arg-type]
+        dev_login=True,
+        cookie_secure=False,
+    )
+    assert settings.dev_login is True

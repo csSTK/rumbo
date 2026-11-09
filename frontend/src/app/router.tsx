@@ -103,7 +103,13 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     beforeLoad: () => redirectIfSignedIn(queryClient),
     component: function Login() {
       const { error } = loginRoute.useSearch()
-      return <LoginPage invalidLink={error === 'invalid_link'} />
+      const navigate = useNavigate()
+      return (
+        <LoginPage
+          invalidLink={error === 'invalid_link'}
+          onSignedIn={() => void navigate({ to: '/' })}
+        />
+      )
     },
   })
 

@@ -39,6 +39,10 @@ Locale = Literal["de", "en"]
 Theme = Literal["system", "light", "dark"]
 
 
+class AuthConfig(BaseModel):
+    dev_login: bool
+
+
 class LinkRequest(BaseModel):
     email: EmailStr
 

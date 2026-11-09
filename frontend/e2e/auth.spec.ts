@@ -5,6 +5,7 @@ const unauthorized = { status: 401, body: { code: 'unauthorized', message: 'Not 
 
 test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/')
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Rumbo' })).toBeVisible()
@@ -12,6 +13,7 @@ test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {
 
 test('requesting a link shows the check-your-mail screen', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   api.mock('POST', '/api/auth/link', { status: 202 })
   await page.goto('/login')
   await page.getByLabel('Email').fill('ada@example.com')
@@ -30,6 +32,7 @@ test('after verifying the link the user reaches the trip list', async ({ page, a
 
 test('an expired link shows a clear state and lets the user request a new one', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   api.mock('POST', '/api/auth/link', { status: 202 })
   await page.goto('/login?error=invalid_link')
   await expect(page.getByRole('alert')).toContainText('expired or invalid')
@@ -40,6 +43,7 @@ test('an expired link shows a clear state and lets the user request a new one', 
 
 test('a failed link request shows an error', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   api.mock('POST', '/api/auth/link', { status: 500, body: { code: 'server_error', message: 'x' } })
   await page.goto('/login')
   await page.getByLabel('Email').fill('ada@example.com')
@@ -51,6 +55,7 @@ test('signing out returns to sign-in and sends the CSRF header', async ({ page, 
   api.mock('GET', '/api/auth/me', { body: user })
   api.mock('GET', '/api/trips', { body: [] })
   api.mock('POST', '/api/auth/logout', { status: 204 })
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
@@ -59,4 +64,24 @@ test('signing out returns to sign-in and sends the CSRF header', async ({ page, 
   await page.getByRole('button', { name: 'Sign out' }).click()
   expect((await logout).headers()['x-csrf-token']).toBe('csrf-123')
   await expect(page).toHaveURL(/\/login$/)
+})
+
+test('with dev login on, the dev button signs in and lands on the trip list', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: true } })
+  api.mock('POST', '/api/auth/dev-login', { status: 204 })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  api.mock('GET', '/api/auth/me', { body: user }) // the session now exists
+  api.mock('GET', '/api/trips', { body: [] })
+  await page.getByRole('button', { name: 'Sign in instantly (dev)' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+})
+
+test('without dev login there is no dev button', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  await page.goto('/login')
+  await expect(page.getByRole('button', { name: 'Send sign-in link' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /sign in instantly/i })).toHaveCount(0)
 })
