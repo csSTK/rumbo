@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
 
+    # Where uploaded documents (document vault) are stored, encrypted. Mount a volume here.
+    storage_dir: Path = Field(default=BACKEND_DIR / "storage", validation_alias="RUMBO_STORAGE_DIR")
+    document_max_bytes: int = Field(
+        default=10 * 1024 * 1024, gt=0, validation_alias="RUMBO_DOCUMENT_MAX_BYTES"
+    )
+
     # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
     # local Ollama on the same host). Off by default (SSRF protection).
     ai_allow_private_urls: bool = Field(

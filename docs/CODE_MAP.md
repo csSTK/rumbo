@@ -13,7 +13,8 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
 - backend/src/rumbo/jobs/auth_cleanup.py: `purge_auth(session, now)` deletes expired/used magic-link tokens and expired sessions (every 6 h); jobs/registry.py: `JOBS` list the worker schedules
 - backend/src/rumbo/jobs/chat_cleanup.py: `purge_chat_sessions(session, now)` deletes chat sessions idle for more than `CHAT_RETENTION_DAYS` (90; messages cascade) (daily)
-- backend/tests/jobs/: purge (only expired/used rows go), chat cleanup (90-day retention with fake clock, cascade, registry), runner (fake clock, failure logged, advisory lock skip) and worker registration tests
+- backend/src/rumbo/jobs/document_reminders.py: `send_document_reminders(session, now)` mails users at 90/30/7 days before a document's `expires_on` (daily): each threshold once via `reminders_sent`, only the nearest if several passed (others marked), none after expiry/without date, marked only after the mail succeeded; mail has kind + date only
+- backend/tests/jobs/: document reminders (thresholds once, nearest only, expiry, locale, no title in mail, mail failure retried), purge (only expired/used rows go), chat cleanup (90-day retention with fake clock, cascade, registry), runner (fake clock, failure logged, advisory lock skip) and worker registration tests
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors (an exception's own `code` attribute wins)
 - backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention), `IdTimestampMixin` (UUID pk, created_at/updated_at) and `SyncMixin` (adds version, bumped on every ORM update, and deleted_at soft delete)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
@@ -73,6 +74,9 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
 - backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
 - backend/src/rumbo/documents/models.py: `Document` (document vault file: user cascade, trip SET NULL, `kind` CHECK over `DOCUMENT_KINDS`, unique `storage_key`, `size >= 0`, `expires_on`, `reminders_sent` smallint[]); `__init__.py` is empty
+- backend/src/rumbo/documents/{schemas,service,router}.py: document vault API `/api/documents` (list with `?trip_id=`, multipart upload, get, `/file` download of decrypted bytes, PATCH, delete): owner only (others 404), type sniffed from magic bytes (pdf/jpeg/png/heic, 415) with size limit (413), trip link must be a live trip the user is a member of, blob AES-GCM sealed bound to `<user_id>:<storage_key>`, new `expires_on` resets `reminders_sent`
+- backend/src/rumbo/common/storage.py: `FileStorage` local-directory blob store (random hex keys validated against path tricks, `put`/`put_with`/`get`/`delete`), root from `Settings.storage_dir` (`RUMBO_STORAGE_DIR`); `crypto.py` also has `SecretCipher.encrypt_bytes/decrypt_bytes` (context-bound)
+- backend/tests/documents/test_api.py, backend/tests/common/test_storage.py: vault API (round trip, types, size, 404 for others, ciphertext on disk, delete, trip link) and storage/bytes-crypto tests
 - backend/migrations/versions/20261109_0010_documents_table.py: creates documents (revision 0010)
 - backend/tests/documents/: model constraint and FK tests (`test_models.py`), migration up/down (`test_migration.py`)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
@@ -98,7 +102,7 @@ One line per file or folder: `path: what it is`.
 - backend/tests/test_errors.py: error shape tests for unknown routes and wrong methods
 - backend/tests/test_config.py: settings read from env vars, SMTP defaults and validation
 - backend/src/rumbo/integrations/email/smtp.py: `SmtpMailer` (aiosmtplib, none/starttls/tls, never logs credentials), `MailError`, `get_mailer()` from Settings
-- backend/src/rumbo/integrations/email/templates.py: `render_magic_link(url, language)` plain-text + HTML, de/en (en fallback)
+- backend/src/rumbo/integrations/email/templates.py: `render_magic_link(url, language)` and `render_document_expiry(kind, expires_on, days_left, language)` (kind + date only) plain-text + HTML, de/en (en fallback)
 - backend/src/rumbo/integrations/llm/url_safety.py: SSRF-safe AI base URL check: `validate_base_url` (https only, IP literal forms, blocked ranges, all DNS answers checked, `RUMBO_AI_ALLOW_PRIVATE_URLS` via `Settings.ai_allow_private_urls`); `SafeAsyncTransport` re-validates per request and pins the resolved IP (Host/SNI kept); `create_safe_client` (no redirects)
 - backend/tests/integrations/llm/test_url_safety.py: validator and transport tests with a fake resolver and httpx.MockTransport (no network)
 - backend/src/rumbo/integrations/llm/types.py: provider-neutral LLM types (Message and content parts, ToolSpec, LlmRequest with `response_schema`/`effort`, LlmResponse with `stop_reason` and `Usage`, stream events) and the `LlmError` hierarchy (auth, rate limit, quota, connection, provider, request, refusal, truncated, output)

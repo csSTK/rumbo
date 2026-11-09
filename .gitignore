@@ -11,3 +11,7 @@
 .venv/
 node_modules/
 dist/
+
+# Document vault uploads (RUMBO_STORAGE_DIR); encrypted, but never commit them
+/storage/
+/backend/storage/

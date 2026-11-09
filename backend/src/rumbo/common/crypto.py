@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 CURRENT_VERSION = "v1"
 _NONCE_BYTES = 12
 _TAG_BYTES = 16
+_BYTES_PREFIX = CURRENT_VERSION.encode()
 _HKDF_INFO = b"rumbo-secret-cipher-v1"
 _HINT_PREFIX_LEN = 7
 _HINT_SUFFIX_LEN = 4
@@ -57,6 +58,25 @@ class SecretCipher:
             plain = self._aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], None)
             return plain.decode()
         except (InvalidTag, UnicodeDecodeError):
+            raise SecretDecryptionError("secret could not be decrypted") from None
+
+    def encrypt_bytes(self, data: bytes, context: bytes) -> bytes:
+        """Encrypt binary data (files). `context` is authenticated but not stored: decrypting
+        with a different context fails, which binds a blob to its owner and storage key.
+        Format: ``v1`` || nonce || ciphertext+tag."""
+        nonce = os.urandom(_NONCE_BYTES)
+        return _BYTES_PREFIX + nonce + self._aead.encrypt(nonce, data, context)
+
+    def decrypt_bytes(self, blob: bytes, context: bytes) -> bytes:
+        if (
+            not blob.startswith(_BYTES_PREFIX)
+            or len(blob) < len(_BYTES_PREFIX) + _NONCE_BYTES + _TAG_BYTES
+        ):
+            raise SecretDecryptionError("unsupported or malformed secret")
+        body = blob[len(_BYTES_PREFIX) :]
+        try:
+            return self._aead.decrypt(body[:_NONCE_BYTES], body[_NONCE_BYTES:], context)
+        except InvalidTag:
             raise SecretDecryptionError("secret could not be decrypted") from None
 
 
