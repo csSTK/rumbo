@@ -1,9 +1,34 @@
 """Type-specific `Booking.details`, one strict Pydantic model per booking type."""
 
-from datetime import time
-from typing import Any
+import uuid
+from datetime import datetime, time
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
+
+from rumbo.auth.schemas import CurrencyCode
+
+if TYPE_CHECKING:
+    from rumbo.bookings.models import Booking
+
+BookingType = Literal[
+    "accommodation",
+    "campsite",
+    "flight",
+    "train",
+    "bus",
+    "ferry",
+    "car_rental",
+    "activity",
+    "other",
+]
 
 Short = Field(default=None, max_length=100)
 Long = Field(default=None, max_length=300)
@@ -17,6 +42,14 @@ class AccommodationDetails(_Details):
     check_in_time: time | None = Field(default=None, strict=False)
     room: str | None = Short
     address: str | None = Long
+
+    @field_validator("check_in_time")
+    @classmethod
+    def _naive(cls, value: time | None) -> time | None:
+        # Wall-clock time at the property: a UTC offset would be meaningless.
+        if value is not None and value.tzinfo is not None:
+            raise ValueError("check_in_time must not have a UTC offset")
+        return value
 
 
 class CampsiteDetails(_Details):
@@ -86,3 +119,111 @@ def validate_details(booking_type: str, details: dict[str, Any]) -> dict[str, An
     if model is None:
         raise ValueError(f"unknown booking type: {booking_type!r}")
     return model.model_validate(details).model_dump(mode="json", exclude_unset=True)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        raise ValueError("must include a UTC offset")
+    return value
+
+
+def _blank_to_none(value: str | None) -> str | None:
+    return value or None
+
+
+# Stripped; an empty or whitespace-only value is stored as null.
+Provider = Annotated[
+    str | None,
+    StringConstraints(strip_whitespace=True, max_length=200),
+    AfterValidator(_blank_to_none),
+]
+Code = Annotated[
+    str | None,
+    StringConstraints(strip_whitespace=True, max_length=100),
+    AfterValidator(_blank_to_none),
+]
+Instant = Annotated[datetime | None, AfterValidator(_aware)]
+Price = Annotated[int, Field(ge=0, le=2_000_000_000)]
+
+
+class _BookingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    def _check(self) -> None:
+        starts, ends = getattr(self, "starts_at", None), getattr(self, "ends_at", None)
+        if starts is not None and ends is not None and ends < starts:
+            raise ValueError("ends_at must not be before starts_at")
+
+
+class BookingCreate(_BookingBody):
+    # Optional so offline clients can create bookings with their own id.
+    id: uuid.UUID | None = None
+    type: BookingType
+    stop_id: uuid.UUID | None = None
+    provider: Provider = None
+    confirmation_code: Code = None
+    starts_at: Instant = None
+    ends_at: Instant = None
+    start_place_id: uuid.UUID | None = None
+    end_place_id: uuid.UUID | None = None
+    price_minor: Price | None = None
+    currency: CurrencyCode | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+    def model_post_init(self, __context: object) -> None:
+        self._check()
+        if (self.price_minor is None) != (self.currency is None):
+            raise ValueError("price_minor and currency must be set together")
+
+
+class BookingUpdate(_BookingBody):
+    """PATCH body: only sent fields change; `null` clears the optional ones."""
+
+    type: BookingType | None = None
+    stop_id: uuid.UUID | None = None
+    provider: Provider = None
+    confirmation_code: Code = None
+    starts_at: Instant = None
+    ends_at: Instant = None
+    start_place_id: uuid.UUID | None = None
+    end_place_id: uuid.UUID | None = None
+    price_minor: Price | None = None
+    currency: CurrencyCode | None = None
+    details: dict[str, Any] | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("type", "details"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+        self._check()
+
+
+class BookingOut(BaseModel):
+    """The attachment key is server-owned and private: clients only see `has_attachment`."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+    trip_id: uuid.UUID
+    stop_id: uuid.UUID | None
+    type: str
+    provider: str | None
+    confirmation_code: str | None
+    starts_at: datetime | None
+    ends_at: datetime | None
+    start_place_id: uuid.UUID | None
+    end_place_id: uuid.UUID | None
+    price_minor: int | None
+    currency: str | None
+    details: dict[str, Any]
+    has_attachment: bool
+    source: str
+
+    @classmethod
+    def from_model(cls, booking: "Booking") -> "BookingOut":
+        fields = {n: getattr(booking, n) for n in cls.model_fields if n != "has_attachment"}
+        return cls(has_attachment=booking.attachment_key is not None, **fields)

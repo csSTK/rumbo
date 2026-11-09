@@ -4,7 +4,7 @@ An entry says which rows a user may see (`visible`), which of those a pull retur
 (`changed`), how a row is serialized (`to_row`) and how a client write is applied. Writes reuse
 the existing feature services (roles, contiguous positions, derived route legs), so sync cannot
 bypass their rules. A table without a handler for an operation is read-only for clients for
-that operation. Adding Booking or Expense later is one new entry here, its row schema and its
+that operation. Adding Expense later is one new entry here, its row schema and its
 name in `TableName`.
 """
 
@@ -21,9 +21,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.bookings import service as booking_service
+from rumbo.bookings.models import Booking
+from rumbo.bookings.schemas import BookingCreate, BookingUpdate
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
     AnyRow,
+    BookingRow,
     DayRow,
     PlaceCreate,
     PlaceRow,
@@ -246,6 +250,39 @@ async def _create_place(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
         raise SyncRejected(409, "id_taken", "A place with this id already exists") from None
 
 
+# --- bookings ---
+
+
+def _booking_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Booking.trip_id.in_(_member_trips(uid))
+
+
+def _booking_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_booking_visible(uid), _fresh(Booking, lo, Booking.trip_id.in_(full)))
+
+
+async def _trip_id_of_booking(ctx: Ctx, row: Booking) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_booking(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await booking_service.create_booking(ctx.db, access, BookingCreate(id=id, **data))
+
+
+async def _update_booking(ctx: Ctx, row: Booking, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data and _uuid(data, "trip_id") != row.trip_id:
+        raise SyncRejected(422, "invalid", "A booking cannot move to another trip")
+    await booking_service.update_booking(ctx.db, access, row.id, BookingUpdate(**data))
+
+
+async def _delete_booking(ctx: Ctx, row: Booking, access: TripAccess) -> None:
+    await booking_service.delete_booking(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -302,6 +339,19 @@ TABLES: dict[str, SyncTable] = {
             create=_create_stop,
             update=_update_stop,
             delete=_delete_stop,
+        ),
+        SyncTable(
+            "bookings",
+            Booking,
+            BookingRow.from_model,
+            _booking_visible,
+            _booking_changed,
+            # Server-owned: the attachment is only ever set through the upload endpoint.
+            ignored=frozenset({"attachment_key", "has_attachment", "source"}),
+            trip_id_of=_trip_id_of_booking,
+            create=_create_booking,
+            update=_update_booking,
+            delete=_delete_booking,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

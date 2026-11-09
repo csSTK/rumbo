@@ -5,9 +5,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from rumbo.auth.schemas import CurrencyCode
+from rumbo.bookings.schemas import BookingOut
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
-TableName = Literal["trips", "days", "stops", "places", "route_legs"]
+TableName = Literal["trips", "days", "stops", "places", "bookings", "route_legs"]
 MAX_CHANGES = 500
 
 
@@ -83,7 +84,10 @@ class RouteLegRow(SyncRow):
     computed_at: datetime
 
 
-AnyRow = TripRow | DayRow | StopRow | PlaceRow | RouteLegRow
+# Same shape as the API: `attachment_key` stays on the server, clients see `has_attachment`.
+BookingRow = BookingOut
+
+AnyRow = TripRow | DayRow | StopRow | PlaceRow | BookingRow | RouteLegRow
 
 
 class PlaceCreate(BaseModel):
@@ -122,6 +126,7 @@ class SyncPullResponse(BaseModel):
     days: list[DayRow]
     stops: list[StopRow]
     places: list[PlaceRow]
+    bookings: list[BookingRow]
     route_legs: list[RouteLegRow]
 
 

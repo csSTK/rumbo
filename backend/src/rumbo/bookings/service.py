@@ -1,0 +1,249 @@
+"""Bookings of a trip, and their private attachment files.
+
+Rows change through the ORM so `SyncMixin` bumps `version`. `attachment_key` is server-owned: it
+is only ever set by `set_attachment` with a key the storage generated.
+"""
+
+import asyncio
+import contextlib
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import Any, BinaryIO
+
+from fastapi import HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.bookings.models import Booking
+from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
+from rumbo.common.storage import (
+    FileStorage,
+    FileTooLargeError,
+    OpenedFile,
+    StorageError,
+    StoredFileNotFoundError,
+    UnsupportedFileTypeError,
+)
+from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Day, Place, Stop
+
+_CHUNK = 64 * 1024
+# Clients may send the common non-standard alias.
+_CHECKED = ("price_minor", "currency", "starts_at", "ends_at")
+_TYPE_ALIASES = {"image/jpg": "image/jpeg"}
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+def _clean_details(details: dict[str, Any]) -> dict[str, Any]:
+    """Blank strings mean "not set": drop them before validation."""
+    return {k: v for k, v in details.items() if not (isinstance(v, str) and not v.strip())}
+
+
+def _validated_details(booking_type: str, details: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return validate_details(booking_type, _clean_details(details))
+    except ValidationError as error:
+        first = error.errors()[0]
+        loc = ".".join(str(p) for p in first["loc"])
+        raise _invalid(
+            f"details.{loc}: {first['msg']}" if loc else f"details: {first['msg']}"
+        ) from None
+    except ValueError as error:
+        raise _invalid(str(error)) from None
+
+
+async def _check_refs(
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    stop_id: uuid.UUID | None,
+    place_ids: tuple[uuid.UUID | None, ...],
+) -> None:
+    if stop_id is not None:
+        found = await db.scalar(
+            select(Stop.id)
+            .join(Day, Day.id == Stop.day_id)
+            .where(
+                Stop.id == stop_id,
+                Day.trip_id == trip_id,
+                Stop.deleted_at.is_(None),
+                Day.deleted_at.is_(None),
+            )
+        )
+        if found is None:
+            raise _invalid("stop_id must be a stop of this trip")
+    for place_id in {p for p in place_ids if p is not None}:
+        place = await db.get(Place, place_id)
+        if place is None or place.deleted_at is not None:
+            raise _invalid("place not found")
+
+
+async def get_booking(
+    db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID, *, lock: bool = False
+) -> Booking:
+    query = select(Booking).where(
+        Booking.id == booking_id, Booking.trip_id == trip_id, Booking.deleted_at.is_(None)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    booking = await db.scalar(query)
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
+    return booking
+
+
+async def list_bookings(db: AsyncSession, trip_id: uuid.UUID) -> list[BookingOut]:
+    rows = await db.scalars(
+        select(Booking)
+        .where(Booking.trip_id == trip_id, Booking.deleted_at.is_(None))
+        .order_by(Booking.starts_at.asc().nulls_last(), Booking.created_at, Booking.id)
+    )
+    return [BookingOut.from_model(b) for b in rows]
+
+
+async def read_booking(db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID) -> BookingOut:
+    return BookingOut.from_model(await get_booking(db, trip_id, booking_id))
+
+
+async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCreate) -> BookingOut:
+    trip_id = access.trip.id
+    await _check_refs(db, trip_id, body.stop_id, (body.start_place_id, body.end_place_id))
+    values = body.model_dump(exclude={"id", "details"})
+    details = _validated_details(body.type, body.details)
+    if body.id is not None and await db.get(Booking, body.id) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A booking with this id already exists")
+    booking = Booking(trip_id=trip_id, details=details, **values)
+    if body.id is not None:
+        booking.id = body.id
+    db.add(booking)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A booking with this id already exists"
+        ) from None
+    return BookingOut.from_model(booking)
+
+
+async def update_booking(
+    db: AsyncSession, access: TripAccess, booking_id: uuid.UUID, body: BookingUpdate
+) -> BookingOut:
+    booking = await get_booking(db, access.trip.id, booking_id, lock=True)
+    changes = body.model_dump(exclude_unset=True)
+    details = changes.pop("details", None)
+    new_type = changes.get("type", booking.type)
+    # Validate everything before touching the row, so a rejected PATCH leaves it unchanged.
+    if "details" in body.model_fields_set or new_type != booking.type:
+        changes["details"] = _validated_details(
+            new_type, booking.details if details is None else details
+        )
+    merged = {n: changes.get(n, getattr(booking, n)) for n in _CHECKED}
+    if (merged["price_minor"] is None) != (merged["currency"] is None):
+        raise _invalid("price_minor and currency must be set together")
+    if merged["starts_at"] and merged["ends_at"] and merged["ends_at"] < merged["starts_at"]:
+        raise _invalid("ends_at must not be before starts_at")
+    await _check_refs(
+        db,
+        access.trip.id,
+        changes.get("stop_id"),
+        (changes.get("start_place_id"), changes.get("end_place_id")),
+    )
+    for name, value in changes.items():
+        setattr(booking, name, value)
+    await db.commit()
+    await db.refresh(booking)
+    return BookingOut.from_model(booking)
+
+
+async def delete_booking(db: AsyncSession, access: TripAccess, booking_id: uuid.UUID) -> None:
+    """Soft delete (sync clients need the tombstone). The attachment file stays until purged."""
+    booking = await get_booking(db, access.trip.id, booking_id, lock=True)
+    booking.deleted_at = datetime.now(UTC)
+    await db.commit()
+
+
+# --- attachments ---
+
+
+def _storage_error(error: StorageError) -> HTTPException:
+    if isinstance(error, FileTooLargeError):
+        return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+    if isinstance(error, UnsupportedFileTypeError):
+        return HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
+        )
+    if isinstance(error, StoredFileNotFoundError):  # includes InvalidStorageKeyError
+        return HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+    return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Storage error")
+
+
+async def _discard(storage: FileStorage, key: str) -> None:
+    with contextlib.suppress(StorageError):
+        await asyncio.to_thread(storage.delete, key)
+
+
+async def set_attachment(
+    db: AsyncSession,
+    storage: FileStorage,
+    access: TripAccess,
+    booking_id: uuid.UUID,
+    data: BinaryIO,
+    declared_type: str,
+) -> BookingOut:
+    """Store the file, point the booking at it, then delete the file it replaces."""
+    booking = await get_booking(db, access.trip.id, booking_id, lock=True)
+    declared = declared_type.split(";", 1)[0].strip().lower()
+    try:
+        saved = await asyncio.to_thread(storage.save, data, _TYPE_ALIASES.get(declared, declared))
+    except StorageError as error:
+        await db.rollback()
+        raise _storage_error(error) from None
+    old_key = booking.attachment_key
+    booking.attachment_key = saved.key
+    try:
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        await _discard(storage, saved.key)
+        raise
+    if old_key is not None:
+        await _discard(storage, old_key)
+    await db.refresh(booking)
+    return BookingOut.from_model(booking)
+
+
+async def clear_attachment(
+    db: AsyncSession, storage: FileStorage, access: TripAccess, booking_id: uuid.UUID
+) -> None:
+    booking = await get_booking(db, access.trip.id, booking_id, lock=True)
+    key = booking.attachment_key
+    if key is None:
+        await db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+    booking.attachment_key = None
+    await db.commit()
+    await _discard(storage, key)
+
+
+async def open_attachment(
+    db: AsyncSession, storage: FileStorage, access: TripAccess, booking_id: uuid.UUID
+) -> OpenedFile:
+    booking = await get_booking(db, access.trip.id, booking_id)
+    key = booking.attachment_key
+    if key is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+    try:
+        return await asyncio.to_thread(storage.open, key)
+    except StorageError as error:
+        raise _storage_error(error) from None
+
+
+def iter_file(opened: OpenedFile) -> Iterator[bytes]:
+    while chunk := opened.stream.read(_CHUNK):
+        yield chunk
