@@ -1,0 +1,500 @@
+"""The itinerary draft pipeline (docs/AI_FLOW.md section 1), a fixed workflow, not an agent:
+
+1. [LLM] draft  -> `LlmDraft` (structured output, streamed; invalid output is retried once)
+2. [code] resolve places: geocode every `location_hint`; no match = flagged `unresolved`, never
+   guessed. `place_id` comes from here only, never from the model.
+3. [code] legs between consecutive resolved stops with the trip's vehicle profile (in memory,
+   no RouteLeg rows are written), toll countries
+4. [code] feasibility checks on the in-memory draft
+5. blocking issues (severity `error`) -> ONE repair round in the same conversation, then 2-4
+   again; the result is proposed with the issues that remain.
+
+Everything the model returns is untrusted: it is validated and turned into a `DraftProposal`
+that the user applies later. Geocoding and routing calls are capped per draft.
+"""
+
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.ai_settings.deps import AiAccess
+from rumbo.ai_settings.metered import MeteredClient, metered_client
+from rumbo.common.db import get_sessionmaker
+from rumbo.config import Settings
+from rumbo.integrations.geocoding import Geocoder, GeocodingError
+from rumbo.integrations.llm.types import (
+    Completed,
+    LlmAuthError,
+    LlmError,
+    LlmOutputError,
+    LlmQuotaError,
+    LlmRateLimitError,
+    LlmRefusalError,
+    LlmRequest,
+    LlmTruncatedError,
+    Message,
+    TextPart,
+)
+from rumbo.integrations.routing import Router, RoutingError, Unroutable
+from rumbo.planner import feasibility as f
+from rumbo.planner import runs
+from rumbo.planner.draft_schemas import LlmDraft
+from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn
+from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStop
+from rumbo.pois.service import upsert_places
+from rumbo.pois.tolls import countries_needing_tolls
+
+logger = logging.getLogger(__name__)
+
+MAX_TOKENS = 32_000
+MAX_GEOCODE_CALLS = 80
+MAX_ROUTE_CALLS = 120
+MAX_REPAIR_ROUNDS = 1
+MAX_ISSUES = 200  # DraftProposal.issues limit
+MAX_RUNNING_DRAFTS = 2  # per user and trip
+
+LonLat = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class TripSnapshot:
+    """The trip fields the draft needs, copied at request time (the request session is gone
+    when the pipeline runs)."""
+
+    title: str
+    travel_style: str
+    start_date: date | None
+    end_date: date | None
+    vehicle_profile: str | None
+    max_drive_minutes_per_day: int | None
+    ev_range_km: int | None
+    daily_budget_minor: int | None
+    daily_budget_currency: str | None
+
+    def for_prompt(self) -> dict[str, Any]:
+        return {k: v for k, v in vars(self).items() if v is not None}
+
+
+@dataclass(frozen=True)
+class DraftJob:
+    run_id: uuid.UUID
+    access: AiAccess
+    trip: TripSnapshot
+    prompt: str
+    settings: Settings
+    geocoder: Geocoder
+    router: Router
+
+
+DraftRunner = Callable[[DraftJob], Awaitable[None]]
+
+
+async def run_in_own_session(job: DraftJob) -> None:
+    """Production runner (FastAPI background task): its own DB session."""
+    try:
+        async with get_sessionmaker()() as db:
+            await run_draft(db, job)
+    except Exception as exc:
+        logger.error("draft run %s could not start: %s", job.run_id, type(exc).__name__)
+
+
+def get_draft_runner() -> DraftRunner:
+    """Dependency, so tests inject a runner they can await."""
+    return run_in_own_session
+
+
+# --- failure messages (safe to show; never contain prompts, keys or provider text) ----------
+
+
+class DraftFailed(Exception):
+    """The run cannot produce a proposal; the message is shown to the user."""
+
+
+def _failure_message(exc: LlmError) -> str:
+    if isinstance(exc, LlmAuthError):
+        return "Your AI provider rejected the API key. Update it in the AI settings."
+    if isinstance(exc, LlmQuotaError):
+        return "Your AI provider reports no credit or quota left."
+    if isinstance(exc, LlmRateLimitError):
+        return "Your AI provider is rate limiting requests. Try again in a few minutes."
+    if isinstance(exc, LlmRefusalError):
+        return "The model declined to draft this trip. Try rephrasing your request."
+    if isinstance(exc, LlmTruncatedError):
+        return "The draft was too long for the model to finish. Try fewer days."
+    if isinstance(exc, LlmOutputError):
+        return "The model did not return a valid draft. Try again."
+    return "The AI provider could not be reached or failed. Try again later."
+
+
+# --- LLM -------------------------------------------------------------------------------------
+
+
+def _request(messages: list[Message]) -> LlmRequest:
+    return LlmRequest(
+        system=SYSTEM_PROMPT,
+        messages=messages,
+        response_schema=LlmDraft,
+        max_tokens=MAX_TOKENS,
+        effort="medium",
+    )
+
+
+async def _stream_once(client: MeteredClient, request: LlmRequest) -> tuple[LlmDraft, str]:
+    response = None
+    async for event in client.stream(request):
+        if isinstance(event, Completed):
+            response = event.response
+    if response is None:
+        raise LlmOutputError("The stream ended without a response.")
+    if response.stop_reason == "refusal":
+        raise LlmRefusalError("The model refused the request.")
+    if response.stop_reason == "max_tokens":
+        raise LlmTruncatedError("The output hit max_tokens before it was complete.")
+    if isinstance(response.parsed, LlmDraft):
+        return response.parsed, response.model
+    try:
+        return LlmDraft.model_validate_json(response.text), response.model
+    except ValidationError:
+        raise LlmOutputError("The model output did not match the expected schema.") from None
+
+
+async def _ask(client: MeteredClient, messages: list[Message]) -> tuple[LlmDraft, str]:
+    """One draft call; invalid output is retried once."""
+    request = _request(messages)
+    try:
+        return await _stream_once(client, request)
+    except LlmOutputError:
+        return await _stream_once(client, request)
+
+
+# --- resolve, legs, feasibility ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Resolved:
+    place_id: uuid.UUID
+    location: LonLat
+    country_code: str
+    opening_hours: str | None
+    price_hint_minor: int | None
+    price_hint_currency: str | None
+
+
+class Budget:
+    """Per-draft caps on external calls, shared by the draft and the repair round, plus caches
+    so a hint or a stop pair seen twice costs nothing."""
+
+    def __init__(self) -> None:
+        self.geocode_calls = 0
+        self.route_calls = 0
+        self.places: dict[str, Resolved | None] = {}
+        self.legs: dict[tuple[LonLat, LonLat], tuple[int, int, tuple[str, ...]] | None] = {}
+        self.routing_down = False
+
+
+def _query(hint: str, region: str) -> str:
+    if region and region.lower() not in hint.lower():
+        return f"{hint}, {region}"
+    return hint
+
+
+async def _resolve(
+    db: AsyncSession,
+    job: DraftJob,
+    budget: Budget,
+    draft: LlmDraft,
+) -> list[list[Resolved | None]]:
+    near: LonLat | None = None
+    out: list[list[Resolved | None]] = []
+    for day in draft.days:
+        row: list[Resolved | None] = []
+        for stop in day.stops:
+            query = _query(stop.location_hint, draft.region)
+            if query in budget.places:
+                found = budget.places[query]
+            elif budget.geocode_calls >= MAX_GEOCODE_CALLS:
+                found = None
+            else:
+                budget.geocode_calls += 1
+                found = await _geocode(db, job, query, near)
+                budget.places[query] = found
+            if found is not None:
+                near = found.location
+            row.append(found)
+        out.append(row)
+    return out
+
+
+async def _geocode(
+    db: AsyncSession, job: DraftJob, query: str, near: LonLat | None
+) -> Resolved | None:
+    try:
+        results = await job.geocoder.search(query, near)
+    except GeocodingError:
+        return None
+    if not results:
+        return None
+    (place,) = await upsert_places(db, results[:1])
+    lon, lat = place.location
+    return Resolved(
+        place_id=place.id,
+        location=(lon, lat),
+        country_code=place.country_code,
+        opening_hours=place.opening_hours,
+        price_hint_minor=place.price_hint_minor,
+        price_hint_currency=place.price_hint_currency,
+    )
+
+
+@dataclass(frozen=True)
+class _Pos:
+    day: int
+    stop: int
+
+
+def _assess(
+    job: DraftJob,
+    draft: LlmDraft,
+    resolved: list[list[Resolved | None]],
+    legs: list[tuple[_Pos, _Pos, int, int]],
+    extra_issues: list[DraftIssue],
+) -> tuple[DraftProposal, bool]:
+    """Feasibility on the in-memory draft. Returns the proposal and whether it has blocking
+    issues."""
+    trip = job.trip
+    day_ids = [uuid.uuid4() for _ in draft.days]
+    stop_ids = [[uuid.uuid4() for _ in d.stops] for d in draft.days]
+    days = [f.DayData(id=day_ids[i], position=i) for i in range(len(draft.days))]
+    stops = [
+        f.StopData(
+            id=stop_ids[i][j],
+            day_id=day_ids[i],
+            position=j,
+            kind=s.kind,
+            name=s.name,
+            place_resolved=resolved[i][j] is not None,
+            opening_hours=r.opening_hours if (r := resolved[i][j]) else None,
+            duration_minutes=s.duration_minutes,
+            price_hint_minor=r.price_hint_minor if r else None,
+            price_hint_currency=r.price_hint_currency if r else None,
+        )
+        for i, d in enumerate(draft.days)
+        for j, s in enumerate(d.stops)
+    ]
+    leg_data = [
+        f.LegData(stop_ids[a.day][a.stop], stop_ids[b.day][b.stop], "drive", dist, dur)
+        for a, b, dist, dur in legs
+    ]
+    found = f.run_checks(
+        f.TripData(
+            start_date=trip.start_date,
+            vehicle_profile=trip.vehicle_profile,
+            max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
+            ev_range_km=trip.ev_range_km,
+            daily_budget_minor=trip.daily_budget_minor,
+            daily_budget_currency=trip.daily_budget_currency,
+        ),
+        days,
+        stops,
+        leg_data,
+    )
+    day_index = {d: i for i, d in enumerate(day_ids)}
+    stop_index = {s: j for row in stop_ids for j, s in enumerate(row)}
+    issues = [
+        DraftIssue(
+            severity=i.severity,
+            day_index=day_index.get(i.day_id) if i.day_id else None,
+            stop_index=stop_index.get(i.stop_id) if i.stop_id else None,
+            code=i.code,
+            message=i.message[:2_000],
+        )
+        for i in found
+    ] + extra_issues
+    # DraftProposal holds at most MAX_ISSUES; keep the blocking ones (stable sort, errors first).
+    issues.sort(key=lambda i: i.severity != "error")
+    issues = issues[:MAX_ISSUES]
+    proposal = DraftProposal(
+        days=[
+            DraftDay(
+                title=d.title,
+                stops=[
+                    DraftStop(
+                        name=s.name,
+                        place_id=(r.place_id if (r := resolved[i][j]) else None),
+                        unresolved=resolved[i][j] is None,
+                        kind=s.kind,
+                        duration_minutes=s.duration_minutes,
+                        reason=s.reason,
+                    )
+                    for j, s in enumerate(d.stops)
+                ],
+            )
+            for i, d in enumerate(draft.days)
+        ],
+        assumptions=list(draft.assumptions),
+        issues=issues,
+    )
+    return proposal, any(i.severity == "error" for i in issues)
+
+
+async def _legs(
+    job: DraftJob,
+    budget: Budget,
+    draft: LlmDraft,
+    resolved: list[list[Resolved | None]],
+) -> tuple[list[tuple[_Pos, _Pos, int, int]], list[DraftIssue]]:
+    """Legs between stops that are neighbours in the draft and both resolved. Trips without a
+    vehicle profile get none (the router only knows car-like profiles)."""
+    profile = job.trip.vehicle_profile
+    if profile is None:
+        return [], []
+    order = [(_Pos(i, j), r) for i, row in enumerate(resolved) for j, r in enumerate(row)]
+    legs: list[tuple[_Pos, _Pos, int, int]] = []
+    issues: list[DraftIssue] = []
+    unavailable = False
+    for (pa, ra), (pb, rb) in zip(order, order[1:], strict=False):
+        if ra is None or rb is None:
+            continue
+        key = (ra.location, rb.location)
+        if key not in budget.legs:
+            if budget.routing_down or budget.route_calls >= MAX_ROUTE_CALLS:
+                unavailable = True
+                continue
+            budget.route_calls += 1
+            budget.legs[key] = await _route(job, budget, ra.location, rb.location, profile)
+        leg = budget.legs[key]
+        if leg is None:
+            unavailable = unavailable or budget.routing_down
+            continue
+        distance_m, duration_s, countries = leg
+        legs.append((pa, pb, distance_m, duration_s))
+        tolls = countries_needing_tolls(countries)
+        if tolls:
+            issues.append(
+                DraftIssue(
+                    severity="warning",
+                    day_index=pb.day,
+                    stop_index=pb.stop,
+                    code="toll",
+                    message=f"The drive to this stop needs a toll or vignette in {', '.join(tolls)}.",  # noqa: E501
+                )
+            )
+    if unavailable:
+        issues.append(
+            DraftIssue(
+                severity="warning",
+                code="routing_unavailable",
+                message="Some drive times could not be computed, so the checks may miss problems.",
+            )
+        )
+    return legs, issues
+
+
+async def _route(
+    job: DraftJob, budget: Budget, origin: LonLat, destination: LonLat, profile: str
+) -> Any:
+    try:
+        result = await job.router.route(origin, destination, profile)  # type: ignore[arg-type]
+    except RoutingError as exc:
+        # Quota and missing key apply to every later call too; other errors only to this pair.
+        if exc.http_status in (429, 503):
+            budget.routing_down = True
+        return None
+    if isinstance(result, Unroutable):  # a result, not an error: no drive time
+        return None
+    return (result.distance_m, result.duration_s, result.countries)
+
+
+async def _assess_draft(
+    db: AsyncSession, job: DraftJob, budget: Budget, draft: LlmDraft
+) -> tuple[DraftProposal, bool]:
+    resolved = await _resolve(db, job, budget, draft)
+    legs, extra = await _legs(job, budget, draft, resolved)
+    return _assess(job, draft, resolved, legs, extra)
+
+
+# --- pipeline --------------------------------------------------------------------------------
+
+
+def _issues_for_model(proposal: DraftProposal, draft: LlmDraft) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for i in proposal.issues:
+        item: dict[str, Any] = {
+            "severity": i.severity,
+            "code": i.code,
+            "day_index": i.day_index,
+            "stop_index": i.stop_index,
+            "message": i.message,
+        }
+        if i.day_index is not None and i.stop_index is not None:
+            item["location_hint"] = draft.days[i.day_index].stops[i.stop_index].location_hint
+        out.append(item)
+    return out
+
+
+async def _pipeline(
+    db: AsyncSession, job: DraftJob, client: MeteredClient
+) -> tuple[DraftProposal, str | None]:
+    budget = Budget()
+    messages = [Message(role="user", content=user_turn(job.trip.for_prompt(), job.prompt))]
+    draft, model = await _ask(client, messages)
+    proposal, blocking = await _assess_draft(db, job, budget, draft)
+    for _ in range(MAX_REPAIR_ROUNDS if blocking else 0):
+        messages = [
+            *messages,
+            Message(role="assistant", content=[TextPart(text=draft.model_dump_json())]),
+            Message(role="user", content=repair_turn(_issues_for_model(proposal, draft))),
+        ]
+        try:
+            fixed, fixed_model = await _ask(client, messages)
+        except LlmAuthError:
+            raise
+        except LlmError:
+            break  # keep the first draft with its issues
+        try:
+            fixed_proposal, _ = await _assess_draft(db, job, budget, fixed)
+        except Exception as exc:
+            logger.error("draft repair assessment failed: %s", type(exc).__name__)
+            break  # keep the first draft with its issues
+        draft, model, proposal = fixed, fixed_model, fixed_proposal
+    return proposal, model
+
+
+async def run_draft(db: AsyncSession, job: DraftJob) -> None:
+    """Runs the pipeline for a `running` planner run and finishes it: `proposed`, or `failed`
+    with a safe message. Never raises."""
+    proposal: DraftProposal | None = None
+    model: str | None = None
+    error: str | None = None
+    try:
+        async with metered_client(
+            db, job.access, "draft", job.settings, check_limit=False
+        ) as client:
+            proposal, model = await _pipeline(db, job, client)
+    except LlmError as exc:
+        error = _failure_message(exc)
+    except Exception as exc:
+        logger.error("draft pipeline failed run=%s error=%s", job.run_id, type(exc).__name__)
+        error = "The draft failed unexpectedly. Try again."
+    try:
+        if proposal is not None:
+            await runs.set_proposed(db, job.run_id, proposal.model_dump(mode="json"), model)
+        else:
+            await db.rollback()
+            await runs.set_failed(db, job.run_id, error or "The draft failed.")
+    except Exception as exc:
+        logger.error("draft run %s could not be finished: %s", job.run_id, type(exc).__name__)
+        try:
+            await db.rollback()
+            await runs.set_failed(db, job.run_id, "The draft failed unexpectedly. Try again.")
+        except Exception as exc2:
+            logger.error("draft run %s left running: %s", job.run_id, type(exc2).__name__)
+
+
+__all__ = ["DraftJob", "DraftRunner", "TripSnapshot", "get_draft_runner", "run_draft"]

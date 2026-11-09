@@ -116,3 +116,63 @@ async def test_concurrent_apply_and_discard_one_wins(committed) -> None:  # type
         n = len(list(await db.scalars(select(Day.id).where(Day.trip_id == ids[1]))))
         status = (await db.get(PlannerRun, ids[2])).status  # type: ignore[union-attr]
     assert (n, status) in ((2, "applied"), (0, "discarded"))
+
+
+async def _create(factory, ids, delay: float = 0.0):  # type: ignore[no-untyped-def]
+    from rumbo.planner.schemas import PlannerRunCreate
+
+    async with factory() as db:
+        user = await db.get(User, ids[0])
+        assert user is not None
+        access = await get_trip_access(db, user, ids[1], "editor")
+        try:
+            await runs.create_limited_draft_run(db, access, PlannerRunCreate(prompt="p"), 2)
+        except HTTPException as exc:
+            return exc.status_code
+        return 201
+
+
+async def _running(factory, ids) -> int:  # type: ignore[no-untyped-def]
+    async with factory() as db:
+        return await runs.count_running_drafts(db, ids[1], ids[0])
+
+
+def _slow_count(monkeypatch):  # type: ignore[no-untyped-def]
+    """Widen the window between the count and the insert so an unlocked race shows up."""
+    real = runs.count_running_drafts
+
+    async def slow(*a, **k):  # type: ignore[no-untyped-def]
+        n = await real(*a, **k)
+        await asyncio.sleep(0.3)
+        return n
+
+    monkeypatch.setattr(runs, "count_running_drafts", slow)
+
+
+async def test_concurrent_creates_respect_the_running_limit(committed, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    factory, ids = committed
+    async with factory() as db:  # the fixture's run is `proposed`; start from zero running
+        assert await runs.count_running_drafts(db, ids[1], ids[0]) == 0
+    _slow_count(monkeypatch)
+    results = await asyncio.gather(*(_create(factory, ids) for _ in range(3)))
+    assert sorted(results) == [201, 201, 409]
+    assert await _running(factory, ids) == 2
+
+
+async def test_discarding_a_running_run_frees_a_slot(committed) -> None:  # type: ignore[no-untyped-def]
+    factory, ids = committed
+    assert [await _create(factory, ids) for _ in range(3)] == [201, 201, 409]
+    async with factory() as db:
+        user = await db.get(User, ids[0])
+        assert user is not None
+        access = await get_trip_access(db, user, ids[1], "editor")
+        running = list(
+            await db.scalars(
+                select(PlannerRun.id).where(
+                    PlannerRun.trip_id == ids[1], PlannerRun.status == "running"
+                )
+            )
+        )
+        await apply.discard_run(db, access, running[0])
+    assert await _create(factory, ids) == 201
+    assert await _create(factory, ids) == 409

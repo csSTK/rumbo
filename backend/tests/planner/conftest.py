@@ -1,4 +1,73 @@
-# Reuse the signed-in multi-actor fixture and fake mailer from the trips tests.
-from tests.trips.conftest import mailer, make_actor, settings
+import uuid
 
-__all__ = ["make_actor", "mailer", "settings"]
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.ai_settings.deps import AiAccess
+from rumbo.config import Settings
+from rumbo.integrations.llm.types import Completed, LlmError, LlmRequest, TextDelta, TextPart
+from rumbo.main import create_app
+from tests.assistant.conftest import ScriptedClient, _fresh_cipher
+from tests.auth.conftest import FakeMailer, sign_in
+from tests.trips.conftest import Actor, _client, mailer, settings
+
+__all__ = ["Actor", "DraftClient", "_fresh_cipher", "llm", "mailer", "make_actor", "settings"]
+
+
+class DraftClient(ScriptedClient):
+    """Records requests without serializing them (they carry a response_schema class)."""
+
+    async def _stream(self, request: LlmRequest):  # type: ignore[no-untyped-def]
+        self.requests.append(request.model_copy(update={"messages": list(request.messages)}))
+        item = self.script.pop(0) if self.script else self.repeat
+        assert item is not None, "no scripted response left"
+        if isinstance(item, LlmError):
+            raise item
+        for part in item.content:
+            if isinstance(part, TextPart):
+                yield TextDelta(text=part.text)
+        yield Completed(response=item)
+
+
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
+    client = DraftClient()
+    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
+    return client
+
+
+@pytest.fixture
+async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeMailer):  # type: ignore[no-untyped-def]
+    """Like the trips fixture, but draft runs need no AI key by default and the background
+    runner only records its jobs in `actor.jobs` (pipeline tests run them on purpose)."""
+    from rumbo.planner.draft import get_draft_runner
+    from rumbo.planner.router import draft_ai
+
+    clients: list[AsyncClient] = []
+
+    async def factory(email: str) -> Actor:
+        app = create_app()
+        client = _client(app, db_session, settings)
+        await client.__aenter__()
+        clients.append(client)
+        await sign_in(client, mailer, email)
+        actor = Actor(client, email, app)
+        jobs: list = []
+
+        async def record(job) -> None:  # type: ignore[no-untyped-def]
+            jobs.append(job)
+
+        app.dependency_overrides[get_draft_runner] = lambda: record
+        app.dependency_overrides[draft_ai] = lambda: AiAccess(
+            user_id=uuid.uuid4(),
+            provider="anthropic",
+            model="m",
+            config=None,  # type: ignore[arg-type]
+        )
+        actor.jobs = jobs  # type: ignore[attr-defined]
+        return actor
+
+    yield factory
+    for c in clients:
+        await c.__aexit__(None, None, None)

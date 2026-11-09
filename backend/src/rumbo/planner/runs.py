@@ -1,11 +1,12 @@
 """Planner runs: create, read, and the hooks the draft pipeline calls to finish a run."""
 
+import hashlib
 import uuid
 from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner.models import PlannerRun
@@ -98,3 +99,40 @@ async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
     changed = result.first() is not None
     await db.commit()
     return changed
+
+
+async def count_running_drafts(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> int:
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(PlannerRun)
+            .where(
+                PlannerRun.trip_id == trip_id,
+                PlannerRun.created_by_user_id == user_id,
+                PlannerRun.kind == "draft",
+                PlannerRun.status == "running",
+            )
+        )
+        or 0
+    )
+
+
+def _lock_key(trip_id: uuid.UUID, user_id: uuid.UUID) -> int:
+    digest = hashlib.blake2b(f"{trip_id}:{user_id}".encode(), digest_size=8).digest()
+    return int.from_bytes(digest, "big", signed=True)
+
+
+async def create_limited_draft_run(
+    db: AsyncSession, access: TripAccess, body: PlannerRunCreate, max_running: int
+) -> PlannerRun:
+    """`create_run` unless the user already has `max_running` running drafts on the trip (409).
+    A transaction-scoped advisory lock on (trip, user) serializes count and insert; it is
+    released by the commit in `create_run` (or by the rollback on 409)."""
+    await db.execute(select(func.pg_advisory_xact_lock(_lock_key(access.trip.id, access.user.id))))
+    if await count_running_drafts(db, access.trip.id, access.user.id) >= max_running:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Two drafts are already running for this trip. Wait for one to finish.",
+        )
+    return await create_run(db, access, body)

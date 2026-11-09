@@ -1,12 +1,25 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.ai_settings import service as ai_service
+from rumbo.ai_settings.deps import AiAccess, require_ai
+from rumbo.auth.models import User
+from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.geocoding import Geocoder, get_geocoder
 from rumbo.integrations.routing import Router, get_router
 from rumbo.planner import apply, runs, service
+from rumbo.planner.draft import (
+    MAX_RUNNING_DRAFTS,
+    DraftJob,
+    DraftRunner,
+    TripSnapshot,
+    get_draft_runner,
+)
 from rumbo.planner.schemas import IssueOut, PlannerRunApply, PlannerRunCreate, PlannerRunOut
 from rumbo.trips.access import TripAccess, require_trip_role
 
@@ -24,12 +37,61 @@ async def feasibility(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[Iss
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
 
 
+async def draft_ai(
+    body: PlannerRunCreate,
+    user: Annotated[User, Depends(current_user)],
+    db: Db,
+) -> AiAccess | None:
+    """Drafts need the user's own valid AI key (403 AI_KEY_REQUIRED); other kinds do not."""
+    if body.kind != "draft":
+        return None
+    return await require_ai(user, db)
+
+
 @router.post("/planner-runs", status_code=201)
 async def create_run(
-    trip_id: uuid.UUID, body: PlannerRunCreate, access: Editor, db: Db
+    trip_id: uuid.UUID,
+    body: PlannerRunCreate,
+    access: Editor,
+    db: Db,
+    background: BackgroundTasks,
+    ai: Annotated[AiAccess | None, Depends(draft_ai)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    routing: Annotated[Router, Depends(get_router)],
+    runner: Annotated[DraftRunner, Depends(get_draft_runner)],
 ) -> PlannerRunOut:
-    """Stores a run in `running`; the draft pipeline finishes it (separate bead)."""
-    return PlannerRunOut.model_validate(await runs.create_run(db, access, body))
+    """Stores a run in `running`. For drafts (AI key required, daily limit checked first) the
+    pipeline runs as a background task after this response and finishes the run."""
+    if ai is not None:
+        await ai_service.check_daily_limit(db, ai.user_id, "draft", settings)
+        run = await runs.create_limited_draft_run(db, access, body, MAX_RUNNING_DRAFTS)
+    else:
+        run = await runs.create_run(db, access, body)
+    out = PlannerRunOut.model_validate(run)
+    if ai is not None:
+        trip = access.trip
+        job = DraftJob(
+            run_id=run.id,
+            access=ai,
+            trip=TripSnapshot(
+                title=trip.title,
+                travel_style=trip.travel_style,
+                start_date=trip.start_date,
+                end_date=trip.end_date,
+                vehicle_profile=trip.vehicle_profile,
+                max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
+                ev_range_km=trip.ev_range_km,
+                daily_budget_minor=trip.daily_budget_minor,
+                daily_budget_currency=trip.daily_budget_currency,
+            ),
+            prompt=body.prompt,
+            settings=settings,
+            geocoder=geocoder,
+            router=routing,
+        )
+        background.add_task(runner, job)
+    return out
 
 
 @router.get("/planner-runs")
