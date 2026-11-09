@@ -35,6 +35,22 @@ export interface OutboxEntry {
   conflict?: { row: SyncedRow | null }
 }
 
+/** An opt-in offline copy of a vault document: its metadata and decrypted bytes. Cleared on sign-out. */
+export interface DocumentFile {
+  id: string
+  meta: {
+    id: string
+    kind: 'passport' | 'visa' | 'insurance' | 'id_card' | 'other'
+    title: string
+    expires_on: string | null
+    trip_id: string | null
+    content_type: string
+    size: number
+    created_at: string
+  }
+  data: ArrayBuffer
+}
+
 export class RumboDb extends Dexie {
   trips!: EntityTable<SyncedRow, 'id'>
   days!: EntityTable<SyncedRow, 'id'>
@@ -44,6 +60,7 @@ export class RumboDb extends Dexie {
   memberships!: EntityTable<Membership, 'trip_id'>
   outbox!: EntityTable<OutboxEntry, 'key'>
   meta!: EntityTable<{ key: string; value: unknown }, 'key'>
+  document_files!: EntityTable<DocumentFile, 'id'>
 
   constructor(name = 'rumbo') {
     super(name)
@@ -57,6 +74,7 @@ export class RumboDb extends Dexie {
       outbox: 'key, table',
       meta: 'key',
     })
+    this.version(2).stores({ document_files: 'id' })
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {

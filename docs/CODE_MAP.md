@@ -231,7 +231,7 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/sync/router.py: `GET /api/sync?since=&full_trips=`, `POST /api/sync` (409 if any row conflicted, same body)
 - backend/tests/sync/test_sync_api.py: sync API tests (pull after push, 409 per row, two-user isolation, roles, legs read-only, places, cursor overlap, memberships)
 - backend/tests/sync/test_sync_concurrency.py: real concurrent transactions on committed data: stale push waits for the trip lock then conflicts; a row from a long-open transaction is returned by the next pull
-- frontend/src/shared/offline/db.ts: Dexie `RumboDb` (trips, days, stops, places, route_legs, memberships, outbox, meta), `db` app instance, `clearAll`; pulled tombstones (`deleted_at`) are kept, readers filter them
+- frontend/src/shared/offline/db.ts: Dexie `RumboDb` (trips, days, stops, places, route_legs, memberships, outbox, meta, `document_files` = opt-in offline vault copies, added in version 2), `db` app instance, `clearAll`; pulled tombstones (`deleted_at`) are kept, readers filter them
 - frontend/src/shared/offline/outbox.ts: `enqueueChange` (optimistic local write + coalesced outbox entry keeping the first `base_version`), `onOutboxWrite`
 - frontend/src/shared/offline/sync.ts: `createSyncEngine` (push then pull, idempotent by version, membership drop, `full_trips`, backoff + `online` retry, per-row conflict hold and `resolveConflict` mine/theirs, overnight-stop follow-up); `instance.ts` is the app's engine
 - frontend/src/shared/offline/syncState.ts: rejected-row errors store + `useSyncErrors`
@@ -256,3 +256,6 @@ One line per file or folder: `path: what it is`.
 - backend/tests/assistant/test_chat.py: orchestration tests with a scripted fake `LlmClient` (`conftest.py`): streaming, prompt shape, loop caps, role gating, nothing written before confirm, confirm/reject/stale/rollback, provider errors
 - backend/tests/assistant/conftest.py: signed-in clients, trip fixtures, scripted fake LlmClient (`ScriptedClient`, `reply`, `tool`)
 - backend/tests/ai_settings/test_metered.py: `metered_client` tests: cancellation (anyio scope) still records usage and closes, auth error marks the config invalid, limit checked before the client is built
+- frontend/src/features/documents/: document vault at /documents (linked from settings): `DocumentsPage.tsx` (list grouped by kind, expiry badges, "Available offline" switch, delete with confirm; offline it lists the Dexie copies), `AddDocumentSheet.tsx` (upload form), `DocumentViewer.tsx` (PDF iframe / inline image, HEIC download only, opens Dexie copy first), `api.ts` (types, list, multipart `uploadDocument` with its own CSRF header because apiFetch forces JSON, delete, file bytes), `offline.ts` (save/remove/read Dexie copy), `expiry.ts`, `documents.css`, `DocumentsPage.test.tsx`
+- frontend/src/shared/offline/db.test.ts: clearAll also empties `document_files`
+- frontend/e2e/documents.spec.ts: upload and view inline, refused upload message, offline copy opens without network

@@ -135,6 +135,9 @@ function SettingsForm({ user }: { user: UserSettings }) {
         <Link to="/settings/ai" className="settings__row">
           <span>AI settings</span>
         </Link>
+        <Link to="/documents" className="settings__row">
+          <span>Documents</span>
+        </Link>
       </div>
 
       {save.isError && (

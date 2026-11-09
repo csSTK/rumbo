@@ -111,4 +111,10 @@ describe('SettingsPage', () => {
     renderPage()
     expect(await screen.findByRole('link', { name: /AI settings/ })).toHaveAttribute('href', '/settings/ai')
   })
+
+  it('links to the documents vault', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Documents' })).toHaveAttribute('href', '/documents')
+  })
 })
