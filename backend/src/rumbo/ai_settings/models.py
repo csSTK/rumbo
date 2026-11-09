@@ -17,7 +17,7 @@ from rumbo.common.db import Base
 
 PROVIDERS = ("anthropic", "openai_compatible", "gemini")
 CONFIG_STATUSES = ("valid", "invalid")
-FEATURES = ("draft", "repair", "feasibility_text", "extraction", "chat")
+FEATURES = ("draft", "repair", "feasibility_text", "extraction", "chat", "reflow")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:

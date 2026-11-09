@@ -1,0 +1,258 @@
+"""'Fix this day': reflow planner runs for one day (create, pipeline, apply, discard)."""
+
+import dataclasses
+import json
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.ai_settings.models import AiUsage
+from rumbo.planner.draft import run_draft
+from rumbo.planner.models import PlannerRun
+from rumbo.planner.router import draft_ai
+from rumbo.planner.schemas import ReflowProposal
+from rumbo.trips.models import Stop
+from tests.assistant.conftest import reply
+from tests.planner.test_draft import KEY, FakeGeocoder, FakeRouter
+from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
+
+
+def reflow_json(stops: list[dict], days: int = 1) -> str:
+    day = {"title": "Fixed", "stops": stops}
+    return json.dumps({"region": "Portugal", "days": [day] * days, "assumptions": ["Shorter day"]})
+
+
+def rs(name: str, keep: int | None = None, kind: str = "sight") -> dict:
+    return {
+        "name": name,
+        "kind": kind,
+        "location_hint": name,
+        "duration_minutes": 45,
+        "reason": "Better order.",
+        "keep": keep,
+    }
+
+
+async def _setup(make_actor, db, *, key: bool = True):  # type: ignore[no-untyped-def]
+    """Editor with a key, a trip with one day of two stops. Returns (actor, trip, day, stops)."""
+    a = await make_actor("a@example.com")
+    if key:
+        a.app.dependency_overrides.pop(draft_ai)
+        r = await a.client.put(
+            "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+        )
+        assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car")
+    day = await _day(a, t, title="Messy")
+    p1, p2 = await _place(db, "Old one"), await _place(db, "Old two")
+    s1 = await _stop(a, t, day["id"], p1, kind="sight")
+    s2 = await _stop(a, t, day["id"], p2, kind="sleep")
+    return a, t, day, [s1, s2]
+
+
+async def _start(a, t: str, day_id: str, prompt: str = ""):  # type: ignore[no-untyped-def]
+    body = {"kind": "reflow", "day_id": day_id}
+    if prompt:
+        body["prompt"] = prompt
+    return await a.post(f"/api/trips/{t}/planner-runs", body)
+
+
+async def _reflow(a, db: AsyncSession, llm, t, day, replies, geo=None, router=None):  # type: ignore[no-untyped-def]
+    r = await _start(a, t, day["id"], "less driving please")
+    assert r.status_code == 201, r.text
+    job = a.jobs[-1]
+    llm.script = list(replies)
+    await run_draft(
+        db, dataclasses.replace(job, geocoder=geo or FakeGeocoder(), router=router or FakeRouter())
+    )
+    run = await db.scalar(
+        select(PlannerRun)
+        .where(PlannerRun.id == uuid.UUID(r.json()["id"]))
+        .execution_options(populate_existing=True)
+    )
+    assert run is not None
+    return run
+
+
+async def _names(a, t: str, day_id: str) -> list[str]:
+    day = next(d for d in await _days(a, t) if d["id"] == day_id)
+    return [s["place"]["name"] for s in day["stops"]]
+
+
+async def test_reflow_run_proposes_exactly_one_day(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, stops = await _setup(make_actor, db_session)
+    geo = FakeGeocoder()
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old two", keep=1, kind="sleep"), rs("New cafe", kind="food")]))],
+        geo=geo,
+    )
+    assert run.kind == "reflow" and run.status == "proposed", run.error
+    p = ReflowProposal.model_validate(run.proposal)
+    assert len(p.days) == 1 and [s.name for s in p.days[0].stops] == ["Old two", "New cafe"]
+    assert p.day_id == uuid.UUID(day["id"])
+    # the kept stop reuses its existing place and is not geocoded again
+    assert str(p.days[0].stops[0].place_id) == stops[1]["place_id"]
+    assert [q for q, _ in geo.calls] == ["New cafe, Portugal"]
+    # prompt: day data and the user's request are untrusted; own feature for usage
+    req = llm.requests[0]
+    user = req.messages[0].content
+    assert isinstance(user, str) and "<untrusted>less driving please</untrusted>" in user
+    assert "Old one" in user and "less driving please" not in req.system
+    used = await db_session.scalar(
+        select(func.count()).select_from(AiUsage).where(AiUsage.feature == "reflow")
+    )
+    assert used == 1
+
+
+async def test_reflow_ignores_invented_or_repeated_keep(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, stops = await _setup(make_actor, db_session)
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old one", keep=0), rs("Again", keep=0), rs("Bogus", keep=99)]))],
+    )
+    p = ReflowProposal.model_validate(run.proposal)
+    ids = [str(s.place_id) for s in p.days[0].stops]
+    assert ids[0] == stops[0]["place_id"] and ids[1] != ids[0] and ids[2] != ids[0]
+
+
+async def test_reflow_invalid_output_retried_once_then_failed(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    run = await _reflow(a, db_session, llm, t, day, [reply("nope"), reply("{}")])
+    assert run.status == "failed" and run.proposal is None and run.error
+    assert len(llm.requests) == 2
+    run = await _reflow(a, db_session, llm, t, day, [reply("nope"), reply(reflow_json([rs("X")]))])
+    assert run.status == "proposed"
+
+
+async def test_reflow_with_two_days_is_invalid(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    bad = reply(reflow_json([rs("X")], days=2))
+    run = await _reflow(a, db_session, llm, t, day, [bad, bad])
+    assert run.status == "failed" and len(llm.requests) == 2
+
+
+async def test_apply_replaces_the_days_stops_only(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, stops = await _setup(make_actor, db_session)
+    other = await _day(a, t, title="Other")
+    await _stop(a, t, other["id"], await _place(db_session, "Elsewhere"))
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old two", keep=1, kind="sleep"), rs("New cafe", kind="food")]))],
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "applied" and r.json()["applied_days"] == [0]
+    assert await _names(a, t, day["id"]) == ["Old two", "Found New cafe, Portugal"]
+    assert await _names(a, t, other["id"]) == ["Elsewhere"]
+    days = await _days(a, t)
+    assert [d["id"] for d in days] == [day["id"], other["id"]]
+    assert [s["position"] for s in days[0]["stops"]] == [0, 1]
+    assert (await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})).status_code == 409
+
+
+async def test_apply_is_409_when_the_day_changed(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, stops = await _setup(make_actor, db_session)
+    run = await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("New cafe")]))])
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[0]['id']}", {"notes": "edited since"})
+    assert r.status_code == 200, r.text
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 409
+    assert await _names(a, t, day["id"]) == ["Old one", "Old two"]
+
+
+async def test_apply_is_409_when_a_stop_was_added(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    run = await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("New cafe")]))])
+    await _stop(a, t, day["id"], await _place(db_session, "Late addition"))
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 409
+    assert await _names(a, t, day["id"]) == ["Old one", "Old two", "Late addition"]
+
+
+async def test_apply_with_unresolved_stop_is_422_and_writes_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, day, _ = await _setup(make_actor, db_session)
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old one", keep=0), rs("Ghost")]))] * 2,
+        geo=FakeGeocoder(missing=("Ghost",)),
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 422
+    assert await _names(a, t, day["id"]) == ["Old one", "Old two"]
+    count = await db_session.scalar(select(func.count()).select_from(Stop))
+    assert count == 2
+
+
+async def test_discard_leaves_the_day_unchanged(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    run = await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("New cafe")]))])
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/discard")
+    assert r.status_code == 200 and r.json()["status"] == "discarded"
+    assert await _names(a, t, day["id"]) == ["Old one", "Old two"]
+    assert (await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})).status_code == 409
+
+
+async def test_reflow_needs_a_key(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session, key=False)
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await _start(a, t, day["id"])
+    assert r.status_code == 403 and r.json()["code"] == "AI_KEY_REQUIRED"
+    assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []
+
+
+async def test_reflow_daily_limit_is_429(make_actor, db_session, settings, llm) -> None:  # type: ignore[no-untyped-def]
+    settings.ai_daily_limit_reflow = 0
+    a, t, day, _ = await _setup(make_actor, db_session)
+    r = await _start(a, t, day["id"])
+    assert r.status_code == 429 and r.json()["code"] == "AI_DAILY_LIMIT"
+    assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []
+
+
+async def test_reflow_default_limit_is_50(settings) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.config import Settings
+
+    assert Settings().ai_daily_limit_reflow == 50
+
+
+async def test_viewer_cannot_start_apply_or_discard(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    v = await make_actor("v@example.com")
+    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    assert r.status_code in (200, 201), r.text
+    assert (await _start(v, t, day["id"])).status_code == 403
+    run = await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("New cafe")]))])
+    assert (await v.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})).status_code == 403
+    assert (await v.post(f"/api/trips/{t}/planner-runs/{run.id}/discard")).status_code == 403
+
+
+async def test_reflow_day_must_belong_to_the_trip(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    other_trip = await _trip(a)
+    foreign = await _day(a, other_trip)
+    assert (await _start(a, t, foreign["id"])).status_code == 404
+    assert (await _start(a, t, str(uuid.uuid4()))).status_code == 404
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"kind": "reflow"})
+    assert r.status_code == 422
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x", "day_id": day["id"]})
+    assert r.status_code == 422  # day_id only belongs to reflow
+    assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []

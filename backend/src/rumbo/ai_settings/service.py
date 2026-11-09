@@ -260,6 +260,7 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "extraction": settings.ai_daily_limit_extractions,
         "chat": settings.ai_daily_limit_chat,
         "feasibility_text": settings.ai_daily_limit_feasibility_text,
+        "reflow": settings.ai_daily_limit_reflow,
     }.get(feature)
 
 

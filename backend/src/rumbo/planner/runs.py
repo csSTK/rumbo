@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner.models import PlannerRun
-from rumbo.planner.schemas import DraftProposal, PlannerRunCreate
+from rumbo.planner.schemas import DraftProposal, PlannerRunCreate, ReflowProposal
 from rumbo.trips.access import TripAccess
 
 
@@ -58,11 +58,16 @@ async def get_run(db: AsyncSession, trip_id: uuid.UUID, run_id: uuid.UUID) -> Pl
 
 
 def validate_proposal(kind: str, proposal: Any) -> dict[str, Any]:
-    """The JSON to store. Only `draft` has a proposal schema so far."""
-    if kind != "draft":
+    """The JSON to store. `draft` and `reflow` have a proposal schema so far."""
+    schema: type[DraftProposal]
+    if kind == "draft":
+        schema = DraftProposal
+    elif kind == "reflow":
+        schema = ReflowProposal
+    else:
         raise InvalidProposal(f"No proposal schema for kind {kind!r} yet")
     try:
-        model = DraftProposal.model_validate(proposal)
+        model = schema.model_validate(proposal)
     except ValidationError as exc:
         raise InvalidProposal(str(exc)) from exc
     return model.model_dump(mode="json")

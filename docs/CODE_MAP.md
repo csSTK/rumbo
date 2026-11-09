@@ -66,6 +66,10 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/planner/draft_schemas.py: `LlmDraft` (model output: region, days -> stops with location_hint; no ids, unknown fields ignored), separate from the stored `DraftProposal`
 - backend/src/rumbo/planner/prompts.py: static system prompt, `<untrusted>`-delimited user turn and repair turn
 - backend/tests/planner/test_draft.py + conftest.py: pipeline tests with scripted LLM, fake geocoder and router, API wiring; conftest overrides `make_actor` so draft runs need no key and runner jobs are recorded in `actor.jobs`
+- backend/src/rumbo/planner/reflow.py: "Fix this day" (`kind=reflow`): `snapshot_job` copies one live day (stops with places, its current feasibility issues, version and stop versions) into a `DraftJob` that reuses the draft pipeline (feature `reflow`, own system prompt, `LlmReflow` = exactly one day, a stop's `keep` index reuses its existing place without geocoding); `ReflowProposal` (schemas.py) stores `day_id`, `day_version`, `base_stops`
+- backend/src/rumbo/planner/apply.py: also `_apply_reflow`: replaces the proposal day's stops in one transaction (409 if the day or any stop version changed since the run started, 422 for unresolved stops); router `POST /planner-runs` accepts `{kind: "reflow", day_id, prompt?}` (editor, caller's key, limit `RUMBO_AI_LIMIT_REFLOW` default 50, 404 for a day outside the trip)
+- backend/migrations/versions/20261109_0008_ai_usage_reflow_feature.py: `ai_usage.feature` check accepts `reflow`
+- backend/tests/planner/test_reflow.py: reflow runs with scripted LLM (one-day proposal, keep, retry, key/limit/viewer/404) and apply/discard/stale tests
 - backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
 - backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)

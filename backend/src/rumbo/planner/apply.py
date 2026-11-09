@@ -21,10 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.integrations.routing import Router, RoutingNotConfiguredError
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
-from rumbo.planner.schemas import DraftProposal
+from rumbo.planner.schemas import DraftProposal, ReflowProposal
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, StopCreate
+from rumbo.trips.models import Day, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,8 @@ async def apply_run(
         current = run.status
         await db.rollback()
         raise _conflict(f"This run is {current} and cannot be applied.")
+    if run.kind == "reflow":
+        return await _apply_reflow(db, access, routing, run, days)
     try:
         proposal = DraftProposal.model_validate(validate_proposal(run.kind, run.proposal))
     except InvalidProposal:
@@ -143,6 +146,86 @@ async def apply_run(
         await db.commit()
     except Exception:
         await db.rollback()  # undoes every day and stop written so far
+        raise
+    try:
+        await legs.compute(db, access.trip, routing, new_pairs)
+    except Exception as exc:  # derived data; the itinerary change is already saved
+        logger.warning("Leg routing after planner apply failed: %s", type(exc).__name__)
+    await db.refresh(run)
+    return run
+
+
+async def _apply_reflow(
+    db: AsyncSession,
+    access: TripAccess,
+    routing: Router,
+    run: PlannerRun,
+    days: list[int] | None,
+) -> PlannerRun:
+    """Replace the stops of the proposal's day with the proposed ones, in ONE transaction.
+    409 when the day (or any of its stops) changed since the run started."""
+    trip_id = access.trip.id
+    if days is not None and days != [0]:
+        await db.rollback()
+        raise _invalid("A reflow proposal has only day 0.")
+    try:
+        proposal = ReflowProposal.model_validate(validate_proposal(run.kind, run.proposal))
+    except InvalidProposal:
+        await db.rollback()
+        raise _invalid("The stored proposal is invalid and cannot be applied.") from None
+    new_stops = proposal.days[0].stops
+    n = sum(1 for s in new_stops if s.place_id is None)
+    if n:
+        await db.rollback()
+        raise _invalid(f"The day has {n} unresolved stop(s) without a place and cannot be applied.")
+    # Same lock order as the itinerary services (run row, then trip), then re-read the day.
+    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
+    day = await db.scalar(
+        select(Day)
+        .where(Day.id == proposal.day_id, Day.trip_id == trip_id, Day.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    live = list(
+        await db.scalars(
+            select(Stop)
+            .where(Stop.day_id == proposal.day_id, Stop.deleted_at.is_(None))
+            .order_by(Stop.position)
+            .execution_options(populate_existing=True)
+        )
+    )
+    current = sorted((str(s.id), s.version) for s in live)
+    expected = sorted((str(b.id), b.version) for b in proposal.base_stops)
+    if day is None or day.version != proposal.day_version or current != expected:
+        await db.rollback()
+        raise _conflict("The day changed since this run started. Run it again.")
+
+    atomic = cast(AsyncSession, _AtomicSession(db))
+    deferred = cast(Router, _DeferRouting())
+    before = await legs.snapshot(db, trip_id)
+    try:
+        for stop in live:
+            await itinerary_service.delete_stop(atomic, access, deferred, stop.id)
+        for proposed in new_stops:
+            if proposed.place_id is None:  # checked above; keeps the type narrow
+                continue
+            await itinerary_service.create_stop(
+                atomic,
+                access,
+                deferred,
+                day.id,
+                StopCreate(
+                    place_id=proposed.place_id,
+                    kind=proposed.kind,
+                    duration_minutes=proposed.duration_minutes,
+                    notes=proposed.reason or None,
+                ),
+            )
+        run.applied_days = [0]
+        run.status = "applied"
+        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        await db.commit()
+    except Exception:
+        await db.rollback()
         raise
     try:
         await legs.compute(db, access.trip, routing, new_pairs)

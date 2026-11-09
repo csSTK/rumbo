@@ -1,3 +1,4 @@
+import dataclasses
 import uuid
 from typing import Annotated
 
@@ -12,7 +13,7 @@ from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding import Geocoder, get_geocoder
 from rumbo.integrations.routing import Router, get_router
-from rumbo.planner import apply, runs, service, wording
+from rumbo.planner import apply, reflow, runs, service, wording
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
     DraftJob,
@@ -81,8 +82,9 @@ async def draft_ai(
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> AiAccess | None:
-    """Drafts need the user's own valid AI key (403 AI_KEY_REQUIRED); other kinds do not."""
-    if body.kind != "draft":
+    """Drafts and reflows need the user's own valid AI key (403 AI_KEY_REQUIRED); other kinds
+    do not."""
+    if body.kind not in ("draft", "reflow"):
         return None
     return await require_ai(user, db)
 
@@ -100,8 +102,25 @@ async def create_run(
     routing: Annotated[Router, Depends(get_router)],
     runner: Annotated[DraftRunner, Depends(get_draft_runner)],
 ) -> PlannerRunOut:
-    """Stores a run in `running`. For drafts (AI key required, daily limit checked first) the
-    pipeline runs as a background task after this response and finishes the run."""
+    """Stores a run in `running`. For drafts and reflows (AI key required, daily limit checked
+    first) the pipeline runs as a background task after this response and finishes the run.
+    A reflow (body `day_id`) covers one day: 404 for a day outside the trip."""
+    if ai is not None and body.kind == "reflow" and body.day_id is not None:
+        await ai_service.check_daily_limit(db, ai.user_id, "reflow", settings)
+        job = await reflow.snapshot_job(
+            db,
+            access.trip,
+            body.day_id,
+            request=body.prompt,
+            access=ai,
+            settings=settings,
+            geocoder=geocoder,
+            router=routing,
+        )
+        run = await runs.create_run(db, access, body)
+        out = PlannerRunOut.model_validate(run)
+        background.add_task(runner, dataclasses.replace(job, run_id=run.id))
+        return out
     if ai is not None:
         await ai_service.check_daily_limit(db, ai.user_id, "draft", settings)
         run = await runs.create_limited_draft_run(db, access, body, MAX_RUNNING_DRAFTS)

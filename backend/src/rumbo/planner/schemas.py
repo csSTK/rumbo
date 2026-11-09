@@ -97,11 +97,50 @@ class DraftProposal(BaseModel):
     issues: Annotated[list[DraftIssue], Field(max_length=200)] = []
 
 
+class ReflowStopVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID
+    version: int
+
+
+class ReflowProposal(DraftProposal):
+    """The `proposal` of a `reflow` run: exactly one day replacing the stops of `day_id`.
+    `day_version` and `base_stops` (id + version of the live stops when the run started) let
+    apply detect that the day changed since (409)."""
+
+    day_id: uuid.UUID
+    day_version: int
+    base_stops: Annotated[list[ReflowStopVersion], Field(max_length=200)] = []
+
+    @model_validator(mode="after")
+    def _one_day(self) -> "ReflowProposal":
+        if len(self.days) != 1:
+            raise ValueError("a reflow proposal has exactly one day")
+        return self
+
+
 class PlannerRunCreate(BaseModel):
+    """`prompt` is required for every kind but `reflow` (optional instruction); `day_id` is
+    required for, and only allowed on, `reflow`."""
+
     model_config = ConfigDict(extra="forbid")
 
     kind: RunKind = "draft"
-    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4_000)] = ""
+    day_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _kind_fields(self) -> "PlannerRunCreate":
+        if self.kind == "reflow":
+            if self.day_id is None:
+                raise ValueError("day_id is required for a reflow run")
+        else:
+            if self.day_id is not None:
+                raise ValueError("day_id is only allowed for a reflow run")
+            if not self.prompt:
+                raise ValueError("prompt is required")
+        return self
 
 
 class PlannerRunApply(BaseModel):

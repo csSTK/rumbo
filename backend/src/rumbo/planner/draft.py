@@ -15,8 +15,8 @@ that the user applies later. Geocoding and routing calls are capped per draft.
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -90,6 +90,15 @@ class DraftJob:
     settings: Settings
     geocoder: Geocoder
     router: Router
+    # Variants of the same pipeline (reflow of one day sets these):
+    feature: str = "draft"  # AiUsage feature and daily limit
+    system: str = SYSTEM_PROMPT
+    schema: type[LlmDraft] = LlmDraft
+    first_turn: str | None = None  # replaces the draft user turn
+    # stop index of the current day -> its existing place (a stop's `keep` in the model output)
+    pinned: Mapping[int, "Resolved"] = field(default_factory=dict)
+    # fields merged into the stored proposal (reflow: day id and versions)
+    proposal_extra: Mapping[str, Any] = field(default_factory=dict)
 
 
 DraftRunner = Callable[[DraftJob], Awaitable[None]]
@@ -135,17 +144,19 @@ def _failure_message(exc: LlmError) -> str:
 # --- LLM -------------------------------------------------------------------------------------
 
 
-def _request(messages: list[Message]) -> LlmRequest:
+def _request(job: DraftJob, messages: list[Message]) -> LlmRequest:
     return LlmRequest(
-        system=SYSTEM_PROMPT,
+        system=job.system,
         messages=messages,
-        response_schema=LlmDraft,
+        response_schema=job.schema,
         max_tokens=MAX_TOKENS,
         effort="medium",
     )
 
 
-async def _stream_once(client: MeteredClient, request: LlmRequest) -> tuple[LlmDraft, str]:
+async def _stream_once(
+    client: MeteredClient, request: LlmRequest, schema: type[LlmDraft]
+) -> tuple[LlmDraft, str]:
     response = None
     async for event in client.stream(request):
         if isinstance(event, Completed):
@@ -156,21 +167,23 @@ async def _stream_once(client: MeteredClient, request: LlmRequest) -> tuple[LlmD
         raise LlmRefusalError("The model refused the request.")
     if response.stop_reason == "max_tokens":
         raise LlmTruncatedError("The output hit max_tokens before it was complete.")
-    if isinstance(response.parsed, LlmDraft):
+    if isinstance(response.parsed, schema):
         return response.parsed, response.model
     try:
-        return LlmDraft.model_validate_json(response.text), response.model
+        return schema.model_validate_json(response.text), response.model
     except ValidationError:
         raise LlmOutputError("The model output did not match the expected schema.") from None
 
 
-async def _ask(client: MeteredClient, messages: list[Message]) -> tuple[LlmDraft, str]:
+async def _ask(
+    client: MeteredClient, job: DraftJob, messages: list[Message]
+) -> tuple[LlmDraft, str]:
     """One draft call; invalid output is retried once."""
-    request = _request(messages)
+    request = _request(job, messages)
     try:
-        return await _stream_once(client, request)
+        return await _stream_once(client, request, job.schema)
     except LlmOutputError:
-        return await _stream_once(client, request)
+        return await _stream_once(client, request, job.schema)
 
 
 # --- resolve, legs, feasibility ---------------------------------------------------------------
@@ -214,7 +227,15 @@ async def _resolve(
     out: list[list[Resolved | None]] = []
     for day in draft.days:
         row: list[Resolved | None] = []
+        used: set[int] = set()
         for stop in day.stops:
+            keep = getattr(stop, "keep", None)
+            if isinstance(keep, int) and keep in job.pinned and keep not in used:
+                used.add(keep)  # an existing stop of the day: no geocoding, each kept once
+                kept = job.pinned[keep]
+                near = kept.location
+                row.append(kept)
+                continue
             query = _query(stop.location_hint, draft.region)
             if query in budget.places:
                 found = budget.places[query]
@@ -444,8 +465,9 @@ async def _pipeline(
     db: AsyncSession, job: DraftJob, client: MeteredClient
 ) -> tuple[DraftProposal, str | None]:
     budget = Budget()
-    messages = [Message(role="user", content=user_turn(job.trip.for_prompt(), job.prompt))]
-    draft, model = await _ask(client, messages)
+    first = job.first_turn or user_turn(job.trip.for_prompt(), job.prompt)
+    messages = [Message(role="user", content=first)]
+    draft, model = await _ask(client, job, messages)
     proposal, blocking = await _assess_draft(db, job, budget, draft)
     for _ in range(MAX_REPAIR_ROUNDS if blocking else 0):
         messages = [
@@ -454,7 +476,7 @@ async def _pipeline(
             Message(role="user", content=repair_turn(_issues_for_model(proposal, draft))),
         ]
         try:
-            fixed, fixed_model = await _ask(client, messages)
+            fixed, fixed_model = await _ask(client, job, messages)
         except LlmAuthError:
             raise
         except LlmError:
@@ -476,7 +498,7 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
     error: str | None = None
     try:
         async with metered_client(
-            db, job.access, "draft", job.settings, check_limit=False
+            db, job.access, job.feature, job.settings, check_limit=False
         ) as client:
             proposal, model = await _pipeline(db, job, client)
     except LlmError as exc:
@@ -486,7 +508,8 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
         error = "The draft failed unexpectedly. Try again."
     try:
         if proposal is not None:
-            await runs.set_proposed(db, job.run_id, proposal.model_dump(mode="json"), model)
+            stored = {**proposal.model_dump(mode="json"), **job.proposal_extra}
+            await runs.set_proposed(db, job.run_id, stored, model)
         else:
             await db.rollback()
             await runs.set_failed(db, job.run_id, error or "The draft failed.")

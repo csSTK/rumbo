@@ -1,0 +1,143 @@
+"""'Fix this day': a reflow planner run for ONE day (docs/AI_FLOW.md).
+
+Same fixed pipeline as the draft (`draft.run_draft`: LLM, resolve, legs, checks, one repair
+round), limited to one day. The request-time snapshot of the day goes into the prompt and its
+versions into the stored proposal (`ReflowProposal`), so `apply` can refuse a day that changed
+since the run started. Stops the model keeps (`keep` = index in the snapshot) reuse their
+existing place and are not geocoded; new stops are resolved like in a draft.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import HTTPException, status
+from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.ai_settings.deps import AiAccess
+from rumbo.config import Settings
+from rumbo.integrations.geocoding import Geocoder
+from rumbo.integrations.routing import Router
+from rumbo.planner import service
+from rumbo.planner.draft import DraftJob, Resolved, TripSnapshot
+from rumbo.planner.draft_schemas import LlmDraft, LlmDraftDay, LlmDraftStop
+from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, reflow_turn
+from rumbo.trips.models import Day, Place, Stop, Trip
+
+
+class LlmReflowStop(LlmDraftStop):
+    keep: int | None = None  # index of an existing stop of the day; None = new stop
+
+
+class LlmReflowDay(LlmDraftDay):
+    stops: Annotated[list[LlmReflowStop], Field(max_length=100)]  # type: ignore[assignment]
+
+
+class LlmReflow(LlmDraft):
+    """What the model returns: exactly one day."""
+
+    days: Annotated[list[LlmReflowDay], Field(min_length=1, max_length=1)]  # type: ignore[assignment]
+
+
+def day_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+
+
+async def snapshot_job(
+    db: AsyncSession,
+    trip: Trip,
+    day_id: uuid.UUID,
+    *,
+    request: str,
+    access: AiAccess,
+    settings: Settings,
+    geocoder: Geocoder,
+    router: Router,
+) -> DraftJob:
+    """Snapshot the day (404 if it is not a live day of the trip) into a pipeline job. The
+    caller sets `run_id` (`dataclasses.replace`) once the run row exists."""
+    day = await db.scalar(
+        select(Day)
+        .where(Day.id == day_id, Day.trip_id == trip.id, Day.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if day is None:
+        raise day_not_found()
+    rows = (
+        await db.execute(
+            select(Stop, Place)
+            .join(Place, Place.id == Stop.place_id)
+            .where(Stop.day_id == day.id, Stop.deleted_at.is_(None))
+            .order_by(Stop.position)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    index_of = {stop.id: i for i, (stop, _) in enumerate(rows)}
+    issues = [
+        {
+            "severity": i.severity,
+            "code": i.code,
+            "stop_index": index_of.get(i.stop_id) if i.stop_id else None,
+            "message": i.message,
+        }
+        for i in await service.check_trip(db, trip)
+        if i.day_id == day.id
+    ]
+    day_data = {
+        "title": day.title,
+        "stops": [
+            {
+                "index": i,
+                "name": place.name,
+                "address": place.address,
+                "kind": stop.kind,
+                "planned_arrival": stop.planned_arrival,
+                "planned_departure": stop.planned_departure,
+                "duration_minutes": stop.duration_minutes,
+                "notes": stop.notes,
+            }
+            for i, (stop, place) in enumerate(rows)
+        ],
+    }
+    snapshot = TripSnapshot(
+        title=trip.title,
+        travel_style=trip.travel_style,
+        start_date=trip.start_date,
+        end_date=trip.end_date,
+        vehicle_profile=trip.vehicle_profile,
+        max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
+        ev_range_km=trip.ev_range_km,
+        daily_budget_minor=trip.daily_budget_minor,
+        daily_budget_currency=trip.daily_budget_currency,
+    )
+    pinned = {
+        i: Resolved(
+            place_id=place.id,
+            location=(place.location[0], place.location[1]),
+            country_code=place.country_code,
+            opening_hours=place.opening_hours,
+            price_hint_minor=place.price_hint_minor,
+            price_hint_currency=place.price_hint_currency,
+        )
+        for i, (_, place) in enumerate(rows)
+    }
+    return DraftJob(
+        run_id=uuid.UUID(int=0),  # placeholder until the run row exists
+        access=access,
+        trip=snapshot,
+        prompt=request,
+        settings=settings,
+        geocoder=geocoder,
+        router=router,
+        feature="reflow",
+        system=REFLOW_SYSTEM_PROMPT,
+        schema=LlmReflow,
+        first_turn=reflow_turn(snapshot.for_prompt(), day_data, issues, request),
+        pinned=pinned,
+        proposal_extra={
+            "day_id": str(day.id),
+            "day_version": day.version,
+            "base_stops": [{"id": str(s.id), "version": s.version} for s, _ in rows],
+        },
+    )
