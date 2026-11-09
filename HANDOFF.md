@@ -54,6 +54,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Tech stack (2026-11-08):** installable PWA. React + Vite + TanStack Router/Query, MapLibre, Dexie; Python FastAPI + PostgreSQL/PostGIS. Details in `CLAUDE.md`.
 - **Data model (2026-11-08):** approved, see `docs/DATA_MODEL.md`.
 - **AI flow (2026-11-08):** approved, see `docs/AI_FLOW.md`. Opt-in, bring-your-own-key, Anthropic / OpenAI-compatible / Gemini.
+- **No own deployment (2026-11-09):** Rumbo ships only the dev compose; everything is configured via the root .env.
 - **Not a business (2026-11-08):** personal, self-hosted, no monetization.
 - **Tagline (2026-11-08):** "Find your course."
 - **Login mail (2026-11-08):** plain SMTP; Mailpit in dev.

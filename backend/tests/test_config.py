@@ -1,3 +1,4 @@
+# ruff: noqa: S106
 from pathlib import Path
 
 import pytest
@@ -81,3 +82,46 @@ def test_ai_allow_private_urls_defaults_false_and_reads_env(
     assert Settings(_env_file=None).ai_allow_private_urls is False
     monkeypatch.setenv("RUMBO_AI_ALLOW_PRIVATE_URLS", "true")
     assert Settings(_env_file=None).ai_allow_private_urls is True
+
+
+def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> Settings:
+    for key in ("DATABASE_URL", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "k")
+    return Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_database_url_derived_from_db_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(
+        monkeypatch,
+        DB_HOST="db",
+        DB_PORT="5433",
+        DB_USER="u",
+        DB_PASSWORD="p",
+        DB_NAME="n",
+    )
+    assert s.database_url == "postgresql+asyncpg://u:p@db:5433/n"
+
+
+def test_database_url_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (
+        _settings(monkeypatch).database_url
+        == "postgresql+asyncpg://rumbo:rumbo@localhost:5432/rumbo"
+    )
+
+
+def test_database_url_override_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch, DATABASE_URL="postgresql+asyncpg://a:b@h/x", DB_HOST="db")
+    assert s.database_url == "postgresql+asyncpg://a:b@h/x"
+
+
+def test_database_url_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch, DATABASE_URL="", DB_HOST="db")
+    assert s.database_url == "postgresql+asyncpg://rumbo:rumbo@db:5432/rumbo"
+
+
+def test_database_url_escapes_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch, DB_USER="us@r", DB_PASSWORD="p:a/s s@")
+    assert s.database_url == "postgresql+asyncpg://us%40r:p%3Aa%2Fs%20s%40@localhost:5432/rumbo"

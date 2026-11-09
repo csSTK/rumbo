@@ -17,7 +17,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
    openssl rand -hex 32   # paste the output as RUMBO_SECRET_KEY in .env
    ```
 
-   The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`.
+   The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`. The database location is set with `DB_HOST` (default `localhost`), `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`; the backend builds its connection URL from them (an explicit `DATABASE_URL` overrides).
 
 2. **Start the database and mail catcher** (PostgreSQL 16 + PostGIS, Mailpit):
 

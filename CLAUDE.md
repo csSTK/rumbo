@@ -66,7 +66,7 @@ Decided 2026-11-08. Mobile-first **installable PWA**, no native app.
 | API client | Generated TypeScript client from FastAPI's OpenAPI schema |
 | Tests | pytest + Testcontainers (PostGIS), Vitest + Testing Library, Playwright |
 | Lint / types | ruff + mypy (backend), oxlint + `tsc` (frontend) |
-| Dev / deploy | Docker Compose |
+| Dev | Docker Compose (local dev only; no own deployment, self-hosters configure via `.env`) |
 
 Known limitation: iOS PWAs may evict storage and have no background sync; background GPS tracking is out of scope (Capacitor wrapper is a later option).
 

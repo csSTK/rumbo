@@ -33,8 +33,15 @@ services:
     image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app/backend
     command: ["uv", "run", "python", "-m", "rumbo.worker"]
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://${DB_USER:-rumbo}:${DB_PASSWORD:-rumbo}@db:5432/${DB_NAME:-rumbo}
+      # Inside compose the database is reachable as `db` on its internal port; an empty
+      # DATABASE_URL (even from .env) means "build it from DB_*".
+      DB_HOST: db
+      DB_PORT: "5432"
+      DATABASE_URL: ""
       RUMBO_SECRET_KEY: ${RUMBO_SECRET_KEY:?set RUMBO_SECRET_KEY in .env}
       UV_PROJECT_ENVIRONMENT: /opt/venv
     volumes:

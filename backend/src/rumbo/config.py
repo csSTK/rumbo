@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The single dev .env lives at the repo root (shared with docker compose);
@@ -17,7 +18,13 @@ class Settings(BaseSettings):
         env_file=(REPO_ROOT_ENV_FILE, BACKEND_ENV_FILE), extra="ignore", populate_by_name=True
     )
 
-    database_url: str = Field(validation_alias="DATABASE_URL")
+    # Database: built from DB_* unless DATABASE_URL is set (an empty value counts as unset).
+    db_host: str = Field(default="localhost", validation_alias="DB_HOST")
+    db_port: int = Field(default=5432, validation_alias="DB_PORT")
+    db_user: str = Field(default="rumbo", validation_alias="DB_USER")
+    db_password: str = Field(default="rumbo", validation_alias="DB_PASSWORD")
+    db_name: str = Field(default="rumbo", validation_alias="DB_NAME")
+    database_url: str = Field(default="", validation_alias="DATABASE_URL")
     secret_key: SecretStr = Field(validation_alias="RUMBO_SECRET_KEY")
 
     # Public URL of the app (magic links and post-login redirects point here).
@@ -57,6 +64,14 @@ class Settings(BaseSettings):
     ai_daily_limit_feasibility_text: int = Field(
         default=100, ge=0, validation_alias="RUMBO_AI_LIMIT_FEASIBILITY_TEXT"
     )
+
+    @model_validator(mode="after")
+    def _derive_database_url(self) -> "Settings":
+        if not self.database_url:
+            user = quote(self.db_user, safe="")
+            password = quote(self.db_password, safe="")
+            self.database_url = f"postgresql+asyncpg://{user}:{password}@{self.db_host}:{self.db_port}/{self.db_name}"
+        return self
 
 
 @lru_cache
