@@ -24,7 +24,10 @@ export function SyncRunner() {
     let cancelled = false
     if (userId === undefined) {
       if (previous.current !== undefined) {
-        void syncEngine.stop().then(() => Promise.all([db.clearAll(), clearOfflineTiles()]))
+        void syncEngine.stop().then(async () => {
+          await Promise.all([db.clearAll(), clearOfflineTiles()])
+          client.clear()
+        })
       }
       previous.current = undefined
       return
@@ -35,6 +38,8 @@ export function SyncRunner() {
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
         await Promise.all([db.clearAll(), clearOfflineTiles()])
+        // Drop the previous user's cached data, but keep the session query just filled.
+        client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
         await db.setMeta(USER_KEY, userId)
       }
       if (!cancelled) syncEngine.start()
@@ -42,7 +47,7 @@ export function SyncRunner() {
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [userId, client])
 
   // Opened while offline: the session was unknown, so the engine never started. Look again once online.
   useEffect(() => {

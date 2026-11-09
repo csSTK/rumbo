@@ -103,4 +103,28 @@ describe('SyncRunner', () => {
     await vi.waitFor(() => expect(calls).toContain('start'))
     expect(await db.getMeta('userId')).toBe('late')
   })
+
+  it('clears cached queries on sign-out', async () => {
+    await seed('same')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('same'))
+    client.setQueryData(['trips'], [{ id: 't' }])
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    await act(async () => {
+      client.removeQueries({ queryKey: meQuery.queryKey })
+    })
+    await vi.waitFor(() => expect(client.getQueryData(['trips'])).toBeUndefined())
+  })
+
+  it('clears cached queries of the previous user but keeps the session', async () => {
+    await seed('old')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('new'))
+    client.setQueryData(['trips'], [{ id: 'old-trip' }])
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(client.getQueryData(['trips'])).toBeUndefined()
+    expect(client.getQueryData(meQuery.queryKey)).toMatchObject({ id: 'new' })
+  })
 })

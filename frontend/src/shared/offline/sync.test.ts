@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+const deleteTripTiles = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
+vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
+
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
 import { createSyncEngine, type SyncEngine } from './sync'
@@ -563,5 +566,32 @@ describe('review fixes', () => {
     await stopping
     await run
     expect(stopped).toBe(true)
+  })
+})
+
+describe('offline tiles of trips that leave the device', () => {
+  it('deletes the tiles of a trip that is no longer in memberships', async () => {
+    deleteTripTiles.mockClear()
+    await db.trips.put(tripRow() as never)
+    route({ get: () => Response.json(pullBody({ memberships: [] })) })
+    await engine.syncNow()
+    expect(deleteTripTiles).toHaveBeenCalledWith(T1)
+  })
+
+  it('deletes the tiles of a trip that arrives as a tombstone', async () => {
+    deleteTripTiles.mockClear()
+    route({
+      get: () =>
+        Response.json(pullBody({ trips: [tripRow({ version: 2, deleted_at: NOW })] })),
+    })
+    await engine.syncNow()
+    expect(deleteTripTiles).toHaveBeenCalledWith(T1)
+  })
+
+  it('keeps the tiles of live trips', async () => {
+    deleteTripTiles.mockClear()
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    expect(deleteTripTiles).not.toHaveBeenCalled()
   })
 })

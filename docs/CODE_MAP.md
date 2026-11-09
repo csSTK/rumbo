@@ -99,7 +99,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, logout) and SessionUser type
 - frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login), redirectIfSignedIn; network failures let the offline app through
 - frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state); login.css, LoginPage.test.tsx
-- frontend/src/features/auth/SignOutButton.tsx: sign-out pill (POST /auth/logout, clears session cache); sign-out.css, SignOutButton.test.tsx
+- frontend/src/features/auth/SignOutButton.tsx: sign-out pill (syncs first; confirm dialog when unsynced changes remain; POST /auth/logout, clears session cache); sign-out.css, SignOutButton.test.tsx
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
 - frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header

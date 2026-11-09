@@ -50,10 +50,7 @@ function byStartThenNewest(a: Trip, b: Trip): number {
     if (b.start_date === null) return -1;
     return a.start_date < b.start_date ? -1 : 1;
   }
-  // Created on this device and not synced yet: no created_at, so newest.
-  const ca = a.created_at || "9";
-  const cb = b.created_at || "9";
-  return ca < cb ? 1 : ca > cb ? -1 : 0;
+  return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
 }
 
 export async function readTrips(db: RumboDb): Promise<TripsState> {
@@ -139,7 +136,8 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
 export async function writeCreateTrip(db: RumboDb, body: TripCreate): Promise<void> {
   const { id, ...data } = body;
   await db.memberships.put({ trip_id: id, role: "owner" });
-  await enqueueChange(db, "trips", id, data);
+  // created_at is server-owned (ignored on push); the local stamp orders the list until the sync returns the real one.
+  await enqueueChange(db, "trips", id, { ...data, created_at: new Date().toISOString() });
 }
 
 async function liveDays(db: RumboDb, tripId: string): Promise<SyncedRow[]> {

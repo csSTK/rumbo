@@ -142,6 +142,12 @@ describe('writing', () => {
     expect(await db.outbox.get('trips:new')).toMatchObject({ base_version: null, data: { title: 'Alps' } })
   })
 
+  it('stamps a local created_at when a trip is created', async () => {
+    await writeCreateTrip(db, { id: 'new2', title: 'Alps', travel_style: 'backpacking' })
+    const { trip } = await readTrip(db, 'new2')
+    expect(trip?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
   it('creates a day at the end', async () => {
     const id = await writeCreateDay(db, T)
     expect((await readDays(db, T)).map((d) => d.id)).toEqual(['d1', 'd2', id])

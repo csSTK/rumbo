@@ -1,3 +1,4 @@
+import { deleteTripTiles } from '../../features/map/offlineTiles'
 import { ApiError, apiFetch } from '../api/apiFetch'
 import {
   SYNC_TABLES,
@@ -202,6 +203,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   async function applyPull(responses: PullResponse[], cursor: string): Promise<void> {
     const memberships = responses[responses.length - 1].memberships
+    const leaving = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
       const pending = new Set((await db.outbox.toArray()).map((e) => e.key))
       for (const response of responses) {
@@ -241,6 +243,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
         const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
+        for (const id of goneTrips) leaving.add(id)
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
         await db.stops.bulkDelete(stopIds)
@@ -255,6 +258,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       }
       await db.setMeta(CURSOR_KEY, cursor)
     })
+    // Outside the transaction (Cache Storage is not part of it): free the tiles of trips that left.
+    for (const response of responses) {
+      for (const trip of response.trips) if (trip.deleted_at) leaving.add(trip.id)
+    }
+    await Promise.all([...leaving].map((id) => deleteTripTiles(id).catch(() => undefined)))
   }
 
   async function pull(): Promise<void> {
