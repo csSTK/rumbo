@@ -16,6 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
+from rumbo.integrations.routing import Router
+from rumbo.trips import legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import (
     DayCreate,
@@ -29,6 +31,19 @@ from rumbo.trips.itinerary_schemas import (
 from rumbo.trips.models import Day, Place, Stop, Trip
 
 PARK = 1_000_000
+
+
+async def _finish(
+    db: AsyncSession,
+    access: TripAccess,
+    routing: Router,
+    before: set[legs.PairKey],
+    dirty: frozenset[uuid.UUID] = frozenset(),
+) -> None:
+    """Commit the write together with its stale-leg cleanup, then route new legs unlocked."""
+    pairs = await legs.prepare(db, access.trip.id, before, dirty)
+    await db.commit()
+    await legs.compute(db, access.trip, routing, pairs)
 
 
 def _conflict(message: str) -> HTTPException:
@@ -164,9 +179,12 @@ async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
     return [_day_out(d, by_day[d.id]) for d in days]
 
 
-async def create_day(db: AsyncSession, access: TripAccess, body: DayCreate) -> DayOut:
+async def create_day(
+    db: AsyncSession, access: TripAccess, routing: Router, body: DayCreate
+) -> DayOut:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     days = await _live_days(db, trip_id)
     values = body.model_dump(exclude_none=True, exclude={"position"})
     day = Day(trip_id=trip_id, position=0, **values)
@@ -182,16 +200,17 @@ async def create_day(db: AsyncSession, access: TripAccess, body: DayCreate) -> D
     except IntegrityError:
         await db.rollback()
         raise _conflict("A day with this id already exists") from None
-    await db.commit()
+    await _finish(db, access, routing, before)
     await db.refresh(day)
     return _day_out(day, [])
 
 
 async def update_day(
-    db: AsyncSession, access: TripAccess, day_id: uuid.UUID, body: DayUpdate
+    db: AsyncSession, access: TripAccess, routing: Router, day_id: uuid.UUID, body: DayUpdate
 ) -> DayOut:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     changes = body.model_dump(exclude_unset=True)
     position = changes.pop("position", None)
@@ -205,14 +224,17 @@ async def update_day(
         order = [d for d in await _live_days(db, trip_id) if d.id != day.id]
         _insert_at(order, day, position)
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
-    await db.commit()
+    await _finish(db, access, routing, before)
     await db.refresh(day)
     return _day_out(day, await _stop_outs(db, await _live_stops(db, day.id)))
 
 
-async def delete_day(db: AsyncSession, access: TripAccess, day_id: uuid.UUID) -> None:
+async def delete_day(
+    db: AsyncSession, access: TripAccess, routing: Router, day_id: uuid.UUID
+) -> None:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     now = datetime.now(UTC)
     for stop in await _live_stops(db, day.id):
@@ -222,7 +244,7 @@ async def delete_day(db: AsyncSession, access: TripAccess, day_id: uuid.UUID) ->
     await db.flush()
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
-    await db.commit()
+    await _finish(db, access, routing, before)
 
 
 async def _require_place(db: AsyncSession, place_id: uuid.UUID) -> None:
@@ -231,10 +253,11 @@ async def _require_place(db: AsyncSession, place_id: uuid.UUID) -> None:
 
 
 async def create_stop(
-    db: AsyncSession, access: TripAccess, day_id: uuid.UUID, body: StopCreate
+    db: AsyncSession, access: TripAccess, routing: Router, day_id: uuid.UUID, body: StopCreate
 ) -> StopOut:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     await _require_place(db, body.place_id)
     stops = await _live_stops(db, day.id)
@@ -252,16 +275,17 @@ async def create_stop(
     except IntegrityError:
         await db.rollback()
         raise _conflict("A stop with this id already exists") from None
-    await db.commit()
+    await _finish(db, access, routing, before)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
 
 
 async def update_stop(
-    db: AsyncSession, access: TripAccess, stop_id: uuid.UUID, body: StopUpdate
+    db: AsyncSession, access: TripAccess, routing: Router, stop_id: uuid.UUID, body: StopUpdate
 ) -> StopOut:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     stop = await _get_stop(db, trip_id, stop_id)
     changes = body.model_dump(exclude_unset=True)
     target_day_id = changes.pop("day_id", None) or stop.day_id
@@ -285,14 +309,18 @@ async def update_stop(
         placements += [(s, target_day.id, i) for i, s in enumerate(order)]
         # One call, so the moved stop is parked before its old neighbours shift into its slot.
         await _resequence(db, Stop, placements)
-    await db.commit()
+    dirty = frozenset({stop.id}) if "place_id" in changes else frozenset()
+    await _finish(db, access, routing, before, dirty)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
 
 
-async def delete_stop(db: AsyncSession, access: TripAccess, stop_id: uuid.UUID) -> None:
+async def delete_stop(
+    db: AsyncSession, access: TripAccess, routing: Router, stop_id: uuid.UUID
+) -> None:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
     stop = await _get_stop(db, trip_id, stop_id)
     day = await _get_day(db, trip_id, stop.day_id)
     stop.deleted_at = datetime.now(UTC)
@@ -301,4 +329,4 @@ async def delete_stop(db: AsyncSession, access: TripAccess, stop_id: uuid.UUID) 
     await db.flush()
     rest = [s for s in await _live_stops(db, day.id) if s.id != stop.id]
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
-    await db.commit()
+    await _finish(db, access, routing, before)

@@ -113,3 +113,22 @@ class DayOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     stops: list[StopOut]
+
+
+class LegOut(BaseModel):
+    """Derived route between two consecutive stops. Read-only; clients never edit legs.
+
+    `status`: computed (leg data present), uncomputed (routing unavailable, failed or no route;
+    retry with POST /legs/recompute) or not_applicable (the trip has no vehicle profile).
+    """
+
+    from_stop_id: uuid.UUID
+    to_stop_id: uuid.UUID
+    status: Literal["computed", "uncomputed", "not_applicable"]
+    mode: str | None = None
+    distance_m: int | None = None
+    duration_s: int | None = None
+    geometry: list[tuple[float, float]] | None = None
+    toll_countries: list[str] = []
+    computed_at: datetime | None = None
+    version: int | None = None

@@ -33,8 +33,9 @@ def _override(db_session: AsyncSession):  # type: ignore[no-untyped-def]
 class Actor:
     """A signed-in client that sends the CSRF header on every request."""
 
-    def __init__(self, client: AsyncClient, email: str) -> None:
+    def __init__(self, client: AsyncClient, email: str, app: object = None) -> None:
         self.client = client
+        self.app = app
         self.email = email
 
     def _headers(self) -> dict[str, str]:
@@ -59,11 +60,12 @@ async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeM
     clients: list[AsyncClient] = []
 
     async def factory(email: str) -> Actor:
-        client = _client(create_app(), db_session, settings)
+        app = create_app()
+        client = _client(app, db_session, settings)
         await client.__aenter__()
         clients.append(client)
         await sign_in(client, mailer, email)
-        return Actor(client, email)
+        return Actor(client, email, app)
 
     yield factory
     for c in clients:

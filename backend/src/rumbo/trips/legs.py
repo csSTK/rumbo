@@ -1,0 +1,188 @@
+"""Route legs between consecutive stops (also across days), recomputed by the server.
+
+Every itinerary write follows three phases so the trip row lock is never held during a routing
+call:
+
+1. `snapshot` (under the lock, before the write) records which stop pairs are consecutive.
+2. `prepare` (same transaction, after the write) soft-deletes legs whose pair is no longer
+   consecutive, or that touch a stop whose place changed, and returns the pairs to route: those
+   not consecutive before, plus the dirty ones. Untouched legs are not written (no version bump).
+3. `compute` runs after the commit, routes each pair without any lock, then re-locks briefly to
+   store the results, skipping pairs that changed in the meantime.
+
+Trade-off: a concurrent edit between phases 2 and 3 can leave a leg missing for a moment; that is
+the same "uncomputed" state as a routing failure and is repaired by the recompute endpoint.
+
+Routing failures (no key, quota, upstream error, unroutable) never fail the write. The pair simply
+has no leg row and is reported as `uncomputed`. Trips without a vehicle profile (e.g. backpacking
+on foot or transit) get no drive legs at all (`not_applicable`): the ORS adapter only knows car-like
+profiles and a car route would mislead.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.integrations.routing import (
+    LonLat,
+    Profile,
+    RoutedLeg,
+    Router,
+    RoutingError,
+    RoutingNotConfiguredError,
+    RoutingQuotaError,
+)
+from rumbo.trips.itinerary_schemas import LegOut
+from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
+
+logger = logging.getLogger(__name__)
+
+PairKey = tuple[uuid.UUID, uuid.UUID]
+
+
+@dataclass(frozen=True)
+class Pair:
+    from_id: uuid.UUID
+    to_id: uuid.UUID
+    origin: LonLat
+    destination: LonLat
+
+    @property
+    def key(self) -> PairKey:
+        return (self.from_id, self.to_id)
+
+
+async def _lock_trip(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
+
+
+async def consecutive_pairs(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
+    """Consecutive live stops of the trip in itinerary order, across day boundaries."""
+    rows = await db.execute(
+        select(Stop.id, Place.location)
+        .join(Day, Day.id == Stop.day_id)
+        .join(Place, Place.id == Stop.place_id)
+        .where(Day.trip_id == trip_id, Day.deleted_at.is_(None), Stop.deleted_at.is_(None))
+        .order_by(Day.position, Stop.position)
+    )
+    stops = [(sid, (float(loc[0]), float(loc[1]))) for sid, loc in rows]
+    return [Pair(a[0], b[0], a[1], b[1]) for a, b in zip(stops, stops[1:], strict=False)]
+
+
+async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> set[PairKey]:
+    return {p.key for p in await consecutive_pairs(db, trip_id)}
+
+
+async def _live_legs(db: AsyncSession, trip_id: uuid.UUID) -> dict[PairKey, RouteLeg]:
+    rows = await db.scalars(
+        select(RouteLeg).where(RouteLeg.trip_id == trip_id, RouteLeg.deleted_at.is_(None))
+    )
+    return {(leg.from_stop_id, leg.to_stop_id): leg for leg in rows}
+
+
+async def prepare(
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    before: set[PairKey],
+    dirty_stops: frozenset[uuid.UUID] = frozenset(),
+) -> list[Pair]:
+    """Phase 2. Call after the write was flushed, before the commit."""
+    await db.flush()
+    pairs = await consecutive_pairs(db, trip_id)
+    current = {p.key for p in pairs}
+
+    def dirty(key: PairKey) -> bool:
+        return key[0] in dirty_stops or key[1] in dirty_stops
+
+    now = datetime.now(UTC)
+    for key, leg in (await _live_legs(db, trip_id)).items():
+        if key not in current or dirty(key):
+            leg.deleted_at = now
+    return [p for p in pairs if p.key not in before or dirty(p.key)]
+
+
+async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]) -> None:
+    """Phase 3. Never raises for routing problems."""
+    profile = _profile(trip)
+    if not pairs or profile is None:
+        return
+    results: list[tuple[Pair, RoutedLeg]] = []
+    for pair in pairs:
+        try:
+            routed = await router.route(pair.origin, pair.destination, profile)
+        except (RoutingNotConfiguredError, RoutingQuotaError) as exc:
+            logger.warning("Leg routing stopped: %s", type(exc).__name__)
+            break  # every remaining call would fail the same way
+        except RoutingError as exc:
+            logger.warning("Leg routing failed: %s", type(exc).__name__)
+            continue
+        if isinstance(routed, RoutedLeg):
+            results.append((pair, routed))
+    if not results:
+        return
+    await _lock_trip(db, trip.id)
+    current = {p.key: p for p in await consecutive_pairs(db, trip.id)}
+    existing = await _live_legs(db, trip.id)
+    now = datetime.now(UTC)
+    for pair, routed in results:
+        fresh = current.get(pair.key)
+        # Skip pairs that vanished, were filled meanwhile or whose places moved while routing.
+        if fresh is None or pair.key in existing or fresh != pair:
+            continue
+        db.add(
+            RouteLeg(
+                trip_id=trip.id,
+                from_stop_id=pair.from_id,
+                to_stop_id=pair.to_id,
+                mode="drive",
+                distance_m=routed.distance_m,
+                duration_s=routed.duration_s,
+                geometry=routed.geometry,
+                toll_countries=[],
+                computed_at=now,
+            )
+        )
+    await db.commit()
+
+
+def _profile(trip: Trip) -> Profile | None:
+    return trip.vehicle_profile  # type: ignore[return-value]
+
+
+async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
+    pairs = await consecutive_pairs(db, trip.id)
+    existing = await _live_legs(db, trip.id)
+    outs: list[LegOut] = []
+    for pair in pairs:
+        leg = existing.get(pair.key)
+        if leg is not None:
+            outs.append(
+                LegOut(
+                    from_stop_id=pair.from_id,
+                    to_stop_id=pair.to_id,
+                    status="computed",
+                    mode=leg.mode,
+                    distance_m=leg.distance_m,
+                    duration_s=leg.duration_s,
+                    geometry=leg.geometry,
+                    toll_countries=leg.toll_countries,
+                    computed_at=leg.computed_at,
+                    version=leg.version,
+                )
+            )
+        else:
+            status = "uncomputed" if _profile(trip) is not None else "not_applicable"
+            outs.append(LegOut(from_stop_id=pair.from_id, to_stop_id=pair.to_id, status=status))
+    return outs
+
+
+async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> list[LegOut]:
+    """Retry every consecutive pair that has no leg yet (e.g. after a routing outage)."""
+    pairs = await consecutive_pairs(db, trip.id)
+    existing = await _live_legs(db, trip.id)
+    await compute(db, trip, router, [p for p in pairs if p.key not in existing])
+    return await list_legs(db, trip)

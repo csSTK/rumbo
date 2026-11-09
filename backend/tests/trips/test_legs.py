@@ -1,0 +1,237 @@
+import uuid
+
+from sqlalchemy import select
+
+from rumbo.integrations.routing import (
+    RoutedLeg,
+    RoutingError,
+    RoutingNotConfiguredError,
+    RoutingQuotaError,
+    Unroutable,
+    get_router,
+)
+from rumbo.trips.models import Place, RouteLeg, Stop
+from tests.trips.test_itinerary import _day, _place, _stop, _trip
+
+
+class FakeRouter:
+    def __init__(self) -> None:
+        self.calls: list[tuple[tuple[float, float], tuple[float, float], str]] = []
+        self.error: Exception | None = None
+        self.unroutable = False
+
+    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+        self.calls.append((origin, destination, profile))
+        if self.error:
+            raise self.error
+        if self.unroutable:
+            return Unroutable()
+        return RoutedLeg(1000, 600, [origin, destination])
+
+
+def _use(actor, router) -> None:  # type: ignore[no-untyped-def]
+    actor.app.dependency_overrides[get_router] = lambda: router
+
+
+async def _legs(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
+    r = await actor.get(f"/api/trips/{trip}/legs")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _setup(make_actor, db_session, n=3, **trip_extra):  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, **trip_extra)
+    d = await _day(a, t)
+    place = await _place(db_session)
+    stops = [await _stop(a, t, d["id"], place) for _ in range(n)]
+    return a, t, d, place, stops, router
+
+
+async def test_stops_create_legs_between_consecutive_stops(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="camper")
+    legs = await _legs(a, t)
+    assert [(leg["from_stop_id"], leg["to_stop_id"]) for leg in legs] == [
+        (stops[0]["id"], stops[1]["id"]),
+        (stops[1]["id"], stops[2]["id"]),
+    ]
+    assert all(leg["status"] == "computed" and leg["distance_m"] == 1000 for leg in legs)
+    assert legs[0]["computed_at"] is not None and legs[0]["mode"] == "drive"
+    assert len(router.calls) == 2 and router.calls[0][2] == "camper"
+
+
+async def test_legs_across_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    d2 = await _day(a, t)
+    s2 = await _stop(a, t, d2["id"], place)
+    legs = await _legs(a, t)
+    assert [(leg["from_stop_id"], leg["to_stop_id"]) for leg in legs] == [
+        (stops[0]["id"], s2["id"])
+    ]
+
+
+async def test_moving_one_stop_recomputes_only_neighbouring_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=5, vehicle_profile="car")
+    before = {(leg["from_stop_id"], leg["to_stop_id"]): leg for leg in await _legs(a, t)}
+    router.calls.clear()
+    # Move stop 1 to the end: pairs (0,1),(1,2) vanish; (0,2) and (4,1) are new; (2,3),(3,4) stay.
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"position": 4})
+    assert r.status_code == 200
+    assert len(router.calls) == 2
+    after = {(leg["from_stop_id"], leg["to_stop_id"]): leg for leg in await _legs(a, t)}
+    keep = (stops[2]["id"], stops[3]["id"])
+    assert after[keep]["version"] == before[keep]["version"]
+    assert after[keep]["computed_at"] == before[keep]["computed_at"]
+    ids = [s["id"] for s in stops]
+    assert list(after) == [(ids[0], ids[2]), (ids[2], ids[3]), (ids[3], ids[4]), (ids[4], ids[1])]
+
+
+async def test_deleting_stop_bridges_neighbours_and_drops_old_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    assert (await a.delete(f"/api/trips/{t}/stops/{stops[1]['id']}")).status_code == 204
+    assert len(router.calls) == 1
+    legs = await _legs(a, t)
+    assert [(leg["from_stop_id"], leg["to_stop_id"]) for leg in legs] == [
+        (stops[0]["id"], stops[2]["id"])
+    ]
+    rows = (
+        await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_not(None)))
+    ).all()
+    assert len(rows) == 2
+
+
+async def test_deleting_day_recomputes_across_the_gap(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    d2 = await _day(a, t)
+    await _stop(a, t, d2["id"], place)
+    d3 = await _day(a, t)
+    s3 = await _stop(a, t, d3["id"], place)
+    router.calls.clear()
+    assert (await a.delete(f"/api/trips/{t}/days/{d2['id']}")).status_code == 204
+    assert len(router.calls) == 1
+    legs = await _legs(a, t)
+    assert [(leg["from_stop_id"], leg["to_stop_id"]) for leg in legs] == [
+        (stops[0]["id"], s3["id"])
+    ]
+
+
+async def test_reordering_days_recomputes_boundary_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    d2 = await _day(a, t)
+    s2 = await _stop(a, t, d2["id"], place)
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}/days/{d2['id']}", {"position": 0})
+    assert r.status_code == 200
+    legs = await _legs(a, t)
+    assert [(leg["from_stop_id"], leg["to_stop_id"]) for leg in legs] == [
+        (s2["id"], stops[0]["id"])
+    ]
+    assert len(router.calls) == 1
+
+
+async def test_changing_place_recomputes_touching_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    other = Place(name="Faro", location=(-7.9, 37.0), country_code="PT", timezone="Europe/Lisbon")
+    db_session.add(other)
+    await db_session.commit()
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"place_id": str(other.id)})
+    assert r.status_code == 200
+    assert len(router.calls) == 2
+    assert all(leg["status"] == "computed" for leg in await _legs(a, t))
+
+
+async def test_unchanged_edit_makes_no_router_calls(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"notes": "hi"})
+    assert r.status_code == 200
+    assert router.calls == []
+
+
+async def test_routing_failures_do_not_fail_stop_writes(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    for error in (RoutingNotConfiguredError("x"), RoutingQuotaError("x"), RoutingError("x")):
+        a, t, d, place, stops, router = await _setup(
+            make_actor, db_session, n=1, vehicle_profile="car"
+        )
+        router.error = error
+        s2 = await _stop(a, t, d["id"], place)
+        legs = await _legs(a, t)
+        assert len(legs) == 1
+        assert legs[0]["status"] == "uncomputed"
+        assert legs[0]["distance_m"] is None and legs[0]["to_stop_id"] == s2["id"]
+
+
+async def test_unroutable_pair_is_uncomputed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.unroutable = True
+    await _stop(a, t, d["id"], place)
+    assert (await _legs(a, t))[0]["status"] == "uncomputed"
+
+
+async def test_recompute_endpoint_fills_missing_legs_only(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.error = RoutingError("x")
+    await _stop(a, t, d["id"], place)
+    router.error = None
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 200
+    assert [leg["status"] for leg in r.json()] == ["computed"]
+    assert len(router.calls) == 1
+    await a.post(f"/api/trips/{t}/legs/recompute")
+    assert len(router.calls) == 1
+
+
+async def test_trip_without_vehicle_profile_has_no_drive_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session)
+    assert router.calls == []
+    legs = await _legs(a, t)
+    assert len(legs) == 2 and all(leg["status"] == "not_applicable" for leg in legs)
+
+
+async def test_viewer_reads_legs_but_cannot_recompute(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    viewer = await make_actor("v@example.com")
+    _use(viewer, router)
+    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    assert r.status_code == 201
+    router.calls.clear()
+    assert len(await _legs(viewer, t)) == 2
+    assert (await viewer.post(f"/api/trips/{t}/legs/recompute")).status_code == 403
+    assert router.calls == []
+
+
+async def test_outsider_gets_404_on_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, *_ = await _setup(make_actor, db_session, vehicle_profile="car")
+    b = await make_actor("b@example.com")
+    assert (await b.get(f"/api/trips/{t}/legs")).status_code == 404
+    assert (await b.post(f"/api/trips/{t}/legs/recompute")).status_code == 404
+
+
+async def test_leg_routed_for_a_place_that_changed_meanwhile_is_not_stored(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    other = Place(name="Faro", location=(-7.9, 37.0), country_code="PT", timezone="Europe/Lisbon")
+    db_session.add(other)
+    await db_session.commit()
+    router.error = RoutingError("x")
+    s2 = await _stop(a, t, d["id"], place)
+    router.error = None
+    original_route = router.route
+
+    async def route_then_change_place(origin, destination, profile):  # type: ignore[no-untyped-def]
+        result = await original_route(origin, destination, profile)
+        stop = await db_session.get(Stop, uuid.UUID(s2["id"]))
+        stop.place_id = other.id
+        await db_session.commit()
+        return result
+
+    router.route = route_then_change_place  # type: ignore[method-assign]
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 200
+    assert [leg["status"] for leg in r.json()] == ["uncomputed"]
