@@ -1,0 +1,209 @@
+import logging
+import math
+from typing import Annotated, Any
+
+import httpx
+from fastapi import Depends
+
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.pois.base import (
+    LonLat,
+    PoiCategory,
+    PoiError,
+    PoiRateLimitedError,
+    PoiResult,
+    PoiTimeoutError,
+)
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "Rumbo/0.1 (self-hosted trip planner; POI search)"
+DEFAULT_LIMIT = 100
+MAX_LIMIT = 200
+MAX_CORRIDOR_POINTS = 80
+MAX_RADIUS_M = 50_000
+
+# Overpass selectors per category (nodes and ways via `nw`; relations are not used).
+_SELECTORS: dict[PoiCategory, str] = {
+    PoiCategory.CAMPSITE: '["tourism"~"^(camp_site|caravan_site)$"]',
+    PoiCategory.FUEL: '["amenity"="fuel"]',
+    PoiCategory.CHARGING: '["amenity"="charging_station"]',
+    PoiCategory.HOSTEL: '["tourism"="hostel"]',
+    PoiCategory.GUEST_HOUSE: '["tourism"="guest_house"]',
+}
+_DETAIL_PREFIXES = ("socket:",)
+_DETAIL_KEYS = ("capacity",)
+
+
+class OverpassClient:
+    """Overpass API (OpenStreetMap) POI source. Public data, no key."""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 30,
+        query_timeout: int = 25,
+    ) -> None:
+        self._url = url
+        self._transport = transport
+        self._timeout = timeout
+        self._query_timeout = query_timeout
+
+    async def search_around(
+        self,
+        point: LonLat,
+        radius_m: int,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        radius = _radius(radius_m)
+        lon, lat = _coord(point)
+        return await self._run(f"{radius},{lat},{lon}", categories, limit)
+
+    async def search_along(
+        self,
+        line: list[LonLat],
+        radius_m: int,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        if len(line) < 2:
+            raise ValueError("A corridor needs at least two points")
+        radius = _radius(radius_m)
+        points = [_coord(p) for p in line]
+        coords = ",".join(f"{lat},{lon}" for lon, lat in _sample(points, MAX_CORRIDOR_POINTS))
+        return await self._run(f"{radius},{coords}", categories, limit)
+
+    async def _run(
+        self, around: str, categories: list[PoiCategory], limit: int | None
+    ) -> list[PoiResult]:
+        if not categories:
+            return []
+        cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
+        parts = "".join(f"nw{_SELECTORS[c]}(around:{around});" for c in dict.fromkeys(categories))
+        query = f"[out:json][timeout:{self._query_timeout}];({parts});out center {cap};"
+        try:
+            async with httpx.AsyncClient(
+                transport=self._transport, timeout=self._timeout, headers={"User-Agent": USER_AGENT}
+            ) as client:
+                response = await client.post(self._url, data={"data": query})
+        except httpx.TimeoutException:
+            raise PoiTimeoutError("POI provider timed out") from None
+        except httpx.HTTPError as exc:
+            logger.warning("Overpass request failed: %s", type(exc).__name__)
+            raise PoiError("POI provider unavailable") from None
+        if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+            raise PoiRateLimitedError("POI provider rate limit reached", _retry_after(response))
+        if response.status_code == httpx.codes.GATEWAY_TIMEOUT:
+            raise PoiTimeoutError("POI provider timed out")
+        if response.status_code != httpx.codes.OK:
+            logger.warning("Overpass returned status %s", response.status_code)
+            raise PoiError("POI provider unavailable")
+        try:
+            body = response.json()
+            elements = body["elements"]
+            if not isinstance(elements, list):
+                raise TypeError
+            remark = str(body.get("remark") or "")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise PoiError("POI provider returned an invalid response") from None
+        if "runtime error" in remark.lower() or "timed out" in remark.lower():
+            # HTTP 200 with partial elements: never hand truncated results to callers.
+            logger.warning("Overpass runtime remark: %s", remark[:200])
+            if "timed out" in remark.lower():
+                raise PoiTimeoutError("POI provider timed out")
+            raise PoiError("POI provider failed to answer the query")
+        results = (_parse_element(e) for e in elements)
+        return [r for r in results if r is not None][:cap]
+
+
+def _retry_after(response: httpx.Response) -> int | None:
+    value = response.headers.get("Retry-After", "")
+    return int(value) if value.isascii() and value.isdigit() else None
+
+
+def _radius(radius_m: int) -> int:
+    radius = int(radius_m)  # ValueError for junk such as "1000);out;("
+    if not 1 <= radius <= MAX_RADIUS_M:
+        raise ValueError(f"radius must be between 1 and {MAX_RADIUS_M} metres")
+    return radius
+
+
+def _coord(point: LonLat) -> LonLat:
+    lon, lat = float(point[0]), float(point[1])
+    if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError("invalid coordinate")
+    return lon, lat
+
+
+def _sample(line: list[LonLat], max_points: int) -> list[LonLat]:
+    """Evenly spaced points, always keeping the first and last."""
+    n = len(line)
+    if n <= max_points:
+        return list(line)
+    idx = sorted({round(i * (n - 1) / (max_points - 1)) for i in range(max_points)})
+    return [line[i] for i in idx]
+
+
+def _category(tags: dict[str, Any]) -> PoiCategory | None:
+    tourism, amenity = tags.get("tourism"), tags.get("amenity")
+    if tourism in ("camp_site", "caravan_site"):
+        return PoiCategory.CAMPSITE
+    if tourism == "hostel":
+        return PoiCategory.HOSTEL
+    if tourism == "guest_house":
+        return PoiCategory.GUEST_HOUSE
+    if amenity == "fuel":
+        return PoiCategory.FUEL
+    if amenity == "charging_station":
+        return PoiCategory.CHARGING
+    return None
+
+
+def _parse_element(element: Any) -> PoiResult | None:
+    """Untrusted provider data: anything malformed or incomplete is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        if kind not in ("node", "way"):
+            return None
+        tags = element["tags"]
+        if not isinstance(tags, dict):
+            return None
+        category = _category(tags)
+        if category is None:
+            return None
+        pos = element if kind == "node" else element["center"]
+        lat, lon = float(pos["lat"]), float(pos["lon"])
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            return None
+        name = next(
+            (str(tags[k]).strip() for k in ("name", "brand", "operator") if tags.get(k)), ""
+        )
+        hours = tags.get("opening_hours")
+        details = {
+            str(k)[:50]: str(v)[:100]
+            for k, v in tags.items()
+            if k in _DETAIL_KEYS or str(k).startswith(_DETAIL_PREFIXES)
+        }
+        return PoiResult(
+            osm_id=f"{kind}/{osm_id}",
+            name=name[:300] or None,
+            longitude=lon,
+            latitude=lat,
+            category=category,
+            opening_hours=str(hours)[:300] if hours else None,
+            details=details,
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def get_poi_source(settings: Annotated[Settings, Depends(get_settings)]) -> OverpassClient:
+    """FastAPI dependency (override in tests)."""
+    return OverpassClient(
+        settings.overpass_url,
+        timeout=settings.overpass_timeout,
+        query_timeout=settings.overpass_query_timeout,
+    )

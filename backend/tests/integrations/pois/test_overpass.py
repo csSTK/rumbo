@@ -1,0 +1,277 @@
+from collections.abc import Callable
+
+import httpx
+import pytest
+
+from rumbo.integrations.pois import (
+    OverpassClient,
+    PoiCategory,
+    PoiError,
+    PoiRateLimitedError,
+    PoiTimeoutError,
+)
+
+
+def _client(handler: object, **kw: object) -> OverpassClient:
+    return OverpassClient(
+        "https://overpass.test/api/interpreter",
+        transport=httpx.MockTransport(handler),  # type: ignore[arg-type]
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+def _ok(
+    elements: list[dict[str, object]], seen: list[httpx.Request] | None = None
+) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(200, json={"elements": elements})
+
+    return handler
+
+
+def _query(request: httpx.Request) -> str:
+    from urllib.parse import parse_qs
+
+    return parse_qs(request.content.decode())["data"][0]
+
+
+CAMP = {
+    "type": "node",
+    "id": 1,
+    "lat": 38.7,
+    "lon": -9.1,
+    "tags": {"tourism": "camp_site", "name": "Camping Sol", "opening_hours": "Mo-Su 08:00-20:00"},
+}
+
+
+async def test_around_query_shape_per_category() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    await c.search_around((-9.1, 38.7), 5000, [PoiCategory.CAMPSITE, PoiCategory.FUEL])
+    q = _query(seen[0])
+    assert seen[0].method == "POST"
+    assert "[out:json]" in q
+    assert "camp_site|caravan_site" in q
+    assert '"amenity"="fuel"' in q
+    assert "charging_station" not in q
+    assert "(around:5000,38.7,-9.1)" in q
+    assert "out center" in q
+
+
+@pytest.mark.parametrize(
+    ("category", "needle"),
+    [
+        (PoiCategory.CHARGING, "charging_station"),
+        (PoiCategory.HOSTEL, "hostel"),
+        (PoiCategory.GUEST_HOUSE, "guest_house"),
+    ],
+)
+async def test_other_category_queries(category: PoiCategory, needle: str) -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_around((0, 0), 1000, [category])
+    assert needle in _query(seen[0])
+
+
+async def test_user_agent_header_is_descriptive() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert "Rumbo" in seen[0].headers["user-agent"]
+
+
+async def test_corridor_query_uses_polyline_and_samples_long_lines() -> None:
+    seen: list[httpx.Request] = []
+    line = [(-9.0 + i * 0.001, 38.0 + i * 0.001) for i in range(2000)]
+    await _client(_ok([], seen)).search_along(line, 2000, [PoiCategory.CAMPSITE])
+    q = _query(seen[0])
+    assert "(around:2000," in q
+    coords = q.split("(around:2000,")[1].split(")")[0].split(",")
+    assert len(coords) % 2 == 0
+    assert 4 <= len(coords) // 2 <= 100
+    assert coords[:2] == ["38.0", "-9.0"]  # lat, lon order; first point kept
+    assert [float(c) for c in coords[-2:]] == pytest.approx([39.999, -7.001])  # last point kept
+
+
+async def test_corridor_needs_two_points() -> None:
+    with pytest.raises(ValueError):
+        await _client(_ok([])).search_along([(0, 0)], 1000, [PoiCategory.FUEL])
+
+
+async def test_parses_nodes_and_ways_with_center() -> None:
+    way = {
+        "type": "way",
+        "id": 22,
+        "center": {"lat": 40.0, "lon": -3.0},
+        "tags": {"amenity": "fuel", "brand": "Repsol"},
+    }
+    charger = {
+        "type": "node",
+        "id": 3,
+        "lat": 41.0,
+        "lon": -4.0,
+        "tags": {
+            "amenity": "charging_station",
+            "name": "Fast",
+            "capacity": "4",
+            "socket:type2": "2",
+            "socket:chademo": "1",
+        },
+    }
+    res = await _client(_ok([CAMP, way, charger])).search_around((0, 0), 1000, list(PoiCategory))
+    camp, fuel, ev = res
+    assert (camp.osm_id, camp.name, camp.category) == (
+        "node/1",
+        "Camping Sol",
+        PoiCategory.CAMPSITE,
+    )
+    assert (camp.longitude, camp.latitude) == (-9.1, 38.7)
+    assert camp.opening_hours == "Mo-Su 08:00-20:00"
+    assert (fuel.osm_id, fuel.name, fuel.category) == ("way/22", "Repsol", PoiCategory.FUEL)
+    assert (fuel.longitude, fuel.latitude) == (-3.0, 40.0)
+    assert fuel.opening_hours is None
+    assert ev.category == PoiCategory.CHARGING
+    assert ev.details == {"capacity": "4", "socket:type2": "2", "socket:chademo": "1"}
+
+
+async def test_malformed_elements_are_skipped() -> None:
+    bad: list[object] = [
+        "nope",
+        {"type": "node", "id": 5, "tags": {"amenity": "fuel"}},  # no coords
+        {"type": "node", "id": 6, "lat": 999, "lon": 0, "tags": {"amenity": "fuel"}},
+        {"type": "node", "id": 7, "lat": 1, "lon": 1, "tags": {"shop": "bakery"}},  # no category
+        {"type": "node", "id": 8, "lat": 1, "lon": 1, "tags": "x"},
+        {"type": "relation", "id": 9, "lat": 1, "lon": 1, "tags": {"amenity": "fuel"}},
+        {"type": "node", "lat": 1, "lon": 1, "tags": {"amenity": "fuel"}},  # no id
+    ]
+    res = await _client(_ok([*bad, CAMP])).search_around((0, 0), 1000, list(PoiCategory))  # type: ignore[list-item]
+    assert [r.osm_id for r in res] == ["node/1"]
+
+
+async def test_results_are_capped() -> None:
+    els = [
+        {"type": "node", "id": i, "lat": 1, "lon": 1, "tags": {"amenity": "fuel"}}
+        for i in range(1, 60)
+    ]
+    seen: list[httpx.Request] = []
+    res = await _client(_ok(els, seen)).search_around((0, 0), 1000, [PoiCategory.FUEL], limit=10)
+    assert len(res) == 10
+    assert "out center 10" in _query(seen[0])
+
+
+async def test_default_cap_applies() -> None:
+    els = [
+        {"type": "node", "id": i, "lat": 1, "lon": 1, "tags": {"amenity": "fuel"}}
+        for i in range(1, 500)
+    ]
+    res = await _client(_ok(els)).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert len(res) == 100
+
+
+async def test_429_is_rate_limited_error() -> None:
+    c = _client(lambda r: httpx.Response(429, headers={"Retry-After": "7"}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await c.search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert exc.value.retry_after == 7
+
+
+async def test_timeouts_are_typed() -> None:
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(boom).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    # Overpass answers 504 when the server-side query times out.
+    with pytest.raises(PoiTimeoutError):
+        await _client(lambda r: httpx.Response(504)).search_around((0, 0), 1000, [PoiCategory.FUEL])
+
+
+async def test_other_failures_are_poi_errors() -> None:
+    for handler in (
+        lambda r: httpx.Response(500),
+        lambda r: httpx.Response(200, text="<html>"),
+        lambda r: httpx.Response(200, json={"elements": "x"}),
+        lambda r: httpx.Response(200, json={"remark": "runtime error"}),
+    ):
+        with pytest.raises(PoiError):
+            await _client(handler).search_around((0, 0), 1000, [PoiCategory.FUEL])
+
+
+async def test_empty_categories_make_no_request() -> None:
+    seen: list[httpx.Request] = []
+    assert await _client(_ok([], seen)).search_around((0, 0), 1000, []) == []
+    assert seen == []
+
+
+async def test_non_ascii_retry_after_is_ignored() -> None:
+    c = _client(lambda r: httpx.Response(429, headers=[(b"Retry-After", "²".encode())]))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await c.search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert exc.value.retry_after is None
+
+
+async def test_string_radius_and_coords_are_coerced() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_around(
+        ("-9.5", "38.5"),  # type: ignore[arg-type]
+        "3000",  # type: ignore[arg-type]
+        [PoiCategory.FUEL],
+    )
+    assert "(around:3000,38.5,-9.5)" in _query(seen[0])
+
+
+@pytest.mark.parametrize(
+    ("point", "radius"),
+    [
+        ((float("nan"), 1.0), 1000),
+        ((1.0, float("inf")), 1000),
+        ((200.0, 1.0), 1000),
+        ((1.0, 95.0), 1000),
+        ((1.0, 1.0), 0),
+        ((1.0, 1.0), 50001),
+        ((1.0, 1.0), "1000);out;("),
+    ],
+)
+async def test_invalid_around_input_rejected_without_request(
+    point: tuple[float, float], radius: int
+) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_around(point, radius, [PoiCategory.FUEL])
+    assert seen == []
+
+
+async def test_invalid_corridor_input_rejected_without_request() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    with pytest.raises(ValueError):
+        await c.search_along([(0, 0), (float("nan"), 1)], 1000, [PoiCategory.FUEL])
+    with pytest.raises(ValueError):
+        await c.search_along([(0, 0), (1, 1)], 99999, [PoiCategory.FUEL])
+    assert seen == []
+
+
+async def test_remark_with_partial_elements_is_not_returned() -> None:
+    def timed_out(r: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"elements": [CAMP], "remark": "runtime error: Query timed out"}
+        )
+
+    def other(r: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"elements": [CAMP], "remark": "runtime error: Query ran out of memory"}
+        )
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(timed_out).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    with pytest.raises(PoiError) as exc:
+        await _client(other).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert not isinstance(exc.value, PoiTimeoutError)
+
+
+async def test_query_uses_nodes_and_ways_not_relations() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_around((0, 0), 1000, [PoiCategory.FUEL])
+    q = _query(seen[0])
+    assert "nw[" in q
+    assert "nwr" not in q

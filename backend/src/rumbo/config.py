@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     # OpenRouteService key for drive times and route geometry (server-side only).
     ors_key: SecretStr | None = Field(default=None, validation_alias="ORS_KEY")
 
+    # Overpass API (OpenStreetMap) for POI search; public data, no key. Self-hosters can
+    # point this at their own instance.
+    overpass_url: str = Field(
+        default="https://overpass-api.de/api/interpreter", validation_alias="OVERPASS_URL"
+    )
+    overpass_timeout: float = Field(default=30, gt=0, validation_alias="OVERPASS_TIMEOUT")
+    overpass_query_timeout: int = Field(default=25, gt=0, validation_alias="OVERPASS_QUERY_TIMEOUT")
+
     # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
     # local Ollama on the same host). Off by default (SSRF protection).
     ai_allow_private_urls: bool = Field(

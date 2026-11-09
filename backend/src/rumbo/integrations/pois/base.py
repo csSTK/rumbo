@@ -1,0 +1,61 @@
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Protocol
+
+LonLat = tuple[float, float]
+
+
+class PoiCategory(StrEnum):
+    CAMPSITE = "campsite"
+    FUEL = "fuel"
+    CHARGING = "charging"
+    HOSTEL = "hostel"
+    GUEST_HOUSE = "guest_house"
+
+
+class PoiError(Exception):
+    """POI lookup failed. Messages are safe to show; they never contain internals."""
+
+
+class PoiTimeoutError(PoiError):
+    """The provider or the connection timed out."""
+
+
+class PoiRateLimitedError(PoiError):
+    def __init__(self, message: str, retry_after: int | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+@dataclass(frozen=True)
+class PoiResult:
+    osm_id: str  # "node/123", "way/456"
+    name: str | None
+    longitude: float
+    latitude: float
+    category: PoiCategory
+    opening_hours: str | None = None
+    # Selected raw OSM tags (charging: capacity, socket:*).
+    details: dict[str, str] = field(default_factory=dict)
+
+
+class PoiSource(Protocol):
+    async def search_around(
+        self,
+        point: LonLat,
+        radius_m: int,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        """POIs within `radius_m` of a (longitude, latitude) point."""
+        ...
+
+    async def search_along(
+        self,
+        line: list[LonLat],
+        radius_m: int,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        """POIs within `radius_m` of a (longitude, latitude) polyline."""
+        ...

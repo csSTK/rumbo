@@ -198,6 +198,8 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
 - backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification)
 - backend/tests/integrations/routing/test_simplify.py: `simplify_line` tolerance is metres with cos(lat) correction (50 m off-line point kept at 10 m, dropped at 100 m, low and high latitude)
+- backend/src/rumbo/integrations/pois/: `PoiSource` protocol, `PoiCategory` (campsite, fuel, charging, hostel, guest_house), `PoiResult`, `PoiError`/`PoiTimeoutError`/`PoiRateLimitedError` (base.py); `OverpassClient` + `get_poi_source` (overpass.py; `search_around` point+radius and `search_along` sampled polyline corridor, `out center` capped, malformed elements dropped, descriptive User-Agent; config `OVERPASS_URL`, `OVERPASS_TIMEOUT`, `OVERPASS_QUERY_TIMEOUT`)
+- backend/tests/integrations/pois/test_overpass.py: Overpass adapter tests with httpx.MockTransport (query shape per category, corridor sampling, node/way parsing, cap, malformed, 429/timeout errors)
 - backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests
 - backend/tests/pois/test_tolls.py: toll table and toll-country filter tests
 - backend/src/rumbo/sync/schemas.py: sync wire types: per-table row schemas (TripRow, DayRow, StopRow, PlaceRow, RouteLegRow), `PlaceCreate`, `SyncChange` (table, id, base_version, deleted, data), `SyncPush`, `ChangeResult` (applied / conflict / rejected + server row), `SyncPullResponse` (rows per table + `memberships` + `cursor`), `TableName`
