@@ -1,6 +1,6 @@
 import math
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -70,3 +70,26 @@ class TollCountryOut(BaseModel):
     country_code: str  # ISO 3166-1 alpha-2
     toll_type: TollType
     info_url: str | None  # official page; None when no passenger-car toll
+
+
+class HintAnchorOut(BaseModel):
+    """The place the day's hints are about (overnight stop, else last stop)."""
+
+    name: str
+    longitude: float
+    latitude: float
+
+
+class HintLinkOut(BaseModel):
+    """A static deep link to a third-party search page; nothing is booked or scraped."""
+
+    kind: Literal["accommodation", "transport"]
+    provider: Literal["hostelworld", "rome2rio", "flixbus"]
+    label: str
+    url: str
+
+
+class HintsOut(BaseModel):
+    anchor: HintAnchorOut | None
+    options: list[PoiOut]
+    links: list[HintLinkOut]

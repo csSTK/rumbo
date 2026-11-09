@@ -26,8 +26,10 @@ from rumbo.integrations.pois import (
     get_poi_source,
 )
 from rumbo.pois.charging import suggest_chargers
+from rumbo.pois.hints import build_hints
 from rumbo.pois.schemas import (
     ChargingSuggestionsOut,
+    HintsOut,
     PlaceOut,
     PoiOut,
     TollCountryOut,
@@ -36,7 +38,7 @@ from rumbo.pois.schemas import (
 from rumbo.pois.service import PoiCache, find_pois, new_cache, to_out, upsert_places
 from rumbo.pois.tolls import COUNTRY_TOLLS
 from rumbo.trips.access import TripAccess, require_trip_role
-from rumbo.trips.models import RouteLeg
+from rumbo.trips.models import Day, RouteLeg
 
 router = APIRouter(prefix="/places", tags=["places"])
 trip_router = APIRouter(prefix="/trips", tags=["places"])
@@ -206,6 +208,30 @@ async def charging_suggestions(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Leg is within EV range")
     await session.commit()
     return ChargingSuggestionsOut(ev_range_km=range_km, targets=targets)
+
+
+@trip_router.get("/{trip_id}/days/{day_id}/hints", dependencies=[Depends(_rate_limit)])
+async def day_hints(
+    day_id: uuid.UUID,
+    access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+) -> HintsOut:
+    """Cheap accommodation near the night's place plus deep links to booking/transport searches."""
+    day = await session.scalar(
+        select(Day).where(Day.id == day_id, Day.trip_id == access.trip.id, Day.deleted_at.is_(None))
+    )
+    if day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+    try:
+        # A savepoint so a failed search never leaves partial writes behind.
+        async with session.begin_nested():
+            hints = await build_hints(session, source, cache, access.trip, day)
+    except PoiError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    await session.commit()
+    return hints
 
 
 async def _run(
