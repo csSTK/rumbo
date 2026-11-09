@@ -176,3 +176,4 @@ An assistant panel inside a trip, like Shipir's AI chat: "Add a beach day after 
 - **Geocoding (2026-11-08):** MapTiler (same provider as tiles).
 - **Daily limits (2026-11-08):** 30 drafts / 100 extractions / 200 chat messages per user.
 - **Providers (2026-11-08):** Anthropic, OpenAI-compatible and Gemini from the start, like Shipir.
+- **Draft button during review (2026-11-09):** while a draft proposal is shown, "Draft trip" stays disabled until the proposal is applied or discarded, with a short visible hint saying why. This avoids losing an unreviewed proposal.

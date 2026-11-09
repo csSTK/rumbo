@@ -68,6 +68,10 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 
 Start page (tagline "Find your course."), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
 
+## Desktop layout
+
+Decided 2026-11-09. From 900 px viewport width the trip screens switch from floating sheets to a fixed side panel on the **left** (400 px wide, full height, glass surface, `--radius-sheet` on the right corners only). The panel holds the trip header card on top and the sheet content (day pills, stops, add stop) below, scrolling inside; no drag handle or snap points. The map fills the remaining width to the right. Below 900 px the phone layout (header card + snapping sheet over the map) is unchanged.
+
 ## Map style
 
 MapLibre with a custom style built at runtime from the `--color-map-*` tokens (light/dark), on keyless OpenFreeMap vector tiles, so no tile API key reaches the client.
