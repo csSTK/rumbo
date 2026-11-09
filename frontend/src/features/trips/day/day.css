@@ -24,6 +24,11 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+.day-sheet__pill:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .day-sheet__pill[aria-pressed='true'] {
   background: var(--color-ink);
   color: var(--color-bg);

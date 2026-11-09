@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import type { MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
 import { usePendingChanges } from "../hooks";
+import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
+import { POI_STOP_KIND } from "../../pois/api";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
 import { PlusIcon } from "./icons";
@@ -27,6 +30,8 @@ interface Props {
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
   retryingLegs: boolean;
+  /** POI search results to draw on the map. */
+  onPoiMarkers: (markers: MapMarker[]) => void;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -42,6 +47,7 @@ export function DaySheet({
   dailyBudget,
   onRetryLegs,
   retryingLegs,
+  onPoiMarkers,
 }: Props) {
   const edits = useDayEdits(tripId);
   const online = useOnlineStatus();
@@ -186,6 +192,16 @@ export function DaySheet({
               onPick={(place) => void edits.add(selected.id, place)}
             />
           )}
+          <PoiSearch
+            key={`poi-${selected.id}`}
+            tripId={tripId}
+            days={days}
+            selected={selected}
+            legs={legs}
+            canEdit={canEdit}
+            onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
+            onMarkers={onPoiMarkers}
+          />
         </>
       )}
     </GlassSheet>

@@ -85,6 +85,21 @@ const SEARCH_RESULTS = [
   },
 ]
 
+const NEARBY = [
+  {
+    id: 'poi-camp',
+    name: 'Camping Sintra',
+    longitude: -9.3,
+    latitude: 38.8,
+    address: null,
+    country_code: 'PT',
+    timezone: 'Europe/Lisbon',
+    category: 'campsite',
+    opening_hours: null,
+    details: {},
+  },
+]
+
 interface Routing {
   /** Computed legs; the server derives them, so they only show up in the store after a pull. */
   legs: Record<string, unknown>[]
@@ -117,6 +132,7 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
+      if (url.startsWith('/api/places/nearby')) return json(NEARBY)
       if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
         calls.push(`${method} ${url}`)
         return json([])
@@ -232,6 +248,27 @@ describe('day sheet', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
     const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
     expect(entry).toMatchObject({ data: { day_id: 'd1', place_id: 'p-porto', position: 2 } })
+  })
+
+  it('finds campsites, shows them on the map and adds one as a sleep stop', async () => {
+    await setup([twoStopDay()])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
+    expect(await screen.findByRole('img', { name: 'Camping Sintra' })).toHaveAttribute('data-poi')
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Camping Sintra' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add as stop' }))
+
+    await waitFor(async () => {
+      const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
+      expect(entry).toMatchObject({
+        data: { day_id: 'd1', place_id: 'poi-camp', position: 2, kind: 'sleep' },
+      })
+    })
+    expect((await db.places.get('poi-camp'))?.latitude).toBe(38.8)
+    await waitFor(() =>
+      expect(screen.getAllByRole('listitem').some((li) => li.textContent?.includes('Camping Sintra'))).toBe(true),
+    )
   })
 
   it('removes a stop and its marker', async () => {

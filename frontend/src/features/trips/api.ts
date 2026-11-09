@@ -159,6 +159,8 @@ export interface StopPatch {
 }
 
 export interface Leg {
+  /** Set for synced legs; placeholders have none. */
+  id?: string;
   from_stop_id: string;
   to_stop_id: string;
   status: "computed" | "uncomputed" | "not_applicable";

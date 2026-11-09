@@ -17,6 +17,14 @@
   background: var(--color-pop);
 }
 
+/* A search result: a smaller ink dot with a glass ring, so it reads as a candidate. */
+.trip-map__marker[data-poi] {
+  width: var(--space-7);
+  height: var(--space-7);
+  border: var(--space-1) solid var(--color-surface-glass);
+  background: var(--color-ink);
+}
+
 /* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
 .trip-map__marker[data-proposed] {
   border: thin dashed var(--color-accent);

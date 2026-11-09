@@ -130,7 +130,7 @@ describe('reading', () => {
       { id: 'l2', version: 1, trip_id: T, from_stop_id: 's2', to_stop_id: 's3', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [], deleted_at: NOW },
     ])
     expect(await readLegs(db, T)).toEqual([
-      { from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'] },
+      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'] },
     ])
   })
 })
@@ -168,6 +168,14 @@ describe('writing', () => {
       data: { day_id: 'd1', place_id: 'p-porto', position: 2 },
     })
     expect(await db.outbox.get('places:p-porto')).toBeUndefined()
+  })
+
+  it('adds a stop with the given kind', async () => {
+    const id = await writeAddStop(db, 'd1', {
+      id: 'p-camp', name: 'Camping Sintra', longitude: -9.3, latitude: 38.8, address: null,
+      country_code: 'PT', timezone: 'Europe/Lisbon', category: 'campsite',
+    }, 'sleep')
+    expect(await db.outbox.get(`stops:${id}`)).toMatchObject({ data: { kind: 'sleep' } })
   })
 
   it('reorders with contiguous local positions but queues only the moved stop', async () => {

@@ -13,6 +13,8 @@ export interface MapMarker {
   destination: boolean
   /** An AI-drafted stop that is not in the itinerary yet (drawn hollow). */
   proposed?: boolean
+  /** A search result (campsite, fuel, charger), drawn as a smaller marker. */
+  poi?: boolean
 }
 
 export interface RouteLine {
@@ -106,6 +108,7 @@ export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapM
       element.setAttribute('aria-label', m.name)
       if (m.destination) element.setAttribute('data-destination', '')
       if (m.proposed) element.setAttribute('data-proposed', '')
+      if (m.poi) element.setAttribute('data-poi', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     if (markers.length > 0) {

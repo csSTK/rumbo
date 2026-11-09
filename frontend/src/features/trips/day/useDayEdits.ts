@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { db } from "../../../shared/offline/db";
-import type { PlaceResult, StopPatch } from "../api";
+import type { PlaceResult, StopKind, StopPatch } from "../api";
 import { writeAddStop, writeCreateDay, writeDeleteStop, writePatchStop } from "../local";
 
 /**
@@ -24,7 +24,8 @@ export function useDayEdits(tripId: string) {
   return {
     /** Appends a day; resolves to its id (undefined when the write failed). */
     newDay: () => run(() => writeCreateDay(db, tripId)),
-    add: (dayId: string, place: PlaceResult) => run(() => writeAddStop(db, dayId, place)),
+    add: (dayId: string, place: PlaceResult, kind?: StopKind) =>
+      run(() => writeAddStop(db, dayId, place, kind)),
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
     /** The last edit could not be written to this device. */

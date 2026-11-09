@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { enqueueChange } from "../../shared/offline/outbox";
-import type { Day, Leg, PlaceResult, Stop, StopPatch, Trip, TripCreate } from "./api";
+import type { Day, Leg, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -120,6 +120,7 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
     .filter(live)
     .filter((l) => stopIds.has(l.from_stop_id as string) && stopIds.has(l.to_stop_id as string))
     .map((l) => ({
+      id: l.id,
       from_stop_id: l.from_stop_id as string,
       to_stop_id: l.to_stop_id as string,
       status: "computed" as const,
@@ -168,7 +169,12 @@ export async function writeCreateDay(db: RumboDb, tripId: string): Promise<strin
  * Appends a stop for a place found through search. The place exists on the server already, so it
  * is only cached here (not queued).
  */
-export async function writeAddStop(db: RumboDb, dayId: string, place: PlaceResult): Promise<string> {
+export async function writeAddStop(
+  db: RumboDb,
+  dayId: string,
+  place: PlaceResult,
+  kind: StopKind = "other",
+): Promise<string> {
   const id = crypto.randomUUID();
   const position = (await liveStops(db, dayId)).length;
   if (!(await db.places.get(place.id))) {
@@ -189,7 +195,7 @@ export async function writeAddStop(db: RumboDb, dayId: string, place: PlaceResul
     day_id: dayId,
     place_id: place.id,
     position,
-    kind: "other",
+    kind,
     planned_arrival: null,
     planned_departure: null,
     duration_minutes: null,

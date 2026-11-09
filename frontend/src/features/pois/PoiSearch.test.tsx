@@ -1,0 +1,191 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Day, Leg } from '../trips/api'
+import { PoiSearch } from './PoiSearch'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const stopOf = (id: string, name: string, lng: number, lat: number, position: number) => ({
+  id,
+  day_id: 'd1',
+  position,
+  place_id: `p-${id}`,
+  place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT' },
+  kind: 'sight',
+  planned_arrival: null,
+  planned_departure: null,
+  duration_minutes: null,
+  notes: null,
+  source: 'manual',
+  version: 1,
+})
+
+const day = (id: string, position: number, stops: ReturnType<typeof stopOf>[]): Day => ({
+  id,
+  trip_id: 'trip-1',
+  position,
+  title: null,
+  notes: null,
+  overnight_stop_id: null,
+  version: 1,
+  stops,
+})
+
+const d1 = day('d1', 0, [stopOf('s1', 'Lisbon', -9.1, 38.7, 0), stopOf('s2', 'Sintra', -9.4, 38.8, 1)])
+const d2 = day('d2', 1, [])
+
+const routed: Leg = {
+  id: 'leg-1',
+  from_stop_id: 's1',
+  to_stop_id: 's2',
+  status: 'computed',
+  mode: 'drive',
+  distance_m: 30000,
+  duration_s: 1800,
+  geometry: [[-9.1, 38.7], [-9.4, 38.8]],
+  toll_countries: [],
+}
+
+const charger = {
+  id: 'poi-1',
+  name: 'Ionity Sintra',
+  longitude: -9.3,
+  latitude: 38.79,
+  address: null,
+  country_code: 'PT',
+  timezone: 'Europe/Lisbon',
+  category: 'charging',
+  opening_hours: 'Mo-Su 00:00-24:00',
+  details: { capacity: '8' },
+}
+
+function stubApi(pois: unknown[] = [charger]) {
+  const urls: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      urls.push(url)
+      return Promise.resolve(Response.json(pois))
+    }),
+  )
+  return urls
+}
+
+function setOnline(online: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
+}
+
+function renderSearch(props: Partial<React.ComponentProps<typeof PoiSearch>> = {}) {
+  const onAdd = vi.fn()
+  const onMarkers = vi.fn()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <PoiSearch
+        tripId="trip-1"
+        days={[d1, d2]}
+        selected={d1}
+        legs={[routed]}
+        canEdit
+        onAdd={onAdd}
+        onMarkers={onMarkers}
+        {...props}
+      />
+    </QueryClientProvider>,
+  )
+  return { onAdd, onMarkers }
+}
+
+describe('PoiSearch', () => {
+  it('searches near the last stop of the day when a chip is pressed', async () => {
+    const urls = stubApi()
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await waitFor(() =>
+      expect(urls).toContain('/api/places/nearby?near=-9.4%2C38.8&category=charging'),
+    )
+    expect(screen.getByRole('button', { name: 'Chargers' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('sends one category parameter per pressed chip', async () => {
+    const urls = stubApi()
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fuel' }))
+    await waitFor(() =>
+      expect(urls).toContain('/api/places/nearby?near=-9.4%2C38.8&category=campsite&category=fuel'),
+    )
+  })
+
+  it('searches along the chosen leg of the trip', async () => {
+    const urls = stubApi()
+    renderSearch()
+    await userEvent.click(screen.getByRole('radio', { name: 'Along a leg' }))
+    await userEvent.selectOptions(screen.getByLabelText('Leg'), 'leg-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await waitFor(() => expect(urls).toContain('/api/trips/trip-1/pois?leg_id=leg-1&category=charging'))
+  })
+
+  it('shows results as a list and as map markers', async () => {
+    stubApi()
+    const { onMarkers } = renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(onMarkers).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: 'poi-1', name: 'Ionity Sintra', lngLat: [-9.3, 38.79], poi: true }),
+      ]),
+    )
+  })
+
+  it('shows opening hours in the detail', async () => {
+    stubApi()
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    expect(screen.getByText('Mo-Su 00:00-24:00')).toBeInTheDocument()
+  })
+
+  it('adds the POI to the chosen day with the category as kind', async () => {
+    stubApi()
+    const { onAdd } = renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    await userEvent.selectOptions(screen.getByLabelText('Add to'), 'd2')
+    await userEvent.click(screen.getByRole('button', { name: 'Add as stop' }))
+    expect(onAdd).toHaveBeenCalledWith('d2', expect.objectContaining({ id: 'poi-1' }), 'charging')
+  })
+
+  it('has no Add as stop for viewers', async () => {
+    stubApi()
+    renderSearch({ canEdit: false })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    expect(screen.queryByRole('button', { name: 'Add as stop' })).not.toBeInTheDocument()
+  })
+
+  it('disables the chips offline and says why', async () => {
+    const urls = stubApi()
+    setOnline(false)
+    renderSearch()
+    expect(screen.getByRole('button', { name: 'Chargers' })).toBeDisabled()
+    expect(screen.getByText('Searching places needs a connection.')).toBeInTheDocument()
+    expect(urls).toHaveLength(0)
+  })
+
+  it('clears the map markers when the search goes away', async () => {
+    stubApi()
+    const { onMarkers } = renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await waitFor(() => expect(onMarkers).toHaveBeenLastCalledWith([]))
+    expect(within(document.body).queryByRole('button', { name: 'Details for Ionity Sintra' })).not.toBeInTheDocument()
+  })
+})

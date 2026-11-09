@@ -1,0 +1,85 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: 'ev',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+  role: 'owner',
+}
+
+const charger = {
+  id: 'poi-charger',
+  name: 'Ionity Sintra',
+  longitude: -9.25,
+  latitude: 38.76,
+  address: null,
+  country_code: 'PT',
+  timezone: 'Europe/Lisbon',
+  category: 'charging',
+  opening_hours: 'Mo-Su 00:00-24:00',
+  details: { capacity: '8' },
+}
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({
+          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
+        })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+test('search chargers along a leg and add one as a stop', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addPlace('poi-charger', 'Ionity Sintra', -9.25, 38.76) // upserted by the real server on search
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  let poiUrl = ''
+  await page.route(`**/api/trips/${TRIP_ID}/pois*`, (route) => {
+    poiUrl = route.request().url()
+    return route.fulfill({ json: [charger] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('radio', { name: 'Along a leg' }).check()
+  await sheet.getByRole('combobox').selectOption({ label: 'Lisbon to Sintra' })
+  await sheet.getByRole('button', { name: 'Chargers' }).click()
+
+  await expect(page.getByRole('img', { name: 'Ionity Sintra' })).toBeVisible()
+  expect(poiUrl).toContain('leg_id=leg-s1-s2')
+  expect(poiUrl).toContain('category=charging')
+
+  await sheet.getByRole('button', { name: 'Details for Ionity Sintra' }).click()
+  await expect(sheet.getByText('Mo-Su 00:00-24:00')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Add as stop' }).click()
+
+  await expect(sheet.getByRole('status')).toHaveText('Added Ionity Sintra to Day 1.')
+  await expect(sheet.getByRole('button', { name: 'Remove Ionity Sintra' })).toBeVisible()
+  await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight', 'charging'])
+})
