@@ -145,6 +145,8 @@ async def test_happy_path(make_actor, db_session, llm) -> None:  # type: ignore[
     ids = {s.place_id for d in p.days for s in d.stops}
     assert None not in ids and uuid.UUID(FOREIGN_PLACE_ID) not in ids  # ids come from resolve only
     assert not any(s.unresolved for d in p.days for s in d.stops)
+    # the resolved coordinates ride along so the UI can draw the stops without a places lookup
+    assert all(s.longitude is not None and s.latitude is not None for d in p.days for s in d.stops)
     # 4 stops in a row -> 3 legs with the trip's vehicle profile
     assert len(router.calls) == 3 and {c[2] for c in router.calls} == {"camper"}
     # the region biases the query, later stops are biased towards the previous one

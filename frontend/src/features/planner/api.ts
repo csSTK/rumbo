@@ -1,0 +1,81 @@
+import { queryOptions } from '@tanstack/react-query'
+import { apiFetch } from '../../shared/api/apiFetch'
+
+export type RunStatus = 'running' | 'proposed' | 'applied' | 'discarded' | 'failed'
+
+export interface DraftStop {
+  name: string
+  place_id: string | null
+  unresolved: boolean
+  longitude?: number | null
+  latitude?: number | null
+  kind: string
+  duration_minutes: number | null
+  reason: string
+}
+
+export interface DraftDay {
+  title: string | null
+  notes: string | null
+  stops: DraftStop[]
+}
+
+export interface DraftIssue {
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+  day_index: number | null
+  stop_index: number | null
+}
+
+export interface DraftProposal {
+  days: DraftDay[]
+  assumptions: string[]
+  issues: DraftIssue[]
+}
+
+export interface PlannerRun {
+  id: string
+  trip_id: string
+  kind: 'draft' | 'feasibility' | 'reflow'
+  status: RunStatus
+  prompt: string
+  proposal: DraftProposal | null
+  model: string | null
+  error: string | null
+  applied_days: number[]
+  created_at: string
+  updated_at: string
+}
+
+export const createDraft = (tripId: string, prompt: string) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs`, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'draft', prompt }),
+  })
+
+export const applyRun = (tripId: string, runId: string, days?: number[]) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs/${runId}/apply`, {
+    method: 'POST',
+    body: JSON.stringify(days ? { days } : {}),
+  })
+
+export const discardRun = (tripId: string, runId: string) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs/${runId}/discard`, { method: 'POST' })
+
+/** Milliseconds between polls while a run is running: starts at 2 s, backs off to 10 s. */
+export function pollDelay(polls: number): number {
+  return Math.min(2000 + polls * 1000, 10_000)
+}
+
+export const runsQuery = (tripId: string) =>
+  queryOptions({
+    queryKey: ['planner-runs', tripId],
+    queryFn: () => apiFetch<PlannerRun[]>(`/trips/${tripId}/planner-runs`),
+    // Poll only while a draft is running; a stopped run never changes by itself.
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => r.status === 'running') ? pollDelay(query.state.dataUpdateCount) : false,
+  })
+
+/** Runs that still need the user's attention (in progress or waiting for a decision). */
+export const isOpenRun = (r: PlannerRun) => r.status === 'running' || r.status === 'proposed' || r.status === 'failed'

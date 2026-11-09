@@ -328,6 +328,8 @@ def _assess(
                         name=s.name,
                         place_id=(r.place_id if (r := resolved[i][j]) else None),
                         unresolved=resolved[i][j] is None,
+                        longitude=(r.location[0] if (r := resolved[i][j]) else None),
+                        latitude=(r.location[1] if (r := resolved[i][j]) else None),
                         kind=s.kind,
                         duration_minutes=s.duration_minutes,
                         reason=s.reason,

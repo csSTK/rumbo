@@ -1,0 +1,130 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../shared/api/apiFetch'
+import { syncEngine } from '../../shared/offline/instance'
+import { feasibilityQuery } from '../trips/api'
+import { applyRun, discardRun, type DraftIssue, type PlannerRun, runsQuery } from './api'
+
+function Issues({ issues }: { issues: DraftIssue[] }) {
+  if (issues.length === 0) return null
+  return (
+    <ul className="planner__issues">
+      {issues.map((issue, i) => (
+        <li key={i} className="planner__issue" data-severity={issue.severity}>
+          <span className="planner__sr">{issue.severity === 'error' ? 'Problem: ' : 'Warning: '}</span>
+          {issue.message}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function duration(minutes: number | null): string | null {
+  if (!minutes) return null
+  return minutes >= 60 ? `${Math.round((minutes / 60) * 10) / 10} h` : `${minutes} min`
+}
+
+/** One proposal: day list with its issues, and apply (all or per day) or discard. */
+export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: PlannerRun; canEdit: boolean }) {
+  const client = useQueryClient()
+  const proposal = run.proposal!
+  const days = proposal.days.map((day, index) => ({
+    day,
+    index,
+    applied: run.applied_days.includes(index),
+    blocked: day.stops.some((s) => s.unresolved),
+  }))
+  const pending = days.filter((d) => !d.applied)
+  const stopIssues = (day: number, stop: number) =>
+    proposal.issues.filter((i) => i.day_index === day && i.stop_index === stop)
+
+  const change = useMutation({
+    mutationFn: async (action: { kind: 'apply'; days?: number[] } | { kind: 'discard' }) =>
+      action.kind === 'apply' ? applyRun(tripId, run.id, action.days) : discardRun(tripId, run.id),
+    onSuccess: async (updated, action) => {
+      client.setQueryData<PlannerRun[]>(runsQuery(tripId).queryKey, (all) =>
+        (all ?? []).map((r) => (r.id === updated.id ? updated : r)),
+      )
+      if (action.kind === 'apply') {
+        // The server wrote days and stops: pull them and refresh the warnings.
+        await syncEngine.syncNow()
+        void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })
+      }
+    },
+    onError: () => void client.invalidateQueries({ queryKey: runsQuery(tripId).queryKey }),
+  })
+  const busy = change.isPending
+  const error =
+    change.error && (change.error instanceof ApiError ? change.error.message : 'Something went wrong. Try again.')
+
+  return (
+    <div className="planner__card">
+      <p className="planner__prompt">{run.prompt}</p>
+      <Issues issues={proposal.issues.filter((i) => i.day_index === null)} />
+      {proposal.assumptions.length > 0 && (
+        <ul className="planner__assumptions" aria-label="Assumptions">
+          {proposal.assumptions.map((a, i) => (
+            <li key={i}>{a}</li>
+          ))}
+        </ul>
+      )}
+      {days.map(({ day, index, applied, blocked }) => (
+        <section key={index} className="planner__day" aria-labelledby={`${run.id}-day-${index}`}>
+          <div className="planner__day-head">
+            <h3 id={`${run.id}-day-${index}`} className="planner__day-title">
+              {day.title ?? `Day ${index + 1}`}
+            </h3>
+            {applied && <span className="planner__state">Applied</span>}
+            {!applied && canEdit && (
+              <button
+                type="button"
+                className="planner__button"
+                aria-label={`Apply day ${index + 1}`}
+                disabled={busy || blocked}
+                onClick={() => change.mutate({ kind: 'apply', days: [index] })}
+              >
+                Apply
+              </button>
+            )}
+          </div>
+          <Issues issues={proposal.issues.filter((i) => i.day_index === index && i.stop_index === null)} />
+          <ol className="planner__stops">
+            {day.stops.map((stop, s) => (
+              <li key={s} className="planner__stop">
+                <span className="planner__stop-name">{stop.name}</span>
+                <span className="planner__stop-meta">
+                  {[stop.kind, duration(stop.duration_minutes)].filter(Boolean).join(' · ')}
+                </span>
+                {stop.unresolved && <span className="planner__issue" data-severity="warning">Not found on the map</span>}
+                {stop.reason && <span className="planner__stop-reason">{stop.reason}</span>}
+                <Issues issues={stopIssues(index, s)} />
+              </li>
+            ))}
+          </ol>
+          {blocked && !applied && canEdit && (
+            <p className="planner__state">Days with stops that were not found cannot be applied.</p>
+          )}
+        </section>
+      ))}
+      {error && (
+        <p role="alert" className="planner__error">
+          {error}
+        </p>
+      )}
+      {canEdit && (
+        <div className="planner__actions">
+          <button
+            type="button"
+            className="planner__button planner__button--primary"
+            disabled={busy || pending.length === 0 || pending.some((d) => d.blocked)}
+            onClick={() => change.mutate({ kind: 'apply' })}
+          >
+            Apply all
+          </button>
+          <button type="button" className="planner__button" disabled={busy} onClick={() => change.mutate({ kind: 'discard' })}>
+            Discard draft
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

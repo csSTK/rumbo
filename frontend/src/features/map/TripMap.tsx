@@ -11,6 +11,8 @@ export interface MapMarker {
   lngLat: [number, number]
   /** The one coral marker: where the day ends. */
   destination: boolean
+  /** An AI-drafted stop that is not in the itinerary yet (drawn hollow). */
+  proposed?: boolean
 }
 
 export interface RouteLine {
@@ -103,6 +105,7 @@ export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapM
       element.setAttribute('role', 'img')
       element.setAttribute('aria-label', m.name)
       if (m.destination) element.setAttribute('data-destination', '')
+      if (m.proposed) element.setAttribute('data-proposed', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     if (markers.length > 0) {

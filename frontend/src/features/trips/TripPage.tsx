@@ -16,6 +16,7 @@ import {
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
 import { DaySheet } from "./day/DaySheet";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
+import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import "./trips.css";
@@ -73,6 +74,8 @@ export function TripPage({ tripId }: { tripId: string }) {
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
   const [chatOpen, setChatOpen] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [proposed, setProposed] = useState<MapMarker[]>([]);
   // Warnings are computed by the server, so they are fetched online only (offline: last result).
   const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
   const syncedLegs = useLegs(tripId);
@@ -108,9 +111,13 @@ export function TripPage({ tripId }: { tripId: string }) {
     () => (dayList ? routesFor(dayList, selected, legs) : []),
     [dayList, selected, legs],
   );
-  const markers = useMemo(
+  const itineraryMarkers = useMemo(
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
+  );
+  const markers = useMemo(
+    () => [...itineraryMarkers, ...proposed],
+    [itineraryMarkers, proposed],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(
@@ -174,7 +181,16 @@ export function TripPage({ tripId }: { tripId: string }) {
           onOpenChange={setChatOpen}
         />
       )}
-      {dayList && data && !chatOpen && (
+      {data && (
+        <PlannerLauncher
+          tripId={tripId}
+          role={data.role}
+          hidden={chatOpen}
+          onOpenChange={setPlannerOpen}
+          onPreview={setProposed}
+        />
+      )}
+      {dayList && data && !chatOpen && !plannerOpen && (
         <DaySheet
           tripId={tripId}
           days={dayList}

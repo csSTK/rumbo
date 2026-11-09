@@ -1,0 +1,198 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError } from '../../shared/api/apiFetch'
+import { db } from '../../shared/offline/db'
+import { useLive } from '../../shared/offline/useLive'
+import type { MapMarker } from '../map/TripMap'
+import { GlassSheet } from '../trips/day/GlassSheet'
+import { createDraft, type PlannerRun, runsQuery } from './api'
+import { CloseIcon } from './icons'
+import { ProposalView } from './ProposalView'
+import { RunProgress } from './RunProgress'
+
+const SHOWN_RUNS = 5
+
+/** Message for a failed create call; the server texts for 409 and unknown errors are already plain. */
+function createError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'AI_KEY_REQUIRED') return 'Add your API key in settings.'
+    if (err.code === 'AI_DAILY_LIMIT') return 'Daily AI limit reached.'
+    return err.message
+  }
+  return 'Could not start the draft.'
+}
+
+/** Markers for the days of a proposal that are not applied yet, from places already on this device. */
+function previewMarkers(run: PlannerRun | undefined, places: Map<string, [number, number]>): MapMarker[] {
+  if (!run?.proposal) return []
+  return run.proposal.days.flatMap((day, d) => {
+    if (run.applied_days.includes(d)) return []
+    return day.stops.flatMap((stop, s): MapMarker[] => {
+      // The proposal carries the coordinates; the local store is only a fallback for older runs.
+      const at: [number, number] | undefined =
+        typeof stop.longitude === 'number' && typeof stop.latitude === 'number'
+          ? [stop.longitude, stop.latitude]
+          : stop.place_id
+            ? places.get(stop.place_id)
+            : undefined
+      if (!at) return []
+      return [
+        {
+          id: `proposed-${run.id}-${d}-${s}`,
+          name: `Proposed: ${stop.name}`,
+          lngLat: at,
+          destination: s === day.stops.length - 1,
+          proposed: true,
+        },
+      ]
+    })
+  })
+}
+
+/** Draft prompt, progress of running drafts, and the proposals waiting for a decision. */
+export function PlannerSheet({
+  tripId,
+  runs,
+  canDraft,
+  canEdit,
+  onClose,
+  onPreview,
+}: {
+  tripId: string
+  runs: PlannerRun[]
+  canDraft: boolean
+  canEdit: boolean
+  onClose: () => void
+  onPreview: (markers: MapMarker[]) => void
+}) {
+  const client = useQueryClient()
+  const [prompt, setPrompt] = useState('')
+  const [announce, setAnnounce] = useState('')
+  const seen = useRef(new Map<string, PlannerRun['status']>())
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Escape in the prompt must not throw away what was typed.
+      if (e.key === 'Escape' && !(e.target instanceof HTMLTextAreaElement)) onCloseRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  const shown = [...runs]
+    .filter((r) => r.kind === 'draft' && r.status !== 'discarded')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, SHOWN_RUNS)
+
+  // The newest proposal waiting for a decision is the one drawn on the map.
+  const previewed = shown.find((r) => r.status === 'proposed')
+  const placeIds = useMemo(
+    () => [...new Set((previewed?.proposal?.days ?? []).flatMap((d) => d.stops.flatMap((s) => (s.place_id ? [s.place_id] : []))))],
+    [previewed],
+  )
+  const places = useLive(
+    async () => {
+      const rows = await db.places.bulkGet(placeIds)
+      return new Map(
+        rows.flatMap((p): [string, [number, number]][] =>
+          p && typeof p.longitude === 'number' && typeof p.latitude === 'number' ? [[p.id, [p.longitude, p.latitude]]] : [],
+        ),
+      )
+    },
+    [placeIds.join(',')],
+  )
+  const markers = useMemo(() => previewMarkers(previewed, places ?? new Map()), [previewed, places])
+  useEffect(() => {
+    onPreview(markers)
+    return () => onPreview([])
+  }, [markers, onPreview])
+
+  // Announce a draft that finishes while the sheet is open (once per transition from running).
+  useEffect(() => {
+    for (const r of runs) {
+      const before = seen.current.get(r.id)
+      seen.current.set(r.id, r.status)
+      if (before !== 'running') continue
+      if (r.status === 'proposed') setAnnounce('Draft ready')
+      else if (r.status === 'failed') setAnnounce(`Draft failed: ${r.error ?? 'unknown error'}`)
+    }
+  }, [runs])
+
+  const start = useMutation({
+    mutationFn: () => createDraft(tripId, prompt.trim()),
+    onSuccess: (run) => {
+      setPrompt('')
+      client.setQueryData<PlannerRun[]>(runsQuery(tripId).queryKey, (all) => [run, ...(all ?? [])])
+      void client.invalidateQueries({ queryKey: runsQuery(tripId).queryKey })
+    },
+  })
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (prompt.trim() && !start.isPending) start.mutate()
+  }
+
+  return (
+    <GlassSheet label="AI draft">
+      <div className="planner">
+        <div className="planner__header">
+          <h2 className="planner__title">AI draft</h2>
+          <button type="button" className="planner__icon-button" aria-label="Close draft" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div role="status" aria-live="polite" className="planner__sr" data-testid="planner-live">
+          {announce}
+        </div>
+        {canDraft && (
+          <form className="planner__form" onSubmit={submit}>
+            <label className="planner__label" htmlFor="planner-prompt">
+              What should the trip look like?
+            </label>
+            <textarea
+              id="planner-prompt"
+              className="planner__input"
+              rows={3}
+              maxLength={4000}
+              placeholder="10 days Portugal by van, low budget, start in Lisbon"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+            <button type="submit" className="planner__button planner__button--primary" disabled={!prompt.trim() || start.isPending}>
+              Draft trip
+            </button>
+            {start.isError && (
+              <p role="alert" className="planner__error">
+                {createError(start.error)}
+              </p>
+            )}
+          </form>
+        )}
+        {canEdit && !canDraft && <p className="planner__hint">Add your API key in settings to draft trips with AI.</p>}
+        {shown.length === 0 && canDraft && <p className="planner__hint">Drafts are proposals. Nothing changes until you apply them.</p>}
+        {shown.map((run) => (
+          <div key={run.id} className="planner__run">
+            {run.status === 'running' && <RunProgress prompt={run.prompt} />}
+            {run.status === 'failed' && (
+              <div className="planner__card">
+                <p className="planner__prompt">{run.prompt}</p>
+                <p role="alert" className="planner__error">
+                  {run.error ?? 'The draft failed.'}
+                </p>
+              </div>
+            )}
+            {run.status === 'applied' && (
+              <div className="planner__card">
+                <p className="planner__prompt">{run.prompt}</p>
+                <p className="planner__state">Applied to the itinerary</p>
+              </div>
+            )}
+            {run.status === 'proposed' && run.proposal && <ProposalView tripId={tripId} run={run} canEdit={canEdit} />}
+          </div>
+        ))}
+      </div>
+    </GlassSheet>
+  )
+}

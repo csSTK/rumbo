@@ -47,7 +47,10 @@ export const test = base.extend<{ api: ApiMock }>({
       const request = route.request()
       const url = new URL(request.url())
       const key = `${request.method()} ${url.pathname}`
-      const mocked = mocks.get(key)
+      // The trip page lists planner runs for the draft button; by default a trip has none.
+      const mocked =
+        mocks.get(key) ??
+        (request.method() === 'GET' && /^\/api\/trips\/[^/]+\/planner-runs$/.test(url.pathname) ? { body: [] } : undefined)
       if (!mocked) {
         unmocked.push(key)
         await route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })

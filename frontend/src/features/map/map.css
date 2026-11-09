@@ -16,3 +16,13 @@
 .trip-map__marker[data-destination] {
   background: var(--color-pop);
 }
+
+/* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
+.trip-map__marker[data-proposed] {
+  border: thin dashed var(--color-accent);
+  background: var(--color-surface-glass);
+}
+
+.trip-map__marker[data-proposed][data-destination] {
+  border-color: var(--color-pop);
+}

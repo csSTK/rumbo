@@ -33,6 +33,9 @@ class DraftStop(BaseModel):
     name: Name
     place_id: uuid.UUID | None = None
     unresolved: bool = False
+    # The resolved place's coordinates, so the UI can draw the stop without a places lookup.
+    longitude: Annotated[float, Field(ge=-180, le=180)] | None = None
+    latitude: Annotated[float, Field(ge=-90, le=90)] | None = None
     kind: StopKind = "other"
     duration_minutes: Annotated[int, Field(ge=0, le=100_000)] | None = None
     reason: Text = ""

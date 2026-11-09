@@ -37,6 +37,12 @@ describe('TripMap', () => {
     expect(screen.getByRole('img', { name: 'Faro' })).toBeInTheDocument()
   })
 
+  it('marks proposed markers so they get the distinct style', () => {
+    render(<TripMap markers={[lisbon, { ...faro, name: 'Faro?', destination: false, proposed: true }]} />)
+    expect(screen.getByRole('img', { name: 'Faro?' })).toHaveAttribute('data-proposed')
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-proposed')
+  })
+
   it('fits the map to the markers', () => {
     render(<TripMap markers={[lisbon, faro]} />)
     const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
