@@ -10,11 +10,11 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`
 - backend/src/rumbo/common/errors.py: `{code, message}` error response shape and handlers for HTTP, validation and unhandled errors
-- backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention) and `IdTimestampMixin` (UUID pk, created_at/updated_at)
+- backend/src/rumbo/common/db.py: SQLAlchemy 2 async engine/sessionmaker, `get_session` dependency, `Base` (naming convention), `IdTimestampMixin` (UUID pk, created_at/updated_at) and `SyncMixin` (adds version, bumped on every ORM update, and deleted_at soft delete)
 - backend/alembic.ini: Alembic config (script_location migrations; URL comes from DATABASE_URL via env.py)
 - backend/migrations/env.py: async Alembic env, target metadata is `Base.metadata`
 - backend/migrations/script.py.mako: revision file template
-- backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions
+- backend/migrations/versions/: migrations; 0001 enables the postgis extension; 0002 creates users, magic_link_tokens, sessions; 0003 creates trips, trip_members, places (GIST on location), days, stops (partial unique positions among non-deleted rows)
 - backend/src/rumbo/auth/models.py: User, MagicLinkToken (token_hash), Session (session_hash); tokens only stored as hashes
 - backend/src/rumbo/auth/service.py: magic-link request (creates user, mails link, swallows mail errors), atomic single-use token consume, session create/delete, `update_settings`
 - backend/src/rumbo/auth/router.py: `/api/auth/link` (always 202, silent per-email/IP rate limit), `/verify` (303 redirect, cookies), `/me`, `/logout`; `me_router` for `GET`/`PATCH /api/me` (own settings, CSRF on PATCH; mount under `/api` in main.py)
@@ -22,6 +22,9 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/common/auth.py: session/CSRF cookie names, `hash_token`, `current_session` (401, CSRF 403 on writes, sliding 30-day expiry), `current_user` dependency
 - backend/src/rumbo/common/ratelimit.py: in-memory sliding-window `RateLimiter`
 - backend/tests/auth/: model and migration tests; `test_api.py` + `conftest.py` cover the magic-link/session/CSRF API (fake mailer, HTTPS client); `test_settings.py` covers `/api/me` GET/PATCH, validation and own-settings isolation
+- backend/src/rumbo/trips/models.py: Trip, TripMember (composite PK), Place (shared cache, `GeographyPoint` type = (lon, lat) tuple over geography(Point,4326)), Day, Stop; sync columns, CHECK-constrained enums
+- backend/src/rumbo/pois/: package marker only (campsites/charging/tolls later; Place lives in trips/models.py)
+- backend/tests/trips/: model constraint tests (`test_models.py`) and migration up/down (`test_migration.py`); backend/tests/pois/test_place.py: Place geography, GIST index, external_ref uniqueness
 - backend/tests/conftest.py: session-scoped Testcontainers PostGIS (migrated with alembic), per-test rollback `db_session`, `client` fixture with session override (image overridable via RUMBO_TEST_POSTGIS_IMAGE)
 - backend/tests/common/test_db.py: PostGIS available, mixin, rollback isolation tests
 - backend/tests/test_health.py: health endpoint tests (database ok, 503 when unreachable)

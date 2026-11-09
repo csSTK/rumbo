@@ -1,0 +1,189 @@
+import uuid
+from datetime import date, time
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.types import UserDefinedType
+
+from rumbo.common.db import Base, SyncMixin
+
+TRAVEL_STYLES = ("road_trip", "backpacking")
+VEHICLE_PROFILES = ("car", "camper", "ev", "motorbike")
+MEMBER_ROLES = ("owner", "editor", "viewer")
+STOP_KINDS = ("sight", "food", "sleep", "fuel", "charging", "transport", "other")
+STOP_SOURCES = ("manual", "ai", "import")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+class GeographyPoint(UserDefinedType[tuple[float, float]]):
+    """PostGIS `geography(Point, 4326)`; Python side is a `(longitude, latitude)` tuple."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return "geography(Point, 4326)"
+
+    def bind_processor(self, dialect: Any) -> Any:
+        def process(value: tuple[float, float] | None) -> str | None:
+            if value is None:
+                return None
+            lon, lat = value
+            return f"SRID=4326;POINT({float(lon)!r} {float(lat)!r})"
+
+        return process
+
+    def bind_expression(self, bindvalue: Any) -> ColumnElement[Any]:
+        return func.ST_GeogFromText(bindvalue, type_=self)
+
+    def column_expression(self, col: Any) -> ColumnElement[Any]:
+        return func.ST_AsText(col, type_=self)
+
+    def result_processor(self, dialect: Any, coltype: Any) -> Any:
+        def process(value: str | None) -> tuple[float, float] | None:
+            if value is None:
+                return None
+            lon, lat = value.removeprefix("POINT(").removesuffix(")").split()
+            return float(lon), float(lat)
+
+        return process
+
+
+@compiles(GeographyPoint)
+def _compile_geography(type_: GeographyPoint, compiler: Any, **kw: Any) -> str:
+    return type_.get_col_spec()
+
+
+class Trip(SyncMixin, Base):
+    __tablename__ = "trips"
+    __table_args__ = (
+        CheckConstraint(_in("travel_style", TRAVEL_STYLES), name="travel_style"),
+        CheckConstraint(
+            "vehicle_profile IS NULL OR " + _in("vehicle_profile", VEHICLE_PROFILES),
+            name="vehicle_profile",
+        ),
+        CheckConstraint(
+            "max_drive_minutes_per_day IS NULL OR max_drive_minutes_per_day >= 0",
+            name="max_drive_minutes_per_day",
+        ),
+        CheckConstraint("ev_range_km IS NULL OR ev_range_km >= 0", name="ev_range_km"),
+        CheckConstraint(
+            "daily_budget_minor IS NULL OR daily_budget_minor >= 0", name="daily_budget_minor"
+        ),
+    )
+
+    title: Mapped[str] = mapped_column(String(200))
+    start_date: Mapped[date | None] = mapped_column(Date, default=None)
+    end_date: Mapped[date | None] = mapped_column(Date, default=None)
+    travel_style: Mapped[str] = mapped_column(String(20))
+    vehicle_profile: Mapped[str | None] = mapped_column(String(20), default=None)
+    max_drive_minutes_per_day: Mapped[int | None] = mapped_column(default=None)
+    ev_range_km: Mapped[int | None] = mapped_column(default=None)
+    daily_budget_minor: Mapped[int | None] = mapped_column(default=None)
+    daily_budget_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    cover_image_url: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class TripMember(Base):
+    __tablename__ = "trip_members"
+    __table_args__ = (CheckConstraint(_in("role", MEMBER_ROLES), name="role"),)
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    role: Mapped[str] = mapped_column(String(10))
+
+
+class Place(SyncMixin, Base):
+    """Shared cache of places across users; user-created places have no `external_ref`."""
+
+    __tablename__ = "places"
+    __table_args__ = (
+        UniqueConstraint("external_ref", name="uq_places_external_ref"),
+        CheckConstraint("price_hint_minor IS NULL OR price_hint_minor >= 0", name="price_hint"),
+        Index("ix_places_location", "location", postgresql_using="gist"),
+    )
+
+    name: Mapped[str] = mapped_column(String(300))
+    location: Mapped[tuple[float, float]] = mapped_column(GeographyPoint())
+    address: Mapped[str | None] = mapped_column(Text, default=None)
+    country_code: Mapped[str] = mapped_column(String(2))
+    timezone: Mapped[str] = mapped_column(String(64))
+    category: Mapped[str | None] = mapped_column(String(50), default=None)
+    external_ref: Mapped[str | None] = mapped_column(String(100), default=None)
+    opening_hours: Mapped[str | None] = mapped_column(Text, default=None)
+    price_hint_minor: Mapped[int | None] = mapped_column(default=None)
+    price_hint_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+
+
+class Day(SyncMixin, Base):
+    __tablename__ = "days"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position"),
+        # Soft-deleted days free their position again.
+        Index(
+            "uq_days_trip_id_position",
+            "trip_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    title: Mapped[str | None] = mapped_column(String(200), default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+    overnight_stop_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stops.id", ondelete="SET NULL", use_alter=True), default=None
+    )
+
+
+class Stop(SyncMixin, Base):
+    __tablename__ = "stops"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position"),
+        CheckConstraint(_in("kind", STOP_KINDS), name="kind"),
+        CheckConstraint(_in("source", STOP_SOURCES), name="source"),
+        CheckConstraint(
+            "duration_minutes IS NULL OR duration_minutes >= 0", name="duration_minutes"
+        ),
+        Index(
+            "uq_stops_day_id_position",
+            "day_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    day_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("days.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int]
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("places.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="other", server_default="other")
+    planned_arrival: Mapped[time | None] = mapped_column(Time, default=None)
+    planned_departure: Mapped[time | None] = mapped_column(Time, default=None)
+    duration_minutes: Mapped[int | None] = mapped_column(default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+    source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")

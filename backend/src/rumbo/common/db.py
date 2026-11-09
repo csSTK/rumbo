@@ -2,15 +2,17 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from functools import lru_cache
+from typing import Any
 
-from sqlalchemy import DateTime, MetaData, func
+from sqlalchemy import DateTime, MetaData, event, func
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
 from rumbo.config import get_settings
 
@@ -35,6 +37,18 @@ class IdTimestampMixin:
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class SyncMixin(IdTimestampMixin):
+    """Offline-sync columns: `version` (bumped on every update) and `deleted_at` (soft delete)."""
+
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+@event.listens_for(SyncMixin, "before_update", propagate=True)
+def _bump_version(mapper: Mapper[Any], connection: Connection, target: SyncMixin) -> None:
+    target.version = (target.version or 0) + 1
 
 
 @lru_cache

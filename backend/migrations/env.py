@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from rumbo.auth import models as _auth_models  # noqa: F401  (registers tables)
 from rumbo.common.db import Base
 from rumbo.config import get_settings
+from rumbo.trips import models as _trips_models  # noqa: F401  (registers tables)
 
 config = context.config
 if config.config_file_name is not None:
