@@ -89,6 +89,39 @@ async function fakeBackend(page: Page) {
   }
   await page.route(`**/api/trips/${TRIP_ID}`, (route) => route.fulfill({ json: trip }))
   await page.route(`**/api/trips/${TRIP_ID}/days`, (route) => route.fulfill({ json: [day] }))
+  await page.route(`**/api/trips/${TRIP_ID}/legs`, (route) =>
+    route.fulfill({
+      json: day.stops.slice(1).map((s, i) => ({
+        from_stop_id: day.stops[i].id,
+        to_stop_id: s.id,
+        status: 'computed',
+        mode: 'drive',
+        distance_m: 30000,
+        duration_s: 1800,
+        geometry: [
+          [day.stops[i].place.longitude, day.stops[i].place.latitude],
+          [s.place.longitude, s.place.latitude],
+        ],
+        toll_countries: [],
+      })),
+    }),
+  )
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) =>
+    route.fulfill({
+      json:
+        day.stops.length > 2
+          ? [
+              {
+                severity: 'warning',
+                day_id: 'd1',
+                stop_id: null,
+                code: 'day_overfull',
+                message: 'Day 1 has more than fits in a day.',
+              },
+            ]
+          : [],
+    }),
+  )
   await page.route('**/api/places/search*', (route) =>
     route.fulfill({
       json: [
@@ -171,4 +204,30 @@ test('the sheet snaps between peek, half and full', async ({ page, api }) => {
   await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
   await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
   await expect(sheet).toHaveAttribute('data-snap', 'peek')
+})
+
+test('stats follow the day and warnings update after an edit', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  await fakeBackend(page)
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  const stats = sheet.getByRole('group', { name: 'Day stats' })
+  await expect(stats).toContainText('30 min')
+  await expect(stats).toContainText('30 km')
+  await expect(sheet.getByRole('button', { name: /more than fits/ })).toHaveCount(0)
+
+  await sheet.getByRole('searchbox', { name: 'Search places' }).fill('Por')
+  await sheet.getByRole('button', { name: 'Add Porto' }).click()
+  const warning = sheet.getByRole('button', { name: /more than fits/ })
+  await expect(warning).toBeVisible()
+  await expect(stats).toContainText('1 h')
+
+  await warning.click()
+  await expect(sheet.getByRole('region', { name: 'Warning details' })).toContainText('Suggested fix')
+
+  await sheet.getByRole('button', { name: 'Remove Porto' }).click()
+  await expect(warning).toHaveCount(0)
 })

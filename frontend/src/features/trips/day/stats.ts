@@ -1,0 +1,74 @@
+import type { Day, Leg } from "../api";
+
+/** The legs shown for a day (every leg arriving at one of its stops), or for the whole trip when `day` is null. */
+export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
+  const all = days.flatMap((d) => d.stops.map((s) => ({ dayId: d.id, id: s.id })));
+  const byPair = new Map(legs.map((l) => [`${l.from_stop_id}>${l.to_stop_id}`, l]));
+  const result: Leg[] = [];
+  for (let i = 1; i < all.length; i++) {
+    if (day && all[i].dayId !== day.id) continue;
+    const from = all[i - 1].id;
+    const to = all[i].id;
+    result.push(
+      byPair.get(`${from}>${to}`) ?? {
+        from_stop_id: from,
+        to_stop_id: to,
+        status: "uncomputed",
+        mode: null,
+        distance_m: null,
+        duration_s: null,
+        geometry: null,
+        toll_countries: [],
+      },
+    );
+  }
+  return result;
+}
+
+export interface Summary {
+  seconds: number;
+  meters: number;
+  /** Legs without a known route (failed, pending or no route). */
+  unknown: number;
+  /** False when the trip has no vehicle profile, so nothing can be routed. */
+  applicable: boolean;
+  count: number;
+  tollCountries: string[];
+}
+
+export function summarize(legs: Leg[]): Summary {
+  const computed = legs.filter((l) => l.status === "computed");
+  return {
+    seconds: computed.reduce((n, l) => n + (l.duration_s ?? 0), 0),
+    meters: computed.reduce((n, l) => n + (l.distance_m ?? 0), 0),
+    unknown: legs.filter((l) => l.status === "uncomputed").length,
+    applicable: legs.length === 0 || legs.some((l) => l.status !== "not_applicable"),
+    count: legs.length,
+    tollCountries: [...new Set(computed.flatMap((l) => l.toll_countries))].sort(),
+  };
+}
+
+export function formatDuration(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+export function formatDistance(meters: number): string {
+  const km = meters / 1000;
+  return `${Number.isInteger(km) || km >= 10 ? Math.round(km) : Math.round(km * 10) / 10} km`;
+}
+
+/** "€60.00 / day" for one day, "€180.00 / 3 days" for the whole trip. */
+export function formatBudget(minor: number, currency: string, days: number | null): string {
+  const amount = (minor * (days ?? 1)) / 100;
+  let money: string;
+  try {
+    money = new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
+  } catch {
+    money = `${amount} ${currency}`;
+  }
+  return days === null ? `${money} / day` : `${money} / ${days} ${days === 1 ? "day" : "days"}`;
+}

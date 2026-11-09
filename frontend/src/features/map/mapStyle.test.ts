@@ -5,8 +5,8 @@ afterEach(() => {
   document.documentElement.removeAttribute('style')
 })
 
-const light = { land: '#e4eee6', water: '#bfdde6', road: '#ffffff' }
-const dark = { land: '#0f1b20', water: '#0b2a35', road: '#1e3440' }
+const light = { land: '#e4eee6', water: '#bfdde6', road: '#ffffff', route: '#0b6e8f', routeEstimate: '#4a6470' }
+const dark = { land: '#0f1b20', water: '#0b2a35', road: '#1e3440', route: '#5bb8d4', routeEstimate: '#a9bec7' }
 
 function paint(style: ReturnType<typeof buildMapStyle>, id: string) {
   const layer = style.layers.find((l) => l.id === id)
@@ -42,6 +42,14 @@ describe('readMapColors', () => {
     root.style.setProperty('--color-map-land', ' #111111 ')
     root.style.setProperty('--color-map-water', '#222222')
     root.style.setProperty('--color-map-road', '#333333')
-    expect(readMapColors()).toEqual({ land: '#111111', water: '#222222', road: '#333333' })
+    root.style.setProperty('--color-accent', '#444444')
+    root.style.setProperty('--color-ink-muted', '#555555')
+    expect(readMapColors()).toEqual({
+      land: '#111111',
+      water: '#222222',
+      road: '#333333',
+      route: '#444444',
+      routeEstimate: '#555555',
+    })
   })
 })

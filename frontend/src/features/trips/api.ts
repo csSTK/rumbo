@@ -205,3 +205,50 @@ export function patchStop(tripId: string, stopId: string, body: StopPatch): Prom
 export function deleteStop(tripId: string, stopId: string): Promise<void> {
   return apiFetch<void>(`/trips/${tripId}/stops/${stopId}`, { method: "DELETE" });
 }
+
+export interface Leg {
+  from_stop_id: string;
+  to_stop_id: string;
+  status: "computed" | "uncomputed" | "not_applicable";
+  mode: string | null;
+  distance_m: number | null;
+  duration_s: number | null;
+  /** [lon, lat] pairs along the road. */
+  geometry: [number, number][] | null;
+  toll_countries: string[];
+}
+
+export type IssueCode =
+  | "drive_time_exceeded"
+  | "day_overfull"
+  | "closed"
+  | "no_overnight"
+  | "ev_range"
+  | "budget"
+  | "unresolved_place";
+
+export interface Issue {
+  severity: "error" | "warning";
+  day_id: string | null;
+  stop_id: string | null;
+  code: IssueCode;
+  message: string;
+}
+
+export function legsQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "legs"],
+    queryFn: () => apiFetch<Leg[]>(`/trips/${tripId}/legs`),
+  });
+}
+
+export function feasibilityQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "feasibility"],
+    queryFn: () => apiFetch<Issue[]>(`/trips/${tripId}/feasibility`),
+  });
+}
+
+export function recomputeLegs(tripId: string): Promise<Leg[]> {
+  return apiFetch<Leg[]>(`/trips/${tripId}/legs/recompute`, { method: "POST" });
+}

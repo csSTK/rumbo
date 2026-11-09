@@ -74,6 +74,8 @@ test('trip map shows markers for the selected day', async ({ page, api }) => {
   await blockTiles(page)
   api.mock('GET', `/api/trips/${trip.id}`, { body: trip })
   api.mock('GET', `/api/trips/${trip.id}/days`, { body: days })
+  api.mock('GET', `/api/trips/${trip.id}/legs`, { body: [] })
+  api.mock('GET', `/api/trips/${trip.id}/feasibility`, { body: [] })
   await page.goto(`/trips/${trip.id}`)
 
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
@@ -100,6 +102,9 @@ test('create a trip, see it in the list and open it', async ({ page, api }) => {
     route.fulfill({ json: trips[0] }),
   )
   await page.route(/\/api\/trips\/[0-9a-f-]{36}\/days$/, (route) =>
+    route.fulfill({ json: [] }),
+  )
+  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/(legs|feasibility)$/, (route) =>
     route.fulfill({ json: [] }),
   )
   await blockTiles(page)

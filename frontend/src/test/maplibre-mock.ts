@@ -8,6 +8,34 @@ export class MockMap {
   fitBounds = vi.fn()
   remove = vi.fn()
   addControl = vi.fn()
+  sources: Record<string, { data: any }> = {}
+  layers: { id: string; paint: Record<string, unknown>; [key: string]: unknown }[] = []
+  private handlers: Record<string, (() => void)[]> = {}
+
+  isStyleLoaded = vi.fn(() => true)
+  on = vi.fn((event: string, handler: () => void) => {
+    ;(this.handlers[event] ??= []).push(handler)
+    return this
+  })
+  addSource = vi.fn((id: string, spec: { data: unknown }) => {
+    this.sources[id] = { data: spec.data }
+  })
+  getSource = vi.fn((id: string) =>
+    this.sources[id] ? { setData: (data: unknown) => (this.sources[id].data = data) } : undefined,
+  )
+  addLayer = vi.fn((layer: { id: string; paint: Record<string, unknown> }) => {
+    this.layers.push(layer)
+  })
+  getLayer = vi.fn((id: string) => this.layers.find((l) => l.id === id))
+
+  /** What MapLibre does on setStyle: sources and layers are gone until 'style.load'. */
+  resetStyle() {
+    this.sources = {}
+    this.layers = []
+  }
+  emit(event: string) {
+    this.handlers[event]?.forEach((h) => h())
+  }
 
   constructor(options: { container: HTMLElement; style: unknown }) {
     this.options = options

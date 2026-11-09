@@ -5,6 +5,8 @@ import {
   type Day,
   daysQuery,
   deleteStop,
+  feasibilityQuery,
+  legsQuery,
   patchStop,
   type StopPatch,
 } from "../api";
@@ -13,7 +15,12 @@ import {
 export function useDayEdits(tripId: string) {
   const client = useQueryClient();
   const key = daysQuery(tripId).queryKey;
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  // The server stores legs inside the write request, so refetching right after it returns is enough.
+  const refresh = () => {
+    client.invalidateQueries({ queryKey: legsQuery(tripId).queryKey });
+    client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
+    return client.invalidateQueries({ queryKey: key });
+  };
 
   const newDay = useMutation({ mutationFn: () => createDay(tripId), onSuccess: refresh });
   const add = useMutation({

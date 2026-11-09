@@ -1,9 +1,13 @@
-import type { StyleSpecification } from 'maplibre-gl'
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl'
 
 export interface MapColors {
   land: string
   water: string
   road: string
+  /** Computed route lines. */
+  route: string
+  /** Straight-line estimate where no route is known. */
+  routeEstimate: string
 }
 
 const SOURCE = 'openfreemap'
@@ -16,6 +20,8 @@ export function readMapColors(): MapColors {
     land: read('--color-map-land'),
     water: read('--color-map-water'),
     road: read('--color-map-road'),
+    route: read('--color-accent'),
+    routeEstimate: read('--color-ink-muted'),
   }
 }
 
@@ -52,4 +58,30 @@ export function buildMapStyle(colors: MapColors): StyleSpecification {
       },
     ],
   }
+}
+
+export const ROUTE_SOURCE = 'route'
+
+/** Route lines drawn above the base style: solid for computed legs, dashed for estimates. */
+export function routeLayers(colors: MapColors): LayerSpecification[] {
+  const layout = { 'line-cap': 'round', 'line-join': 'round' } as const
+  const width = ['interpolate', ['linear'], ['zoom'], 4, 2, 10, 4, 15, 7] as ExpressionSpecification
+  return [
+    {
+      id: 'route-line',
+      type: 'line',
+      source: ROUTE_SOURCE,
+      filter: ['==', ['get', 'computed'], true],
+      layout,
+      paint: { 'line-color': colors.route, 'line-width': width },
+    },
+    {
+      id: 'route-line-estimate',
+      type: 'line',
+      source: ROUTE_SOURCE,
+      filter: ['==', ['get', 'computed'], false],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': colors.routeEstimate, 'line-width': 2.5, 'line-dasharray': [2, 2] },
+    },
+  ]
 }

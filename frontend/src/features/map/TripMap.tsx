@@ -1,7 +1,7 @@
-import { Map as MapLibreMap, Marker } from 'maplibre-gl'
+import { type GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
-import { buildMapStyle, readMapColors } from './mapStyle'
+import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers } from './mapStyle'
 import './map.css'
 
 export interface MapMarker {
@@ -12,6 +12,26 @@ export interface MapMarker {
   destination: boolean
 }
 
+export interface RouteLine {
+  id: string
+  /** [lon, lat] pairs. */
+  coordinates: [number, number][]
+  /** False for a straight-line estimate (dashed). */
+  computed: boolean
+}
+
+function routeData(routes: RouteLine[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: routes.map((r) => ({
+      type: 'Feature' as const,
+      properties: { id: r.id, computed: r.computed },
+      geometry: { type: 'LineString' as const, coordinates: r.coordinates },
+    })),
+  }
+}
+
+const NO_ROUTES: RouteLine[] = []
 const FIT_PADDING = { top: 96, bottom: 96, left: 48, right: 48 }
 const SINGLE_POINT_ZOOM = 11
 
@@ -20,9 +40,12 @@ function prefersReducedMotion(): boolean {
 }
 
 /** Full-bleed MapLibre map with one marker per stop; fits to the markers. */
-export default function TripMap({ markers }: { markers: MapMarker[] }) {
+export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapMarker[]; routes?: RouteLine[] }) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const routesRef = useRef(routes)
+  routesRef.current = routes
+  const drawRoutes = useRef<() => void>(() => {})
 
   useEffect(() => {
     const el = container.current
@@ -35,6 +58,20 @@ export default function TripMap({ markers }: { markers: MapMarker[] }) {
       attributionControl: { compact: true },
     })
     mapRef.current = map
+
+    drawRoutes.current = () => {
+      if (!map.isStyleLoaded()) return
+      const data = routeData(routesRef.current)
+      const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined
+      if (source) {
+        source.setData(data)
+        return
+      }
+      map.addSource(ROUTE_SOURCE, { type: 'geojson', data })
+      routeLayers(readMapColors()).forEach((layer) => map.addLayer(layer))
+    }
+    // A new style (initial load, theme change) has no route source yet.
+    map.on('style.load', () => drawRoutes.current())
 
     const restyle = () => map.setStyle(buildMapStyle(readMapColors()))
     const observer = new MutationObserver(restyle)
@@ -51,6 +88,10 @@ export default function TripMap({ markers }: { markers: MapMarker[] }) {
       mapRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    drawRoutes.current()
+  }, [routes])
 
   useEffect(() => {
     const map = mapRef.current

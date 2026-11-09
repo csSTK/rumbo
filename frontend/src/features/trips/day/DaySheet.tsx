@@ -1,11 +1,14 @@
 import { useRef, useState } from "react";
-import type { Day } from "../api";
+import type { Day, Issue, Leg } from "../api";
 import { AddStop } from "./AddStop";
+import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
 import { PlusIcon } from "./icons";
+import { legsForDay, summarize } from "./stats";
 import { StopDetail } from "./StopDetail";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
+import { Warnings } from "./Warnings";
 import "./day.css";
 
 interface Props {
@@ -14,10 +17,26 @@ interface Props {
   selectedId: string | null;
   onSelect: (dayId: string | null) => void;
   canEdit: boolean;
+  legs: Leg[];
+  issues: Issue[];
+  dailyBudget: { minor: number; currency: string } | null;
+  onRetryLegs: () => void;
+  retryingLegs: boolean;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
-export function DaySheet({ tripId, days, selectedId, onSelect, canEdit }: Props) {
+export function DaySheet({
+  tripId,
+  days,
+  selectedId,
+  onSelect,
+  canEdit,
+  legs,
+  issues,
+  dailyBudget,
+  onRetryLegs,
+  retryingLegs,
+}: Props) {
   const edits = useDayEdits(tripId);
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const rows = useRef<HTMLElement[]>([]);
@@ -27,6 +46,9 @@ export function DaySheet({ tripId, days, selectedId, onSelect, canEdit }: Props)
   const near: [number, number] | null = last
     ? [last.place.longitude, last.place.latitude]
     : null;
+
+  const summary = summarize(legsForDay(days, selected, legs));
+  const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
 
   function select(id: string | null) {
     setOpenStopId(null);
@@ -74,6 +96,21 @@ export function DaySheet({ tripId, days, selectedId, onSelect, canEdit }: Props)
             ? "Could not save that change. Your list was restored."
             : "Could not add that. Try again."}
         </p>
+      )}
+
+      {days.length > 0 && !openStop && (
+        <>
+          <DayStats
+            scope={selected ? "Day" : "Trip"}
+            summary={summary}
+            budget={dailyBudget}
+            dayCount={selected ? null : days.length}
+            canEdit={canEdit}
+            retrying={retryingLegs}
+            onRetry={onRetryLegs}
+          />
+          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} />
+        </>
       )}
 
       {!selected && (

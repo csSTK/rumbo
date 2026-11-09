@@ -1,16 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
-import type { MapMarker } from "../map/TripMap";
+import type { MapMarker, RouteLine } from "../map/TripMap";
 import {
   type Day,
   daysQuery,
   formatDailyBudget,
+  feasibilityQuery,
   formatDateRange,
+  type Leg,
+  legsQuery,
+  recomputeLegs,
   STYLE_LABEL,
   tripQuery,
 } from "./api";
 import { DaySheet } from "./day/DaySheet";
+import { legsForDay } from "./day/stats";
 import "./trips.css";
 
 // MapLibre is large; load it only on trip pages.
@@ -38,6 +43,26 @@ function markersFor(days: Day[], day: Day | null): MapMarker[] {
   return markers;
 }
 
+const NO_LEGS: Leg[] = [];
+
+/** Route lines for the shown legs: the road geometry, or a dashed straight line when unrouted. */
+function routesFor(days: Day[], day: Day | null, legs: Leg[]): RouteLine[] {
+  const coords = new Map(
+    days.flatMap((d) => d.stops.map((s): [string, [number, number]] => [s.id, [s.place.longitude, s.place.latitude]])),
+  );
+  return legsForDay(days, day, legs).flatMap((leg): RouteLine[] => {
+    const id = `${leg.from_stop_id}>${leg.to_stop_id}`;
+    if (leg.status === "computed" && leg.geometry && leg.geometry.length >= 2) {
+      return [{ id, coordinates: leg.geometry, computed: true }];
+    }
+    const from = coords.get(leg.from_stop_id);
+    const to = coords.get(leg.to_stop_id);
+    // Without a vehicle there is nothing to route; draw no line rather than a made-up one.
+    if (leg.status === "not_applicable" || !from || !to) return [];
+    return [{ id, coordinates: [from, to], computed: false }];
+  });
+}
+
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
 export function TripPage({ tripId }: { tripId: string }) {
   const { data, isPending, isError } = useQuery(tripQuery(tripId));
@@ -45,6 +70,21 @@ export function TripPage({ tripId }: { tripId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dayList = days.data;
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
+  const legsResult = useQuery(legsQuery(tripId));
+  const issuesResult = useQuery(feasibilityQuery(tripId));
+  const legs = legsResult.data ?? NO_LEGS;
+  const client = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => recomputeLegs(tripId),
+    onSuccess: (fresh) => {
+      client.setQueryData(legsQuery(tripId).queryKey, fresh);
+      client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
+    },
+  });
+  const routes = useMemo(
+    () => (dayList ? routesFor(dayList, selected, legs) : []),
+    [dayList, selected, legs],
+  );
   const markers = useMemo(
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
@@ -57,7 +97,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   return (
     <section className="trip-page">
       <Suspense fallback={null}>
-        <TripMap markers={markers} />
+        <TripMap markers={markers} routes={routes} />
       </Suspense>
       <div className="trip-page__header">
         <div className="trip-page__nav">
@@ -96,6 +136,15 @@ export function TripPage({ tripId }: { tripId: string }) {
           selectedId={selectedId}
           onSelect={setSelectedId}
           canEdit={data?.role !== "viewer" && data !== undefined}
+          legs={legs}
+          issues={issuesResult.data ?? []}
+          dailyBudget={
+            data && data.daily_budget_minor !== null && data.daily_budget_currency
+              ? { minor: data.daily_budget_minor, currency: data.daily_budget_currency }
+              : null
+          }
+          onRetryLegs={() => retry.mutate()}
+          retryingLegs={retry.isPending}
         />
       )}
     </section>

@@ -14,6 +14,8 @@ beforeEach(() => {
   root.style.setProperty('--color-map-land', 'LAND')
   root.style.setProperty('--color-map-water', 'WATER')
   root.style.setProperty('--color-map-road', 'ROAD')
+  root.style.setProperty('--color-accent', 'ACCENT')
+  root.style.setProperty('--color-ink-muted', 'MUTED')
 })
 
 afterEach(() => {
@@ -56,6 +58,39 @@ describe('TripMap', () => {
     })
     const next = map.setStyle.mock.calls.at(-1)![0] as typeof style
     expect(next.layers.find((l) => l.id === 'land')!.paint['background-color']).toBe('DARKLAND')
+  })
+
+  it('draws route lines in the accent color, dashed in muted for uncomputed legs', () => {
+    render(
+      <TripMap
+        markers={[lisbon, faro]}
+        routes={[
+          { id: 'a-b', coordinates: [[-9.14, 38.72], [-8, 38], [-7.93, 37.02]], computed: true },
+          { id: 'b-c', coordinates: [[-7.93, 37.02], [-7, 37]], computed: false },
+        ]}
+      />,
+    )
+    const map = MockMap.instances[0]
+    expect(map.sources.route.data.features).toHaveLength(2)
+    const solid = map.layers.find((l) => l.id === 'route-line')!
+    const dashed = map.layers.find((l) => l.id === 'route-line-estimate')!
+    expect(solid.paint['line-color']).toBe('ACCENT')
+    expect(dashed.paint['line-color']).toBe('MUTED')
+    expect(dashed.paint['line-dasharray']).toBeDefined()
+  })
+
+  it('updates the route data when the legs change and re-adds layers after a restyle', async () => {
+    const { rerender } = render(<TripMap markers={[lisbon]} routes={[]} />)
+    const map = MockMap.instances[0]
+    rerender(
+      <TripMap markers={[lisbon]} routes={[{ id: 'x', coordinates: [[0, 0], [1, 1]], computed: true }]} />,
+    )
+    expect(map.sources.route.data.features).toHaveLength(1)
+    map.resetStyle()
+    expect(map.layers).toHaveLength(0)
+    map.emit('style.load')
+    expect(map.layers.map((l) => l.id)).toContain('route-line')
+    expect(map.sources.route.data.features).toHaveLength(1)
   })
 
   it('removes the map on unmount', () => {

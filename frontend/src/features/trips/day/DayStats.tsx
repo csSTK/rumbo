@@ -1,0 +1,56 @@
+import { ClockIcon, RouteIcon } from "./icons";
+import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
+
+interface Props {
+  /** "Day" or "Trip": names the group for screen readers. */
+  scope: "Day" | "Trip";
+  summary: Summary;
+  budget: { minor: number; currency: string } | null;
+  /** Days covered when `scope` is Trip (budget is per day); null for one day. */
+  dayCount: number | null;
+  canEdit: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+}
+
+/** Stat chips: drive time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry }: Props) {
+  const showDrive = summary.applicable && summary.count > 0;
+  const known = summary.count - summary.unknown > 0;
+  if (!showDrive && !budget && summary.applicable) return null;
+  return (
+    <div className="day-stats" role="group" aria-label={`${scope} stats`}>
+      {showDrive && known && (
+        <>
+          <span className="day-stats__chip">
+            <ClockIcon />
+            {formatDuration(summary.seconds)}
+          </span>
+          <span className="day-stats__chip">
+            <RouteIcon />
+            {formatDistance(summary.meters)}
+          </span>
+        </>
+      )}
+      {!summary.applicable && (
+        <span className="day-stats__chip day-stats__chip--muted">Add a vehicle for drive times</span>
+      )}
+      {showDrive && summary.unknown > 0 && (
+        <span className="day-stats__chip day-stats__chip--muted">
+          Drive time unknown
+          {canEdit && (
+            <button type="button" className="day-stats__retry" disabled={retrying} onClick={onRetry}>
+              Retry
+            </button>
+          )}
+        </span>
+      )}
+      {summary.tollCountries.length > 0 && (
+        <span className="day-stats__chip day-stats__chip--muted">Tolls: {summary.tollCountries.join(", ")}</span>
+      )}
+      {budget && (
+        <span className="day-stats__chip">{formatBudget(budget.minor, budget.currency, dayCount)}</span>
+      )}
+    </div>
+  );
+}
