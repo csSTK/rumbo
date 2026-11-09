@@ -78,6 +78,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [proposed, setProposed] = useState<MapMarker[]>([]);
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
+  const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
   // Warnings are computed by the server, so they are fetched online only (offline: last result).
   const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
   const syncedLegs = useLegs(tripId);
@@ -119,8 +120,8 @@ export function TripPage({ tripId }: { tripId: string }) {
     [dayList, selected],
   );
   const markers = useMemo(
-    () => [...itineraryMarkers, ...proposed, ...poiMarkers],
-    [itineraryMarkers, proposed, poiMarkers],
+    () => [...itineraryMarkers, ...proposed, ...poiMarkers, ...chargerMarkers],
+    [itineraryMarkers, proposed, poiMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(
@@ -211,6 +212,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           onRetryLegs={() => retry.mutate()}
           retryingLegs={retry.isPending}
           onPoiMarkers={setPoiMarkers}
+          onChargerMarkers={setChargerMarkers}
         />
       )}
     </section>

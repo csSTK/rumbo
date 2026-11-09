@@ -26,6 +26,13 @@ export function useDayEdits(tripId: string) {
     newDay: () => run(() => writeCreateDay(db, tripId)),
     add: (dayId: string, place: PlaceResult, kind?: StopKind) =>
       run(() => writeAddStop(db, dayId, place, kind)),
+    /** Adds a stop and moves it to `position` (e.g. right after the stop it follows). */
+    addAt: (dayId: string, place: PlaceResult, kind: StopKind, position: number) =>
+      run(async () => {
+        const id = await writeAddStop(db, dayId, place, kind);
+        await writePatchStop(db, id, { position });
+        return id;
+      }),
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
     /** The last edit could not be written to this device. */

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { Issue, IssueCode } from "../api";
 import { ErrorIcon, WarningIcon } from "./icons";
 
@@ -13,7 +13,14 @@ const FIX: Record<IssueCode, string> = {
 };
 
 /** One-line warning chips; tapping a chip opens its details and a suggested fix. */
-export function Warnings({ issues }: { issues: Issue[] }) {
+export function Warnings({
+  issues,
+  action,
+}: {
+  issues: Issue[];
+  /** Extra controls for an opened warning (e.g. "Suggest chargers"). */
+  action?: (issue: Issue) => ReactNode;
+}) {
   const detailsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
   if (issues.length === 0) return null;
@@ -43,6 +50,7 @@ export function Warnings({ issues }: { issues: Issue[] }) {
         <section id={detailsId} className="warnings__details" role="region" aria-label="Warning details" data-severity={issues[open].severity}>
           <p className="warnings__message">{issues[open].message}</p>
           <p className="warnings__fix">Suggested fix: {FIX[issues[open].code] ?? "Review this part of the plan."}</p>
+          {action?.(issues[open])}
         </section>
       )}
     </div>

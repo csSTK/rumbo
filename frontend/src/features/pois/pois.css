@@ -72,3 +72,23 @@
   font-weight: var(--text-label-weight);
   color: var(--color-ink-muted);
 }
+
+.charger-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.charger-suggestions__target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.charger-suggestions__title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}

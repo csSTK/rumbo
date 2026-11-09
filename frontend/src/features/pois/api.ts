@@ -47,3 +47,28 @@ export function poiAlongQuery(tripId: string, legId: string, categories: PoiCate
     staleTime: 60_000,
   });
 }
+
+export interface Charger extends Poi {
+  distance_from_route_m: number;
+}
+
+export interface ChargingTarget {
+  distance_km: number;
+  longitude: number;
+  latitude: number;
+  chargers: Charger[];
+}
+
+export interface ChargingSuggestions {
+  ev_range_km: number;
+  targets: ChargingTarget[];
+}
+
+export function chargingSuggestionsQuery(tripId: string, legId: string) {
+  return queryOptions({
+    queryKey: ["pois", "charging", tripId, legId],
+    queryFn: () => apiFetch<ChargingSuggestions>(`/trips/${tripId}/legs/${legId}/charging-suggestions`),
+    staleTime: 60_000,
+    retry: false,
+  });
+}

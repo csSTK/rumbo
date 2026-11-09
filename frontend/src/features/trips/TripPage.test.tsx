@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
 import { TripPage } from './TripPage'
@@ -100,6 +100,32 @@ const NEARBY = [
   },
 ]
 
+const CHARGING = {
+  ev_range_km: 30,
+  targets: [
+    {
+      distance_km: 24,
+      longitude: -9.25,
+      latitude: 38.75,
+      chargers: [
+        {
+          id: 'poi-ionity',
+          name: 'Ionity Sintra',
+          longitude: -9.26,
+          latitude: 38.76,
+          address: null,
+          country_code: 'PT',
+          timezone: 'Europe/Lisbon',
+          category: 'charging',
+          opening_hours: null,
+          details: {},
+          distance_from_route_m: 350,
+        },
+      ],
+    },
+  ],
+}
+
 interface Routing {
   /** Computed legs; the server derives them, so they only show up in the store after a pull. */
   legs: Record<string, unknown>[]
@@ -108,6 +134,8 @@ interface Routing {
   schedule?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
+  /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
+  charging?: unknown
 }
 
 /**
@@ -131,6 +159,12 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
+      if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
+        calls.push(`GET ${url}`)
+        return typeof routing.charging === 'number'
+          ? json({ code: 'x', message: 'no' }, routing.charging)
+          : json(routing.charging ?? CHARGING)
+      }
       if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
       if (url.startsWith('/api/places/nearby')) return json(NEARBY)
       if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
@@ -643,5 +677,81 @@ describe('TripPage ETAs', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await act(async () => {})
     expect(screen.queryByRole('button', { name: 'Fix this day' })).not.toBeInTheDocument()
+  })
+})
+
+describe('suggest chargers for EV range warnings', () => {
+  // an earlier offline test leaves React Query's global online manager offline
+  beforeEach(() => onlineManager.setOnline(true))
+  const evIssue = (extra: Record<string, unknown> = {}) =>
+    issue('ev_range', 'Drive of 40 km exceeds the EV range of 30 km; add a charging stop.', {
+      severity: 'error',
+      stop_id: 's2',
+      ...extra,
+    })
+  const threeStopDay = () =>
+    day('d1', 0, [
+      stop('s1', 'Lisbon', -9.1, 38.7, 0),
+      stop('s2', 'Sintra', -9.4, 38.8, 1),
+      stop('s3', 'Mafra', -9.3, 38.9, 2),
+    ])
+
+  async function openWarning() {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }))
+  }
+
+  it('offers the action to editors on an ev_range warning only', async () => {
+    await setup([threeStopDay()], 'editor', { legs: [], issues: [evIssue(), issue('budget', 'Over budget')] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2'), leg('s2', 's3')])
+    await openWarning()
+    expect(await screen.findByRole('button', { name: 'Suggest chargers' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Over budget/ }))
+    expect(screen.queryByRole('button', { name: 'Suggest chargers' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer the action to viewers', async () => {
+    await setup([threeStopDay()], 'viewer', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
+    await openWarning()
+    expect(screen.queryByRole('button', { name: 'Suggest chargers' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer the action offline', async () => {
+    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
+    await openWarning()
+    setOnline(false)
+    expect(await screen.findByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
+    setOnline(true)
+  })
+
+  it('lists chargers per target and shows them on the map', async () => {
+    const calls = await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
+    await openWarning()
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
+    expect(await screen.findByRole('button', { name: /Ionity Sintra/ })).toBeInTheDocument()
+    expect(screen.getByText(/after 24 km/i)).toBeInTheDocument()
+    expect(screen.getByText(/350 m/)).toBeInTheDocument()
+    expect(calls.some((c) => c.includes('/legs/leg-0/charging-suggestions'))).toBe(true)
+    expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
+  })
+
+  it('inserts the picked charger right after the leg\'s from-stop as a charging stop', async () => {
+    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue({ stop_id: 's3' })] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2'), leg('s2', 's3')])
+    // the warning belongs to the second leg (s2 -> s3): the charger goes after s2
+    await openWarning()
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }))
+    await waitFor(async () => {
+      const stops = (await db.stops.where('day_id').equals('d1').sortBy('position')).filter((s) => !s.deleted_at)
+      expect(stops.map((s) => s.place_id)).toEqual(['p-s1', 'p-s2', 'poi-ionity', 'p-s3'])
+      expect(stops[2].kind).toBe('charging')
+    })
+  })
+
+  it('says so when the server cannot suggest chargers', async () => {
+    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], charging: 502 }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
+    await openWarning()
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load charger/i)
   })
 })

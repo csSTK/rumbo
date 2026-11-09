@@ -3,6 +3,7 @@ import type { MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
 import { usePendingChanges } from "../hooks";
+import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -32,6 +33,8 @@ interface Props {
   retryingLegs: boolean;
   /** POI search results to draw on the map. */
   onPoiMarkers: (markers: MapMarker[]) => void;
+  /** Charger suggestions to draw on the map. */
+  onChargerMarkers: (markers: MapMarker[]) => void;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -48,6 +51,7 @@ export function DaySheet({
   onRetryLegs,
   retryingLegs,
   onPoiMarkers,
+  onChargerMarkers,
 }: Props) {
   const edits = useDayEdits(tripId);
   const online = useOnlineStatus();
@@ -68,6 +72,24 @@ export function DaySheet({
 
   const summary = summarize(legsForDay(days, selected, legs));
   const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
+
+  /** "Suggest chargers" for an EV range warning on a routed leg; editors, online (the control disables itself offline). */
+  function chargerAction(issue: Issue) {
+    if (!canEdit || issue.code !== "ev_range") return null;
+    const leg = legs.find((l) => l.id !== undefined && l.to_stop_id === issue.stop_id);
+    const from = days.flatMap((d) => d.stops).find((s) => s.id === leg?.from_stop_id);
+    if (!leg?.id || !from) return null;
+    return (
+      <ChargerSuggestions
+        tripId={tripId}
+        legId={leg.id}
+        onMarkers={onChargerMarkers}
+        onPick={(charger) =>
+          void edits.addAt(from.day_id, charger, POI_STOP_KIND.charging, from.position + 1)
+        }
+      />
+    );
+  }
 
   function select(id: string | null) {
     setOpenStopId(null);
@@ -130,7 +152,7 @@ export function DaySheet({
               Warnings and drive times can only be refreshed online.
             </p>
           )}
-          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} />
+          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} />
         </>
       )}
 
