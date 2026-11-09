@@ -59,7 +59,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Login mail (2026-11-08):** plain SMTP; Mailpit in dev.
 - **Exchange rates (2026-11-08):** ECB daily reference rates.
 - **Email import (2026-11-08):** IMAP polling of one mailbox, plus-address per user.
-- **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15.
+- **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15 (built 2026-11-09: on-demand 'Make available offline', z15 overzoomed from z14 source tiles).
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
 
