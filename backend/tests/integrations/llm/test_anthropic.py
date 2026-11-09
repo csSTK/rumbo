@@ -1,0 +1,320 @@
+"""Anthropic adapter: the shared contract suite plus Anthropic-specific request checks."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, AnthropicClient
+from rumbo.integrations.llm.types import (
+    LlmConnectionError,
+    LlmRequest,
+    Message,
+    OpaquePart,
+    TextPart,
+    ToolResultPart,
+    ToolSpec,
+    ToolUsePart,
+    Usage,
+)
+from rumbo.integrations.llm.url_safety import create_safe_client
+
+from .contract import SECRET, AdapterHarness, Answer, Handler, LlmClientContract
+
+PUBLIC_IP = "93.184.216.34"
+MODEL = DEFAULT_MODEL
+
+
+async def _public_resolver(host: str, port: int) -> list[str]:
+    return [PUBLIC_IP]
+
+
+def _json(status: int, body: dict[str, object], **headers: str) -> httpx.Response:
+    # retry-after-ms keeps the SDK's single retry instant in tests
+    return httpx.Response(status, json=body, headers={"retry-after-ms": "1", **headers})
+
+
+def _usage(usage: Usage | None) -> dict[str, int]:
+    u = usage or Usage(input_tokens=1, output_tokens=1)
+    return {
+        "input_tokens": u.input_tokens,
+        "output_tokens": u.output_tokens,
+        "cache_read_input_tokens": u.cache_read_tokens,
+        "cache_creation_input_tokens": u.cache_write_tokens,
+    }
+
+
+def _message(content: list[Any], stop: str, usage: Usage | None) -> httpx.Response:
+    return _json(
+        200,
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": MODEL,
+            "content": content,
+            "stop_reason": stop,
+            "stop_sequence": None,
+            "usage": _usage(usage),
+        },
+    )
+
+
+def _sse(events: list[tuple[str, dict[str, object]]]) -> httpx.Response:
+    body = "".join(f"event: {n}\ndata: {json.dumps(d)}\n\n" for n, d in events)
+    return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+
+class AnthropicHarness(AdapterHarness):
+    def client(self, handler: Handler) -> AnthropicClient:
+        http = create_safe_client(
+            allow_private=False, resolver=_public_resolver, inner=httpx.MockTransport(handler)
+        )
+        return AnthropicClient(api_key=SECRET, http_client=http)
+
+    def text(
+        self, text: str, *, stop: str = "end_turn", usage: Usage | None = None
+    ) -> httpx.Response:
+        return _message([{"type": "text", "text": text}], stop, usage)
+
+    def tool_call(self, call_id: str, name: str, args: dict[str, object]) -> httpx.Response:
+        block = {"type": "tool_use", "id": call_id, "name": name, "input": args}
+        return _message([block], "tool_use", None)
+
+    def refusal(self) -> httpx.Response:
+        return _message([], "refusal", None)
+
+    def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
+        events: list[tuple[str, dict[str, object]]] = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "model": MODEL,
+                        "content": [],
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {**_usage(usage), "output_tokens": 1},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
+            ),
+        ]
+        for chunk in chunks:
+            events.append(
+                (
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": 0,
+                        "delta": {"type": "text_delta", "text": chunk},
+                    },
+                )
+            )
+        events += [
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {"output_tokens": usage.output_tokens},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        return _sse(events)
+
+    def error(self, kind: str) -> httpx.Response:
+        match kind:
+            case "auth":
+                status, etype, msg = 401, "authentication_error", "invalid x-api-key"
+            case "rate":
+                status, etype, msg = 429, "rate_limit_error", "slow down"
+            case "quota":
+                status, etype, msg = (
+                    400,
+                    "invalid_request_error",
+                    "Your credit balance is too low to access the Anthropic API.",
+                )
+            case _:
+                status, etype, msg = 500, "api_error", "boom"
+        return _json(status, {"type": "error", "error": {"type": etype, "message": msg}})
+
+
+class TestAnthropicContract(LlmClientContract):
+    @pytest.fixture
+    def harness(self) -> AdapterHarness:
+        return AnthropicHarness()
+
+
+def _body(request: httpx.Request) -> Any:
+    return json.loads(request.content)
+
+
+async def _capture(request: LlmRequest) -> httpx.Request:
+    seen: list[httpx.Request] = []
+    harness = AnthropicHarness()
+    reply = '{"city": "Faro", "days": 1}' if request.response_schema else "ok"
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.text(reply)
+
+    await harness.client(handler).complete(request)
+    return seen[0]
+
+
+def _plain(**kw: Any) -> LlmRequest:
+    base: dict[str, Any] = {
+        "system": "Static system prompt.",
+        "messages": [Message(role="user", content="Trip data and request")],
+    }
+    return LlmRequest(**{**base, **kw})
+
+
+async def test_default_model_is_opus_5_5() -> None:
+    assert DEFAULT_MODEL == "claude-opus-5-5"
+    body = _body(await _capture(_plain()))
+    assert body["model"] == "claude-opus-5-5"
+
+
+async def test_refusal_fallback_is_enabled_on_every_call() -> None:
+    request = await _capture(_plain())
+    assert _body(request)["fallbacks"] == "default"
+    assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
+
+
+async def test_check_connection_also_uses_the_fallback() -> None:
+    seen: list[httpx.Request] = []
+    harness = AnthropicHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.text("ok")
+
+    await harness.client(handler).check_connection()
+    assert _body(seen[0])["fallbacks"] == "default"
+    assert _body(seen[0])["max_tokens"] <= 32
+
+
+async def test_system_prompt_has_cache_breakpoint_and_dynamic_content_follows() -> None:
+    body = _body(await _capture(_plain()))
+    assert body["system"] == [
+        {"type": "text", "text": "Static system prompt.", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert body["messages"] == [{"role": "user", "content": "Trip data and request"}]
+
+
+async def test_thinking_is_never_sent_and_effort_is_the_control() -> None:
+    body = _body(await _capture(_plain(effort="medium")))
+    assert "thinking" not in body
+    assert body["output_config"] == {"effort": "medium"}
+
+
+async def test_no_output_config_without_effort_or_schema() -> None:
+    assert "output_config" not in _body(await _capture(_plain()))
+
+
+async def test_structured_output_sends_json_schema_format() -> None:
+    body = _body(await _capture(_plain(response_schema=Answer)))
+    fmt = body["output_config"]["format"]
+    assert fmt["type"] == "json_schema"
+    assert set(fmt["schema"]["properties"]) == {"city", "days"}
+    assert fmt["schema"]["additionalProperties"] is False
+
+
+async def test_tools_are_sent_as_anthropic_tools() -> None:
+    tool = ToolSpec(name="t", description="d", input_schema={"type": "object", "properties": {}})
+    body = _body(await _capture(_plain(tools=[tool])))
+    assert body["tools"] == [
+        {"name": "t", "description": "d", "input_schema": {"type": "object", "properties": {}}}
+    ]
+
+
+async def test_tool_loop_messages_and_opaque_thinking_round_trip() -> None:
+    thinking = {"type": "thinking", "thinking": "hmm", "signature": "sig"}
+    messages = [
+        Message(role="user", content="go"),
+        Message(
+            role="assistant",
+            content=[
+                OpaquePart(provider="anthropic", data=thinking),
+                OpaquePart(provider="gemini", data={"other": 1}),
+                TextPart(text="calling"),
+                ToolUsePart(id="c1", name="t", input={"a": 1}),
+            ],
+        ),
+        Message(role="user", content=[ToolResultPart(tool_use_id="c1", content="42")]),
+    ]
+    body = _body(await _capture(_plain(messages=messages)))
+    sent = body["messages"]
+    assert sent[1]["content"] == [
+        thinking,
+        {"type": "text", "text": "calling"},
+        {"type": "tool_use", "id": "c1", "name": "t", "input": {"a": 1}},
+    ]
+    assert sent[2]["content"][0]["tool_use_id"] == "c1"
+
+
+async def test_response_thinking_block_becomes_opaque_part() -> None:
+    harness = AnthropicHarness()
+    blocks = [
+        {"type": "thinking", "thinking": "hmm", "signature": "sig"},
+        {"type": "text", "text": "answer"},
+    ]
+    client = harness.client(lambda _r: _message(blocks, "end_turn", None))
+    response = await client.complete(_plain())
+    assert response.text == "answer"
+    assert response.content[0] == OpaquePart(
+        provider="anthropic", data={"type": "thinking", "thinking": "hmm", "signature": "sig"}
+    )
+
+
+async def test_requests_are_ip_pinned_through_the_safe_client() -> None:
+    request = await _capture(_plain())
+    assert request.url.host == PUBLIC_IP
+    assert request.headers["host"] == "api.anthropic.com"
+    assert request.headers["x-api-key"] == SECRET
+
+
+async def test_private_destination_is_blocked_before_any_request() -> None:
+    called: list[httpx.Request] = []
+
+    async def private(host: str, port: int) -> list[str]:
+        return ["10.0.0.5"]
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        called.append(r)
+        return httpx.Response(200)
+
+    http = create_safe_client(
+        allow_private=False, resolver=private, inner=httpx.MockTransport(handler)
+    )
+    client = AnthropicClient(api_key=SECRET, http_client=http)
+    with pytest.raises(LlmConnectionError) as info:
+        await client.complete(_plain())
+    assert called == []
+    assert SECRET not in str(info.value)
+
+
+async def test_each_client_owns_its_http_client_by_default() -> None:
+    a = AnthropicClient(api_key="k1")  # default client comes from create_safe_client
+    b = AnthropicClient(api_key="k2")
+    assert a._http is not b._http  # noqa: SLF001
+    await a.aclose()
+    await b.aclose()

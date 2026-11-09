@@ -51,6 +51,11 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/integrations/email/templates.py: `render_magic_link(url, language)` plain-text + HTML, de/en (en fallback)
 - backend/src/rumbo/integrations/llm/url_safety.py: SSRF-safe AI base URL check: `validate_base_url` (https only, IP literal forms, blocked ranges, all DNS answers checked, `RUMBO_AI_ALLOW_PRIVATE_URLS` via `Settings.ai_allow_private_urls`); `SafeAsyncTransport` re-validates per request and pins the resolved IP (Host/SNI kept); `create_safe_client` (no redirects)
 - backend/tests/integrations/llm/test_url_safety.py: validator and transport tests with a fake resolver and httpx.MockTransport (no network)
+- backend/src/rumbo/integrations/llm/types.py: provider-neutral LLM types (Message and content parts, ToolSpec, LlmRequest with `response_schema`/`effort`, LlmResponse with `stop_reason` and `Usage`, stream events) and the `LlmError` hierarchy (auth, rate limit, quota, connection, provider, request, refusal, truncated, output)
+- backend/src/rumbo/integrations/llm/base.py: `LlmClient` ABC (`complete`, `stream`, `check_connection`, `aclose`) and `finalize_response` (stop_reason check, then Pydantic validation of structured output)
+- backend/src/rumbo/integrations/llm/anthropic.py: `AnthropicClient` (official SDK `beta.messages`; default `claude-opus-5-5`, effort, cached system block, refusal fallback, SDK errors mapped to `LlmError`; uses `create_safe_client`)
+- backend/tests/integrations/llm/contract.py: reusable `LlmClientContract` suite and `AdapterHarness` (fake transport, parametrized over adapters)
+- backend/tests/integrations/llm/test_anthropic.py: Anthropic harness running the contract suite, plus request-shape tests (fallback, caching, effort, SSRF pinning)
 - backend/tests/integrations/email/test_smtp.py: SmtpMailer against an in-process aiosmtpd server, no-credentials-in-logs, template tests
 - backend/**/__init__.py: package markers (src/rumbo, common, tests)
 

@@ -1,0 +1,156 @@
+"""Provider-neutral types and errors for the ``LlmClient`` contract.
+
+Features (planner, bookings, assistant) only see these types; each adapter
+(Anthropic, OpenAI-compatible, Gemini) translates them to its own wire format.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+Effort = Literal["low", "medium", "high"]
+StopReason = Literal["end_turn", "max_tokens", "tool_use", "refusal", "other"]
+
+
+class TextPart(BaseModel):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ToolUsePart(BaseModel):
+    """The model asks us to run a tool."""
+
+    type: Literal["tool_use"] = "tool_use"
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+class ToolResultPart(BaseModel):
+    """Our answer to a ``ToolUsePart`` (user turn)."""
+
+    type: Literal["tool_result"] = "tool_result"
+    tool_use_id: str
+    content: str
+    is_error: bool = False
+
+
+class OpaquePart(BaseModel):
+    """Provider-specific block (e.g. signed thinking) that must be sent back unchanged.
+
+    Adapters of other providers skip parts whose ``provider`` is not theirs.
+    """
+
+    type: Literal["opaque"] = "opaque"
+    provider: str
+    data: dict[str, Any]
+
+
+ContentPart = TextPart | ToolUsePart | ToolResultPart | OpaquePart
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str | list[ContentPart]
+
+
+class ToolSpec(BaseModel):
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+
+
+class Usage(BaseModel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+
+class LlmRequest(BaseModel):
+    """One call. ``system`` (+ ``tools`` + the schema) is the static, cacheable part;
+    trip data and the user's request belong in ``messages``."""
+
+    system: str
+    messages: list[Message]
+    tools: list[ToolSpec] = Field(default_factory=list)
+    # Pydantic model the output must satisfy (JSON-schema output, validated after).
+    response_schema: type[BaseModel] | None = None
+    max_tokens: int = 4096
+    effort: Effort | None = None
+
+
+class LlmResponse(BaseModel):
+    content: list[ContentPart]
+    stop_reason: StopReason
+    usage: Usage
+    model: str
+    # Set when ``response_schema`` was given and the output validated.
+    parsed: BaseModel | None = None
+
+    @property
+    def text(self) -> str:
+        return "".join(p.text for p in self.content if isinstance(p, TextPart))
+
+    @property
+    def tool_calls(self) -> list[ToolUsePart]:
+        return [p for p in self.content if isinstance(p, ToolUsePart)]
+
+
+class TextDelta(BaseModel):
+    type: Literal["text_delta"] = "text_delta"
+    text: str
+
+
+class Completed(BaseModel):
+    """Last stream event: the full response (usage, stop_reason, parsed output)."""
+
+    type: Literal["completed"] = "completed"
+    response: LlmResponse
+
+
+StreamEvent = TextDelta | Completed
+LlmStream = AsyncIterator[StreamEvent]
+
+
+class LlmError(Exception):
+    """Base error. Messages never contain the API key or prompt contents."""
+
+
+class LlmAuthError(LlmError):
+    """Provider rejected the key (401). The caller marks the config ``invalid``."""
+
+
+class LlmRateLimitError(LlmError):
+    """Rate limited (429). Do not retry in a storm."""
+
+
+class LlmQuotaError(LlmRateLimitError):
+    """Out of credit / quota."""
+
+
+class LlmConnectionError(LlmError):
+    """Network failure, timeout, or the URL was blocked by the SSRF check."""
+
+
+class LlmProviderError(LlmError):
+    """Provider-side failure (5xx, overloaded) or an unexpected response."""
+
+
+class LlmRequestError(LlmError):
+    """Provider rejected the request itself (400/403/404/422)."""
+
+
+class LlmRefusalError(LlmError):
+    """The model refused (also after server-side fallback); no content to read."""
+
+
+class LlmTruncatedError(LlmError):
+    """``max_tokens`` was hit, so structured output is incomplete."""
+
+
+class LlmOutputError(LlmError):
+    """Output did not validate against ``response_schema``."""

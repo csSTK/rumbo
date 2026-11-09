@@ -1,0 +1,212 @@
+"""Anthropic adapter (official ``anthropic`` SDK, Messages API, beta namespace).
+
+Anthropic-only extras used here, per docs/AI_FLOW.md:
+
+* Adaptive thinking is the default on Opus 5.5 and cannot be turned off, so ``thinking`` is
+  never sent; ``effort`` (``output_config.effort``) is the control.
+* Prompt caching: ``system`` is one block with a cache breakpoint. Tools render before it,
+  so tools + system are the cached static prefix; trip data lives in ``messages`` after it.
+* Refusal fallback on every call: ``fallbacks="default"`` with the
+  ``server-side-fallback-2026-07-01`` beta (both are first-class in the installed SDK,
+  on ``client.beta.messages``). ``stop_reason`` is checked before content is read.
+* Every request goes through an httpx client from ``create_safe_client`` (SSRF check +
+  IP pinning), one client per provider config.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import anthropic
+import httpx
+
+from rumbo.integrations.llm.base import LlmClient, finalize_response
+from rumbo.integrations.llm.types import (
+    Completed,
+    ContentPart,
+    LlmAuthError,
+    LlmConnectionError,
+    LlmError,
+    LlmProviderError,
+    LlmQuotaError,
+    LlmRateLimitError,
+    LlmRequest,
+    LlmRequestError,
+    LlmResponse,
+    LlmStream,
+    Message,
+    OpaquePart,
+    StopReason,
+    TextDelta,
+    TextPart,
+    ToolResultPart,
+    ToolUsePart,
+    Usage,
+)
+from rumbo.integrations.llm.url_safety import create_safe_client
+
+DEFAULT_MODEL = "claude-opus-5-5"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+PROVIDER = "anthropic"
+
+_STOP_REASONS: dict[str, StopReason] = {
+    "end_turn": "end_turn",
+    "stop_sequence": "end_turn",
+    "max_tokens": "max_tokens",
+    "tool_use": "tool_use",
+    "refusal": "refusal",
+}
+
+
+class AnthropicClient(LlmClient):
+    provider = PROVIDER
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str = DEFAULT_MODEL,
+        base_url: str | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.model = model
+        self._http = http_client or create_safe_client()
+        # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
+        self._sdk = anthropic.AsyncAnthropic(
+            api_key=api_key, base_url=base_url, http_client=self._http, max_retries=1
+        )
+
+    def __repr__(self) -> str:  # never show the key
+        return f"AnthropicClient(model={self.model!r})"
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        try:
+            message = await self._sdk.beta.messages.create(**self._params(request))
+        except anthropic.AnthropicError as exc:
+            raise _map_error(exc) from None
+        return finalize_response(_to_response(message), request)
+
+    def stream(self, request: LlmRequest) -> LlmStream:
+        return self._stream(request)
+
+    async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        try:
+            async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
+                async for event in stream:
+                    if event.type == "text":
+                        yield TextDelta(text=event.text)
+                message = await stream.get_final_message()
+        except anthropic.AnthropicError as exc:
+            raise _map_error(exc) from None
+        yield Completed(response=finalize_response(_to_response(message), request))
+
+    async def check_connection(self) -> None:
+        request = LlmRequest(
+            system="Reply with ok.",
+            messages=[Message(role="user", content="ping")],
+            max_tokens=16,
+            effort="low",
+        )
+        await self.complete(request)
+
+    def _params(self, request: LlmRequest) -> dict[str, Any]:
+        output_config: dict[str, Any] = {}
+        if request.effort is not None:
+            output_config["effort"] = request.effort
+        if request.response_schema is not None:
+            output_config["format"] = {
+                "type": "json_schema",
+                "schema": anthropic.transform_schema(request.response_schema),
+            }
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": request.max_tokens,
+            "system": [
+                {
+                    "type": "text",
+                    "text": request.system,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            "messages": [_message(m) for m in request.messages],
+            "fallbacks": "default",
+            "betas": [FALLBACK_BETA],
+        }
+        if request.tools:
+            params["tools"] = [t.model_dump() for t in request.tools]
+        if output_config:
+            params["output_config"] = output_config
+        return params
+
+
+def _message(message: Message) -> dict[str, Any]:
+    if isinstance(message.content, str):
+        return {"role": message.role, "content": message.content}
+    blocks = [b for part in message.content if (b := _block(part)) is not None]
+    return {"role": message.role, "content": blocks}
+
+
+def _block(part: ContentPart) -> dict[str, Any] | None:
+    if isinstance(part, TextPart):
+        return {"type": "text", "text": part.text}
+    if isinstance(part, ToolUsePart):
+        return {"type": "tool_use", "id": part.id, "name": part.name, "input": part.input}
+    if isinstance(part, ToolResultPart):
+        return {
+            "type": "tool_result",
+            "tool_use_id": part.tool_use_id,
+            "content": part.content,
+            "is_error": part.is_error,
+        }
+    if part.provider == PROVIDER:
+        return part.data
+    return None
+
+
+def _to_response(message: Any) -> LlmResponse:
+    content: list[ContentPart] = []
+    for block in message.content:
+        if block.type == "text":
+            content.append(TextPart(text=block.text))
+        elif block.type == "tool_use":
+            content.append(ToolUsePart(id=block.id, name=block.name, input=dict(block.input)))
+        else:  # thinking / redacted_thinking / server tools: round-trip unchanged
+            content.append(
+                OpaquePart(provider=PROVIDER, data=block.model_dump(mode="json", exclude_none=True))
+            )
+    usage = message.usage
+    return LlmResponse(
+        content=content,
+        stop_reason=_STOP_REASONS.get(message.stop_reason or "", "other"),
+        usage=Usage(
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_read_tokens=usage.cache_read_input_tokens or 0,
+            cache_write_tokens=usage.cache_creation_input_tokens or 0,
+        ),
+        model=message.model,
+    )
+
+
+def _map_error(exc: anthropic.AnthropicError) -> LlmError:
+    """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
+    if isinstance(exc, anthropic.APITimeoutError):
+        return LlmConnectionError("The AI provider timed out.")
+    if isinstance(exc, anthropic.APIConnectionError):
+        return LlmConnectionError("Could not connect to the AI provider.")
+    if isinstance(exc, anthropic.APIStatusError):
+        status = exc.status_code
+        if status == 401:
+            return LlmAuthError("The AI provider rejected the API key.")
+        if status == 429:
+            return LlmRateLimitError("The AI provider rate limit was reached.")
+        if status == 402 or "credit balance" in str(exc).lower():
+            return LlmQuotaError("The AI account is out of credit.")
+        if status >= 500:
+            return LlmProviderError(f"The AI provider failed (HTTP {status}).")
+        return LlmRequestError(f"The AI provider rejected the request (HTTP {status}).")
+    return LlmProviderError("Unexpected AI provider error.")

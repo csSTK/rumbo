@@ -1,0 +1,225 @@
+"""Reusable contract suite for ``LlmClient`` adapters, driven through a fake transport.
+
+An adapter's test module defines a ``harness`` fixture (an ``AdapterHarness``) and a class
+inheriting ``LlmClientContract``; pytest then runs every test below against that adapter.
+The harness turns neutral scenarios ("a reply with this text", "a 401") into the
+provider's wire format, so the suite itself stays provider-neutral.
+"""
+
+from __future__ import annotations
+
+import abc
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import BaseModel
+
+from rumbo.integrations.llm.base import LlmClient
+from rumbo.integrations.llm.types import (
+    Completed,
+    LlmAuthError,
+    LlmConnectionError,
+    LlmOutputError,
+    LlmProviderError,
+    LlmQuotaError,
+    LlmRateLimitError,
+    LlmRefusalError,
+    LlmRequest,
+    LlmTruncatedError,
+    Message,
+    TextDelta,
+    ToolSpec,
+    Usage,
+)
+
+Handler = Callable[[httpx.Request], httpx.Response]
+SECRET = "sk-test-SECRET-1234"  # noqa: S105
+
+
+class Answer(BaseModel):
+    city: str
+    days: int
+
+
+class AdapterHarness(abc.ABC):
+    secret = SECRET
+
+    @abc.abstractmethod
+    def client(self, handler: Handler) -> LlmClient: ...
+
+    @abc.abstractmethod
+    def text(
+        self, text: str, *, stop: str = "end_turn", usage: Usage | None = None
+    ) -> httpx.Response: ...
+
+    @abc.abstractmethod
+    def tool_call(self, call_id: str, name: str, args: dict[str, object]) -> httpx.Response: ...
+
+    @abc.abstractmethod
+    def refusal(self) -> httpx.Response: ...
+
+    @abc.abstractmethod
+    def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response: ...
+
+    @abc.abstractmethod
+    def error(self, kind: str) -> httpx.Response:
+        """kind: auth | rate | quota | server"""
+
+
+def _request(**kw: Any) -> LlmRequest:
+    base: dict[str, Any] = {
+        "system": "You plan trips.",
+        "messages": [Message(role="user", content="Plan Lisbon")],
+    }
+    return LlmRequest(**{**base, **kw})
+
+
+class LlmClientContract:
+    @pytest.fixture
+    def harness(self) -> AdapterHarness:
+        raise NotImplementedError
+
+    async def test_complete_returns_text_usage_and_stop_reason(
+        self, harness: AdapterHarness
+    ) -> None:
+        usage = Usage(input_tokens=11, output_tokens=7, cache_read_tokens=5, cache_write_tokens=3)
+        client = harness.client(lambda _r: harness.text("Hello", usage=usage))
+        response = await client.complete(_request())
+        assert response.text == "Hello"
+        assert response.stop_reason == "end_turn"
+        assert response.usage == usage
+
+    async def test_max_tokens_stop_reason_is_reported(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.text("cut", stop="max_tokens"))
+        response = await client.complete(_request())
+        assert response.stop_reason == "max_tokens"
+
+    async def test_refusal_without_schema_is_reported_not_raised(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.client(lambda _r: harness.refusal())
+        response = await client.complete(_request())
+        assert response.stop_reason == "refusal"
+        assert response.text == ""
+
+    async def test_tool_call_is_returned_for_our_loop(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.tool_call("call_1", "get_day", {"day": 2}))
+        tool = ToolSpec(
+            name="get_day",
+            description="Read a day",
+            input_schema={"type": "object", "properties": {"day": {"type": "integer"}}},
+        )
+        response = await client.complete(_request(tools=[tool]))
+        assert response.stop_reason == "tool_use"
+        assert [(c.id, c.name, c.input) for c in response.tool_calls] == [
+            ("call_1", "get_day", {"day": 2})
+        ]
+
+    async def test_structured_output_is_validated_with_pydantic(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.client(lambda _r: harness.text('{"city": "Porto", "days": 3}'))
+        response = await client.complete(_request(response_schema=Answer))
+        assert response.parsed == Answer(city="Porto", days=3)
+
+    async def test_invalid_structured_output_raises(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.text('{"city": "Porto", "days": "many"}'))
+        with pytest.raises(LlmOutputError) as info:
+            await client.complete(_request(response_schema=Answer))
+        assert "many" not in str(info.value)
+
+    async def test_truncated_structured_output_raises_before_parsing(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.client(lambda _r: harness.text('{"city": "Po', stop="max_tokens"))
+        with pytest.raises(LlmTruncatedError):
+            await client.complete(_request(response_schema=Answer))
+
+    async def test_refused_structured_output_raises(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.refusal())
+        with pytest.raises(LlmRefusalError):
+            await client.complete(_request(response_schema=Answer))
+
+    async def test_stream_yields_deltas_then_completed(self, harness: AdapterHarness) -> None:
+        usage = Usage(input_tokens=4, output_tokens=2)
+        client = harness.client(lambda _r: harness.stream_text(["Hel", "lo"], usage))
+        events = [e async for e in client.stream(_request())]
+        assert [e.text for e in events if isinstance(e, TextDelta)] == ["Hel", "lo"]
+        last = events[-1]
+        assert isinstance(last, Completed)
+        assert last.response.text == "Hello"
+        assert last.response.stop_reason == "end_turn"
+        assert last.response.usage.output_tokens == 2
+
+    async def test_stream_validates_structured_output(self, harness: AdapterHarness) -> None:
+        usage = Usage(input_tokens=4, output_tokens=2)
+        client = harness.client(
+            lambda _r: harness.stream_text(['{"city": "Faro",', ' "days": 2}'], usage)
+        )
+        events = [e async for e in client.stream(_request(response_schema=Answer))]
+        last = events[-1]
+        assert isinstance(last, Completed)
+        assert last.response.parsed == Answer(city="Faro", days=2)
+
+    @pytest.mark.parametrize(
+        ("kind", "exc"),
+        [
+            ("auth", LlmAuthError),
+            ("rate", LlmRateLimitError),
+            ("quota", LlmQuotaError),
+            ("server", LlmProviderError),
+        ],
+    )
+    async def test_provider_errors_map_to_neutral_errors(
+        self, harness: AdapterHarness, kind: str, exc: type[Exception]
+    ) -> None:
+        client = harness.client(lambda _r: harness.error(kind))
+        with pytest.raises(exc) as info:
+            await client.complete(_request())
+        assert harness.secret not in str(info.value)
+        assert harness.secret not in repr(info.value)
+
+    async def test_auth_error_is_distinct_from_rate_limit(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.error("auth"))
+        with pytest.raises(LlmAuthError) as info:
+            await client.complete(_request())
+        assert not isinstance(info.value, LlmRateLimitError)
+
+    async def test_stream_errors_map_to_neutral_errors(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.error("auth"))
+        with pytest.raises(LlmAuthError):
+            _ = [e async for e in client.stream(_request())]
+
+    async def test_network_failure_maps_to_connection_error(self, harness: AdapterHarness) -> None:
+        def boom(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("down", request=request)
+
+        client = harness.client(boom)
+        with pytest.raises(LlmConnectionError):
+            await client.complete(_request())
+
+    async def test_check_connection_succeeds_with_one_cheap_request(
+        self, harness: AdapterHarness
+    ) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return harness.text("ok")
+
+        await harness.client(handler).check_connection()
+        assert len(seen) == 1
+
+    async def test_check_connection_raises_auth_error_for_bad_key(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.client(lambda _r: harness.error("auth"))
+        with pytest.raises(LlmAuthError):
+            await client.check_connection()
+
+    async def test_repr_never_contains_the_api_key(self, harness: AdapterHarness) -> None:
+        client = harness.client(lambda _r: harness.text("x"))
+        assert harness.secret not in repr(client)
+        assert harness.secret not in str(client)
