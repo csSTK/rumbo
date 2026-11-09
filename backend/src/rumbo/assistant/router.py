@@ -1,14 +1,29 @@
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.assistant import service
-from rumbo.assistant.schemas import ChatMessageOut, ChatSessionCreate, ChatSessionOut
+from rumbo.ai_settings import service as ai_service
+from rumbo.ai_settings.deps import AiAccess, require_ai
+from rumbo.ai_settings.metered import metered_client
+from rumbo.assistant import apply, chat, service
+from rumbo.assistant.schemas import (
+    ChatMessageIn,
+    ChatMessageOut,
+    ChatSessionCreate,
+    ChatSessionOut,
+    ConfirmOut,
+)
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.geocoding import Geocoder, get_geocoder
+from rumbo.integrations.routing import Router, get_router
+from rumbo.trips.access import get_trip_access
 
 router = APIRouter(tags=["assistant"])
 
@@ -41,3 +56,57 @@ async def delete_session(session_id: uuid.UUID, user: CurrentUser, db: Db) -> Re
 async def list_messages(session_id: uuid.UUID, user: CurrentUser, db: Db) -> list[ChatMessageOut]:
     session = await service.get_own_session(db, user, session_id)
     return [ChatMessageOut.model_validate(m) for m in await service.list_messages(db, session)]
+
+
+@router.post("/chat-sessions/{session_id}/messages")
+async def send_message(
+    session_id: uuid.UUID,
+    body: ChatMessageIn,
+    user: CurrentUser,
+    db: Db,
+    ai: Annotated[AiAccess, Depends(require_ai)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+) -> StreamingResponse:
+    """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`."""
+    session = await service.get_own_session(db, user, session_id)
+    access = await get_trip_access(db, user, session.trip_id)  # current membership and role
+    context = await chat.build_context(db, access, body.view)
+    # Before the stream starts, so a reached limit is a plain 429.
+    await ai_service.check_daily_limit(db, user.id, "chat", settings)
+
+    async def events() -> AsyncIterator[str]:
+        async with metered_client(db, ai, "chat", settings, check_limit=False) as client:
+            async for chunk in chat.event_stream(
+                db=db,
+                session=session,
+                access=access,
+                client=client,
+                geocoder=geocoder,
+                user_text=body.text,
+                context=context,
+            ):
+                yield chunk
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/chat-messages/{message_id}/confirm")
+async def confirm_proposal(
+    message_id: uuid.UUID,
+    user: CurrentUser,
+    db: Db,
+    routing: Annotated[Router, Depends(get_router)],
+) -> ConfirmOut:
+    """Applies the proposal to the trip (all or nothing). 409 when it no longer fits."""
+    message, applied = await apply.confirm(db, user, message_id, routing)
+    return ConfirmOut(message=ChatMessageOut.model_validate(message), applied=applied)
+
+
+@router.post("/chat-messages/{message_id}/reject")
+async def reject_proposal(message_id: uuid.UUID, user: CurrentUser, db: Db) -> ChatMessageOut:
+    return ChatMessageOut.model_validate(await apply.reject(db, user, message_id))

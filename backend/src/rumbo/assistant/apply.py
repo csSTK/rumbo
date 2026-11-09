@@ -1,0 +1,237 @@
+"""Confirm / reject of a stored proposal. The only place where chat changes the itinerary.
+
+Confirm re-validates every op against the CURRENT trip (the trip may have changed since the
+model proposed), then applies all ops through the itinerary services in one transaction: all
+or nothing. A proposal that no longer fits is marked `rejected` (stale) and answered with 409;
+the user asks the assistant again.
+"""
+
+import json
+import logging
+import uuid
+from collections.abc import Iterable
+from typing import Any, cast
+
+from fastapi import HTTPException, status
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.assistant import service
+from rumbo.assistant.models import ChatMessage, ChatSession
+from rumbo.assistant.tools.proposals import AddStop, MoveStop, Op, RemoveStop, RenameDay
+from rumbo.auth.models import User
+from rumbo.integrations.routing import Router, RoutingNotConfiguredError
+from rumbo.trips import itinerary_service, legs
+from rumbo.trips.access import TripAccess, get_trip_access
+from rumbo.trips.itinerary_schemas import DayUpdate, StopCreate, StopUpdate
+from rumbo.trips.models import Place
+
+logger = logging.getLogger(__name__)
+
+_OPS = TypeAdapter(list[Op])
+STALE_MESSAGE = "The trip changed since this proposal was made, so it was not applied."
+
+
+class StaleProposal(Exception):
+    """An op no longer fits the current trip."""
+
+
+def _collect_place_ids(node: Any, found: set[uuid.UUID]) -> None:
+    """`place_id` values (and ids of `places`/`place` objects) from a tool result's JSON."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "place_id" and isinstance(value, str):
+                try:
+                    found.add(uuid.UUID(value))
+                except ValueError:
+                    pass
+            _collect_place_ids(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_place_ids(item, found)
+
+
+def place_ids_in_tool_results(messages: Iterable[ChatMessage]) -> set[uuid.UUID]:
+    """Place ids from this session's tool results (structured `place_id` fields only): the
+    place ids the model may use in a proposal."""
+    found: set[uuid.UUID] = set()
+    for m in messages:
+        if m.role != "tool":
+            continue
+        for block in m.content:
+            content = block.get("content")
+            if block.get("type") != "tool_result" or not isinstance(content, str):
+                continue
+            body = content.removeprefix("<tool_data>").removesuffix("</tool_data>")
+            try:
+                _collect_place_ids(json.loads(body), found)
+            except ValueError:
+                continue
+    return found
+
+
+async def _validate(
+    db: AsyncSession, trip_id: uuid.UUID, ops: list[Any], known_place_ids: set[uuid.UUID]
+) -> None:
+    days = {d.id: d for d in await itinerary_service.list_days(db, trip_id)}
+    stops = {s.id: s for d in days.values() for s in d.stops}
+    trip_places = {s.place_id for s in stops.values()}
+    touched: set[uuid.UUID] = set()
+    for op in ops:
+        match op:
+            case AddStop():
+                if op.day_id not in days:
+                    raise StaleProposal
+                if op.place_id not in trip_places and op.place_id not in known_place_ids:
+                    raise StaleProposal
+                place = await db.scalar(
+                    select(Place.id).where(Place.id == op.place_id, Place.deleted_at.is_(None))
+                )
+                if place is None:
+                    raise StaleProposal
+            case MoveStop():
+                if op.stop_id not in stops or op.stop_id in touched:
+                    raise StaleProposal
+                touched.add(op.stop_id)
+                if op.day_id is not None and op.day_id not in days:
+                    raise StaleProposal
+            case RemoveStop():
+                if op.stop_id not in stops or op.stop_id in touched:
+                    raise StaleProposal
+                touched.add(op.stop_id)
+            case RenameDay():
+                if op.day_id not in days:
+                    raise StaleProposal
+
+
+class _AtomicSession:
+    """Session proxy for the itinerary services: their `commit()` only flushes, so several
+    service calls form ONE transaction that `apply` commits (or rolls back) at the end."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def commit(self) -> None:
+        await self._db.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._db, name)
+
+
+class _DeferRouting:
+    """Leg routing runs after the commit, not inside the transaction."""
+
+    async def route(self, *args: Any, **kwargs: Any) -> Any:
+        raise RoutingNotConfiguredError("deferred")
+
+
+async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
+    atomic = cast(AsyncSession, _AtomicSession(db))
+    routing = cast(Router, _DeferRouting())
+    for op in ops:
+        match op:
+            case AddStop():
+                fields = op.model_dump(
+                    exclude_none=True, include={"place_id", "kind", "position", "duration_minutes"}
+                )
+                await itinerary_service.create_stop(
+                    atomic, access, routing, op.day_id, StopCreate(**fields)
+                )
+            case MoveStop():
+                fields = op.model_dump(exclude_none=True, include={"day_id", "position"})
+                await itinerary_service.update_stop(
+                    atomic, access, routing, op.stop_id, StopUpdate(**fields)
+                )
+            case RemoveStop():
+                await itinerary_service.delete_stop(atomic, access, routing, op.stop_id)
+            case RenameDay():
+                await itinerary_service.update_day(
+                    atomic, access, routing, op.day_id, DayUpdate(title=op.title)
+                )
+
+
+async def _load_pending(
+    db: AsyncSession, user: User, message_id: uuid.UUID
+) -> tuple[ChatMessage, ChatSession]:
+    message = await db.get(ChatMessage, message_id)
+    if message is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat message not found")
+    session = await service.get_own_session(db, user, message.session_id)  # 404 unless owner
+    if message.proposal is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat message not found")
+    if message.proposal_status != "pending":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This proposal was already answered.")
+    return message, session
+
+
+async def _reject_stale(db: AsyncSession, message: ChatMessage) -> HTTPException:
+    try:
+        await service.resolve_proposal(db, message, "rejected")
+        await db.commit()
+    except service.ProposalNotPending:
+        await db.rollback()
+    return HTTPException(status.HTTP_409_CONFLICT, STALE_MESSAGE)
+
+
+async def reject(db: AsyncSession, user: User, message_id: uuid.UUID) -> ChatMessage:
+    message, session = await _load_pending(db, user, message_id)
+    await get_trip_access(db, user, session.trip_id)  # still a member
+    try:
+        await service.resolve_proposal(db, message, "rejected")
+    except service.ProposalNotPending:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This proposal was already answered."
+        ) from None
+    await db.commit()
+    return message
+
+
+async def confirm(
+    db: AsyncSession, user: User, message_id: uuid.UUID, routing: Router
+) -> tuple[ChatMessage, int]:
+    message, session = await _load_pending(db, user, message_id)
+    access = await get_trip_access(db, user, session.trip_id, "editor")  # re-checked now
+    trip_id = access.trip.id
+    try:
+        stored_ops = (message.proposal or {}).get("ops")
+        if not isinstance(stored_ops, list):
+            raise StaleProposal
+        # `label` is display text added by the tool; the ops themselves are strict.
+        ops = _OPS.validate_python(
+            [
+                {k: v for k, v in o.items() if k != "label"}
+                for o in stored_ops
+                if isinstance(o, dict)
+            ]
+        )
+        known = place_ids_in_tool_results(await service.list_messages(db, session))
+        await _validate(db, trip_id, ops, known)
+    except (StaleProposal, ValidationError):
+        raise await _reject_stale(db, message) from None
+
+    message_pk = message.id
+    before = await legs.snapshot(db, trip_id)
+    try:
+        await service.resolve_proposal(db, message, "confirmed")  # pending -> confirmed, once
+        await _apply_ops(db, access, ops)
+        # Only the pairs this confirm created; stale legs were cleaned up in the transaction.
+        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        await db.commit()
+    except service.ProposalNotPending:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This proposal was already answered."
+        ) from None
+    except HTTPException:
+        await db.rollback()  # undoes the status change and every op applied so far
+        message = await db.get(ChatMessage, message_pk) or message
+        raise await _reject_stale(db, message) from None
+    except Exception:
+        await db.rollback()
+        raise
+    try:
+        await legs.compute(db, access.trip, routing, new_pairs)  # routing runs after the commit
+    except Exception as exc:  # derived data; the itinerary change is already saved
+        logger.warning("Leg routing after chat confirm failed: %s", type(exc).__name__)
+    return message, len(ops)

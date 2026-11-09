@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class ChatSessionCreate(BaseModel):
@@ -28,3 +28,24 @@ class ChatMessageOut(BaseModel):
     proposal: dict[str, Any] | None
     proposal_status: Literal["pending", "confirmed", "rejected"] | None
     created_at: datetime
+
+
+class ViewContext(BaseModel):
+    """What the user has open in the app. Validated against the trip before use."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_id: uuid.UUID | None = None
+    stop_id: uuid.UUID | None = None
+
+
+class ChatMessageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    view: ViewContext | None = None
+
+
+class ConfirmOut(BaseModel):
+    message: ChatMessageOut
+    applied: int
