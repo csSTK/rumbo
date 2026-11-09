@@ -11,6 +11,7 @@ from rumbo.assistant import models as _assistant_models  # noqa: F401  (register
 from rumbo.auth import models as _auth_models  # noqa: F401  (registers tables)
 from rumbo.common.db import Base
 from rumbo.config import get_settings
+from rumbo.documents import models as _documents_models  # noqa: F401  (registers tables)
 from rumbo.planner import models as _planner_models  # noqa: F401  (registers tables)
 from rumbo.trips import models as _trips_models  # noqa: F401  (registers tables)
 

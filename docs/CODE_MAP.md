@@ -72,6 +72,9 @@ One line per file or folder: `path: what it is`.
 - backend/tests/planner/test_reflow.py: reflow runs with scripted LLM (one-day proposal, keep, retry, key/limit/viewer/404) and apply/discard/stale tests
 - backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
 - backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
+- backend/src/rumbo/documents/models.py: `Document` (document vault file: user cascade, trip SET NULL, `kind` CHECK over `DOCUMENT_KINDS`, unique `storage_key`, `size >= 0`, `expires_on`, `reminders_sent` smallint[]); `__init__.py` is empty
+- backend/migrations/versions/20261109_0010_documents_table.py: creates documents (revision 0010)
+- backend/tests/documents/: model constraint and FK tests (`test_models.py`), migration up/down (`test_migration.py`)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`, `TollCountryOut` (country_code, toll_type, info_url; names are localized by the frontend)
