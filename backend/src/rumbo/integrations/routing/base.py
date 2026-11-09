@@ -26,6 +26,8 @@ class RoutedLeg:
     distance_m: int
     duration_s: int
     geometry: list[LonLat]  # simplified (longitude, latitude) line, first/last point kept
+    # ISO 3166-1 alpha-2 codes of the countries the route passes through (sorted, unique).
+    countries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

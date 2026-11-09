@@ -19,6 +19,7 @@ class FakeRouter:
         self.calls: list[tuple[tuple[float, float], tuple[float, float], str]] = []
         self.error: Exception | None = None
         self.unroutable = False
+        self.countries: tuple[str, ...] = ()
 
     async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
         self.calls.append((origin, destination, profile))
@@ -26,7 +27,7 @@ class FakeRouter:
             raise self.error
         if self.unroutable:
             return Unroutable()
-        return RoutedLeg(1000, 600, [origin, destination])
+        return RoutedLeg(1000, 600, [origin, destination], self.countries)
 
 
 def _use(actor, router) -> None:  # type: ignore[no-untyped-def]
@@ -235,3 +236,18 @@ async def test_leg_routed_for_a_place_that_changed_meanwhile_is_not_stored(
     r = await a.post(f"/api/trips/{t}/legs/recompute")
     assert r.status_code == 200
     assert [leg["status"] for leg in r.json()] == ["uncomputed"]
+
+
+async def test_stored_leg_lists_only_countries_with_tolls(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    cases = [
+        (("DE", "AT", "IT"), ["AT", "IT"]),
+        (("DE", "CH"), ["CH"]),
+        (("ES", "PT"), ["ES", "PT"]),
+        (("DE", "SE"), []),
+    ]
+    for countries, expected in cases:
+        router.countries = countries
+        await _stop(a, t, d["id"], place)
+        legs = await _legs(a, t)
+        assert legs[-1]["toll_countries"] == expected, countries

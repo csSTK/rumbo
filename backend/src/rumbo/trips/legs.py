@@ -36,6 +36,7 @@ from rumbo.integrations.routing import (
     RoutingNotConfiguredError,
     RoutingQuotaError,
 )
+from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 
@@ -142,7 +143,7 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
                 distance_m=routed.distance_m,
                 duration_s=routed.duration_s,
                 geometry=routed.geometry,
-                toll_countries=[],
+                toll_countries=countries_needing_tolls(routed.countries),
                 computed_at=now,
             )
         )

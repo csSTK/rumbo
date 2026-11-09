@@ -41,7 +41,8 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/trips/itinerary_service.py: days and stops: add/insert/move/delete with contiguous positions (rows parked at +1_000_000 first to dodge the partial unique indexes), overnight stop validation, soft delete, trip row lock
 - backend/src/rumbo/trips/legs.py: RouteLeg recompute after itinerary writes (snapshot of consecutive pairs, prepare = soft-delete stale legs in the write's transaction, compute = route unlocked then store), `list_legs`, `recompute_missing`; routing failures leave a pair `uncomputed`, trips without vehicle_profile are `not_applicable`
 - backend/src/rumbo/trips/itinerary_router.py: also `GET /legs`, `POST /legs/recompute`; write handlers take the `get_router` dependency; `/api/trips/{id}/days` (list/create), `/days/{day_id}` (patch/delete), `/days/{day_id}/stops` (create), `/stops/{stop_id}` (patch/move/delete)
-- backend/src/rumbo/pois/: places feature (campsites/charging/tolls later; Place model lives in trips/models.py)
+- backend/src/rumbo/pois/: places feature (campsites/charging later; Place model lives in trips/models.py)
+- backend/src/rumbo/pois/tolls.py: static European toll table (ISO alpha-2 -> vignette | distance | none, official link); `countries_needing_tolls` filters a country list to those needing a toll
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
 - backend/src/rumbo/pois/schemas.py: `PlaceOut` (no external_ref), `parse_near`
@@ -135,7 +136,7 @@ One line per file or folder: `path: what it is`.
 - .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - docs/CODE_MAP.md: this file
-- backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg`, `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py)
+- backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg` (incl. ISO `countries`), `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv; requests `countryinfo`, maps European ORS country ids to ISO codes; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py)
 - backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair, `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array)
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
 - backend/tests/integrations/routing/test_ors.py: ORS adapter tests with httpx.MockTransport (profiles, header key, error mapping, unroutable, simplification); backend/tests/trips/test_route_legs.py and test_route_legs_migration.py: model and migration tests

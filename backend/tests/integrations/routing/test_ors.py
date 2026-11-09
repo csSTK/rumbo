@@ -168,3 +168,50 @@ def test_simplify_handles_short_and_degenerate_lines() -> None:
 
 def test_repr_does_not_leak_key() -> None:
     assert KEY not in repr(_router(_ok({})))
+
+
+def _geojson_with_countries(countryinfo: object) -> dict[str, Any]:
+    body = _geojson([[*A], [*B]])
+    body["features"][0]["properties"]["extras"] = {"countryinfo": countryinfo}
+    return body
+
+
+async def test_request_asks_for_countryinfo() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_geojson([[*A], [*B]]))
+
+    await _router(httpx.MockTransport(handler)).route(A, B, "car")
+    assert json.loads(seen[0].content)["extra_info"] == ["countryinfo"]
+
+
+async def test_countries_are_mapped_from_ors_ids_to_iso_codes() -> None:
+    # ORS ids: 11 Austria, 193 Switzerland, 160 Portugal, 74 Germany.
+    info = {"values": [[0, 1, 74], [1, 2, 11], [2, 3, 193]], "summary": []}
+    leg = await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.countries == ("AT", "CH", "DE")
+
+
+async def test_unknown_and_non_european_ids_are_dropped() -> None:
+    # 9999 is not in the table; 223 Zimbabwe is not European; 75 combines two countries.
+    info = {"values": [[0, 1, 9999], [1, 2, 223], [2, 3, 75], [3, 4, 160]], "summary": []}
+    leg = await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.countries == ("PT",)
+
+
+async def test_missing_countryinfo_gives_no_countries() -> None:
+    leg = await _router(_ok(_geojson([[*A], [*B]]))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.countries == ()
+
+
+@pytest.mark.parametrize(
+    "info", [{"values": "x"}, {"values": [[0, 1]]}, {"values": [[0, 1, "74"]]}]
+)
+async def test_malformed_countryinfo_raises_routing_error(info: object) -> None:
+    with pytest.raises(RoutingError):
+        await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")

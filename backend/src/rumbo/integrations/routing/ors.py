@@ -30,6 +30,58 @@ ORS_PROFILES: dict[str, str] = {
 }
 # ORS error codes for "no route": 2009 route not found, 2010 no routable point near coordinate.
 _UNROUTABLE_CODES = {2009, 2010}
+# ORS `countryinfo` returns its own numeric country ids, not ISO codes. Source of truth:
+# GIScience/openrouteservice docs, docs/technical-details/country-list.md (country_id -> name:en).
+# Only European countries (plus Turkey, Cyprus, Russia and the Vatican) are mapped; ids for
+# territories, disputed areas and combined entries (e.g. 75 "Germany - Belgium", 141
+# "Netherlands - Belgium") and unknown ids are dropped, so they never produce a country.
+ORS_COUNTRY_IDS: dict[int, str] = {
+    2: "AL",  # Albania
+    11: "AT",  # Austria
+    16: "BY",  # Belarus
+    17: "BE",  # Belgium
+    23: "BA",  # Bosnia and Herzegovina
+    30: "BG",  # Bulgaria
+    49: "HR",  # Croatia
+    51: "CY",  # Cyprus
+    52: "CZ",  # Czech Republic
+    53: "DK",  # Denmark
+    63: "EE",  # Estonia
+    69: "FI",  # Finland
+    70: "FR",  # France
+    74: "DE",  # Germany
+    78: "GR",  # Greece
+    88: "HU",  # Hungary
+    89: "IS",  # Iceland
+    94: "IE",  # Ireland
+    97: "IT",  # Italy
+    110: "LV",  # Latvia
+    115: "LI",  # Liechtenstein
+    116: "LT",  # Lithuania
+    117: "LU",  # Luxembourg
+    118: "MK",  # Macedonia
+    124: "MT",  # Malta
+    129: "MD",  # Moldova
+    130: "MC",  # Monaco
+    132: "ME",  # Montenegro
+    148: "NO",  # Norway
+    159: "PL",  # Poland
+    160: "PT",  # Portugal
+    162: "RO",  # Romania
+    163: "RU",  # Russian Federation
+    171: "SM",  # San Marino
+    175: "RS",  # Serbia
+    179: "SK",  # Slovakia
+    180: "SI",  # Slovenia
+    187: "ES",  # Spain
+    192: "SE",  # Sweden
+    193: "CH",  # Switzerland
+    200: "NL",  # The Netherlands
+    206: "TR",  # Turkey
+    211: "UA",  # Ukraine
+    213: "GB",  # United Kingdom
+    218: "VA",  # Vatican City
+}
 # Geometry is only drawn on a map and stored for offline use: 100 m is invisible at trip zoom.
 SIMPLIFY_TOLERANCE_M = 100.0
 
@@ -57,7 +109,7 @@ class OrsRouter:
         if not self._api_key:
             raise RoutingNotConfiguredError("Routing is not configured")
         url = f"{BASE_URL}/v2/directions/{ORS_PROFILES[profile]}/geojson"
-        body = {"coordinates": [list(origin), list(destination)]}
+        body = {"coordinates": [list(origin), list(destination)], "extra_info": ["countryinfo"]}
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
                 response = await c.post(url, json=body, headers={"Authorization": self._api_key})
@@ -94,9 +146,37 @@ def _parse(response: httpx.Response) -> RoutedLeg:
         line = [(float(c[0]), float(c[1])) for c in coords]
         if len(line) < 2 or distance_m < 0 or duration_s < 0:
             raise ValueError
+        countries = _countries(feature)
     except (ValueError, KeyError, IndexError, TypeError):
         raise RoutingError("Routing provider returned an invalid response") from None
-    return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M))
+    return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M), countries)
+
+
+def _countries(feature: Any) -> tuple[str, ...]:
+    """ISO codes from `extras.countryinfo.values` ([from, to, country_id] triples).
+
+    Missing countryinfo means no country data (empty). Malformed triples raise ValueError.
+    Ids outside ORS_COUNTRY_IDS are dropped.
+    """
+    extras = feature["properties"].get("extras")
+    if extras is None:
+        return ()
+    if not isinstance(extras, dict):
+        raise ValueError
+    info = extras.get("countryinfo")
+    if info is None:
+        return ()
+    values = info["values"]
+    if not isinstance(values, list):
+        raise ValueError
+    codes: set[str] = set()
+    for triple in values:
+        if not (isinstance(triple, list) and len(triple) == 3 and isinstance(triple[2], int)):
+            raise ValueError
+        code = ORS_COUNTRY_IDS.get(triple[2])
+        if code is not None:
+            codes.add(code)
+    return tuple(sorted(codes))
 
 
 def get_router(settings: Annotated[Settings, Depends(get_settings)]) -> OrsRouter:
