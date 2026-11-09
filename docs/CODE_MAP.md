@@ -8,7 +8,7 @@ One line per file or folder: `path: what it is`.
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`) and the tolls router (`/api/tolls`)
-- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50)
+- backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50); `RUMBO_STORAGE_DIR` (vault files, default backend/storage) and `RUMBO_DOCUMENT_MAX_BYTES` (default 10 MB)
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
 - backend/src/rumbo/jobs/auth_cleanup.py: `purge_auth(session, now)` deletes expired/used magic-link tokens and expired sessions (every 6 h); jobs/registry.py: `JOBS` list the worker schedules
@@ -74,7 +74,7 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261109_0007_planner_runs_table.py: planner_runs table
 - backend/tests/planner/test_runs_*.py: run API, apply/discard rules, concurrent apply/discard (real connections), migration
 - backend/src/rumbo/documents/models.py: `Document` (document vault file: user cascade, trip SET NULL, `kind` CHECK over `DOCUMENT_KINDS`, unique `storage_key`, `size >= 0`, `expires_on`, `reminders_sent` smallint[]); `__init__.py` is empty
-- backend/src/rumbo/documents/{schemas,service,router}.py: document vault API `/api/documents` (list with `?trip_id=`, multipart upload, get, `/file` download of decrypted bytes, PATCH, delete): owner only (others 404), type sniffed from magic bytes (pdf/jpeg/png/heic, 415) with size limit (413), trip link must be a live trip the user is a member of, blob AES-GCM sealed bound to `<user_id>:<storage_key>`, new `expires_on` resets `reminders_sent`
+- backend/src/rumbo/documents/{schemas,service,router}.py: document vault API `/api/documents` (list with `?trip_id=`, multipart upload, get, `/file` download of decrypted bytes, PATCH, delete): owner only (others 404), type sniffed from magic bytes (pdf/jpeg/png/heic, 415) with size limit (413), trip link must be a live trip the user is a member of, blob AES-GCM sealed bound to `<user_id>:<storage_key>`, new `expires_on` resets `reminders_sent`; router uses `BodyLimitedRoute` to reject oversized uploads before the body is read
 - backend/src/rumbo/common/storage.py: `FileStorage` local-directory blob store (random hex keys validated against path tricks, `put`/`put_with`/`get`/`delete`), root from `Settings.storage_dir` (`RUMBO_STORAGE_DIR`); `crypto.py` also has `SecretCipher.encrypt_bytes/decrypt_bytes` (context-bound)
 - backend/tests/documents/test_api.py, backend/tests/common/test_storage.py: vault API (round trip, types, size, 404 for others, ciphertext on disk, delete, trip link) and storage/bytes-crypto tests
 - backend/migrations/versions/20261109_0010_documents_table.py: creates documents (revision 0010)
@@ -209,7 +209,7 @@ One line per file or folder: `path: what it is`.
 ## Root and tooling
 
 - docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`; Mailpit service (SMTP 1025, UI 8025)
-- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, ORS_KEY, MAPTILER_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS); copy to .env, which is git-ignored
+- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, ORS_KEY, MAPTILER_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS, AI limits, OVERPASS_*, POI_RATE_LIMIT, RUMBO_STORAGE_DIR, RUMBO_DOCUMENT_MAX_BYTES); copy to .env, which is git-ignored
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
