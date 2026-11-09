@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures/api'
 
-test('Plus Jakarta Sans loads from the app origin, no external request', async ({ page, baseURL, api: _api }) => {
+test('Plus Jakarta Sans loads from the app origin, no external request', async ({ page, baseURL, api }) => {
+  api.signedIn()
   const origin = new URL(baseURL!).origin
   const external: string[] = []
   const fontFiles: string[] = []

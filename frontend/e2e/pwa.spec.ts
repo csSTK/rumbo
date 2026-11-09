@@ -11,7 +11,8 @@ async function untilControlled(page: import('@playwright/test').Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
 }
 
-test('manifest and icons meet the installability criteria', async ({ page, request, api: _api }) => {
+test('manifest and icons meet the installability criteria', async ({ page, request, api }) => {
+  api.signedIn()
   await page.goto('/')
   const href = await page.locator('link[rel="manifest"]').getAttribute('href')
   expect(href).toBeTruthy()
@@ -43,7 +44,8 @@ test('manifest and icons meet the installability criteria', async ({ page, reque
   expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length))).toBe(1)
 })
 
-test('app shell loads offline after the first visit', async ({ page, context, api: _api }) => {
+test('app shell loads offline after the first visit', async ({ page, context, api }) => {
+  api.signedIn()
   await page.goto('/')
   await untilControlled(page)
 
@@ -53,6 +55,7 @@ test('app shell loads offline after the first visit', async ({ page, context, ap
 })
 
 test('/api requests are never served from cache', async ({ page, api }) => {
+  api.signedIn()
   api.mock('GET', '/api/ping', { body: { n: 1 } })
   api.mock('GET', '/api/x', { body: { n: 3 } })
   await page.goto('/')

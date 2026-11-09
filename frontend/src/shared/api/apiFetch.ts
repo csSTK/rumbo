@@ -24,11 +24,28 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
-/** Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+function readCookie(name: string): string | null {
+  const prefix = `${name}=`
+  for (const part of document.cookie.split('; ')) {
+    if (part.startsWith(prefix)) return decodeURIComponent(part.slice(prefix.length))
+  }
+  return null
+}
+
+/**
+ * Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx.
+ * Non-GET requests carry the CSRF token from the rumbo_csrf cookie in X-CSRF-Token.
+ */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
+  }
+  if (!SAFE_METHODS.has((init.method ?? 'GET').toUpperCase())) {
+    const csrf = readCookie('rumbo_csrf')
+    if (csrf !== null && !headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', csrf)
   }
   const response = await fetch(`/api${path}`, { credentials: 'include', ...init, headers })
 

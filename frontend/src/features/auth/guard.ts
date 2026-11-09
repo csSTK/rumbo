@@ -1,0 +1,27 @@
+import type { QueryClient } from '@tanstack/react-query'
+import { redirect } from '@tanstack/react-router'
+import { ApiError } from '../../shared/api/apiFetch'
+import { meQuery, type SessionUser } from './api'
+
+/**
+ * The current user, or null when signed out (401). Any other failure (offline, server down)
+ * is treated as "unknown" and returns undefined so the offline-capable app stays usable.
+ */
+async function currentUser(client: QueryClient): Promise<SessionUser | null | undefined> {
+  try {
+    return await client.fetchQuery(meQuery)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null
+    return undefined
+  }
+}
+
+/** Route guard: signed-out visitors go to the sign-in screen. */
+export async function requireSession(client: QueryClient): Promise<void> {
+  if ((await currentUser(client)) === null) throw redirect({ to: '/login' })
+}
+
+/** Route guard for /login: a signed-in user goes on to the trip list. */
+export async function redirectIfSignedIn(client: QueryClient): Promise<void> {
+  if (await currentUser(client)) throw redirect({ to: '/' })
+}

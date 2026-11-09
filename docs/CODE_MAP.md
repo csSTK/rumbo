@@ -47,17 +47,24 @@ One line per file or folder: `path: what it is`.
 - frontend/src/main.tsx: React entry, imports index.css, mounts App
 - frontend/src/index.css: global stylesheet entry, imports shared/styles tokens and base
 - frontend/src/app/App.tsx: QueryClientProvider + RouterProvider
-- frontend/src/app/router.tsx: TanStack Router code-based routes and root layout
+- frontend/src/app/router.tsx: TanStack Router code-based routes (/ guarded, /login) and root layout; createAppRouter(queryClient, history?)
 - frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark, type, space, radii, glass, shadow, motion
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
 - frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature/app CSS has no hardcoded values
-- frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api, ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
+- frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api (adds X-CSRF-Token from the rumbo_csrf cookie on non-GET), ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
+- frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, logout) and SessionUser type
+- frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login), redirectIfSignedIn; network failures let the offline app through
+- frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state); login.css, LoginPage.test.tsx
+- frontend/src/features/auth/SignOutButton.tsx: sign-out pill (POST /auth/logout, clears session cache); sign-out.css, SignOutButton.test.tsx
+- frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
+- frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
+- frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header
 - frontend/src/features/home/HomePage.tsx: start page (tagline and subline); HomePage.test.tsx is its Vitest test
 - frontend/src/features/home/home.css: start page styles (tokens only)
 - frontend/src/test/setup.ts: Vitest setup (jest-dom matchers, cleanup)
-- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}); unmocked /api calls get 501 and fail the test
+- frontend/e2e/fixtures/api.ts: test/expect with api.mock(method, path, {status, body}) and api.signedIn() (mocks /api/auth/me); unmocked /api calls get 501 and fail the test
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
 - frontend/e2e/home.spec.ts: start page smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache

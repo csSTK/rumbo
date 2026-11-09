@@ -63,6 +63,8 @@
   --space-9: 1.5rem;
   --space-10: 2rem;
   --content-narrow: 32ch;
+  --content-form: 24rem;
+  --size-touch: 2.75rem;
 
   /* Radii */
   --radius-sheet: 1.75rem;

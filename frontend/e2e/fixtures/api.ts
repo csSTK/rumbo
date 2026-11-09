@@ -10,6 +10,8 @@ interface MockResponse {
 export interface ApiMock {
   /** Register a response for `method` + `path` (no query string). */
   mock(method: Method, path: string, response?: MockResponse): void
+  /** Mock GET /api/auth/me as a signed-in user so guarded pages render. */
+  signedIn(): void
 }
 
 /**
@@ -21,7 +23,7 @@ export const test = base.extend<{ api: ApiMock }>({
     const mocks = new Map<string, MockResponse>()
     const unmocked: string[] = []
 
-    await page.route('**/api/**', async (route) => {
+    await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
       const request = route.request()
       const url = new URL(request.url())
       const key = `${request.method()} ${url.pathname}`
@@ -37,6 +39,11 @@ export const test = base.extend<{ api: ApiMock }>({
     await use({
       mock(method, path, response = {}) {
         mocks.set(`${method} ${path}`, response)
+      },
+      signedIn() {
+        mocks.set('GET /api/auth/me', {
+          body: { id: 'u1', email: 'ada@example.com', display_name: null },
+        })
       },
     })
 

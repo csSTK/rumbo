@@ -33,3 +33,32 @@ describe('apiFetch', () => {
     await expect(apiFetch('/x', { method: 'DELETE' })).resolves.toBeUndefined()
   })
 })
+
+describe('apiFetch CSRF', () => {
+  afterEach(() => {
+    document.cookie = 'rumbo_csrf=; max-age=0'
+  })
+
+  const sentHeaders = (fn: ReturnType<typeof mockFetch>) =>
+    new Headers((fn.mock.calls[0][1] as RequestInit).headers)
+
+  it('sends X-CSRF-Token from the rumbo_csrf cookie on non-GET requests', async () => {
+    document.cookie = 'rumbo_csrf=tok%20en1'
+    const fn = mockFetch(new Response(null, { status: 204 }))
+    await apiFetch('/auth/logout', { method: 'POST' })
+    expect(sentHeaders(fn).get('X-CSRF-Token')).toBe('tok en1')
+  })
+
+  it('does not send the CSRF header on GET requests', async () => {
+    document.cookie = 'rumbo_csrf=abc'
+    const fn = mockFetch(Response.json({}))
+    await apiFetch('/auth/me')
+    expect(sentHeaders(fn).has('X-CSRF-Token')).toBe(false)
+  })
+
+  it('sends no CSRF header when the cookie is absent', async () => {
+    const fn = mockFetch(new Response(null, { status: 204 }))
+    await apiFetch('/auth/link', { method: 'POST', body: '{}' })
+    expect(sentHeaders(fn).has('X-CSRF-Token')).toBe(false)
+  })
+})

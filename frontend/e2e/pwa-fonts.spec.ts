@@ -1,7 +1,8 @@
 import { expect, test } from './fixtures/api'
 
 // Production build (project "pwa"): the font files are precached and work offline.
-test('Plus Jakarta Sans works offline from the precache', async ({ page, context, api: _api }) => {
+test('Plus Jakarta Sans works offline from the precache', async ({ page, context, api }) => {
+  api.signedIn()
   await page.goto('/')
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload()

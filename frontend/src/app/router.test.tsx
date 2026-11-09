@@ -1,0 +1,68 @@
+import { RouterProvider } from '@tanstack/react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from './router'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function mockMe(response: Response | Error) {
+  const fn = vi.fn((url: string) =>
+    url === '/api/auth/me'
+      ? response instanceof Error
+        ? Promise.reject(response)
+        : Promise.resolve(response)
+      : Promise.reject(new Error(`unexpected ${url}`)),
+  )
+  vi.stubGlobal('fetch', fn)
+}
+
+function renderAt(path: string) {
+  const client = new QueryClient()
+  const router = createAppRouter(client, createMemoryHistory({ initialEntries: [path] }))
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return router
+}
+
+const unauthorized = () =>
+  Response.json({ code: 'unauthorized', message: 'Not signed in' }, { status: 401 })
+
+describe('auth guard', () => {
+  it('redirects an unauthenticated visitor from / to the sign-in screen', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('shows the home page (trip list placeholder) to a signed-in user', async () => {
+    mockMe(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+  })
+
+  it('sends a signed-in user away from /login to /', async () => {
+    mockMe(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+    const router = renderAt('/login')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('shows the expired-link state for /login?error=invalid_link', async () => {
+    mockMe(unauthorized())
+    renderAt('/login?error=invalid_link')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/expired or invalid/i)
+  })
+
+  it('keeps the app usable offline: a network failure does not bounce to sign-in', async () => {
+    mockMe(new TypeError('Failed to fetch'))
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+  })
+})
