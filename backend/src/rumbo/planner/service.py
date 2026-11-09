@@ -1,10 +1,13 @@
-"""Loads a trip's itinerary and runs the pure feasibility checks."""
+"""Loads a trip's itinerary and runs the pure feasibility checks and schedule."""
+
+import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner import feasibility as f
-from rumbo.planner.schemas import IssueOut
+from rumbo.planner import schedule as sch
+from rumbo.planner.schemas import DayScheduleOut, IssueOut, StopEtaOut
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 
 
@@ -63,4 +66,48 @@ def _stop_data(stop: Stop, place: Place | None) -> f.StopData:
         duration_minutes=stop.duration_minutes,
         price_hint_minor=place.price_hint_minor if place else None,
         price_hint_currency=place.price_hint_currency if place else None,
+    )
+
+
+async def day_schedule(db: AsyncSession, trip: Trip, day_id: uuid.UUID) -> DayScheduleOut | None:
+    """ETAs for one day from live legs, plus the feasibility issues of that day; None if the
+    day is not a live day of this trip."""
+    day = await db.scalar(
+        select(Day).where(Day.id == day_id, Day.trip_id == trip.id, Day.deleted_at.is_(None))
+    )
+    if day is None:
+        return None
+    stops = (
+        await db.scalars(
+            select(Stop)
+            .where(Stop.day_id == day.id, Stop.deleted_at.is_(None))
+            .order_by(Stop.position)
+        )
+    ).all()
+    stop_ids = [s.id for s in stops]
+    legs = (
+        await db.scalars(
+            select(RouteLeg).where(
+                RouteLeg.trip_id == trip.id,
+                RouteLeg.deleted_at.is_(None),
+                RouteLeg.to_stop_id.in_(stop_ids),
+            )
+        )
+    ).all()
+    etas = sch.compute_schedule(
+        f.DAY_START,
+        [
+            sch.ScheduleStop(
+                s.id, s.kind, s.planned_arrival, s.planned_departure, s.duration_minutes
+            )
+            for s in stops
+        ],
+        [sch.ScheduleLeg(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.duration_s) for lg in legs],
+    )
+    issues = [i for i in await check_trip(db, trip) if i.day_id == day.id]
+    return DayScheduleOut(
+        day_id=day.id,
+        day_start=f.DAY_START,
+        stops=[StopEtaOut(**vars(e)) for e in etas],
+        issues=issues,
     )

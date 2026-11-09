@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -14,6 +14,25 @@ class IssueOut(BaseModel):
     stop_id: uuid.UUID | None
     code: Code
     message: str
+
+
+class StopEtaOut(BaseModel):
+    stop_id: uuid.UUID
+    arrival: time | None
+    departure: time | None
+    arrival_fixed: bool
+    departure_fixed: bool
+    duration_minutes: int
+    duration_is_default: bool
+    unknown: bool
+    next_day: bool
+
+
+class DayScheduleOut(BaseModel):
+    day_id: uuid.UUID
+    day_start: time
+    stops: list[StopEtaOut]
+    issues: list[IssueOut]
 
 
 # --- Planner runs -----------------------------------------------------------------------------

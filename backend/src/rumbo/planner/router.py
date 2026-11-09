@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
@@ -20,7 +20,13 @@ from rumbo.planner.draft import (
     TripSnapshot,
     get_draft_runner,
 )
-from rumbo.planner.schemas import IssueOut, PlannerRunApply, PlannerRunCreate, PlannerRunOut
+from rumbo.planner.schemas import (
+    DayScheduleOut,
+    IssueOut,
+    PlannerRunApply,
+    PlannerRunCreate,
+    PlannerRunOut,
+)
 from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}", tags=["planner"])
@@ -32,6 +38,16 @@ AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 @router.get("/feasibility")
 async def feasibility(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[IssueOut]:
     return await service.check_trip(db, access.trip)
+
+
+@router.get("/days/{day_id}/schedule")
+async def day_schedule(
+    trip_id: uuid.UUID, day_id: uuid.UUID, access: AnyMember, db: Db
+) -> DayScheduleOut:
+    out = await service.day_schedule(db, access.trip, day_id)
+    if out is None:
+        raise HTTPException(404, "Not Found")
+    return out
 
 
 async def optional_ai(user: Annotated[User, Depends(current_user)], db: Db) -> AiAccess | None:
