@@ -92,7 +92,9 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
     }
   }
   const remove = async () => {
-    await Promise.all([deleteTripTiles(tripId), unmarkTripOffline(tripId)])
+    // Sequential: unmarking first would let the mount effect re-mark a still-complete trip and re-download its tickets.
+    await deleteTripTiles(tripId)
+    await unmarkTripOffline(tripId)
     setPhase({ kind: 'idle' })
   }
 

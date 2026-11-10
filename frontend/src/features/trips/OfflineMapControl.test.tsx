@@ -7,6 +7,19 @@ import { db } from '../../shared/offline/db'
 import { readAttachment } from '../../shared/offline/attachments'
 import { OfflineMapControl } from './OfflineMapControl'
 
+// While set, deleteTripTiles waits for this before running (to widen the remove race).
+let deleteGate: Promise<void> | null = null
+vi.mock('../map/offlineTiles', async (importActual) => {
+  const actual = await importActual<typeof import('../map/offlineTiles')>()
+  return {
+    ...actual,
+    deleteTripTiles: async (tripId: string) => {
+      await deleteGate
+      return actual.deleteTripTiles(tripId)
+    },
+  }
+})
+
 // Downloads go through fake-indexeddb; allow for a loaded CI machine.
 const SLOW = { timeout: 5000 }
 const TEMPLATE = 'https://tiles.example/p/{z}/{x}/{y}.pbf'
@@ -44,6 +57,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllGlobals()
   gate = null
+  deleteGate = null
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await clearTileIndex()
 })
@@ -130,7 +144,8 @@ describe('OfflineMapControl', () => {
     render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/failed/i)
-    expect(screen.getByRole('button', { name: 'Resume download' })).toBeEnabled()
+    // The stored progress arrives through a live query, a moment after the alert.
+    expect(await screen.findByRole('button', { name: 'Resume download' }, SLOW)).toBeEnabled()
   })
 
   it('cancels a running download and keeps the progress for resuming', async () => {
@@ -191,6 +206,24 @@ describe('OfflineMapControl', () => {
       await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
       expect(await db.offline_trips.count()).toBe(0)
       await waitFor(() => expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument())
+    })
+
+    it('does not re-mark a trip while its tiles are still being removed', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      await screen.findByText(/1 ticket/, {}, SLOW)
+      // Tile deletion is slow; the trip must not be re-marked (tickets re-downloaded) meanwhile.
+      let release: () => void = () => undefined
+      deleteGate = new Promise<void>((r) => (release = r))
+      await user.click(screen.getByRole('button', { name: 'Remove offline map' }))
+      await new Promise((r) => setTimeout(r, 300))
+      release()
+      await screen.findByRole('button', { name: 'Make available offline' }, SLOW)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(await db.offline_trips.count()).toBe(0)
+      expect(await readAttachment('b1')).toBeUndefined()
     })
 
     it('still stores the tickets when the tile download fails', async () => {
