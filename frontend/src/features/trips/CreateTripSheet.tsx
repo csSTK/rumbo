@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { fromMinor, toMinor } from "../../shared/money";
 import { db } from "../../shared/offline/db";
+import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import {
   STYLE_LABEL,
   VEHICLE_LABEL,
@@ -38,14 +39,8 @@ export function CreateTripSheet({
   const [currency, setCurrency] = useState(trip?.daily_budget_currency ?? "EUR");
   const [problem, setProblem] = useState<string | null>(null);
 
-  useEffect(() => {
-    titleRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  useDialogFocus(dialogRef, { onClose, initialFocus: titleRef });
 
   const [failed, setFailed] = useState(false);
 
@@ -96,6 +91,7 @@ export function CreateTripSheet({
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <form
+        ref={dialogRef}
         className="sheet"
         role="dialog"
         aria-modal="true"

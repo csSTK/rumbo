@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useLayoutEffect, useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import type { MapMarker, RouteLine } from '../map/TripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
@@ -63,6 +64,8 @@ function CopyDialog({
   const [start, setStart] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const dialogRef = useRef<HTMLFormElement>(null)
+  useDialogFocus(dialogRef, { onClose })
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -81,6 +84,7 @@ function CopyDialog({
   return (
     <div className="sheet-backdrop share__backdrop" onClick={onClose}>
       <form
+        ref={dialogRef}
         className="sheet"
         role="dialog"
         aria-modal="true"

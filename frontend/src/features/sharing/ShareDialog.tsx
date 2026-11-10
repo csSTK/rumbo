@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import '../trips/create-trip-sheet.css'
 import {
   createShareLink,
@@ -25,13 +26,8 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   const [copied, setCopied] = useState(false)
   const fieldRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef, { onClose })
 
   const create = useMutation({
     mutationFn: () => createShareLink(tripId),
@@ -68,6 +64,7 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   return (
     <div className="sheet-backdrop share__backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="sheet"
         role="dialog"
         aria-modal="true"

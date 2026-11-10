@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError } from '../../shared/api/apiFetch'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { documentsQuery, uploadDocument, type DocumentKind, type VaultDocument } from './api'
 
 const KINDS: { value: DocumentKind; label: string }[] = [
@@ -20,14 +21,8 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
   const [expiresOn, setExpiresOn] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    fileRef.current?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialogRef = useRef<HTMLFormElement>(null)
+  useDialogFocus(dialogRef, { onClose, initialFocus: fileRef })
 
   const upload = useMutation({
     mutationFn: () => uploadDocument({ file: file!, title: title.trim(), kind, expires_on: expiresOn || undefined }),
@@ -50,6 +45,7 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div className="documents-sheet__backdrop">
       <form
+        ref={dialogRef}
         className="documents-sheet"
         role="dialog"
         aria-modal="true"

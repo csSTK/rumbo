@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { logout } from './api'
 import './sign-out.css'
 
@@ -27,15 +28,12 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
     },
   })
 
-  useEffect(() => {
-    if (pending === null) return
-    cancelRef.current?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPending(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [pending])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef, {
+    onClose: () => setPending(null),
+    initialFocus: cancelRef,
+    active: pending !== null,
+  })
 
   async function start() {
     setChecking(true)
@@ -70,6 +68,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
       {pending !== null && (
         <div className="sign-out-confirm__backdrop">
           <div
+            ref={dialogRef}
             className="sign-out-confirm"
             role="alertdialog"
             aria-modal="true"

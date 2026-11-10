@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import "./create-trip-sheet.css";
 
 interface Props {
@@ -15,18 +16,13 @@ interface Props {
 export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
 
   return createPortal(
     <div className="sheet-backdrop" onClick={onCancel}>
       <div
+        ref={dialogRef}
         className="sheet"
         role="alertdialog"
         aria-modal="true"

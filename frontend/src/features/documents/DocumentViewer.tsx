@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { fetchDocumentFile, type VaultDocument } from './api'
 import { offlineCopy } from './offline'
 
@@ -18,13 +19,8 @@ const INLINE_IMAGES = new Set(['image/jpeg', 'image/png'])
 export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: () => void }) {
   const [loaded, setLoaded] = useState<Loaded>(null)
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef, { onClose })
 
   useEffect(() => {
     let url: string | null = null
@@ -53,7 +49,7 @@ export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: 
 
   return createPortal(
     <div className="documents-sheet__backdrop">
-      <div className="documents-sheet documents-sheet--viewer" role="dialog" aria-modal="true" aria-label={doc.title}>
+      <div ref={dialogRef} className="documents-sheet documents-sheet--viewer" role="dialog" aria-modal="true" aria-label={doc.title}>
         <div className="documents__head">
           <h2 className="documents-sheet__title">{doc.title}</h2>
           <button type="button" className="documents__button documents__button--quiet" onClick={onClose}>

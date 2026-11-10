@@ -118,4 +118,31 @@ describe('ShareDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(2)
   })
+
+  it('traps Tab inside the dialog and returns focus to the opener on Escape', async () => {
+    stubApi({ active: false })
+    const user = userEvent.setup()
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onClose = vi.fn()
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <ShareDialog tripId="t1" onClose={onClose} />
+      </QueryClientProvider>,
+    )
+    const create = await screen.findByRole('button', { name: 'Create link' })
+    const done = screen.getByRole('button', { name: 'Done' })
+    done.focus()
+    await user.tab()
+    expect(create).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(done).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
+    unmount()
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
 })
