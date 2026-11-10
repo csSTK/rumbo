@@ -51,7 +51,7 @@ Rules (taken from Shipir's `ai/settings`):
 | Itinerary draft | user's model (default `claude-opus-5-5`) | `medium` (Anthropic; set explicitly) | streamed, `max_tokens` ~32k |
 | Repair round (after feasibility issues) | same | `medium` | same conversation, append-only |
 | Feasibility explanations / fix suggestions | same | `low` | short output |
-| Email booking extraction | same | `low` | no tools, PDF attachments as documents where the provider supports them |
+| Email booking extraction | same | `low` | no tools; PDF attachments are named, not yet sent (rumbo-11y.75) |
 
 Anthropic specifics:
 - Thinking is adaptive (on by default on Opus 5.5; it can't be turned off, effort is the control).
@@ -137,7 +137,7 @@ When a stop is moved or removed, code recomputes legs, times and feasibility for
 IMAP poll (worker) ──► InboundEmail (raw stored, status pending)
    │
    ▼
-[code] pre-filter: sender/subject heuristics, size limit, strip HTML to text, keep PDF attachments
+[code] pre-filter: sender/subject heuristics, size limit, strip HTML to text, name PDF attachments
    │
    ▼
 [LLM] extract ──► ExtractionResult { is_booking: bool, bookings: [BookingDraft], confidence }
@@ -151,6 +151,16 @@ InboundEmail.status = needs_review ──► user confirms ──► Booking (so
 
 - Not a booking (newsletter, spam) → `ignored`, no notification.
 - The prompt says the email is untrusted data to extract from; there are no tools, so instructions inside the email can't do anything beyond shaping the JSON, and that JSON is reviewed by the user.
+
+As built (rumbo-2m3):
+
+- Dedupe: one row per user and Message-ID (`sha256` key when there is none or it is too long); a repeated mail is a no-op.
+- Extraction is a separate `booking_extraction` job (every minute, up to 10 due rows per run), each row in its own transaction. Provider errors and invalid output retry with backoff (`next_attempt_at`) and fail after `MAX_ATTEMPTS` = 3. A daily AI limit only defers (1 h) until the mail is 2 days old, then fails.
+- Failed rows keep a fixed `error` code (list in `docs/DATA_MODEL.md`).
+- The trip is set only when exactly one of the user's owner/editor trips covers the start date; otherwise it stays unset.
+- Review actions: confirm (per draft, with trip and edited fields), dismiss (per draft), ignore (whole mail; not from `parsed`), retry (`failed` only).
+- Raw mail is purged `INBOUND_MAIL_RETENTION_DAYS` (default 30) after storage by `inbound_mail_purge`, which also sweeps stored blobs no row references.
+- PDF reading is not implemented yet (tracked in rumbo-11y.75): PDF names go to the prompt, PDF contents are not sent, so PDF-only mail fails with `no_readable_content`.
 
 ## 5. AI chat
 

@@ -80,3 +80,7 @@ the new PNGs. The map canvas is hidden, dates and animations are fixed.
 ## Secrets
 
 Never commit `.env`; it is git-ignored. Users' AI API keys , document vault files and booking attachments are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded files unreadable. Vault files and booking attachments live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
+
+## Email booking import
+
+The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Back up that directory together with the database and the secret key.

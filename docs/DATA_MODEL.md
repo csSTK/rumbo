@@ -178,21 +178,25 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | details | jsonb | type-specific fields (seat, platform, room), validated by a Pydantic schema per type |
 | attachment_url | text, nullable | ticket PDF / QR, cached offline |
 | source | enum | `manual`, `email` |
-| inbound_email_id | uuid, nullable | |
+| inbound_email_id | uuid, nullable | FK to inbound_emails, ON DELETE SET NULL; the email the booking was confirmed from |
 
 ### InboundEmail
 | Field | Type | Notes |
 | --- | --- | --- |
 | id | uuid | |
-| user_id | uuid | resolved from the `inbox_token` |
+| user_id | uuid | resolved from the `inbox_token`; cascade on user delete |
+| message_id | text, nullable | dedupe key, unique per user: the Message-ID header; `sha256-id:<hex>` when it is longer than 200 chars; `sha256:<hex>` of the raw mail when there is none |
 | received_at | timestamptz | |
 | subject, sender | text | |
-| raw_object_key | text | raw mail in object storage, deleted after 30 days |
-| status | enum | `pending`, `parsed`, `needs_review`, `failed`, `ignored` |
-| extracted | jsonb, nullable | the LLM's extraction, validated against the Booking schemas |
-| error | text, nullable | |
+| raw_object_key | text, nullable | AES-GCM sealed raw mail in `RUMBO_STORAGE_DIR/inbound_mail`; null = purged after `INBOUND_MAIL_RETENTION_DAYS` (default 30), the row and its drafts stay |
+| status | enum | `pending`, `parsed`, `needs_review`, `failed`, `ignored`; `parsed` once every draft is confirmed or dismissed |
+| extracted | jsonb, nullable | `{ bookings: [draft] }`, each draft validated against the Booking schemas; a handled draft carries `confirmed_booking_id` or `dismissed` |
+| error | text, nullable | fixed code, never mail or provider text: `ai_key_required`, `ai_key_invalid`, `ai_daily_limit`, `mail_unreadable`, `mail_too_large`, `no_readable_content`, `extraction_refused`, `extraction_invalid_output`, `ai_provider_error`, `extraction_failed` |
+| extraction_attempts | int | failed transient attempts; `failed` after 3 (`MAX_ATTEMPTS`) |
+| next_attempt_at | timestamptz, nullable | when a `pending` row is due again (backoff, or a 1 h daily-limit defer) |
+| created_at | timestamptz | when the mail was stored; the purge age |
 
-Untrusted input: extractions are never turned into bookings automatically. The user confirms them (`needs_review` → Booking).
+Untrusted input: extractions are never turned into bookings automatically. The user confirms each draft (`needs_review` → Booking).
 
 ### Expense
 | Field | Type | Notes |
