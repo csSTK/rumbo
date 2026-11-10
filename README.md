@@ -2,7 +2,7 @@
 
 **Find your course.**
 
-Rumbo is a trip-planning app for road trippers and budget backpackers: map-based itineraries, booking import from confirmation emails, offline-ready on the road, and AI itinerary drafts with feasibility checks. It is an installable PWA, built for specific niches rather than everyone.
+Rumbo is a trip-planning app for road trippers and budget backpackers: map-based itineraries, booking import from confirmation emails, offline-ready on the road, multi-currency budgets with cost splitting, and AI itinerary drafts with feasibility checks. It is an installable PWA, built for specific niches rather than everyone.
 
 Product scope and open decisions: [HANDOFF.md](HANDOFF.md). Architecture, stack and working rules: [CLAUDE.md](CLAUDE.md). Data model: [docs/DATA_MODEL.md](docs/DATA_MODEL.md). AI flow: [docs/AI_FLOW.md](docs/AI_FLOW.md). File map: [docs/CODE_MAP.md](docs/CODE_MAP.md).
 
