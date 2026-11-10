@@ -142,6 +142,7 @@
 }
 
 .trip-page {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -158,6 +159,7 @@
 }
 
 .trip-page__header {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -226,4 +228,15 @@
     opacity: 0;
     transform: translateY(var(--enter-offset));
   }
+}
+
+/* The floating AI button sits over the header's top-right corner while the header spans the
+   phone width: pad the nav by exactly the overlap (button width + gap), none once the header is
+   narrower than the viewport (no media query, so no hardcoded breakpoint). */
+.trip-page__nav {
+  padding-right: clamp(
+    calc(var(--space-1) * 0),
+    calc(var(--content-form) + var(--space-7) * 2 + var(--size-touch) + var(--space-3) - 100vw),
+    calc(var(--size-touch) + var(--space-3))
+  );
 }

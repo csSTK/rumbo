@@ -70,6 +70,29 @@ async function shot(page: Page, name: string) {
   await expect(page).toHaveScreenshot(`${name}.png`, { stylePath: STYLE })
 }
 
+/** No horizontal overflow: the page and every shown trip container fit the viewport width. */
+async function expectNoOverflow(page: Page) {
+  const bad = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth
+    const out: string[] = []
+    if (document.documentElement.scrollWidth > vw) out.push('document')
+    for (const el of document.querySelectorAll('.trip-page__header, .glass-sheet')) {
+      const r = el.getBoundingClientRect()
+      if (el.scrollWidth > el.clientWidth) out.push(`${el.className} scrollWidth`)
+      if (r.left < 0 || r.right > vw + 0.5) out.push(`${el.className} outside viewport`)
+    }
+    // The floating AI buttons must not cover the nav links.
+    const members = document.querySelector('.trip-page__nav a:last-child')?.getBoundingClientRect()
+    for (const btn of document.querySelectorAll('.sparkle-button')) {
+      const b = btn.getBoundingClientRect()
+      if (members && members.right > b.left && members.left < b.right && members.bottom > b.top && members.top < b.bottom)
+        out.push('AI button covers Members')
+    }
+    return out
+  })
+  expect(bad).toEqual([])
+}
+
 function tripServer() {
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
@@ -159,6 +182,7 @@ test.describe('trip', () => {
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await expect(sheet.getByRole('listitem')).toHaveCount(3)
+    await expectNoOverflow(page)
     await shot(page, 'trip-detail')
   })
 
@@ -172,6 +196,7 @@ test.describe('trip', () => {
     await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowUp')
     await expect(sheet).toHaveAttribute('data-snap', 'full')
     await expect(sheet.getByRole('button', { name: /Warning: Day 1 has more/ })).toBeVisible()
+    await expectNoOverflow(page)
     await shot(page, 'day-planning-warnings')
   })
 
@@ -205,6 +230,7 @@ test.describe('trip', () => {
     await chat.getByRole('textbox', { name: 'Message' }).fill('Should I add Faro?')
     await chat.getByRole('button', { name: 'Send' }).click()
     await expect(chat.getByRole('group', { name: 'Proposed changes' })).toBeVisible()
+    await expectNoOverflow(page)
     await shot(page, 'chat-sheet')
   })
 
@@ -239,6 +265,7 @@ test.describe('trip', () => {
     await page.getByRole('button', { name: 'Draft an itinerary' }).click()
     const sheet = page.getByRole('region', { name: 'AI draft' })
     await expect(sheet.getByRole('button', { name: 'Apply day 1' })).toBeVisible()
+    await expectNoOverflow(page)
     await shot(page, 'draft-review')
   })
 })
