@@ -16,6 +16,8 @@ import {
   STYLE_LABEL,
 } from "./api";
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
+import { pickToday } from "./today/pickToday";
+import { usePlaceZones } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
@@ -70,9 +72,28 @@ function routesFor(days: Day[], day: Day | null, legs: Leg[]): RouteLine[] {
 }
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
-export function TripPage({ tripId }: { tripId: string }) {
+export function TripPage({
+  tripId,
+  onOpenToday,
+  overview = false,
+}: {
+  tripId: string;
+  /** Called once when today falls within the trip dates (the router opens Today). */
+  onOpenToday?: () => void;
+  /** Set when the user came back from Today: stay on the overview. */
+  overview?: boolean;
+}) {
   const { data, isPending, missing } = useTrip(tripId);
   const dayList = useDays(tripId);
+  const zones = usePlaceZones(dayList);
+  // Open Today once per visit, as soon as the local store has the trip; never when the user asked for the overview.
+  const decided = useRef(false);
+  useEffect(() => {
+    if (decided.current || !data || !dayList || !zones) return;
+    decided.current = true;
+    if (overview || !onOpenToday) return;
+    if (pickToday(data, dayList, new Date(), zones).status === "today") onOpenToday();
+  }, [data, dayList, zones, overview, onOpenToday]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
@@ -151,6 +172,9 @@ export function TripPage({ tripId }: { tripId: string }) {
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">
             All trips
+          </Link>
+          <Link to="/trips/$tripId/today" params={{ tripId }} className="trip-page__back">
+            Today
           </Link>
           <Link
             to="/trips/$tripId/members"

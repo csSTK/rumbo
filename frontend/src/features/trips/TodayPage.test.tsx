@@ -1,0 +1,205 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
+import { TodayPage } from './TodayPage'
+import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, search }: { children: React.ReactNode; to: string; search?: unknown }) => (
+    <a href={to} data-search={JSON.stringify(search ?? null)}>
+      {children}
+    </a>
+  ),
+}))
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const trip = {
+  id: TRIP_ID, title: 'Portugal', start_date: '2027-06-01', end_date: '2027-06-03', travel_style: 'road_trip',
+  vehicle_profile: 'car', max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
+  daily_budget_currency: null, cover_image_url: null, version: 1,
+  created_at: '2027-05-01T10:00:00Z', updated_at: '2027-05-01T10:00:00Z',
+}
+
+function stop(id: string, name: string, position: number, extra: Partial<SeedStop> = {}): SeedStop {
+  return {
+    id, position, place_id: `p-${id}`,
+    place: { id: `p-${id}`, name, longitude: -9.1 - position, latitude: 38.7 + position, country_code: 'PT' },
+    kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null,
+    source: 'manual', version: 1, ...extra,
+  }
+}
+function day(id: string, position: number, stops: SeedStop[]): SeedDay {
+  return { id, trip_id: TRIP_ID, position, title: null, notes: null, overnight_stop_id: null, version: 1, stops }
+}
+const leg = (from: string, to: string) => ({
+  from_stop_id: from, to_stop_id: to, status: 'computed', mode: 'car', distance_m: 95_000, duration_s: 4800,
+  geometry: null, toll_countries: [],
+})
+
+const days = () => [
+  day('d0', 0, [stop('a', 'Lisbon', 0, { planned_arrival: '09:00:00' })]),
+  day('d1', 1, [
+    stop('b', 'Sintra', 1, { planned_arrival: '09:30:00', planned_departure: '11:00:00' }),
+    stop('c', 'Cascais', 2, { planned_arrival: '12:30:00', planned_departure: '14:00:00' }),
+  ]),
+  day('d2', 2, [stop('d', 'Porto', 3)]),
+]
+
+function renderToday() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <TodayPage tripId={TRIP_ID} />
+    </QueryClientProvider>,
+  )
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  fetchMock = vi.fn(() => Promise.reject(new TypeError('offline')))
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+/** Places are seeded in Lisbon (synced places carry their IANA zone). */
+async function seed(overrides: Record<string, unknown> = {}, timezone: string | null = 'Europe/Lisbon') {
+  await seedItinerary({ ...trip, ...overrides }, 'owner', days(), [leg('a', 'b'), leg('b', 'c'), leg('c', 'd')])
+  await db.places.toCollection().modify({ timezone })
+}
+
+describe('TodayPage', () => {
+  it("shows today's day with its stops and planned times, read from the local store without network", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z')) // Lisbon 10:00, day 2
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    expect(await screen.findByRole('heading', { name: /Day 2/ })).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: "Today's stops" })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Sintra')
+    expect(rows[0]).toHaveTextContent('Arrives 09:30')
+    expect(rows[1]).toHaveTextContent('Cascais')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows the next leg (drive time and distance) to the first stop not yet left', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z')) // Lisbon 11:30: left Sintra, heading to Cascais
+    renderToday()
+    const next = await screen.findByRole('region', { name: 'Next leg' })
+    expect(next).toHaveTextContent('Cascais')
+    expect(next).toHaveTextContent('1 h 20 min')
+    expect(next).toHaveTextContent('95 km')
+  })
+
+  it('offers an open-in-maps link built from the next stop coordinates only', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    renderToday()
+    const link = await screen.findByRole('link', { name: /Open in maps/ })
+    expect(link).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=40.7%2C-11.1')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
+  it('says the day is done when every stop is behind us', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T20:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/all done for today/i)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Next leg' })).not.toBeInTheDocument()
+  })
+
+  it('uses the stop time zone: just before local midnight is still the previous day', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-01T22:59:00Z')) // Lisbon 23:59 on day 1
+    renderToday()
+    expect(await screen.findByRole('heading', { name: /Day 1/ })).toBeInTheDocument()
+  })
+
+  it('moves on to the next day at local midnight', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-01T23:00:00Z')) // Lisbon 00:00 on day 2
+    renderToday()
+    expect(await screen.findByRole('heading', { name: /Day 2/ })).toBeInTheDocument()
+  })
+
+  it('shows a friendly empty state before the trip, with a way back to the overview', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-05-20T12:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/starts in 12 days/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Trip overview' })).toHaveAttribute('data-search', '{"overview":true}')
+    expect(screen.queryByRole('list', { name: "Today's stops" })).not.toBeInTheDocument()
+  })
+
+  it('shows a friendly empty state after the trip', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-10T12:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/this trip is over/i)).toBeInTheDocument()
+  })
+
+  it('asks for trip dates when there are none', async () => {
+    await seed({ start_date: null, end_date: null })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/add trip dates/i)).toBeInTheDocument()
+  })
+
+  it('falls back to the device time zone when places carry none', async () => {
+    const deviceTz = process.env.TZ
+    process.env.TZ = 'Pacific/Auckland'
+    try {
+      await seed({}, null)
+      vi.setSystemTime(new Date('2027-06-01T13:00:00Z')) // Auckland Jun 2 01:00: day 2 there, day 1 in Lisbon
+      renderToday()
+      expect(await screen.findByRole('heading', { name: /Day 2/ })).toBeInTheDocument()
+    } finally {
+      if (deviceTz === undefined) delete process.env.TZ
+      else process.env.TZ = deviceTz
+    }
+  })
+
+  it('shows an empty day when nothing is planned for today', async () => {
+    await seed({ end_date: '2027-06-05' })
+    vi.setSystemTime(new Date('2027-06-05T12:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/nothing planned for today/i)).toBeInTheDocument()
+  })
+
+  it('prefers the cached computed ETAs over planned times when online', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    fetchMock.mockImplementation((url: string) =>
+      url === `/api/trips/${TRIP_ID}/days/d1/schedule`
+        ? Promise.resolve(
+            Response.json({
+              day_id: 'd1', day_start: '08:00:00', issues: [],
+              stops: [
+                { stop_id: 'b', arrival: '09:45:00', departure: '11:00:00', arrival_fixed: false, departure_fixed: true, duration_minutes: 60, duration_is_default: false, unknown: false, next_day: false },
+                { stop_id: 'c', arrival: '12:40:00', departure: '14:00:00', arrival_fixed: false, departure_fixed: false, duration_minutes: 60, duration_is_default: false, unknown: false, next_day: false },
+              ],
+            }),
+          )
+        : Promise.reject(new TypeError('offline')),
+    )
+    renderToday()
+    expect(await screen.findByText(/Arrives ~09:45/)).toBeInTheDocument()
+  })
+
+  it('keeps the Today sections for bookings and spending as extension points', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(document.querySelector('[data-today-section="extensions"]')).not.toBeNull()
+  })
+})

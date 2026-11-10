@@ -132,7 +132,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
 
   return (
     <section className="members">
-      <Link to="/trips/$tripId" params={{ tripId }} className="members__back">
+      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
         Back to trip
       </Link>
       <h1 className="members__title">Members</h1>

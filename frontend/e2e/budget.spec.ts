@@ -52,7 +52,8 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   api.signedIn()
   const server = backend(api)
 
-  await page.goto(`/trips/${TRIP_ID}`)
+  // The trip's dates include the real date, so plain /trips/:id would open Today.
+  await page.goto(`/trips/${TRIP_ID}?overview=true`)
   await page.getByRole('link', { name: 'Budget' }).click()
   await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
   const day1 = page.getByRole('region', { name: /^Day 1/ })

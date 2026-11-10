@@ -21,7 +21,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
 
   return (
     <section className="bookings">
-      <Link to="/trips/$tripId" params={{ tripId }} className="bookings__back">
+      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
         Back to trip
       </Link>
       <h1 className="bookings__title">Bookings</h1>

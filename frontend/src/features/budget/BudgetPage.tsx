@@ -29,7 +29,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
 
   return (
     <section className="budget">
-      <Link to="/trips/$tripId" params={{ tripId }} className="budget__back">
+      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
         Back to trip
       </Link>
       <h1 className="budget__title">Budget</h1>

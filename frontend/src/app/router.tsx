@@ -24,6 +24,7 @@ import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
+import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -64,10 +65,31 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const tripRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId',
+    validateSearch: (search: Record<string, unknown>): { overview?: boolean } =>
+      search.overview === true || search.overview === 'true' ? { overview: true } : {},
     beforeLoad: () => requireSession(queryClient),
     component: function Trip() {
       const { tripId } = tripRoute.useParams()
-      return <TripPage tripId={tripId} />
+      const { overview } = tripRoute.useSearch()
+      const navigate = useNavigate()
+      return (
+        <TripPage
+          tripId={tripId}
+          overview={overview === true}
+          // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
+          onOpenToday={() => void navigate({ to: '/trips/$tripId/today', params: { tripId }, replace: true })}
+        />
+      )
+    },
+  })
+
+  const todayRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/today',
+    beforeLoad: () => requireSession(queryClient),
+    component: function Today() {
+      const { tripId } = todayRoute.useParams()
+      return <TodayPage tripId={tripId} />
     },
   })
 
@@ -206,7 +228,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, todayRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
   })
 }

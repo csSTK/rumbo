@@ -202,11 +202,11 @@ function setOnline(online: boolean) {
   act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
 }
 
-function renderPage() {
+function renderPage(props: { onOpenToday?: () => void; overview?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <TripPage tripId={TRIP_ID} />
+      <TripPage tripId={TRIP_ID} {...props} />
     </QueryClientProvider>,
   )
 }
@@ -215,6 +215,59 @@ const queued = (key: string) => db.outbox.get(key)
 
 const twoStopDay = () =>
   day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0), stop('s2', 'Sintra', -9.4, 38.8, 1)], 's2')
+
+describe('TripPage opens Today', () => {
+  const dated = { start_date: '2027-06-01', end_date: '2027-06-03' }
+  const days = () => [day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)]), day('d2', 1, [stop('s2', 'Sintra', -9.4, 38.8, 1)])]
+  afterEach(() => vi.useRealTimers())
+
+  it('opens Today once when today is within the trip dates', async () => {
+    await setup(days(), 'owner', undefined, dated)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-02T12:00:00Z'))
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not open Today outside the trip dates', async () => {
+    await setup(days(), 'owner', undefined, dated)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-07-02T12:00:00Z'))
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onOpenToday).not.toHaveBeenCalled()
+  })
+
+  it('does not open Today for a trip without dates', async () => {
+    await setup(days())
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onOpenToday).not.toHaveBeenCalled()
+  })
+
+  it('stays on the overview when the user came back from Today (no redirect loop)', async () => {
+    await setup(days(), 'owner', undefined, dated)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-02T12:00:00Z'))
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday, overview: true })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onOpenToday).not.toHaveBeenCalled()
+  })
+
+  it('links to Today from the trip navigation', async () => {
+    await setup([])
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Today' })).toHaveAttribute('href', '/trips/$tripId/today')
+  })
+})
 
 describe('TripPage map', () => {
   it('links to the members screen', async () => {
