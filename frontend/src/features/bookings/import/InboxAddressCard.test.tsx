@@ -33,6 +33,38 @@ describe('InboxAddressCard', () => {
     expect(screen.getByRole('link', { name: 'Review imported bookings' })).toHaveAttribute('href', '/inbox')
   })
 
+  it('rotates the address after a confirm step and shows the new one', async () => {
+    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'POST'
+          ? Response.json({ address: 'bookings+new@rumbo.example' })
+          : Response.json({ address: 'bookings+old@rumbo.example' }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const root = createRootRoute()
+    const page = createRoute({ getParentRoute: () => root, path: '/', component: InboxAddressCard })
+    const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory({ initialEntries: ['/'] }) })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('bookings+old@rumbo.example')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'New address' }))
+    // Nothing is sent until confirmed; the old address keeps working meanwhile.
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false)
+    expect(screen.getByText(/old address stops working/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText(/old address stops working/i)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'New address' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Replace address' }))
+    expect(await screen.findByText('bookings+new@rumbo.example')).toBeInTheDocument()
+    expect(screen.queryByText('bookings+old@rumbo.example')).toBeNull()
+    const post = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(String(post?.[0])).toContain('/inbox/address/rotate')
+  })
+
   it('explains that an AI key is needed', async () => {
     renderCard(() => Response.json({ code: 'AI_KEY_REQUIRED', message: 'x' }, { status: 403 }))
     expect(await screen.findByText(/Add an AI key/)).toBeInTheDocument()

@@ -124,3 +124,61 @@ async def test_malformed_setting_is_same_503(make_actor, fake_factory) -> None: 
     r = await a.get(ADDRESS)
     assert r.status_code == 503
     assert r.json()["code"] == "INBOX_NOT_CONFIGURED"
+
+
+# --- rotation ----------------------------------------------------------------------------
+
+ROTATE = "/api/inbox/address/rotate"
+
+
+async def test_rotate_requires_session_and_csrf(client, make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+    assert (await client.post(ROTATE)).status_code in (401, 403)
+    a = await make_actor("a@example.com")
+    _with_imap(a, IMAP)
+    r = await a.client.post(ROTATE)  # session cookie but no CSRF header
+    assert r.status_code == 403
+
+
+async def test_rotate_changes_token_and_returns_new_address(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    for actor in (a, b):
+        _with_imap(actor, IMAP)
+        await _with_ai_key(actor)
+    old = (await _user(db_session, "a@example.com")).inbox_token
+    b_before = (await b.get(ADDRESS)).json()
+
+    r = await a.post(ROTATE)
+    assert r.status_code == 200
+    await db_session.rollback()  # see the request's committed change
+    new = (await _user(db_session, "a@example.com")).inbox_token
+    assert new != old
+    assert r.json() == {"address": f"trips+{new}@example.com"}
+    assert (await a.get(ADDRESS)).json() == r.json()  # the GET shows the new one
+    assert (await b.get(ADDRESS)).json() == b_before  # other users unaffected
+
+
+async def test_rotate_works_without_ai_key_so_a_leak_can_always_be_revoked(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory
+) -> None:
+    a = await make_actor("a@example.com")
+    _with_imap(a, IMAP)
+    assert (await a.post(ROTATE)).status_code == 200
+
+
+async def test_rotate_without_imap_setting_is_503(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    _with_imap(a, None)
+    r = await a.post(ROTATE)
+    assert r.status_code == 503
+    assert r.json()["code"] == "INBOX_NOT_CONFIGURED"
+
+
+async def test_rotate_is_rate_limited(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    _with_imap(a, IMAP)
+    codes = [(await a.post(ROTATE)).status_code for _ in range(8)]
+    assert codes[0] == 200
+    assert codes[-1] == 429

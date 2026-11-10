@@ -51,6 +51,11 @@ export const inboxAddressQuery = queryOptions({
   retry: false,
 })
 
+/** Replaces the inbox token; the old forwarding address stops working. */
+export function rotateInboxAddress(): Promise<InboxAddress> {
+  return apiFetch<InboxAddress>('/inbox/address/rotate', { method: 'POST' })
+}
+
 /** What the user confirms: the (edited) booking and the trip it goes into. */
 export type ConfirmBooking = BookingInput & { start_place_id: string | null; end_place_id: string | null }
 

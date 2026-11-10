@@ -1,5 +1,6 @@
 import logging
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -25,6 +26,14 @@ async def get_or_create_user(db: AsyncSession, email: str) -> User:
         .on_conflict_do_nothing(index_elements=[User.email])
     )
     return (await db.scalars(select(User).where(User.email == email))).one()
+
+
+async def rotate_inbox_token(db: AsyncSession, user_id: uuid.UUID) -> str:
+    """Give the user a fresh inbox token (the old plus-address stops routing) and return it.
+    Does not commit."""
+    token = new_inbox_token()
+    await db.execute(update(User).where(User.id == user_id).values(inbox_token=token))
+    return token
 
 
 async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -> None:
