@@ -93,7 +93,6 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await expect(sheet.getByRole('button', { name: 'Resize sheet' })).toBeVisible()
   await sheet.getByRole('button', { name: 'Day 1' }).click()
   const rows = sheet.getByRole('listitem')
   await expect(rows).toHaveCount(2)
@@ -120,18 +119,43 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
   await expect(page.getByRole('img', { name: 'Lisbon' })).toHaveCount(0)
 })
 
-test('the sheet snaps between peek, half and full', async ({ page, api }) => {
+test.describe('phone size', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the sheet snaps between peek, half and full', async ({ page, api }) => {
+    api.signedIn()
+    await blockTiles(page)
+    await onlineEndpoints(page, fakeBackend(api))
+    await page.goto(`/trips/${TRIP_ID}`)
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    await expect(sheet).toHaveAttribute('data-snap', 'half')
+    await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowUp')
+    await expect(sheet).toHaveAttribute('data-snap', 'full')
+    await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
+    await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
+    await expect(sheet).toHaveAttribute('data-snap', 'peek')
+  })
+})
+
+test('at desktop width the trip header and day sheet form a left side panel', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   api.signedIn()
   await blockTiles(page)
   await onlineEndpoints(page, fakeBackend(api))
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await expect(sheet).toHaveAttribute('data-snap', 'half')
-  await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowUp')
-  await expect(sheet).toHaveAttribute('data-snap', 'full')
-  await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
-  await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowDown')
-  await expect(sheet).toHaveAttribute('data-snap', 'peek')
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Resize sheet' })).toHaveCount(0)
+  const box = await sheet.boundingBox()
+  const header = await page.locator('.trip-page__header').boundingBox()
+  const vw = 1280
+  expect(box!.x).toBeLessThan(vw / 2)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(420)
+  expect(box!.width).toBeGreaterThan(300)
+  expect(header!.x).toBeLessThan(vw / 2)
+  expect(header!.y + header!.height).toBeLessThanOrEqual(box!.y + 1)
+  const map = await page.locator('.maplibregl-canvas').first().boundingBox()
+  expect(map!.width).toBeGreaterThan(vw - 50)
 })
 
 test('stats follow the day and warnings update after an edit', async ({ page, api }) => {

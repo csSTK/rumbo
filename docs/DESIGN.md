@@ -10,7 +10,7 @@ Modern, light and calm. **The map is the app**: it fills the screen, and content
 2. **One accent, one pop.** Ocean blue for the route, actions and selection; coral only for the destination / the one thing that matters on screen.
 3. **Glass, not boxes.** Floating surfaces are translucent white with blur, a hairline white border and a soft, wide shadow. No hard borders between sections; use spacing.
 4. **Big, tight headlines; quiet body.** Heavy, slightly negative-tracked titles; regular body text with muted secondary lines.
-5. **Thumb-friendly.** Mobile first (390 px wide reference), touch targets ≥ 44 px, primary actions in the bottom half.
+5. **Thumb-friendly.** Mobile first (390 px wide reference), touch targets ≥ 44 px, primary actions in the bottom half. On desktop the same content moves into a left side panel (see Desktop layout).
 
 ## Tokens (start values)
 
@@ -63,6 +63,17 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 - **Primary action:** 44 px accent square-round button; the AI assistant button uses the sparkle icon and only appears when the user has an AI key.
 - **Tab bar:** floating dark glass bar, 64 px high, 12 px from the edges: Plan, Map, Budget, Bookings.
 - **Icons:** one stroke icon set (Lucide), 2 px stroke, 20 px; never emoji.
+
+## Desktop layout
+
+From **1024 px** viewport width (`DESKTOP_QUERY` in `frontend/src/shared/styles/layout.ts`, the only place the breakpoint is defined; components read it with `useDesktopLayout()` and expose it to CSS as `data-layout='desktop'`, because media queries cannot use tokens and feature CSS may not hardcode sizes) the trip page uses a **left side panel**; below it the phone layout applies unchanged.
+
+- **Panel:** one fixed glass surface (`--size-panel`, 400 px wide) on the left, `--space-7` from the top, bottom and left edges, `--radius-sheet`, same glass, border and shadow as the phone sheet. The map stays full-bleed behind and to the right of it.
+- **Content:** the trip header (back / members links, title, meta, offline map control) on top, the day sheet filling the rest. The sheet scrolls inside the panel; the header stays put. The header and sheet lose their own glass, border and shadow: the panel is the surface.
+- **Sheets in the panel slot:** the assistant chat and the AI draft (planner) sheets replace the day sheet in the same slot below the header, as on the phone.
+- **No drag or snap points:** the sheet always fills the panel, so the resize handle is not rendered (`data-snap` is `full`). The sheet stays a labelled region and all controls keep their keyboard behaviour.
+- **Floating buttons:** the assistant (sparkle) and draft buttons stay in the top-right corner of the viewport, over the map, and never overlap the panel.
+- **Other pages** (lists, settings, forms) keep their centered single column; the panel pattern applies to trip screens only.
 
 ## Screens in scope (MVP)
 

@@ -240,3 +240,45 @@
     calc(var(--size-touch) + var(--space-3))
   );
 }
+
+/* Desktop layout (docs/DESIGN.md, "Desktop layout"): the header and the sheet in the page become
+   one glass side panel on the left over the full-bleed map. The glass is a pseudo-element so the
+   panel itself has no backdrop-filter (that would trap the fixed map and buttons inside it). */
+.trip-page[data-layout='desktop'] {
+  position: fixed;
+  top: var(--space-7);
+  bottom: var(--space-7);
+  left: var(--space-7);
+  justify-content: flex-start;
+  width: var(--size-panel);
+  min-height: 0;
+  padding: 0;
+  animation: none;
+}
+
+.trip-page[data-layout='desktop']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+
+.trip-page[data-layout='desktop'] .trip-page__header {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}

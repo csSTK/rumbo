@@ -63,3 +63,24 @@
 .glass-sheet__body[data-scroll='off'] {
   overflow-y: hidden;
 }
+
+/* Desktop side panel: the sheet fills the panel below the trip header. No handle, no snap points;
+   the panel's glass (trips.css) is the surface. */
+.glass-sheet[data-layout='desktop'] {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.glass-sheet[data-layout='desktop'] .glass-sheet__body {
+  padding-top: var(--space-3);
+}

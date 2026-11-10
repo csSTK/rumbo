@@ -280,6 +280,37 @@ describe('TripPage map', () => {
   })
 })
 
+describe('desktop layout', () => {
+  function stubDesktop(matches: boolean) {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: matches && q.includes('min-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  }
+
+  it('uses the phone layout with the resize handle by default', async () => {
+    await setup([twoStopDay()])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    expect(sheet.closest('.trip-page')).toHaveAttribute('data-layout', 'phone')
+    expect(within(sheet).getByRole('button', { name: 'Resize sheet' })).toBeInTheDocument()
+  })
+
+  it('shows the side panel without a resize handle from the desktop breakpoint', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    expect(sheet.closest('.trip-page')).toHaveAttribute('data-layout', 'desktop')
+    expect(sheet).toHaveAttribute('data-layout', 'desktop')
+    expect(sheet).toHaveAttribute('data-snap', 'full')
+    expect(sheet.style.height).toBe('')
+    expect(within(sheet).queryByRole('button', { name: 'Resize sheet' })).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Day 1' })).toBeInTheDocument()
+  })
+})
+
 describe('day sheet', () => {
   it('puts the day pills inside the sheet and lists the selected day stops in order', async () => {
     await setup([twoStopDay()])

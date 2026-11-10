@@ -66,6 +66,8 @@
   --content-narrow: 32ch;
   --content-form: 24rem;
   --size-touch: 2.75rem;
+  /* Desktop side panel width (400px); the breakpoint lives in layout.ts. */
+  --size-panel: 25rem;
 
   /* Radii */
   --radius-sheet: 1.75rem;

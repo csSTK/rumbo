@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useDesktopLayout } from "../../shared/styles/layout";
 import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapMarker, RouteLine } from "../map/TripMap";
@@ -75,6 +76,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
+  const desktop = useDesktopLayout();
   const [chatOpen, setChatOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -141,7 +143,7 @@ export function TripPage({ tripId }: { tripId: string }) {
     formatDailyBudget(data.daily_budget_minor, data.daily_budget_currency);
 
   return (
-    <section className="trip-page">
+    <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
       <Suspense fallback={null}>
         <TripMap markers={markers} routes={routes} />
       </Suspense>

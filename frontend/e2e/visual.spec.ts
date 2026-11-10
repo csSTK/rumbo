@@ -193,7 +193,9 @@ test.describe('trip', () => {
     ])
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
-    await sheet.getByRole('button', { name: 'Resize sheet' }).press('ArrowUp')
+    // Phone only: the desktop side panel has no resize handle and is always full.
+    const handle = sheet.getByRole('button', { name: 'Resize sheet' })
+    if (await handle.count()) await handle.press('ArrowUp')
     await expect(sheet).toHaveAttribute('data-snap', 'full')
     await expect(sheet.getByRole('button', { name: /Warning: Day 1 has more/ })).toBeVisible()
     await expectNoOverflow(page)

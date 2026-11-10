@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useDesktopLayout } from '../../../shared/styles/layout'
 import { animateSpring, SNAPS, type Snap, snapHeights, snapTarget } from './sheetSnap'
 import './sheet.css'
 
@@ -15,6 +16,7 @@ function reducedMotion(): boolean {
  * Any new touch interrupts a running animation from its current height.
  */
 export function GlassSheet({ label, children }: { label: string; children: ReactNode }) {
+  const desktop = useDesktopLayout()
   const sheet = useRef<HTMLElement>(null)
   const [snap, setSnap] = useState<Snap>('half')
   const height = useRef(snapHeights(window.innerHeight).half)
@@ -57,20 +59,25 @@ export function GlassSheet({ label, children }: { label: string; children: React
   snapRef.current = snap
 
   // Initial height before first paint; unmount cancels a running spring.
+  // In the desktop side panel the sheet fills the panel: no inline height, no snap points.
   useLayoutEffect(() => {
-    apply(snapHeights(window.innerHeight).half)
+    if (desktop) {
+      if (sheet.current) sheet.current.style.height = ''
+    } else {
+      apply(snapHeights(window.innerHeight)[snapRef.current])
+    }
     return () => cancel.current?.()
-  }, [apply])
+  }, [apply, desktop])
 
   // Keep the current snap height on viewport changes, unless an animation or drag is running.
   useEffect(() => {
     const onResize = () => {
-      if (cancel.current || drag.current) return
+      if (desktop || cancel.current || drag.current) return
       apply(snapHeights(window.innerHeight)[snapRef.current])
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [apply])
+  }, [apply, desktop])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is
@@ -115,27 +122,35 @@ export function GlassSheet({ label, children }: { label: string; children: React
   }
 
   return (
-    <section ref={sheet} className="glass-sheet" aria-label={label} data-snap={snap}>
-      <button
-        type="button"
-        className="glass-sheet__handle"
-        aria-label="Resize sheet"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          drag.current = null
-          goTo(snap)
-        }}
-        onKeyDown={onKeyDown}
-        // taps are handled on pointerup; keyboard Enter/Space still cycles
-        onClick={(e) => {
-          if (e.detail === 0) goTo(SNAPS[(SNAPS.indexOf(snap) + 1) % SNAPS.length])
-        }}
-      >
-        <span className="glass-sheet__grip" />
-      </button>
-      <div className="glass-sheet__body" data-scroll={snap === 'peek' ? 'off' : 'on'}>
+    <section
+      ref={sheet}
+      className="glass-sheet"
+      aria-label={label}
+      data-snap={desktop ? 'full' : snap}
+      data-layout={desktop ? 'desktop' : 'phone'}
+    >
+      {!desktop && (
+        <button
+          type="button"
+          className="glass-sheet__handle"
+          aria-label="Resize sheet"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => {
+            drag.current = null
+            goTo(snap)
+          }}
+          onKeyDown={onKeyDown}
+          // taps are handled on pointerup; keyboard Enter/Space still cycles
+          onClick={(e) => {
+            if (e.detail === 0) goTo(SNAPS[(SNAPS.indexOf(snap) + 1) % SNAPS.length])
+          }}
+        >
+          <span className="glass-sheet__grip" />
+        </button>
+      )}
+      <div className="glass-sheet__body" data-scroll={!desktop && snap === 'peek' ? 'off' : 'on'}>
         {children}
       </div>
     </section>
