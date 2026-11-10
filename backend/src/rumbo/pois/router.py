@@ -149,7 +149,7 @@ async def nearby_pois(
     radius_m = round(radius_km * 1000)
 
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
-        return await src.search_around(point, radius_m, cats, limit)
+        return await _provider_input(src.search_around(point, radius_m, cats, limit))
 
     return await _run(session, source, cache, category, ("around", point, radius_m), search)
 
@@ -170,7 +170,7 @@ async def trip_pois(
     radius_m = round(radius_km * 1000)
 
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
-        return await src.search_along(line, radius_m, cats, limit)
+        return await _provider_input(src.search_along(line, radius_m, cats, limit))
 
     # The version changes when the leg is recomputed, which retires the old cache entries.
     key = ("along", leg.id, leg.version, radius_m)
@@ -293,6 +293,15 @@ async def day_hints_ai(
     return await ai_hints(session, ai, settings, access.trip.travel_style, stops, hints)
 
 
+async def _provider_input(call: Awaitable[list[PoiResult]]) -> list[PoiResult]:
+    """The adapter raises ValueError only for arguments it rejects (radius, coordinate, corridor).
+    Map exactly those to 422; any other ValueError is a bug and surfaces as 500."""
+    try:
+        return await call
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
+
+
 async def _run(
     session: AsyncSession,
     source: PoiSource,
@@ -305,8 +314,6 @@ async def _run(
         pois = await find_pois(session, source, cache, categories, cache_key=key, search=search)
     except PoiError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
-    except ValueError:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
     await session.commit()
     return pois
 

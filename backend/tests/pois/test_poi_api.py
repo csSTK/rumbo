@@ -210,6 +210,27 @@ async def test_nearby_validates_input(alice, source, query: str) -> None:  # typ
     assert source.calls == []
 
 
+async def test_provider_input_error_is_422(alice, source, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
+    # The adapter's own argument checks (radius, coordinate, corridor) reject bad input.
+    source.error = ValueError("invalid coordinate")
+    assert (await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite")).status_code == 422
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
+    assert r.status_code == 422
+
+
+async def test_internal_value_error_is_500_not_422(alice, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # A ValueError from storing or converting results is a programming error, not bad input:
+    # it must escape the router unmapped (an HTTPException 422 would hide it). The app's
+    # catch-all handler turns an unmapped error into a 500 "internal_error" response.
+    async def broken_upsert(session, results):  # type: ignore[no-untyped-def]
+        raise ValueError("bug while storing places")
+
+    monkeypatch.setattr("rumbo.pois.service.upsert_places", broken_upsert)
+    with pytest.raises(ValueError, match="bug while storing places"):
+        await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite")
+
+
 async def test_nearby_rate_limit_is_per_user(make_actor, source, settings: Settings) -> None:  # type: ignore[no-untyped-def]
     limit = settings.poi_rate_limit
     a = await make_actor("a@example.com")
