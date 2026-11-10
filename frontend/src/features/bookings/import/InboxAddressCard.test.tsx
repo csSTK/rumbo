@@ -34,7 +34,7 @@ describe('InboxAddressCard', () => {
   })
 
   it('rotates the address after a confirm step and shows the new one', async () => {
-    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === 'POST'
           ? Response.json({ address: 'bookings+new@rumbo.example' })
