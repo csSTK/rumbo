@@ -92,6 +92,17 @@ describe('BudgetIdeas', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Daily AI limit reached.')
   })
 
+  it('shows a rate-limit message when the hints request gets a 429', async () => {
+    setup({ [`GET ${HINTS}`]: () => Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }) })
+    expect(await screen.findByRole('status')).toHaveTextContent('Too many searches. Try again in a minute.')
+  })
+
+  it('shows the rate-limit message, not the AI error, when the AI request gets a 429', async () => {
+    setup({ [`POST ${HINTS}/ai`]: () => Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Get AI ideas' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Too many searches. Try again in a minute.')
+  })
+
   it('renders nothing and makes no request offline', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const { calls } = setup({})

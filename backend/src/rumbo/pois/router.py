@@ -113,17 +113,53 @@ def _poi_cache(request: Request) -> PoiCache:
     return cache
 
 
+def _limiter(request: Request, settings: Settings) -> RateLimiter:
+    state = request.app.state
+    if not hasattr(state, "poi_limiter"):
+        state.poi_limiter = RateLimiter(settings.poi_rate_limit, _RATE_WINDOW_SECONDS)
+    limiter: RateLimiter = state.poi_limiter
+    return limiter
+
+
 def _rate_limit(
     request: Request,
     user: Annotated[User, Depends(current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
     """Per-user limit shared by both POI endpoints (they reach the shared Overpass instance)."""
-    state = request.app.state
-    if not hasattr(state, "poi_limiter"):
-        state.poi_limiter = RateLimiter(settings.poi_rate_limit, _RATE_WINDOW_SECONDS)
-    if not state.poi_limiter.allow(str(user.id)):
+    if not _limiter(request, settings).allow(str(user.id)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many POI searches")
+
+
+class _ChargedSource:
+    """Wraps a POI source so the per-user limit is charged once, on the first real provider
+    call. A request answered fully from the cache never reaches it and costs nothing."""
+
+    def __init__(self, source: PoiSource, charge: Callable[[], None]) -> None:
+        self._source = source
+        self._charge = charge
+        self._charged = False
+
+    def _once(self) -> None:
+        if not self._charged:
+            self._charged = True
+            self._charge()
+
+    async def search_around(
+        self, point: LonLat, radius_m: int, categories: list[PoiCategory], limit: int | None = None
+    ) -> list[PoiResult]:
+        self._once()
+        return await self._source.search_around(point, radius_m, categories, limit)
+
+    async def search_along(
+        self,
+        line: list[LonLat],
+        radius_m: int,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        self._once()
+        return await self._source.search_along(line, radius_m, categories, limit)
 
 
 Categories = Annotated[list[PoiCategory], Query(min_length=1, max_length=len(PoiCategory))]
@@ -233,8 +269,11 @@ async def charging_suggestions(
     return ChargingSuggestionsOut(ev_range_km=range_km, targets=targets)
 
 
-@trip_router.get("/{trip_id}/days/{day_id}/hints", dependencies=[Depends(_rate_limit)])
+@trip_router.get("/{trip_id}/days/{day_id}/hints")
 async def day_hints(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
     day_id: uuid.UUID,
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -250,7 +289,15 @@ async def day_hints(
     try:
         # A savepoint so a failed search never leaves partial writes behind.
         async with session.begin_nested():
-            hints = await build_hints(session, source, cache, access.trip, day)
+            limiter = _limiter(request, settings)
+
+            def charge() -> None:
+                if not limiter.allow(str(user.id)):
+                    raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many POI searches")
+
+            hints = await build_hints(
+                session, _ChargedSource(source, charge), cache, access.trip, day
+            )
     except PoiError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
     await session.commit()

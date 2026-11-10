@@ -158,3 +158,27 @@ async def test_other_users_trip_is_404(make_actor, source, db_session) -> None: 
     bob.app.dependency_overrides[get_poi_source] = lambda: source
     trip_id, d0, _ = await _setup(alice, db_session)
     assert (await bob.get(_url(trip_id, d0))).status_code == 404
+
+
+async def test_cached_hints_skip_poi_rate_limit(alice, source, db_session, settings) -> None:  # type: ignore[no-untyped-def]
+    trip_id, d0, _ = await _setup(alice, db_session)
+    await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
+    assert (await alice.get(_url(trip_id, d0))).status_code == 200  # warms the cache (1 hit)
+    for _ in range(settings.poi_rate_limit + 5):
+        assert (await alice.get(_url(trip_id, d0))).status_code == 200
+    # The shared search budget is still almost whole: 29 more nearby searches are allowed.
+    for i in range(settings.poi_rate_limit - 1):
+        r = await alice.get(f"/api/places/nearby?near=-9.{i},38.7&category=campsite")
+        assert r.status_code == 200, i
+
+
+async def test_uncached_hints_are_rate_limited(alice, source, db_session, settings) -> None:  # type: ignore[no-untyped-def]
+    trip_id, d0, d1 = await _setup(alice, db_session)
+    await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
+    await _stop(db_session, d1, 0, await _place(db_session, "B", -8.0, 39.0))
+    for i in range(settings.poi_rate_limit):
+        r = await alice.get(f"/api/places/nearby?near=-9.{i},38.7&category=campsite")
+        assert r.status_code == 200
+    r = await alice.get(_url(trip_id, d0))
+    assert r.status_code == 429
+    assert source.calls and all(c[2] == [PoiCategory.CAMPSITE] for c in source.calls)

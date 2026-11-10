@@ -14,7 +14,10 @@ const FALLBACK: Record<string, string> = {
   no_key: 'Add your API key in settings.',
   limit: 'Daily AI limit reached.',
   error: 'The AI could not answer right now.',
+  rate: 'Too many searches. Try again in a minute.',
 }
+
+const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
 
 interface Props {
   tripId: string
@@ -47,6 +50,16 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
     lastPending.current = pending
   }, [pending, client, tripId, dayId])
 
+  if (online && !hints.data && isRateLimited(hints.error)) {
+    return (
+      <section className="budget-ideas" aria-label="Budget ideas">
+        <h2 className="budget-ideas__title">Budget ideas</h2>
+        <p role="status" className="day-sheet__hint">
+          {FALLBACK.rate}
+        </p>
+      </section>
+    )
+  }
   if (!online || !hints.data) return null
   const { options, links } = hints.data
   const safeLinks = links.flatMap((l) => {
@@ -57,9 +70,11 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
 
   const result = aiHints.data
   const failed = aiHints.isError
-    ? aiHints.error instanceof ApiError && aiHints.error.code === 'AI_DAILY_LIMIT'
-      ? FALLBACK.limit
-      : FALLBACK.error
+    ? isRateLimited(aiHints.error)
+      ? FALLBACK.rate
+      : aiHints.error instanceof ApiError && aiHints.error.code === 'AI_DAILY_LIMIT'
+        ? FALLBACK.limit
+        : FALLBACK.error
     : result && !result.ai
       ? FALLBACK[result.fallback_reason ?? 'error']
       : null
