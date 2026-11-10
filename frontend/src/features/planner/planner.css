@@ -290,3 +290,9 @@
   gap: var(--space-3);
   padding: var(--space-5) 0;
 }
+
+.fix-day__failed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

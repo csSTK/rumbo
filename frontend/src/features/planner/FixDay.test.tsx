@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { syncEngine } from '../../shared/offline/instance'
@@ -8,6 +8,7 @@ import { FixDay } from './FixDay'
 import { run, TRIP } from './testUtil'
 
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -38,15 +39,15 @@ const reflowRun = (over = {}) =>
     ...over,
   })
 
-function setup(handlers: Parameters<typeof stubApi>[0], role: 'owner' | 'editor' | 'viewer' = 'owner') {
+function setup(handlers: Parameters<typeof stubApi>[0], role: 'owner' | 'editor' | 'viewer' = 'owner', dayId = 'd1') {
   const calls = stubApi({ 'GET /api/ai-settings': ai('valid'), [RUNS]: () => Response.json([]), ...handlers })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
-      <FixDay tripId={TRIP} dayId="d1" role={role} />
+      <FixDay tripId={TRIP} dayId={dayId} role={role} />
     </QueryClientProvider>,
   )
-  return calls
+  return Object.assign(calls, { view, client })
 }
 
 describe('FixDay', () => {
@@ -95,6 +96,44 @@ describe('FixDay', () => {
     setup({ [POST_RUNS]: () => Response.json({ code: 'AI_DAILY_LIMIT', message: 'limit' }, { status: 429 }) })
     await userEvent.click(await screen.findByRole('button', { name: 'Fix this day' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Daily AI limit reached.')
+  })
+
+  it('keeps showing a failed fix after a remount, and only for its day', async () => {
+    const failing = reflowRun({ id: 'rf9', status: 'failed', proposal: null, error: 'The AI timed out.' })
+    let started = false
+    setup({
+      [POST_RUNS]: () => ((started = true), Response.json(reflowRun({ id: 'rf9', status: 'running', proposal: null }), { status: 201 })),
+      [RUNS]: () => Response.json(started ? [failing] : []),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Fix this day' }))
+    expect(await screen.findByText('The AI timed out.')).toBeInTheDocument()
+
+    // Remount (fresh component state, e.g. after a reload) on the same day: still there.
+    cleanup()
+    setup({ [RUNS]: () => Response.json([failing]) })
+    expect(await screen.findByText('The AI timed out.')).toBeInTheDocument()
+
+    // Another day does not show it.
+    cleanup()
+    setup({ [RUNS]: () => Response.json([failing]) }, 'owner', 'd2')
+    expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
+    expect(screen.queryByText('The AI timed out.')).toBeNull()
+  })
+
+  it('dismisses a failed fix for good', async () => {
+    const failing = reflowRun({ id: 'rf9', status: 'failed', proposal: null, error: 'The AI timed out.' })
+    let started = false
+    setup({
+      [POST_RUNS]: () => ((started = true), Response.json(reflowRun({ id: 'rf9', status: 'running', proposal: null }), { status: 201 })),
+      [RUNS]: () => Response.json(started ? [failing] : []),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Fix this day' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('The AI timed out.')).toBeNull()
+    cleanup()
+    setup({ [RUNS]: () => Response.json([failing]) })
+    expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
+    expect(screen.queryByText('The AI timed out.')).toBeNull()
   })
 
   it.each([
