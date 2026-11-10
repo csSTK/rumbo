@@ -175,7 +175,9 @@
 
 .trip-page__nav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  column-gap: var(--space-7);
 }
 
 .trip-page__back {

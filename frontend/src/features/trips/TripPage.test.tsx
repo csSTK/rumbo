@@ -226,6 +226,12 @@ describe('TripPage map', () => {
     )
   })
 
+  it('links to the budget screen', async () => {
+    await setup([])
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Budget' })).toHaveAttribute('href', '/trips/$tripId/budget')
+  })
+
   it('offers Share to the owner only and opens the share dialog', async () => {
     await setup([])
     renderPage()

@@ -1,0 +1,103 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+import { db } from '../../shared/offline/db'
+import { settingsQuery } from '../settings/api'
+import { useDays, useTrip } from '../trips/hooks'
+import { formatPrice } from '../bookings/api'
+import { AddExpenseSheet } from './AddExpenseSheet'
+import { categoryLabel } from './api'
+import { useExpenses } from './hooks'
+import { writeDeleteExpense } from './local'
+import { dailySpendLabel, groupExpenses, totalSpent } from './summary'
+import './budget.css'
+
+/** Expenses of a trip: spent vs the daily budget per day, the list by day and category. */
+export function BudgetPage({ tripId }: { tripId: string }) {
+  const trip = useTrip(tripId)
+  const days = useDays(tripId)
+  // The server's trip currency is the daily budget's, else the owner's home currency.
+  const home = useQuery(settingsQuery).data?.home_currency
+  const currency = trip.data?.daily_budget_currency ?? home ?? 'EUR'
+  const expenses = useExpenses(tripId, currency)
+  const [adding, setAdding] = useState(false)
+
+  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const budget = trip.data?.daily_budget_minor ?? null
+  const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null) : []
+
+  return (
+    <section className="budget">
+      <Link to="/trips/$tripId" params={{ tripId }} className="budget__back">
+        Back to trip
+      </Link>
+      <h1 className="budget__title">Budget</h1>
+      {trip.missing && (
+        <p role="alert" className="budget__notice">
+          Could not load this trip.
+        </p>
+      )}
+      {expenses !== undefined && expenses.length > 0 && (
+        <ul className="budget__stats">
+          <li className="budget__chip">Spent {formatPrice(totalSpent(expenses), currency)}</li>
+          {budget !== null && <li className="budget__chip">Daily budget {formatPrice(budget, currency)}</li>}
+        </ul>
+      )}
+      {canEdit && (
+        <button type="button" className="budget__button budget__button--start" onClick={() => setAdding(true)}>
+          Add expense
+        </button>
+      )}
+      {expenses === undefined && !trip.missing && <div aria-busy="true" />}
+      {expenses?.length === 0 && <p className="budget__empty">No expenses yet.</p>}
+      {groups.map((g) => {
+        const spend = dailySpendLabel(g.spentMinor, budget, currency)
+        return (
+          <section key={g.key} className="budget__group" aria-labelledby={`day-${g.key}`}>
+            <div className="budget__group-head">
+              <h2 id={`day-${g.key}`} className="budget__group-title">
+                {g.label}
+              </h2>
+              <span className={spend.over ? 'budget__chip budget__chip--over' : 'budget__chip'}>
+                {spend.text}
+                {spend.over && ' · Over budget'}
+              </span>
+            </div>
+            {g.unconverted > 0 && <p className="budget__hint">Some amounts are converted after sync.</p>}
+            <ul className="budget__list">
+              {g.expenses.map((e) => {
+                const label = e.note ?? categoryLabel(e.category)
+                const foreign = e.currency !== currency
+                return (
+                  <li key={e.id} className="budget__card">
+                    <span className="budget__chip">{categoryLabel(e.category)}</span>
+                    <span className="budget__name">{e.note ?? categoryLabel(e.category)}</span>
+                    <span className="budget__amount">{formatPrice(e.amount_minor, e.currency)}</span>
+                    <span className="budget__meta">
+                      {foreign && e.amount_trip_minor !== null
+                        ? `≈ ${formatPrice(e.amount_trip_minor, currency)}`
+                        : foreign
+                          ? 'Not converted yet'
+                          : ''}
+                    </span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="budget__button budget__button--quiet budget__delete"
+                        aria-label={`Delete ${label}`}
+                        onClick={() => void writeDeleteExpense(db, e.id)}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })}
+      {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
+    </section>
+  )
+}

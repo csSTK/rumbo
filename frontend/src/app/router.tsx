@@ -14,6 +14,7 @@ import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
 import { BookingsPage } from '../features/bookings/BookingsPage'
+import { BudgetPage } from '../features/budget/BudgetPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
@@ -86,6 +87,16 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: function Bookings() {
       const { tripId } = bookingsRoute.useParams()
       return <BookingsPage tripId={tripId} />
+    },
+  })
+
+  const budgetRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/budget',
+    beforeLoad: () => requireSession(queryClient),
+    component: function Budget() {
+      const { tripId } = budgetRoute.useParams()
+      return <BudgetPage tripId={tripId} />
     },
   })
 
@@ -187,7 +198,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
   })
 }

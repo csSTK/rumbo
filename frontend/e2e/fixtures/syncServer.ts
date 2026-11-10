@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings'
+  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses'
   id: string
   base_version: number | null
   deleted: boolean
@@ -23,6 +23,7 @@ export class FakeSyncServer {
   stops: Row[] = []
   places: Row[] = []
   bookings: Row[] = []
+  expenses: Row[] = []
   legs: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
   /** Every batch of changes the client pushed. */
@@ -78,6 +79,7 @@ export class FakeSyncServer {
       stops: this.stops,
       places: this.places,
       bookings: this.bookings,
+      expenses: this.expenses,
       route_legs: this.legs,
     }
   }
@@ -115,6 +117,18 @@ export class FakeSyncServer {
         delete row.position
         row.source = 'manual'
         row.has_attachment = false
+      }
+      if (c.table === 'expenses') {
+        // The server converts and splits; the fake treats every currency as 1:1 and splits equally.
+        delete row.position
+        const shares = (row.shares as { user_id: string; weight?: number }[]) ?? []
+        row.fx_rate = '1'
+        row.amount_trip_minor = row.amount_minor
+        row.shares = shares.map((s) => ({
+          user_id: s.user_id,
+          share_minor: Math.round((row!.amount_minor as number) / Math.max(shares.length, 1)),
+          weight: s.weight ?? null,
+        }))
       }
       if (c.table === 'trips') {
         delete row.position

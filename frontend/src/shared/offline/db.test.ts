@@ -54,6 +54,32 @@ describe('RumboDb upgrade', () => {
   })
 })
 
+describe('RumboDb upgrade from v4', () => {
+  it('adds the expenses table and keeps existing data', async () => {
+    const name = `upgrade4-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(2).stores({ document_files: 'id' })
+    old.version(3).stores({ bookings: 'id, trip_id' })
+    old.version(4).stores({ offline_trips: 'trip_id', attachments: 'booking_id, trip_id', attachment_files: 'booking_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c9' })
+    await old.table('bookings').put({ id: 'b1', trip_id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.bookings.count()).toBe(1)
+    expect(await db.expenses.count()).toBe(0)
+    // Expenses never synced before: the cursor is dropped so the next pull brings the earlier ones.
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.expenses.put({ id: 'e1', version: 1, trip_id: 't1' })
+    expect(await db.expenses.where('trip_id').equals('t1').count()).toBe(1)
+    await db.delete()
+  })
+})
+
 describe('RumboDb attachments', () => {
   it('clearAll wipes tickets and offline marks', async () => {
     const db = new RumboDb(`wipe-${crypto.randomUUID()}`)
