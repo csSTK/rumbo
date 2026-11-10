@@ -118,10 +118,11 @@ async def find_pois(
         key = (cache_key, category)
         results = cache.get(key)
         if results is None:
-            results = [
-                r for r in await search(source, [category], POI_LIMIT) if r.category == category
-            ]
-            if len(results) < POI_LIMIT:
+            answer = await search(source, [category], POI_LIMIT)
+            results = [r for r in answer if r.category == category]
+            # Sources that report truncation (Overpass: raw count hit the cap) win; the length
+            # check covers sources that do not.
+            if not getattr(answer, "truncated", False) and len(results) < POI_LIMIT:
                 cache.set(key, results)
         found.extend(results)
     unique = list({r.osm_id: r for r in found}.values())

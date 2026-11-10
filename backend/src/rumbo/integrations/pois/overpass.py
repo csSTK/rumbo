@@ -12,6 +12,7 @@ from rumbo.integrations.pois.base import (
     PoiError,
     PoiRateLimitedError,
     PoiResult,
+    PoiResults,
     PoiTimeoutError,
 )
 
@@ -57,7 +58,7 @@ class OverpassClient:
         radius_m: int,
         categories: list[PoiCategory],
         limit: int | None = None,
-    ) -> list[PoiResult]:
+    ) -> PoiResults:
         radius = _radius(radius_m)
         lon, lat = _coord(point)
         return await self._run(f"{radius},{lat},{lon}", categories, limit)
@@ -68,7 +69,7 @@ class OverpassClient:
         radius_m: int,
         categories: list[PoiCategory],
         limit: int | None = None,
-    ) -> list[PoiResult]:
+    ) -> PoiResults:
         if len(line) < 2:
             raise ValueError("A corridor needs at least two points")
         radius = _radius(radius_m)
@@ -78,9 +79,9 @@ class OverpassClient:
 
     async def _run(
         self, around: str, categories: list[PoiCategory], limit: int | None
-    ) -> list[PoiResult]:
+    ) -> PoiResults:
         if not categories:
-            return []
+            return PoiResults()
         cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
         parts = "".join(f"nw{_SELECTORS[c]}(around:{around});" for c in dict.fromkeys(categories))
         query = f"[out:json][timeout:{self._query_timeout}];({parts});out center {cap};"
@@ -115,8 +116,12 @@ class OverpassClient:
             if "timed out" in remark.lower():
                 raise PoiTimeoutError("POI provider timed out")
             raise PoiError("POI provider failed to answer the query")
-        results = (_parse_element(e) for e in elements)
-        return [r for r in results if r is not None][:cap]
+        parsed = (_parse_element(e) for e in elements)
+        out = PoiResults(r for r in parsed if r is not None)
+        del out[cap:]
+        # Judged on the raw count: malformed elements dropped above must not hide a hit cap.
+        out.truncated = len(elements) >= cap
+        return out
 
 
 def _retry_after(response: httpx.Response) -> int | None:

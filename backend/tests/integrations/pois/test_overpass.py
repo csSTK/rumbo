@@ -284,3 +284,21 @@ async def test_query_uses_nodes_and_ways_not_relations() -> None:
     q = _query(seen[0])
     assert "nw[" in q
     assert "nwr" not in q
+
+
+def _fuel(i: int) -> dict[str, object]:
+    return {"type": "node", "id": i, "lat": 1, "lon": 1, "tags": {"amenity": "fuel"}}
+
+
+async def test_truncated_when_raw_count_hits_cap_even_with_malformed_elements() -> None:
+    els: list[dict[str, object]] = [_fuel(1), _fuel(2), {"type": "node", "id": 3}]  # 3rd malformed
+    res = await _client(_ok(els)).search_around((0, 0), 1000, [PoiCategory.FUEL], limit=3)
+    assert len(res) == 2
+    assert res.truncated is True  # type: ignore[attr-defined]
+
+
+async def test_not_truncated_below_cap() -> None:
+    res = await _client(_ok([_fuel(1), _fuel(2)])).search_around(
+        (0, 0), 1000, [PoiCategory.FUEL], limit=3
+    )
+    assert res.truncated is False  # type: ignore[attr-defined]

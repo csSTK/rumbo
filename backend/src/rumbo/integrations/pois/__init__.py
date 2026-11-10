@@ -4,6 +4,7 @@ from rumbo.integrations.pois.base import (
     PoiError,
     PoiRateLimitedError,
     PoiResult,
+    PoiResults,
     PoiSource,
     PoiTimeoutError,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "PoiError",
     "PoiRateLimitedError",
     "PoiResult",
+    "PoiResults",
     "PoiSource",
     "PoiTimeoutError",
     "get_poi_source",

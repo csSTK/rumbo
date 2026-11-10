@@ -11,6 +11,7 @@ from rumbo.integrations.pois import (
     PoiCategory,
     PoiError,
     PoiResult,
+    PoiResults,
     PoiTimeoutError,
     get_poi_source,
 )
@@ -39,13 +40,16 @@ class FakeSource:
             PoiCategory.FUEL: [_poi("node/2", PoiCategory.FUEL)],
         }
         self.error: Exception | None = None
+        self.truncated = False
         self.calls: list[tuple[str, object, int, list[PoiCategory], int | None]] = []
 
     async def _answer(self, kind, where, radius_m, categories, limit):  # type: ignore[no-untyped-def]
         self.calls.append((kind, where, radius_m, list(categories), limit))
         if self.error:
             raise self.error
-        return [r for c in categories for r in self.by_category.get(c, [])]
+        out = PoiResults(r for c in categories for r in self.by_category.get(c, []))
+        out.truncated = self.truncated
+        return out
 
     async def search_around(self, point, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
         return await self._answer("around", point, radius_m, categories, limit)
@@ -299,3 +303,12 @@ async def test_trip_pois_provider_failure_is_502(alice, source, db_session) -> N
     r = await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}")
     assert r.status_code == 502
     assert await _count(db_session) == base
+
+
+async def test_adapter_reported_truncation_is_not_cached(alice, source) -> None:  # type: ignore[no-untyped-def]
+    # Cap reached upstream but a malformed element was dropped: fewer than POI_LIMIT results.
+    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    source.truncated = True
+    await alice.get(url)
+    await alice.get(url)
+    assert len(source.calls) == 2

@@ -39,6 +39,12 @@ class PoiResult:
     details: dict[str, str] = field(default_factory=dict)
 
 
+class PoiResults(list[PoiResult]):
+    """Search answer. `truncated`: the provider hit its result cap, so more may exist."""
+
+    truncated: bool = False
+
+
 class PoiSource(Protocol):
     async def search_around(
         self,
