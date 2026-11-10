@@ -32,6 +32,15 @@ describe('apiFetch', () => {
     mockFetch(new Response(null, { status: 204 }))
     await expect(apiFetch('/x', { method: 'DELETE' })).resolves.toBeUndefined()
   })
+
+  it('leaves the Content-Type of a FormData body to the browser (multipart boundary)', async () => {
+    const fn = mockFetch(Response.json({}))
+    const form = new FormData()
+    form.append('title', 'Passport')
+    await apiFetch('/documents', { method: 'POST', body: form })
+    const headers = new Headers((fn.mock.calls[0][1] as RequestInit).headers)
+    expect(headers.has('Content-Type')).toBe(false)
+  })
 })
 
 describe('apiFetch uploads', () => {
