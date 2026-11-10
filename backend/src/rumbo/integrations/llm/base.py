@@ -44,7 +44,14 @@ class LlmClient(abc.ABC):
     provider: str
 
     @abc.abstractmethod
-    async def complete(self, request: LlmRequest) -> LlmResponse: ...
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        """Run one request and return the full response.
+
+        Any ``max_tokens`` is accepted: adapters whose SDK refuses large non-streaming
+        requests (Anthropic, above ~16k) stream internally and still return one response.
+        Failures are raised as ``LlmError`` subclasses, never as raw SDK exceptions.
+        """
+        ...
 
     @abc.abstractmethod
     def stream(self, request: LlmRequest) -> LlmStream: ...

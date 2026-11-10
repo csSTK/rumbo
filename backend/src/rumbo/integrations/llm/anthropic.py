@@ -49,6 +49,9 @@ from rumbo.integrations.llm.url_safety import create_safe_client
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 PROVIDER = "anthropic"
+# The SDK refuses non-streaming requests it expects to take over ~10 minutes (a plain
+# ValueError from roughly 21k max_tokens). Above this size complete() streams internally.
+STREAM_ABOVE_MAX_TOKENS = 16_000
 
 _STOP_REASONS: dict[str, StopReason] = {
     "end_turn": "end_turn",
@@ -93,7 +96,11 @@ class AnthropicClient(LlmClient):
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
         try:
-            message = await self._sdk.beta.messages.create(**self._params(request))
+            if request.max_tokens > STREAM_ABOVE_MAX_TOKENS:
+                async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
+                    message = await stream.get_final_message()
+            else:
+                message = await self._sdk.beta.messages.create(**self._params(request))
         except anthropic.AnthropicError as exc:
             error = _map_error(exc)
         else:

@@ -320,3 +320,18 @@ async def test_each_client_owns_its_http_client_by_default() -> None:
     assert a._http is not b._http  # noqa: SLF001
     await a.aclose()
     await b.aclose()
+
+
+async def test_large_max_tokens_streams_internally_and_returns_a_response() -> None:
+    seen: list[httpx.Request] = []
+    harness = AnthropicHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.stream_text(["Hel", "lo"], Usage(input_tokens=3, output_tokens=2))
+
+    response = await harness.client(handler).complete(_plain(max_tokens=32_000))
+    assert _body(seen[0])["stream"] is True
+    assert _body(seen[0])["max_tokens"] == 32_000
+    assert response.content == [TextPart(text="Hello")]
+    assert response.usage.output_tokens == 2
