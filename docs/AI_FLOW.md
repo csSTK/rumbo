@@ -121,8 +121,9 @@ Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after
 | `ev_range` | leg longer than `ev_range_km` without a charging stop | RouteLeg + Trip |
 | `budget` | planned costs for a day exceed `daily_budget` | price hints + Bookings |
 | `unresolved_place` | stop could not be matched to a real place | resolve step |
+| `weather` | forecast for the day at its overnight (else last) stop: rain >= 20 mm, or >= 80 % chance with >= 10 mm, gusts >= 75 km/h, max temp >= 38 C | Open-Meteo (`integrations/weather`) |
 
-Weather is out of the MVP (needs a forecast API; dates are usually too far away for a forecast anyway).
+`weather` is a pure check over forecasts passed in (thresholds are named constants in `feasibility.py`). `planner/service.py` fetches Open-Meteo forecasts only for trip days within today..today+14 (UTC date, one day short of the provider's 16 so western time zones stay inside), one request per distinct location, at most 5 locations per trip, each retried once at most; a provider error (not a timeout or rate limit) is retried once without the last day, then skips the check silently (logged without details). Only `GET /feasibility`, `POST /feasibility/explain` and `GET /api/trips/{id}/weather` (daily summaries) include weather; the draft pipeline, reflow, the schedule endpoint and the assistant's `run_feasibility` tool run without forecasts, so they never report weather.
 
 The LLM is used only to turn issues into a short, human message with a suggested fix ("Move Évora to day 4; day 3 is 7 h of driving"). For now the suggested fix is text only (`POST /api/trips/{id}/feasibility/explain`, viewer role plus the caller's own key, daily limit `RUMBO_AI_LIMIT_FEASIBILITY_TEXT`, default 100); applicable fix proposals are tracked in rumbo-11y.40. Any AI problem returns the plain issues with `ai: false` and a `fallback_reason`.
 

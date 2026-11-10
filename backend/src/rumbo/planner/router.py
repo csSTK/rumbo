@@ -13,6 +13,7 @@ from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding import Geocoder, get_geocoder
 from rumbo.integrations.routing import Router, get_router
+from rumbo.integrations.weather import WeatherSource, get_weather_source
 from rumbo.planner import apply, reflow, runs, service, wording
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
@@ -23,6 +24,7 @@ from rumbo.planner.draft import (
 )
 from rumbo.planner.schemas import (
     DayScheduleOut,
+    DayWeatherOut,
     IssueOut,
     PlannerRunApply,
     PlannerRunCreate,
@@ -34,11 +36,24 @@ router = APIRouter(prefix="/trips/{trip_id}", tags=["planner"])
 
 Db = Annotated[AsyncSession, Depends(get_session)]
 AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
+Weather = Annotated[WeatherSource, Depends(get_weather_source)]
 
 
 @router.get("/feasibility")
-async def feasibility(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[IssueOut]:
-    return await service.check_trip(db, access.trip)
+async def feasibility(
+    trip_id: uuid.UUID, access: AnyMember, db: Db, weather: Weather
+) -> list[IssueOut]:
+    return await service.check_trip(db, access.trip, weather)
+
+
+@router.get("/weather")
+async def trip_weather(
+    trip_id: uuid.UUID, access: AnyMember, db: Db, weather: Weather
+) -> list[DayWeatherOut]:
+    """Daily forecast per trip day inside the forecast window (today..today+14, UTC date), at the
+    day's overnight stop or last stop. Days outside the window, without a place, or during a
+    provider outage are left out (never an error)."""
+    return await service.trip_weather(db, access.trip, weather)
 
 
 @router.get("/days/{day_id}/schedule")
@@ -66,11 +81,12 @@ async def explain_feasibility(
     db: Db,
     ai: Annotated[AiAccess | None, Depends(optional_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
+    weather: Weather,
 ) -> wording.Explained:
     """The issues of GET /feasibility with short AI wording and a suggested fix (text only).
     Needs the caller's own key; without one (or on any AI problem) it returns the plain
     messages with `ai: false` and a `fallback_reason`, never an AI error."""
-    issues = await service.check_trip(db, access.trip)
+    issues = await service.check_trip(db, access.trip, weather)
     return await wording.explain(db, ai, issues, settings)
 
 

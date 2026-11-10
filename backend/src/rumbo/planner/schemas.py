@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -14,6 +14,18 @@ class IssueOut(BaseModel):
     stop_id: uuid.UUID | None
     code: Code
     message: str
+
+
+class DayWeatherOut(BaseModel):
+    day_id: uuid.UUID
+    date: date
+    weather_code: int | None
+    temp_max: float | None
+    temp_min: float | None
+    precipitation_mm: float | None
+    precipitation_probability: int | None
+    wind_gusts_kmh: float | None
+    location_name: str | None
 
 
 class StopEtaOut(BaseModel):

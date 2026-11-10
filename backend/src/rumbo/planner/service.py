@@ -1,17 +1,110 @@
 """Loads a trip's itinerary and runs the pure feasibility checks and schedule."""
 
+import logging
 import uuid
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.integrations.weather import (
+    DailyForecast,
+    WeatherError,
+    WeatherRateLimitedError,
+    WeatherSource,
+    WeatherTimeoutError,
+)
 from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
-from rumbo.planner.schemas import DayScheduleOut, IssueOut, StopEtaOut
+from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 
+logger = logging.getLogger(__name__)
 
-async def check_trip(db: AsyncSession, trip: Trip) -> list[IssueOut]:
+# Open-Meteo forecasts reach 16 days from the place's local today (timezone=auto). We use the UTC
+# date and stop one day short (today .. today + 14) so places west of UTC, whose local date can be
+# a day behind, never request past the window (the provider answers 400 and the adapter does not
+# clamp).
+FORECAST_DAYS_AHEAD = 15
+MAX_WEATHER_LOCATIONS = 5  # locations looked up per trip, each retried once at most
+
+
+@dataclass(frozen=True)
+class DayWeather:
+    forecast: DailyForecast
+    location_name: str | None
+
+
+def _day_places(
+    days: Sequence[Day], rows: Sequence[tuple[Stop, Place | None]]
+) -> dict[uuid.UUID, Place]:
+    """The place a day's weather is for: its overnight stop, else its last stop (needs a place)."""
+    by_day: dict[uuid.UUID, list[tuple[Stop, Place | None]]] = defaultdict(list)
+    for stop, place in rows:
+        by_day[stop.day_id].append((stop, place))
+    out: dict[uuid.UUID, Place] = {}
+    for day in days:
+        stops = by_day.get(day.id, [])
+        chosen = next((p for s, p in stops if s.id == day.overnight_stop_id), None)
+        if chosen is None and stops:
+            chosen = stops[-1][1]
+        if chosen is not None:
+            out[day.id] = chosen
+    return out
+
+
+async def _weather_for_days(
+    trip: Trip,
+    days: Sequence[Day],
+    rows: Sequence[tuple[Stop, Place | None]],
+    source: WeatherSource | None,
+    today: date | None = None,
+) -> dict[uuid.UUID, DayWeather]:
+    """Forecasts for the trip days inside the forecast window. Never raises: a provider
+    failure skips that location (logged without details), so weather is simply missing."""
+    if source is None or trip.start_date is None:
+        return {}
+    first = today or datetime.now(UTC).date()
+    last = first + timedelta(days=FORECAST_DAYS_AHEAD - 1)
+    places = _day_places(days, rows)
+    groups: dict[tuple[float, float], list[tuple[Day, date, Place]]] = defaultdict(list)
+    for day in days:
+        when = trip.start_date + timedelta(days=day.position)
+        place = places.get(day.id)
+        if place is not None and first <= when <= last:
+            lon, lat = place.location
+            groups[(round(lon, 2), round(lat, 2))].append((day, when, place))
+    out: dict[uuid.UUID, DayWeather] = {}
+    for point, members in list(groups.items())[:MAX_WEATHER_LOCATIONS]:
+        start = min(w for _, w, _ in members)
+        end = max(w for _, w, _ in members)
+        forecasts: list[DailyForecast] = []
+        # On a provider error (not timeout/rate limit) retry once without the last day, so one
+        # boundary day cannot drop the group.
+        for attempt_end in (end, end - timedelta(days=1)):
+            if attempt_end < start:
+                break
+            try:
+                forecasts = await source.forecast(point, start, attempt_end)
+                break
+            except (WeatherTimeoutError, WeatherRateLimitedError) as exc:
+                logger.warning("Weather lookup failed: %s", type(exc).__name__)
+                break  # an outage or limit: do not spend a second request
+            except WeatherError as exc:
+                logger.warning("Weather lookup failed: %s", type(exc).__name__)
+        by_date = {fc.date: fc for fc in forecasts}
+        for day, when, place in members:
+            if (fc := by_date.get(when)) is not None:
+                out[day.id] = DayWeather(fc, place.name)
+    return out
+
+
+async def _load(
+    db: AsyncSession, trip: Trip
+) -> tuple[Sequence[Day], list[tuple[Stop, Place | None]]]:
     days = (
         await db.scalars(
             select(Day)
@@ -19,15 +112,35 @@ async def check_trip(db: AsyncSession, trip: Trip) -> list[IssueOut]:
             .order_by(Day.position)
         )
     ).all()
-    day_ids = [d.id for d in days]
     rows = (
         await db.execute(
             select(Stop, Place)
             .outerjoin(Place, (Place.id == Stop.place_id) & Place.deleted_at.is_(None))
-            .where(Stop.day_id.in_(day_ids), Stop.deleted_at.is_(None))
+            .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
             .order_by(Stop.day_id, Stop.position)
         )
     ).all()
+    return days, [(s, p) for s, p in rows]
+
+
+async def trip_weather(
+    db: AsyncSession, trip: Trip, source: WeatherSource | None
+) -> list[DayWeatherOut]:
+    days, rows = await _load(db, trip)
+    found = await _weather_for_days(trip, days, rows, source)
+    return [
+        DayWeatherOut(day_id=d.id, location_name=w.location_name, **vars(w.forecast))
+        for d in days
+        if (w := found.get(d.id)) is not None
+    ]
+
+
+async def check_trip(
+    db: AsyncSession, trip: Trip, weather: WeatherSource | None = None
+) -> list[IssueOut]:
+    """Feasibility issues. Weather is only checked when a `weather` source is passed (the
+    feasibility endpoints do; assistant tools, schedule and drafts do not)."""
+    days, rows = await _load(db, trip)
     legs = (
         await db.scalars(
             select(RouteLeg).where(RouteLeg.trip_id == trip.id, RouteLeg.deleted_at.is_(None))
@@ -48,6 +161,10 @@ async def check_trip(db: AsyncSession, trip: Trip) -> list[IssueOut]:
             f.LegData(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.distance_m, lg.duration_s)
             for lg in legs
         ],
+        forecasts={
+            day_id: w.forecast
+            for day_id, w in (await _weather_for_days(trip, days, rows, weather)).items()
+        },
     )
     return [IssueOut(**vars(i)) for i in issues]
 

@@ -55,6 +55,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Data model (2026-11-08):** approved, see `docs/DATA_MODEL.md`.
 - **AI flow (2026-11-08):** approved, see `docs/AI_FLOW.md`. Opt-in, bring-your-own-key, Anthropic / OpenAI-compatible / Gemini.
 - **No own deployment (2026-11-09):** Rumbo ships only the dev compose; everything is configured via the root .env.
+- **Weather via Open-Meteo (2026-11-09):** keyless daily forecasts (requested for today..today+14) feed a `weather` feasibility warning and `GET /api/trips/{id}/weather`; days beyond the window get no forecast. Details in `docs/AI_FLOW.md`.
 - **Not a business (2026-11-08):** personal, self-hosted, no monetization.
 - **Tagline (2026-11-08):** "Find your course."
 - **Login mail (2026-11-08):** plain SMTP; Mailpit in dev.

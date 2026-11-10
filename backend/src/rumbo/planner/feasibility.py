@@ -14,6 +14,8 @@ Choices where the data model leaves room:
 - `day_overfull` compares stop time plus drive time with the 08:00-22:00 window (840 min).
 - `ev_range` flags every single drive leg longer than `ev_range_km`; a charging stop would have
   split it into shorter legs.
+- `weather` flags a day whose forecast (passed in, never fetched here) reaches a threshold:
+  heavy rain, likely rain with a real amount, strong gusts or heat. Missing values never flag.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
   `extra_costs_minor` per day, which bookings/expenses will feed later.
 """
@@ -27,6 +29,8 @@ from typing import Literal
 
 from opening_hours import OpeningHours, ParserError  # type: ignore[attr-defined]
 
+from rumbo.integrations.weather import DailyForecast
+
 Severity = Literal["error", "warning"]
 Code = Literal[
     "drive_time_exceeded",
@@ -36,11 +40,18 @@ Code = Literal[
     "ev_range",
     "budget",
     "unresolved_place",
+    "weather",
 ]
 
 DEFAULT_MAX_DRIVE_MINUTES = 480
 DAY_START = time(8, 0)
 DAY_END = time(22, 0)
+# Weather thresholds (inclusive).
+WEATHER_HEAVY_RAIN_MM = 20
+WEATHER_RAIN_LIKELY_PERCENT = 80
+WEATHER_RAIN_LIKELY_MM = 10
+WEATHER_GUSTS_KMH = 75
+WEATHER_HEAT_C = 38
 DAY_WINDOW_MINUTES = (DAY_END.hour - DAY_START.hour) * 60
 
 
@@ -278,12 +289,44 @@ def check_unresolved_place(stops: Sequence[StopData]) -> list[Issue]:
     ]
 
 
+def check_weather(
+    days: Sequence[DayData], forecasts: Mapping[uuid.UUID, DailyForecast] | None
+) -> list[Issue]:
+    """`forecasts` maps day id to that day's forecast; days without one are skipped."""
+    issues: list[Issue] = []
+    for day in days:
+        fc = (forecasts or {}).get(day.id)
+        if fc is None:
+            continue
+        problems = []
+        rain = fc.precipitation_mm
+        if rain is not None and rain >= WEATHER_HEAVY_RAIN_MM:
+            problems.append(f"heavy rain ({rain:.0f} mm)")
+        elif (
+            rain is not None
+            and rain >= WEATHER_RAIN_LIKELY_MM
+            and fc.precipitation_probability is not None
+            and fc.precipitation_probability >= WEATHER_RAIN_LIKELY_PERCENT
+        ):
+            problems.append(f"likely rain ({rain:.0f} mm, {fc.precipitation_probability}% chance)")
+        if fc.wind_gusts_kmh is not None and fc.wind_gusts_kmh >= WEATHER_GUSTS_KMH:
+            problems.append(f"strong gusts ({fc.wind_gusts_kmh:.0f} km/h)")
+        if fc.temp_max is not None and fc.temp_max >= WEATHER_HEAT_C:
+            problems.append(f"very hot weather ({fc.temp_max:.0f} \u00b0C)")
+        issues.extend(
+            Issue("warning", "weather", f"Day {_day_no(day)}: {p} forecast.", day_id=day.id)
+            for p in problems
+        )
+    return issues
+
+
 def run_checks(
     trip: TripData,
     days: Sequence[DayData],
     stops: Sequence[StopData],
     legs: Sequence[LegData],
     extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
+    forecasts: Mapping[uuid.UUID, DailyForecast] | None = None,
 ) -> list[Issue]:
     """All checks, ordered by day position (trip-level issues last), then by check order."""
     issues = [
@@ -294,6 +337,7 @@ def run_checks(
         *check_ev_range(trip, stops, legs),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
+        *check_weather(days, forecasts),
     ]
     rank = {d.id: d.position for d in days}
     return sorted(issues, key=lambda i: rank.get(i.day_id, len(rank)) if i.day_id else len(rank))
