@@ -93,6 +93,11 @@ async def purge_inbound_mail(_session: AsyncSession, now: datetime) -> int:
                 await _delete(storage, key)
             purged += 1
     await _sweep_orphans(sessionmaker, storage, now)
+    # temp files of crashed writes, in the inbound dir and in the documents/attachments root
+    stale = (now - ORPHAN_GRACE).timestamp()
+    for target in (storage, FileStorage(settings.storage_dir)):
+        with contextlib.suppress(Exception):
+            await target.sweep_temp_files(older_than=stale)
     return purged
 
 

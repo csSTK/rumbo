@@ -204,3 +204,15 @@ async def test_row_made_pending_after_the_select_keeps_key_and_blob(  # type: ig
     assert await purge_inbound_mail(None, NOW) == 0  # type: ignore[arg-type]
     assert await row_key(maker, rid) == key
     assert len(stored_files(storage)) == 1
+
+
+async def test_stale_temp_files_are_swept(setup, maker, storage) -> None:  # type: ignore[no-untyped-def]
+    await storage.put(b"x")
+    shard = next(p for p in storage._root.iterdir() if p.is_dir())  # noqa: SLF001
+    stale = shard / ("ab" + "5" * 30 + ".tmp")
+    stale.write_bytes(b"x")
+    old = (NOW - 2 * DAY).timestamp()
+    os.utime(stale, (old, old))
+    async with maker() as db:
+        await purge_inbound_mail(db, NOW)
+    assert not stale.exists()
