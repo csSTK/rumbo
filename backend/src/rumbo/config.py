@@ -46,10 +46,18 @@ class Settings(BaseSettings):
         default="none", validation_alias="SMTP_TLS"
     )
 
-    # Mailbox that receives forwarded booking emails (IMAP polling is a later task). Users get
+    # Mailbox that receives forwarded booking emails (polled by the worker). Users get
     # the plus-address `<local>+<inbox_token>@<domain>`; unset means the forwarding address
     # cannot be shown yet.
     imap_address: str | None = Field(default=None, validation_alias="IMAP_ADDRESS")
+    # Polled mailbox (TLS only, implicit TLS on 993). Unset IMAP_HOST: the poll job does nothing.
+    imap_host: str | None = Field(default=None, validation_alias="IMAP_HOST")
+    imap_port: int = Field(default=993, gt=0, validation_alias="IMAP_PORT")
+    imap_user: str | None = Field(default=None, validation_alias="IMAP_USER")
+    imap_password: SecretStr | None = Field(default=None, validation_alias="IMAP_PASSWORD")
+    imap_folder: str = Field(default="INBOX", min_length=1, validation_alias="IMAP_FOLDER")
+    # Mails larger than this are dropped unread (checked via RFC822.SIZE before any download).
+    imap_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0, validation_alias="IMAP_MAX_BYTES")
 
     # MapTiler key for place search (server-side only; never sent to the client).
     maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")

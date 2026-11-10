@@ -2,7 +2,15 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -81,11 +89,17 @@ class InboundEmail(IdTimestampMixin, Base):
     user confirms (needs_review -> Booking); it never becomes a booking by itself."""
 
     __tablename__ = "inbound_emails"
-    __table_args__ = (CheckConstraint(_in("status", INBOUND_EMAIL_STATUSES), name="status"),)
+    __table_args__ = (
+        CheckConstraint(_in("status", INBOUND_EMAIL_STATUSES), name="status"),
+        UniqueConstraint("user_id", "message_id", name="uq_inbound_emails_user_message_id"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
+    # Message-ID header (or `sha256:<hex>` of the raw mail when it has none): the same mail is
+    # stored once per user even if the poller sees it twice.
+    message_id: Mapped[str | None] = mapped_column(Text, default=None)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     subject: Mapped[str] = mapped_column(Text, default="", server_default="")
     sender: Mapped[str] = mapped_column(Text, default="", server_default="")

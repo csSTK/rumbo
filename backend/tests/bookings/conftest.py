@@ -1,10 +1,13 @@
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
+from rumbo.auth.models import User
 from rumbo.bookings.router import get_storage
 from rumbo.common.crypto import get_cipher
 from rumbo.common.storage import FileStorage
@@ -33,6 +36,29 @@ def _fresh_cipher(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[N
     yield
     get_cipher.cache_clear()
     get_settings.cache_clear()
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Real committing sessions (the db_session fixture rolls back). Users created with an
+    `inb-` email are deleted at the end; their inbound_emails go with them (cascade)."""
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield sm
+    finally:
+        async with sm() as s:
+            await s.execute(delete(User).where(User.email.like("inb-%@example.com")))
+            await s.commit()
+        await engine.dispose()
+
+
+async def make_inbox_user(sm: async_sessionmaker[AsyncSession]) -> User:
+    async with sm() as s:
+        user = User(email=f"inb-{uuid.uuid4().hex[:10]}@example.com")
+        s.add(user)
+        await s.commit()
+        return user
 
 
 @pytest.fixture

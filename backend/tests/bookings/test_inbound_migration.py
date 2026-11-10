@@ -17,6 +17,41 @@ def _booking_fks(url: str) -> set[str]:
     return set(asyncio.run(_run(url, sql)))
 
 
+def _message_id_state(url: str) -> tuple[bool, bool]:
+    col = asyncio.run(
+        _run(
+            url,
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'inbound_emails' AND column_name = 'message_id'",
+        )
+    )
+    uq = asyncio.run(
+        _run(
+            url,
+            "SELECT 1 FROM information_schema.table_constraints WHERE table_name = "
+            "'inbound_emails' AND constraint_name = 'uq_inbound_emails_user_message_id'",
+        )
+    )
+    return bool(col), bool(uq)
+
+
+def test_message_id_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    assert _message_id_state(url) == (True, True)
+    command.downgrade(config, "0016")
+    assert _message_id_state(url) == (False, False)
+    assert "inbound_emails" in _tables(url)
+    command.upgrade(config, "head")
+    assert _message_id_state(url) == (True, True)
+
+
 def test_inbound_emails_migration_upgrades_and_downgrades(database_url: str) -> None:
     name = f"mig_{uuid.uuid4().hex[:8]}"
     asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
