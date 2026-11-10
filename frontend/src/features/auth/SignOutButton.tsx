@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { logout } from './api'
@@ -15,7 +16,11 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
   const [pending, setPending] = useState<number | null>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const signOut = useMutation({
-    mutationFn: () => logout(),
+    // A 401 means the session is already gone: that is a sign-out too.
+    mutationFn: () =>
+      logout().catch((error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 401)) throw error
+      }),
     onSuccess: () => {
       client.clear()
       onSignedOut()
@@ -46,11 +51,19 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <>
+      {signOut.isError && (
+        <p role="alert" className="sign-out__error">
+          Could not sign out. You are still signed in; try again.
+        </p>
+      )}
       <button
         type="button"
         className="sign-out"
         disabled={signOut.isPending || checking}
-        onClick={() => void start()}
+        onClick={() => {
+          signOut.reset()
+          void start()
+        }}
       >
         Sign out
       </button>

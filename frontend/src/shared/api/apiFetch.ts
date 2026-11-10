@@ -1,3 +1,5 @@
+import { reportUnauthorized } from './unauthorized'
+
 export interface ApiErrorBody {
   code: string
   message: string
@@ -51,6 +53,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const response = await fetch(`/api${path}`, { credentials: 'include', ...init, headers })
 
   if (!response.ok) {
+    if (response.status === 401) reportUnauthorized(path)
     const body: unknown = await response.json().catch(() => null)
     throw new ApiError(
       response.status,

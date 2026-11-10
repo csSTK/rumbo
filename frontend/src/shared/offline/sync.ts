@@ -1,5 +1,6 @@
 import { deleteTripTiles } from '../../features/map/offlineTiles'
 import { ApiError, apiFetch } from '../api/apiFetch'
+import { reportUnauthorized } from '../api/unauthorized'
 import {
   SYNC_TABLES,
   type Membership,
@@ -82,6 +83,7 @@ async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
     const body = (await response.json().catch(() => null)) as { results?: ChangeResult[] } | null
     if (body?.results?.length === entries.length) return body.results
   }
+  if (response.status === 401) reportUnauthorized('/sync')
   throw new ApiError(response.status, { code: 'sync_failed', message: 'Sync push failed' })
 }
 

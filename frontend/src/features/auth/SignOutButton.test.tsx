@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import * as api from './api'
 import { SignOutButton } from './SignOutButton'
@@ -116,5 +117,24 @@ describe('SignOutButton', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await screen.findByRole('alertdialog')
     expect(syncNow).not.toHaveBeenCalled()
+  })
+
+  it('shows an error and keeps the user signed in when logout fails', async () => {
+    const { logout, client, onSignedOut } = setup()
+    logout.mockRejectedValue(new Error('network down'))
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not sign out/i)
+    expect(onSignedOut).not.toHaveBeenCalled()
+    expect(client.getQueryData(api.meQuery.queryKey)).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled()
+  })
+
+  it('treats a 401 from logout as signed out: the session is already gone', async () => {
+    const { logout, client, onSignedOut } = setup()
+    logout.mockRejectedValue(new ApiError(401, { code: 'unauthorized', message: 'No session' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(client.getQueryCache().getAll()).toHaveLength(0)
   })
 })

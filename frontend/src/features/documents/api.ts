@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { reportUnauthorized } from '../../shared/api/unauthorized'
 
 export type DocumentKind = 'passport' | 'visa' | 'insurance' | 'id_card' | 'other'
 
@@ -34,6 +35,7 @@ function csrfToken(): string | null {
 }
 
 async function failure(response: Response): Promise<ApiError> {
+  if (response.status === 401) reportUnauthorized('/documents')
   const body: unknown = await response.json().catch(() => null)
   const b = body as { code?: unknown; message?: unknown } | null
   return new ApiError(

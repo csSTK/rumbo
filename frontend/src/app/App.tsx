@@ -1,13 +1,16 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
 import { OfflineBanner } from '../shared/offline/OfflineBanner'
 import { UpdatePrompt } from '../shared/pwa/UpdatePrompt'
 import { SyncConflictWarning } from '../shared/offline/SyncConflictWarning'
 import { SyncRunner } from '../shared/offline/SyncRunner'
 import { queryClient } from '../shared/api/queryClient'
+import { installSessionExpiry } from './sessionExpiry'
 import { router } from './router'
 
 export function App() {
+  useEffect(() => installSessionExpiry(queryClient, (opts) => void router.navigate(opts)), [])
   return (
     <QueryClientProvider client={queryClient}>
       <OfflineBanner />

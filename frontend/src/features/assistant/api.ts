@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { reportUnauthorized } from '../../shared/api/unauthorized'
 import { readSse } from './sse'
 
 export interface ChatSession {
@@ -104,6 +105,7 @@ export async function* sendMessage(
     body: JSON.stringify(view && Object.keys(view).length ? { text, view } : { text }),
   })
   if (!response.ok || !response.body) {
+    if (response.status === 401) reportUnauthorized('/chat-sessions')
     const body: unknown = await response.json().catch(() => null)
     const b = body as { code?: unknown; message?: unknown } | null
     throw new ApiError(response.status, {

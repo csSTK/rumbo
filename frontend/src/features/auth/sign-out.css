@@ -117,3 +117,15 @@
     animation: none;
   }
 }
+
+.sign-out__error {
+  position: fixed;
+  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--size-touch) + var(--space-3));
+  right: var(--space-7);
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+  font-size: var(--text-label-size);
+}

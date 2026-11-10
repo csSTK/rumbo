@@ -5,6 +5,7 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
 import { createSyncEngine, type SyncEngine } from './sync'
+import { onUnauthorized } from '../api/unauthorized'
 import { clearSyncErrors, getSyncErrors } from './syncState'
 
 const T1 = '00000000-0000-4000-8000-000000000001'
@@ -591,6 +592,16 @@ describe('review fixes', () => {
     await vi.advanceTimersByTimeAsync(120_000)
     for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
     expect(fetchMock.mock.calls.length).toBe(2)
+  })
+
+  it('a 401 from the sync push is reported to the session-expiry hook', async () => {
+    const seen = vi.fn()
+    const off = onUnauthorized(seen)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({ post: () => Response.json({ code: 'unauthorized', message: 'no' }, { status: 401 }) })
+    await engine.syncNow()
+    off()
+    expect(seen).toHaveBeenCalledWith('/sync')
   })
 
   it('stores full_trips rows and keeps the first response cursor', async () => {
