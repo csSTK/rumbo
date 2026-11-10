@@ -28,7 +28,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rumbo.common.db import Base, SyncMixin
 
@@ -88,6 +88,14 @@ class Expense(SyncMixin, Base):
     spent_on: Mapped[date] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text, default=None)
     split_method: Mapped[str] = mapped_column(String(10))
+    # Read-only view of the share rows; writes go through explicit statements in the service.
+    shares: Mapped[list["ExpenseShare"]] = relationship(
+        "ExpenseShare",
+        primaryjoin="Expense.id == foreign(ExpenseShare.expense_id)",
+        order_by="ExpenseShare.user_id",
+        viewonly=True,
+        lazy="selectin",
+    )
 
 
 class ExpenseShare(Base):

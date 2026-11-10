@@ -1,0 +1,282 @@
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from rumbo.auth.models import User
+from rumbo.budget.fx import get_rate_source
+from tests.budget.test_expenses_api import OfflineSource
+from tests.sync.test_sync_api import _id, change, invite, pull, push, trip_change
+from tests.sync.test_sync_api import ids as row_ids
+
+
+@pytest.fixture(autouse=True)
+def _offline_fx(monkeypatch):  # type: ignore[no-untyped-def]
+    """The sync handlers call get_rate_source() directly (no Depends), so dependency overrides
+    do not reach them: patch it, or a foreign-currency push would hit the live ECB."""
+    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
+
+
+async def _two_user_trip(make_actor, db_session):  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    await make_actor("c@example.com")
+    t = _id()
+    assert (await push(a, trip_change(t))).status_code == 200
+    await invite(a, t, "b@example.com", "editor")
+    await invite(a, t, "c@example.com", "viewer")
+    uid = {}
+    for k in "abc":
+        uid[k] = str(
+            await db_session.scalar(select(User.id).where(User.email == f"{k}@example.com"))
+        )
+    return a, b, t, uid
+
+
+def expense_change(id: str, trip: str, uid: dict, base: int | None = None, **data):  # type: ignore[no-untyped-def,type-arg]
+    body = {
+        "trip_id": trip,
+        "paid_by_user_id": uid["a"],
+        "category": "food",
+        "amount_minor": 1000,
+        "currency": "EUR",
+        "spent_on": "2027-05-01",
+        "split_method": "equal",
+        "shares": [{"user_id": uid["a"]}, {"user_id": uid["b"]}],
+        **data,
+    }
+    return change("expenses", id, body, base)
+
+
+async def test_expense_create_pull_carries_full_share_list(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    for actor in (a, b):
+        actor.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    r = await push(a, expense_change(e, t, uid))
+    assert r.status_code == 200, r.text
+    result = r.json()["results"][0]
+    assert result["status"] == "applied", result
+    assert sorted(s["share_minor"] for s in result["row"]["shares"]) == [500, 500]
+    for actor in (a, b):
+        body = await pull(actor)
+        assert row_ids(body["expenses"]) == {e}
+        assert len(body["expenses"][0]["shares"]) == 2
+
+
+async def test_share_change_bumps_expense_version_and_replaces_all(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    await push(a, expense_change(e, t, uid))
+    first = (await pull(a))["expenses"][0]
+    cursor = (await pull(a))["cursor"]
+    r = await push(
+        a,
+        expense_change(
+            e, t, uid, first["version"], shares=[{"user_id": uid["b"]}, {"user_id": uid["c"]}]
+        ),
+    )
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["version"] == first["version"] + 1
+    assert {s["user_id"] for s in res["row"]["shares"]} == {uid["b"], uid["c"]}
+    again = await pull(a, since=cursor)
+    assert row_ids(again["expenses"]) == {e}
+
+
+async def test_resending_pulled_row_is_a_noop(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    await push(a, expense_change(e, t, uid))
+    row = (await pull(a))["expenses"][0]
+    r = await push(a, change("expenses", e, {k: v for k, v in row.items()}, row["version"]))
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["version"] == row["version"]
+
+
+async def test_stale_version_conflicts_viewer_forbidden_delete_soft(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    c = await make_actor("c@example.com")
+    for actor in (a, b, c):
+        actor.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    await push(a, expense_change(e, t, uid))
+    stale = await push(b, expense_change(e, t, uid, 99, note="x"))
+    assert stale.json()["results"][0]["status"] == "conflict"
+    viewer = await push(c, expense_change(_id(), t, uid))
+    assert viewer.json()["results"][0]["status"] == "rejected"
+    assert viewer.json()["results"][0]["code"] == "forbidden"
+    d = await push(b, change("expenses", e, {}, 1, deleted=True))
+    assert d.json()["results"][0]["status"] == "applied"
+    row = d.json()["results"][0]["row"]
+    assert row["deleted_at"] is not None and row["version"] == 2
+    assert uuid.UUID(e)
+
+
+async def test_invalid_split_is_rejected(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    r = await push(
+        a,
+        expense_change(
+            _id(), t, uid, split_method="exact", shares=[{"user_id": uid["a"], "amount_minor": 1}]
+        ),
+    )
+    res = r.json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "invalid"
+
+
+async def test_retried_create_with_shares_is_applied_without_version_bump(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    first = (await push(a, expense_change(e, t, uid))).json()["results"][0]
+    second = (await push(a, expense_change(e, t, uid))).json()["results"][0]
+    assert first["status"] == "applied" and second["status"] == "applied", second
+    assert second["row"]["version"] == first["row"]["version"]
+
+
+async def test_update_resending_unchanged_input_shares_is_a_noop(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    created = (await push(a, expense_change(e, t, uid))).json()["results"][0]["row"]
+    r = await push(a, expense_change(e, t, uid, created["version"]))
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["version"] == created["version"]
+
+
+async def test_create_with_unknown_day_is_rejected_not_conflict(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    res = (await push(a, expense_change(_id(), t, uid, day_id=_id()))).json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "invalid"
+
+
+async def _created(a, t, uid, **kw):  # type: ignore[no-untyped-def]
+    e = _id()
+    row = (await push(a, expense_change(e, t, uid, **kw))).json()["results"][0]["row"]
+    return e, row
+
+
+async def test_update_equal_to_empty_shares_means_all_members(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e, row = await _created(a, t, uid)
+    assert len(row["shares"]) == 2
+    res = (await push(a, expense_change(e, t, uid, row["version"], shares=[]))).json()["results"][0]
+    assert res["status"] == "applied", res
+    assert len(res["row"]["shares"]) == 3
+    assert res["row"]["version"] == row["version"] + 1
+
+
+async def test_update_exact_amounts_change_at_same_total_foreign_currency(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from rumbo.budget.models import FxRate
+
+    db_session.add(FxRate(rate_date=date(2026, 11, 6), currency="USD", rate=Decimal("1.10")))
+    await db_session.flush()
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+
+    # trip currency is the owner's EUR; spend in USD
+    def exact(x: int, y: int) -> list[dict]:  # type: ignore[type-arg]
+        return [
+            {"user_id": uid["a"], "amount_minor": x},
+            {"user_id": uid["b"], "amount_minor": y},
+        ]
+
+    e, row = await _created(a, t, uid, currency="USD", split_method="exact", shares=exact(600, 400))
+    assert row["amount_trip_minor"] == 909
+    # 909 * 60% = 545.4, 909 * 40% = 363.6 -> floors 545/363, leftover cent to the payer
+    assert {s["user_id"]: s["share_minor"] for s in row["shares"]} == {
+        uid["a"]: 546,
+        uid["b"]: 363,
+    }
+    res = (
+        await push(
+            a,
+            expense_change(
+                e,
+                t,
+                uid,
+                row["version"],
+                currency="USD",
+                split_method="exact",
+                shares=exact(500, 500),
+            ),
+        )
+    ).json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["version"] == row["version"] + 1
+    amounts = {s["user_id"]: s["share_minor"] for s in res["row"]["shares"]}
+    # 1000 USD-cents / 1.10 per EUR = 909.09 -> 909 EUR-cents; 50/50 leaves 1 cent to the payer
+    assert res["row"]["amount_trip_minor"] == 909
+    assert amounts == {uid["a"]: 455, uid["b"]: 454}
+
+
+async def test_update_method_change_with_same_members_is_not_dropped(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    e, row = await _created(a, t, uid)
+    shares = [
+        {"user_id": uid["a"], "amount_minor": 900},
+        {"user_id": uid["b"], "amount_minor": 100},
+    ]
+    res = (
+        await push(
+            a, expense_change(e, t, uid, row["version"], split_method="exact", shares=shares)
+        )
+    ).json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["split_method"] == "exact"
+    assert {s["share_minor"] for s in res["row"]["shares"]} == {900, 100}
+
+
+async def test_update_exact_amount_change_with_scaled_shares_is_applied(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+
+    def exact(x: int, y: int) -> list[dict]:  # type: ignore[type-arg]
+        return [
+            {"user_id": uid["a"], "amount_minor": x},
+            {"user_id": uid["b"], "amount_minor": y},
+        ]
+
+    e, row = await _created(a, t, uid, split_method="exact", shares=exact(600, 400))
+    res = (
+        await push(
+            a,
+            expense_change(
+                e,
+                t,
+                uid,
+                row["version"],
+                amount_minor=2000,
+                split_method="exact",
+                shares=exact(1200, 800),
+            ),
+        )
+    ).json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["amount_trip_minor"] == 2000
+    amounts = {s["user_id"]: s["share_minor"] for s in res["row"]["shares"]}
+    assert amounts == {uid["a"]: 1200, uid["b"]: 800}

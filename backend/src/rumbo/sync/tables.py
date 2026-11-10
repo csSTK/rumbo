@@ -24,11 +24,17 @@ from rumbo.auth.models import User
 from rumbo.bookings import service as booking_service
 from rumbo.bookings.models import Booking
 from rumbo.bookings.schemas import BookingCreate, BookingUpdate
+from rumbo.budget import service as budget
+from rumbo.budget.fx import get_rate_source
+from rumbo.budget.models import Expense
+from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate
+from rumbo.budget.splits import SplitError, allocate
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
     DayRow,
+    ExpenseRow,
     PlaceCreate,
     PlaceRow,
     RouteLegRow,
@@ -83,9 +89,13 @@ class SyncTable:
     update: Update | None = None
     delete: Delete | None = None
     delete_role: str = "editor"
+    # Does a client's `data` equal the stored row? Default: every sent key equals the row's JSON.
+    # A table overrides it when `data` is not shaped like the row (expenses: shares).
+    same: Callable[[Any, dict[str, Any], Data], bool] | None = None
 
 
 _UUID = TypeAdapter(uuid.UUID)
+_MISSING = object()
 
 
 def _uuid(data: Data, key: str) -> uuid.UUID:
@@ -283,6 +293,105 @@ async def _delete_booking(ctx: Ctx, row: Booking, access: TripAccess) -> None:
     await booking_service.delete_booking(ctx.db, access, row.id)
 
 
+# --- expenses (each row carries its full share list; shares are replaced as a whole) ---
+
+
+def _expense_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Expense.trip_id.in_(_member_trips(uid))
+
+
+def _expense_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_expense_visible(uid), _fresh(Expense, lo, Expense.trip_id.in_(full)))
+
+
+async def _trip_id_of_expense(ctx: Ctx, row: Expense) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_expense(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
+
+
+def _shares_match(row: Expense, sent: Any, method: Any = None) -> bool:
+    """Do the sent shares describe exactly the stored ones? Prefers "not same" (a harmless
+    version bump) over dropping an edit.
+
+    Accepts the pulled form (`share_minor`) and the input form (`weight` / `amount_minor`).
+    A different `split_method` never matches. An empty equal list means "all members" and is
+    never treated as matching (the update runs; replace-all is idempotent). Exact amounts are
+    in the expense's own currency, so they are re-allocated to the stored total the way the
+    service does and compared with the stored shares."""
+    if method is not None and method != row.split_method:
+        return False
+    if not isinstance(sent, list) or not all(isinstance(s, dict) for s in sent):
+        return False
+    if len(sent) != len(row.shares):
+        return False
+    stored = {str(s.user_id): s for s in row.shares}
+    if len(stored) != len(sent) or {str(i.get("user_id")) for i in sent} != set(stored):
+        return False
+    if all("share_minor" in i for i in sent):
+        return all(
+            i["share_minor"] == stored[str(i["user_id"])].share_minor
+            and i.get("weight") == stored[str(i["user_id"])].weight
+            for i in sent
+        )
+    if row.split_method == "exact":
+        if any(i.get("amount_minor") is None or i.get("weight") is not None for i in sent):
+            return False
+        try:
+            expected = allocate(
+                row.amount_trip_minor,
+                {
+                    s.user_id: int(i["amount_minor"])
+                    for i in sent
+                    for s in [stored[str(i["user_id"])]]
+                },
+                row.paid_by_user_id,
+            )
+        except (SplitError, ValueError, TypeError):
+            return False
+        return all(expected[s.user_id] == s.share_minor for s in row.shares)
+    return all(
+        i.get("weight") == stored[str(i["user_id"])].weight and i.get("amount_minor") is None
+        for i in sent
+    )
+
+
+def _expense_same(row: Expense, current: dict[str, Any], data: Data) -> bool:
+    return all(
+        _shares_match(row, v, data.get("split_method"))
+        if k == "shares"
+        else current.get(k, _MISSING) == v
+        for k, v in data.items()
+    )
+
+
+async def _update_expense(ctx: Ctx, row: Expense, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "An expense cannot move to another trip")
+    # Resent shares may only be dropped when the money is untouched: otherwise they describe
+    # the NEW total and the service validates them against it.
+    money_changed = bool(data.keys() & {"amount_minor", "currency", "spent_on"})
+    if (
+        "shares" in data
+        and not money_changed
+        and _shares_match(row, data["shares"], data.get("split_method"))
+    ):
+        del data["shares"]
+        if not data:
+            return
+    await budget.update_expense(ctx.db, access, row.id, ExpenseUpdate(**data), get_rate_source())
+
+
+async def _delete_expense(ctx: Ctx, row: Expense, access: TripAccess) -> None:
+    await budget.delete_expense(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -352,6 +461,19 @@ TABLES: dict[str, SyncTable] = {
             create=_create_booking,
             update=_update_booking,
             delete=_delete_booking,
+        ),
+        SyncTable(
+            "expenses",
+            Expense,
+            ExpenseRow.model_validate,
+            _expense_visible,
+            _expense_changed,
+            ignored=frozenset({"amount_trip_minor", "fx_rate"}),
+            same=_expense_same,
+            trip_id_of=_trip_id_of_expense,
+            create=_create_expense,
+            update=_update_expense,
+            delete=_delete_expense,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

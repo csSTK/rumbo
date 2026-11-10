@@ -1,0 +1,306 @@
+"""Expenses of a trip, converted to the trip currency and split among members.
+
+Trip currency: `Trip.daily_budget_currency` when set, else the owner's `home_currency`. (There is
+no dedicated trip currency column yet.) Every amount-bearing field of an expense stored
+in the trip currency (`amount_trip_minor`, the shares) is derived from `amount_minor` at the FX
+rate of `spent_on`; the rate used is stored in `fx_rate`.
+
+Shares are written replace-all. Because share rows carry no version, every write that touches
+them also touches the expense row, so its `version` (and `updated_at`) bumps and sync clients
+re-pull the expense together with its full share list.
+"""
+
+import uuid
+from datetime import date
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import User
+from rumbo.budget.fx import convert
+from rumbo.budget.models import Expense, ExpenseShare
+from rumbo.budget.schemas import ExpenseCreate, ExpenseOut, ExpenseUpdate, ShareIn
+from rumbo.budget.splits import SplitError, allocate, split_equal, split_exact, split_shares
+from rumbo.integrations.fx import RateSource
+from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Day, Trip, TripMember
+
+# Fields whose change recomputes the conversion and the shares.
+_FINANCIAL = frozenset(
+    {"amount_minor", "currency", "spent_on", "paid_by_user_id", "split_method", "shares"}
+)
+_PLAIN = ("day_id", "booking_id", "category", "note")
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Expense not found")
+
+
+async def trip_currency(db: AsyncSession, trip: Trip) -> str:
+    if trip.daily_budget_currency:
+        return trip.daily_budget_currency
+    home = await db.scalar(
+        select(User.home_currency)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == trip.id, TripMember.role == "owner")
+        .order_by(User.id)
+        .limit(1)
+    )
+    return home or "EUR"
+
+
+async def _member_ids(db: AsyncSession, trip_id: uuid.UUID) -> set[uuid.UUID]:
+    rows = await db.scalars(select(TripMember.user_id).where(TripMember.trip_id == trip_id))
+    return set(rows)
+
+
+async def _check_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID | None) -> None:
+    if day_id is None:
+        return
+    found = await db.scalar(
+        select(Day.id).where(Day.id == day_id, Day.trip_id == trip_id, Day.deleted_at.is_(None))
+    )
+    if found is None:
+        raise _invalid("day_id must be a day of this trip")
+
+
+async def _split(
+    *,
+    method: str,
+    total: int,
+    original_total: int,
+    payer: uuid.UUID,
+    shares_in: list[ShareIn],
+    members: set[uuid.UUID],
+    proportional: bool = False,
+) -> dict[uuid.UUID, tuple[int, int | None]]:
+    """The shares as `{user_id: (share_minor, weight)}`; 422 for an invalid split.
+
+    `proportional`: exact amounts that are already in the trip currency from an earlier write
+    are used as weights without the sum check (the total may have changed through the rate).
+    """
+    if payer not in members:
+        raise _invalid("paid_by_user_id must be a trip member")
+    if method == "none":
+        if shares_in:
+            raise _invalid("split_method 'none' takes no shares")
+        return {}
+    users = [s.user_id for s in shares_in]
+    if len(set(users)) != len(users):
+        raise _invalid("a member can appear only once in shares")
+    if not set(users) <= members:
+        raise _invalid("shares can only name trip members")
+    try:
+        if method == "equal":
+            participants = users or sorted(members, key=str)
+            return {u: (v, None) for u, v in split_equal(total, participants, payer).items()}
+        if method == "shares":
+            if not shares_in or any(s.weight is None for s in shares_in):
+                raise _invalid("split_method 'shares' needs a weight for every member")
+            weights = {s.user_id: s.weight or 1 for s in shares_in}
+            return {u: (v, weights[u]) for u, v in split_shares(total, weights, payer).items()}
+        if not shares_in or any(s.amount_minor is None for s in shares_in):
+            raise _invalid("split_method 'exact' needs an amount for every member")
+        amounts = {s.user_id: s.amount_minor or 0 for s in shares_in}
+        if proportional:
+            return {u: (v, None) for u, v in allocate(total, amounts, payer).items()}
+        exact = split_exact(total, amounts, payer, amounts_total=original_total)
+        return {u: (v, None) for u, v in exact.items()}
+    except SplitError as error:
+        raise _invalid(str(error)) from None
+
+
+async def _replace_shares(
+    db: AsyncSession, expense: Expense, shares: dict[uuid.UUID, tuple[int, int | None]]
+) -> None:
+    await db.execute(delete(ExpenseShare).where(ExpenseShare.expense_id == expense.id))
+    for user_id, (share_minor, weight) in shares.items():
+        db.add(
+            ExpenseShare(
+                expense_id=expense.id,
+                user_id=user_id,
+                trip_id=expense.trip_id,
+                share_minor=share_minor,
+                weight=weight,
+            )
+        )
+
+
+async def _load(db: AsyncSession, trip_id: uuid.UUID, expense_id: uuid.UUID) -> Expense:
+    expense = await db.scalar(
+        select(Expense)
+        .where(Expense.id == expense_id, Expense.trip_id == trip_id, Expense.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if expense is None:
+        raise _not_found()
+    return expense
+
+
+async def list_expenses(
+    db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID | None, category: str | None
+) -> list[ExpenseOut]:
+    query = select(Expense).where(Expense.trip_id == trip_id, Expense.deleted_at.is_(None))
+    if day_id is not None:
+        query = query.where(Expense.day_id == day_id)
+    if category is not None:
+        query = query.where(Expense.category == category)
+    rows = await db.scalars(query.order_by(Expense.spent_on, Expense.created_at, Expense.id))
+    return [ExpenseOut.model_validate(e) for e in rows]
+
+
+async def get_expense(db: AsyncSession, trip_id: uuid.UUID, expense_id: uuid.UUID) -> ExpenseOut:
+    return ExpenseOut.model_validate(await _load(db, trip_id, expense_id))
+
+
+async def create_expense(
+    db: AsyncSession, access: TripAccess, body: ExpenseCreate, source: RateSource | None = None
+) -> ExpenseOut:
+    trip = access.trip
+    payer = body.paid_by_user_id or access.user.id
+    await _check_day(db, trip.id, body.day_id)
+    members = await _member_ids(db, trip.id)
+    conversion = await convert(
+        db,
+        body.amount_minor,
+        body.currency,
+        await trip_currency(db, trip),
+        body.spent_on,
+        source=source,
+    )
+    shares = await _split(
+        method=body.split_method,
+        total=conversion.amount_minor,
+        original_total=body.amount_minor,
+        payer=payer,
+        shares_in=body.shares,
+        members=members,
+    )
+    expense = Expense(
+        trip_id=trip.id,
+        day_id=body.day_id,
+        booking_id=body.booking_id,
+        paid_by_user_id=payer,
+        category=body.category,
+        amount_minor=body.amount_minor,
+        currency=body.currency,
+        amount_trip_minor=conversion.amount_minor,
+        fx_rate=conversion.rate,
+        spent_on=body.spent_on,
+        note=body.note,
+        split_method=body.split_method,
+    )
+    if body.id is not None:
+        expense.id = body.id
+    db.add(expense)
+    try:
+        await db.flush()
+    except IntegrityError as error:
+        await db.rollback()
+        if "pk_expenses" in str(error.orig):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "An expense with this id exists"
+            ) from None
+        raise _invalid("The payer, day or trip reference is invalid") from None
+    await _replace_shares(db, expense, shares)
+    await db.commit()
+    return ExpenseOut.model_validate(await _load(db, trip.id, expense.id))
+
+
+def _derived_shares(expense: Expense, method: str, current: dict[uuid.UUID, int | None]) -> Any:
+    """Share input rebuilt from the stored shares when an update does not resend them."""
+    if method == "equal":
+        return [ShareIn(user_id=u) for u in current]
+    if method == "shares":
+        return [ShareIn(user_id=u, weight=w) for u, w in current.items() if w is not None]
+    return []
+
+
+async def update_expense(
+    db: AsyncSession,
+    access: TripAccess,
+    expense_id: uuid.UUID,
+    body: ExpenseUpdate,
+    source: RateSource | None = None,
+) -> ExpenseOut:
+    trip = access.trip
+    # Lock the expense so concurrent updates serialize and the version check stays sound.
+    await db.execute(select(Expense.id).where(Expense.id == expense_id).with_for_update())
+    expense = await _load(db, trip.id, expense_id)
+    sent = body.model_fields_set
+
+    if "day_id" in sent:
+        await _check_day(db, trip.id, body.day_id)
+    for field in _PLAIN:
+        if field in sent:
+            setattr(expense, field, getattr(body, field))
+
+    if sent & _FINANCIAL:
+        amount = body.amount_minor if body.amount_minor is not None else expense.amount_minor
+        currency = body.currency or expense.currency
+        spent_on: date = body.spent_on if "spent_on" in sent and body.spent_on else expense.spent_on
+        payer = body.paid_by_user_id or expense.paid_by_user_id
+        method = body.split_method or expense.split_method
+        conversion = await convert(
+            db, amount, currency, await trip_currency(db, trip), spent_on, source=source
+        )
+        stored = {s.user_id: s.weight for s in sorted(expense.shares, key=lambda s: str(s.user_id))}
+        proportional = False
+        if "shares" in sent and body.shares is not None:
+            shares_in = body.shares
+        elif method == "exact" and expense.split_method == "exact":
+            # Rebuild from the stored trip-currency shares: keep their proportions.
+            shares_in = [
+                ShareIn(user_id=s.user_id, amount_minor=s.share_minor) for s in expense.shares
+            ]
+            same_money = amount == expense.amount_minor and currency == expense.currency
+            proportional = True
+            if not same_money:
+                raise _invalid(
+                    "send shares again when the amount or currency of an exact split changes"
+                )
+        else:
+            shares_in = _derived_shares(expense, method, stored)
+        shares = await _split(
+            method=method,
+            total=conversion.amount_minor,
+            original_total=amount,
+            payer=payer,
+            shares_in=shares_in,
+            members=await _member_ids(db, trip.id),
+            proportional=proportional,
+        )
+        expense.amount_minor = amount
+        expense.currency = currency
+        expense.spent_on = spent_on
+        expense.paid_by_user_id = payer
+        expense.split_method = method
+        expense.amount_trip_minor = conversion.amount_minor
+        expense.fx_rate = conversion.rate
+        # Touch the row so the version bumps even when only the shares changed.
+        expense.updated_at = func.now()
+        await _replace_shares(db, expense, shares)
+
+    await db.commit()
+    return ExpenseOut.model_validate(await _load(db, trip.id, expense_id))
+
+
+async def delete_expense(db: AsyncSession, access: TripAccess, expense_id: uuid.UUID) -> None:
+    """Soft delete; deleting an already deleted expense is a no-op."""
+    expense = await db.scalar(
+        select(Expense)
+        .where(Expense.id == expense_id, Expense.trip_id == access.trip.id)
+        .with_for_update()
+    )
+    if expense is None:
+        raise _not_found()
+    if expense.deleted_at is None:
+        expense.deleted_at = func.now()
+        await db.commit()

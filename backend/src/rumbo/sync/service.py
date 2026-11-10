@@ -226,7 +226,10 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     current = _json(table, row)
     if not updating:
         # Create of an id that exists: a retry of the same create is a no-op, else a conflict.
-        same = all(current.get(k, _MISSING) == v for k, v in data.items() if k != "position")
+        if table.same is not None:
+            same = table.same(row, current, data)
+        else:
+            same = all(current.get(k, _MISSING) == v for k, v in data.items() if k != "position")
         if same:
             return _result(table, row, "applied")
         if table.shared:

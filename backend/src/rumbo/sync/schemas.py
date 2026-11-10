@@ -1,14 +1,16 @@
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import BookingOut
+from rumbo.budget.schemas import ShareOut
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
-TableName = Literal["trips", "days", "stops", "places", "bookings", "route_legs"]
+TableName = Literal["trips", "days", "stops", "places", "bookings", "route_legs", "expenses"]
 MAX_CHANGES = 500
 
 
@@ -87,7 +89,26 @@ class RouteLegRow(SyncRow):
 # Same shape as the API: `attachment_key` stays on the server, clients see `has_attachment`.
 BookingRow = BookingOut
 
-AnyRow = TripRow | DayRow | StopRow | PlaceRow | BookingRow | RouteLegRow
+
+class ExpenseRow(SyncRow):
+    """An expense with its full share list; any share change bumps the expense `version`."""
+
+    trip_id: uuid.UUID
+    day_id: uuid.UUID | None
+    booking_id: uuid.UUID | None
+    paid_by_user_id: uuid.UUID
+    category: str
+    amount_minor: int
+    currency: str
+    amount_trip_minor: int
+    fx_rate: Decimal
+    spent_on: date
+    note: str | None
+    split_method: str
+    shares: list[ShareOut]
+
+
+AnyRow = TripRow | DayRow | StopRow | PlaceRow | BookingRow | RouteLegRow | ExpenseRow
 
 
 class PlaceCreate(BaseModel):
@@ -128,6 +149,7 @@ class SyncPullResponse(BaseModel):
     places: list[PlaceRow]
     bookings: list[BookingRow]
     route_legs: list[RouteLegRow]
+    expenses: list[ExpenseRow]
 
 
 class SyncChange(BaseModel):
