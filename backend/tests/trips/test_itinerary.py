@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -333,3 +334,22 @@ async def test_stops_embed_place_details(make_actor, db_session) -> None:  # typ
     assert (await _days(a, t))[0]["stops"][0]["place"] == expected
     moved = await a.patch(f"/api/trips/{t}/stops/{created['id']}", {"kind": "sight"})
     assert moved.status_code == 200 and moved.json()["place"] == expected
+
+
+async def test_soft_deleted_place_is_rejected(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    d = await _day(a, t)
+    live = await _place(db_session, "Live")
+    gone = await _place(db_session, "Gone")
+    s = await _stop(a, t, d["id"], live)
+    place = await db_session.get(Place, uuid.UUID(gone))
+    assert place is not None
+    place.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    url = f"/api/trips/{t}/days/{d['id']}/stops"
+    r = await a.post(url, {"place_id": gone})
+    assert r.status_code == 422, r.text
+    r = await a.patch(f"/api/trips/{t}/stops/{s['id']}", {"place_id": gone})
+    assert r.status_code == 422, r.text
+    assert len(_order((await _days(a, t))[0]["stops"])) == 1

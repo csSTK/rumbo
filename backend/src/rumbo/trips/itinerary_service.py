@@ -248,7 +248,9 @@ async def delete_day(
 
 
 async def _require_place(db: AsyncSession, place_id: uuid.UUID) -> None:
-    if await db.get(Place, place_id) is None:
+    live = select(Place.id).where(Place.id == place_id, Place.deleted_at.is_(None))
+    found = await db.scalar(live)
+    if found is None:
         raise _invalid("place_id does not exist")
 
 
