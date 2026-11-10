@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
+import { formatPrice } from '../bookings/api'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
@@ -201,5 +202,90 @@ describe('add expense sheet', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
     await waitFor(async () => expect(await db.outbox.count()).toBe(1))
     expect((await db.outbox.toArray())[0].data).toMatchObject({ spent_on: '2026-11-11', day_id: 'd2' })
+  })
+})
+
+function split(id: string, over: Record<string, unknown> = {}) {
+  return expense(id, {
+    amount_minor: 1000, amount_trip_minor: 1000, split_method: 'equal',
+    shares: [{ user_id: 'u1', share_minor: 500, weight: null }, { user_id: 'u2', share_minor: 500, weight: null }],
+    ...over,
+  })
+}
+
+function settlement(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id, version: 1, deleted_at: null, trip_id: TRIP, from_user_id: 'u2', to_user_id: 'u1', amount_minor: 200,
+    currency: 'EUR', settled_on: '2026-11-11', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', ...over,
+  }
+}
+
+describe('balances and settle up', () => {
+  it('shows who owes whom and the suggested transfer', async () => {
+    await setup('owner', [split('e1')])
+    renderAt(PATH)
+    const balances = await screen.findByRole('region', { name: 'Balances' })
+    expect(await within(balances).findByText(/Ada/)).toBeInTheDocument()
+    expect(within(balances).getByText(/gets back/i)).toBeInTheDocument()
+    expect(within(balances).getByText(/owes/i)).toBeInTheDocument()
+    const suggestions = screen.getByRole('region', { name: 'Settle up' })
+    expect(within(suggestions).getByText(/Bo pays Ada/)).toBeInTheDocument()
+    expect(within(suggestions).getByText(formatPrice(500, 'EUR'))).toBeInTheDocument()
+  })
+
+  it('says everyone is settled when there is nothing to pay', async () => {
+    await setup('owner', [split('e1')])
+    await db.settlements.put(settlement('s1', { amount_minor: 500 }) as never)
+    renderAt(PATH)
+    expect(await screen.findByText(/all settled/i)).toBeInTheDocument()
+  })
+
+  it('records a settlement from a suggestion and shows it in the list', async () => {
+    await setup('owner', [split('e1')])
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: /Mark as settled: Bo pays Ada/ }))
+    await waitFor(async () => expect(await db.outbox.get(`settlements:${(await db.settlements.toArray())[0]?.id}`)).toBeTruthy())
+    const [entry] = await db.outbox.toArray()
+    expect(entry).toMatchObject({ table: 'settlements', base_version: null })
+    expect(entry.data).toMatchObject({ trip_id: TRIP, from_user_id: 'u2', to_user_id: 'u1', amount_minor: 500 })
+    const list = await screen.findByRole('region', { name: 'Settlements' })
+    expect(within(list).getByText(/Bo paid Ada/)).toBeInTheDocument()
+    expect(await screen.findByText(/all settled/i)).toBeInTheDocument()
+  })
+
+  it('undoes a recorded settlement', async () => {
+    await setup('owner', [split('e1')])
+    await db.settlements.put(settlement('s1') as never)
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: /Undo settlement: Bo paid Ada/ }))
+    await waitFor(async () => expect(await db.outbox.get('settlements:s1')).toMatchObject({ deleted: true }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument())
+  })
+
+  it('is read-only for viewers', async () => {
+    await setup('viewer', [split('e1')])
+    await db.settlements.put(settlement('s1') as never)
+    renderAt(PATH)
+    await screen.findByRole('region', { name: 'Settlements' })
+    expect(screen.getByRole('region', { name: 'Settle up' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Mark as settled/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Undo settlement/ })).not.toBeInTheDocument()
+  })
+
+  it('hides the section for a trip with only personal expenses, shows it once a settlement exists', async () => {
+    await setup('owner', [expense('e1')])
+    renderAt(PATH)
+    await screen.findByText('Dinner')
+    expect(screen.queryByRole('region', { name: 'Balances' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument()
+    await db.settlements.put(settlement('s1') as never)
+    expect(await screen.findByRole('region', { name: 'Settlements' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Balances' })).toBeInTheDocument()
+  })
+
+  it('notes split expenses the server has not converted yet', async () => {
+    await setup('owner', [split('e1'), split('e2', { amount_trip_minor: null, currency: 'NOK' })])
+    renderAt(PATH)
+    expect(await screen.findByText(/1 split expense.*after sync/i)).toBeInTheDocument()
   })
 })

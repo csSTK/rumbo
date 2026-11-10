@@ -102,3 +102,46 @@ test('viewers see the expenses but cannot add or delete', async ({ page, api }) 
   await expect(page.getByRole('button', { name: 'Add expense' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
 })
+
+function splitExpense(server: FakeSyncServer) {
+  server.expenses.push({
+    id: 'x-split', version: 1, trip_id: TRIP_ID, day_id: 'd1', booking_id: null, paid_by_user_id: 'u1',
+    category: 'fuel', amount_minor: 3000, currency: 'EUR', amount_trip_minor: 3000, fx_rate: '1',
+    spent_on: '2026-11-10', note: 'Diesel', split_method: 'equal',
+    shares: [{ user_id: 'u1', share_minor: 1500, weight: null }, { user_id: 'u2', share_minor: 1500, weight: null }],
+    created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+}
+
+test('shows balances, settles a suggestion and undoes it', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  splitExpense(server)
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+
+  const balances = page.getByRole('region', { name: 'Balances' })
+  await expect(balances.getByText(/Bo/)).toBeVisible()
+  await expect(balances.getByText(/owes/)).toBeVisible()
+  const settle = page.getByRole('region', { name: 'Settle up' })
+  await expect(settle.getByText('Bo pays Ada')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Mark as settled: Bo pays Ada' }).click()
+  await expect(page.getByText('All settled.')).toBeVisible()
+  const list = page.getByRole('region', { name: 'Settlements' })
+  await expect(list.getByText('Bo paid Ada')).toBeVisible()
+  await expect.poll(() => server.settlements.find((s) => !s.deleted_at)?.amount_minor).toBe(1500)
+
+  await page.getByRole('button', { name: 'Undo settlement: Bo paid Ada' }).click()
+  await expect(page.getByRole('region', { name: 'Settlements' })).toHaveCount(0)
+  await expect(settle.getByText('Bo pays Ada')).toBeVisible()
+  await expect.poll(() => server.settlements.some((s) => s.deleted_at)).toBe(true)
+})
+
+test('viewers see balances but cannot settle', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api, 'viewer')
+  splitExpense(server)
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  await expect(page.getByRole('region', { name: 'Settle up' }).getByText('Bo pays Ada')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Mark as settled/ })).toHaveCount(0)
+})

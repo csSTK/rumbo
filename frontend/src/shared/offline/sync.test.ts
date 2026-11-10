@@ -141,6 +141,32 @@ describe('pull', () => {
     expect(await db.expenses.count()).toBe(0)
   })
 
+  it('stores pulled settlements and drops them with their trip', async () => {
+    const settlement = { id: 's1', trip_id: T1, version: 1, deleted_at: null, amount_minor: 450 }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], settlements: [settlement] })) })
+    await engine.syncNow()
+    expect(await db.settlements.get('s1')).toMatchObject({ amount_minor: 450 })
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.settlements.count()).toBe(0)
+  })
+
+  it('pushes a settlement create after the expenses', async () => {
+    await enqueueChange(db, 'trips', T1, { title: 'Coast' })
+    await enqueueChange(db, 'settlements', 's1', { trip_id: T1, amount_minor: 450 })
+    await enqueueChange(db, 'expenses', 'x1', { trip_id: T1, amount_minor: 500 })
+    let pushed: string[] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [] })),
+      post: (body) => {
+        pushed = body.changes.map((c) => c.table as string)
+        return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, trip_id: T1 } })) })
+      },
+    })
+    await engine.syncNow()
+    expect(pushed).toEqual(['trips', 'expenses', 'settlements'])
+  })
+
   it('pushes an expense create after its trip and the bookings', async () => {
     await enqueueChange(db, 'trips', T1, { title: 'Coast' })
     await enqueueChange(db, 'expenses', 'x1', { trip_id: T1, amount_minor: 500 })

@@ -5,6 +5,7 @@ import { db } from '../../shared/offline/db'
 import { settingsQuery } from '../settings/api'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice } from '../bookings/api'
+import { BalancesSection } from './BalancesSection'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel } from './api'
 import { useExpenses } from './hooks'
@@ -97,6 +98,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           </section>
         )
       })}
+      {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
       {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
     </section>
   )

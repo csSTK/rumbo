@@ -26,6 +26,7 @@ interface PullResponse {
   places: SyncedRow[]
   bookings?: SyncedRow[]
   expenses?: SyncedRow[]
+  settlements?: SyncedRow[]
   route_legs: SyncedRow[]
 }
 
@@ -235,7 +236,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'bookings' || e.table === 'expenses') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -249,6 +250,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
         const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
@@ -256,6 +258,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.route_legs.bulkDelete(legIds)
         await db.bookings.bulkDelete(bookingIds)
         await db.expenses.bulkDelete(expenseIds)
+        await db.settlements.bulkDelete(settlementIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),
           ...dayIds.map((id) => `days:${id}`),
@@ -263,6 +266,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...legIds.map((id) => `route_legs:${id}`),
           ...bookingIds.map((id) => `bookings:${id}`),
           ...expenseIds.map((id) => `expenses:${id}`),
+          ...settlementIds.map((id) => `settlements:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }

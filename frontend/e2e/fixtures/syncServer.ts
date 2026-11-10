@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses'
+  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements'
   id: string
   base_version: number | null
   deleted: boolean
@@ -24,6 +24,7 @@ export class FakeSyncServer {
   places: Row[] = []
   bookings: Row[] = []
   expenses: Row[] = []
+  settlements: Row[] = []
   legs: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
   /** Every batch of changes the client pushed. */
@@ -80,6 +81,7 @@ export class FakeSyncServer {
       places: this.places,
       bookings: this.bookings,
       expenses: this.expenses,
+      settlements: this.settlements,
       route_legs: this.legs,
     }
   }
@@ -129,6 +131,10 @@ export class FakeSyncServer {
           share_minor: Math.round((row!.amount_minor as number) / Math.max(shares.length, 1)),
           weight: s.weight ?? null,
         }))
+      }
+      if (c.table === 'settlements') {
+        delete row.position
+        row.currency = 'EUR'
       }
       if (c.table === 'trips') {
         delete row.position

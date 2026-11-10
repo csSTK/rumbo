@@ -181,6 +181,34 @@
   line-height: var(--text-label-leading);
 }
 
+.budget__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+}
+
+.budget__row .budget__amount {
+  grid-row: 1;
+}
+
+.budget__amount--owes {
+  color: var(--color-danger-ink);
+}
+
+.budget__row-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 /* ---- add expense sheet ------------------------------------------------------------------ */
 
 .budget-backdrop {
