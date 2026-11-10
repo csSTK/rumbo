@@ -12,6 +12,7 @@ from tests.bookings.conftest import (
     new_booking,
     new_id,
     new_trip,
+    stored_files,
     with_storage,
 )
 from tests.bookings.test_api import invite
@@ -27,9 +28,9 @@ async def upload(
     )
 
 
-async def setup(make_actor, storage: FileStorage):  # type: ignore[no-untyped-def]
+async def setup(make_actor, storage: FileStorage, max_bytes: int | None = None):  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    with_storage(a, storage)
+    with_storage(a, storage, max_bytes)
     t = await new_trip(a)
     b = await new_booking(a, t)
     return a, t, b
@@ -76,12 +77,36 @@ async def test_content_type_comes_from_bytes_not_declaration(
     assert got["has_attachment"] is False and got["version"] == 1
 
 
-async def test_too_large_is_413(make_actor, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    small = FileStorage(tmp_path / "s", max_bytes=1000)
-    a, t, b = await setup(make_actor, small)
+async def test_too_large_is_413(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, b = await setup(make_actor, storage, max_bytes=1000)
     r = await upload(a, t, b["id"], b"%PDF-" + b"x" * 2000, "application/pdf")
     assert r.status_code == 413
-    assert list((tmp_path / "s").iterdir()) == [tmp_path / "s" / ".tmp"]
+    assert stored_files(storage) == []
+
+
+async def test_attachment_is_encrypted_at_rest(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, b = await setup(make_actor, storage)
+    secret = PDF + b"PNR-SECRET-123"
+    assert (await upload(a, t, b["id"], secret, "application/pdf")).status_code == 200
+    files = stored_files(storage)
+    assert len(files) == 1
+    on_disk = files[0].read_bytes()
+    assert on_disk != secret and b"PNR-SECRET-123" not in on_disk and b"%PDF" not in on_disk
+    d = await a.get(f"/api/trips/{t}/bookings/{b['id']}/attachment")
+    assert d.content == secret
+
+
+async def test_blob_is_bound_to_its_booking(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, b = await setup(make_actor, storage)
+    b2 = await new_booking(a, t)
+    await upload(a, t, b["id"], PDF, "application/pdf")
+    await upload(a, t, b2["id"], PNG, "image/png")
+    f1, f2 = stored_files(storage)
+    f1.write_bytes(f2.read_bytes())  # swap one blob over the other
+    codes = {
+        (await a.get(f"/api/trips/{t}/bookings/{x['id']}/attachment")).status_code for x in (b, b2)
+    }
+    assert 200 in codes and 500 in codes  # the swapped blob fails authentication
 
 
 async def test_missing_file_part_is_422(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
@@ -108,13 +133,14 @@ async def test_replace_deletes_previous_file(
         await db_session.get(Booking, uuid.UUID(b["id"]), populate_existing=True)
     ).attachment_key  # type: ignore[union-attr]
     assert first and second and first != second
-    assert not storage.exists(first) and storage.exists(second)
+    names = {p.name for p in stored_files(storage)}
+    assert first not in names and second in names
 
 
 async def test_db_failure_deletes_new_file(make_actor, storage: FileStorage, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     a, t, b = await setup(make_actor, storage)
     await upload(a, t, b["id"], PDF, "application/pdf")
-    before = {p.name for p in storage.root.iterdir()}
+    before = {p.name for p in stored_files(storage)}
 
     from sqlalchemy.ext.asyncio import AsyncSession as S
 
@@ -128,7 +154,7 @@ async def test_db_failure_deletes_new_file(make_actor, storage: FileStorage, mon
         r = None
     monkeypatch.undo()
     assert r is None or r.status_code == 500
-    assert {p.name for p in storage.root.iterdir()} == before
+    assert {p.name for p in stored_files(storage)} == before
 
 
 async def test_delete_attachment(
@@ -141,7 +167,7 @@ async def test_delete_attachment(
     await upload(a, t, b["id"], PDF, "application/pdf")
     key = (await db_session.get(Booking, uuid.UUID(b["id"]), populate_existing=True)).attachment_key  # type: ignore[union-attr]
     assert (await a.delete(url)).status_code == 204
-    assert not storage.exists(key)  # type: ignore[arg-type]
+    assert key not in {p.name for p in stored_files(storage)}
     assert (await a.get(url)).status_code == 404
     assert (await a.get(f"/api/trips/{t}/bookings/{b['id']}")).json()["has_attachment"] is False
 
@@ -152,7 +178,7 @@ async def test_missing_file_in_storage_is_404(
     a, t, b = await setup(make_actor, storage)
     await upload(a, t, b["id"], PDF, "application/pdf")
     row = await db_session.get(Booking, uuid.UUID(b["id"]), populate_existing=True)
-    storage.delete(row.attachment_key)  # type: ignore[union-attr,arg-type]
+    await storage.delete(row.attachment_key)  # type: ignore[union-attr,arg-type]
     assert (await a.get(f"/api/trips/{t}/bookings/{b['id']}/attachment")).status_code == 404
     row.attachment_key = "../../etc/passwd"  # type: ignore[union-attr]
     await db_session.flush()
@@ -183,9 +209,10 @@ async def test_attachment_roles_and_foreign_trip(make_actor, storage: FileStorag
     assert (await owner.get(url)).content == PDF
 
 
-async def test_chunked_oversized_upload_is_413_and_stores_nothing(make_actor, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    small = FileStorage(tmp_path / "s")
-    a, t, b = await setup(make_actor, small)
+async def test_chunked_oversized_upload_is_413_and_stores_nothing(
+    make_actor, storage: FileStorage
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, b = await setup(make_actor, storage, max_bytes=10 * 1024 * 1024)
     boundary = "xxBOUNDARY"
     chunks = 40
     sent = 0
@@ -208,8 +235,7 @@ async def test_chunked_oversized_upload_is_413_and_stores_nothing(make_actor, tm
     )
     assert r.status_code == 413
     assert sent <= 12  # the server stopped reading at the cap instead of spooling it all
-    assert list((tmp_path / "s").iterdir()) == [tmp_path / "s" / ".tmp"]
-    assert list((tmp_path / "s" / ".tmp").iterdir()) == []
+    assert stored_files(storage) == []
 
 
 async def test_missing_or_deleted_booking_is_404_without_reading_body(

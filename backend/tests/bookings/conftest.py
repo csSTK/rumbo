@@ -1,12 +1,14 @@
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.common.storage import FileStorage, get_storage
+from rumbo.bookings.router import get_storage
+from rumbo.common.crypto import get_cipher
+from rumbo.common.storage import FileStorage
+from rumbo.config import get_settings
 from rumbo.trips.models import Place
 from tests.auth.conftest import mailer, settings
 from tests.trips.conftest import Actor, make_actor
@@ -20,14 +22,16 @@ JPEG = b"\xff\xd8\xff\xe0" + b"x" * 100
 
 
 @pytest.fixture(autouse=True)
-def default_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Routes that are not given an explicit storage use a throwaway directory."""
-    monkeypatch.setattr(
-        "rumbo.common.storage.get_settings", lambda: SimpleNamespace(data_dir=tmp_path / "default")
-    )
-    get_storage.cache_clear()
+def _fresh_cipher(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    """Attachments are encrypted with the master key; pin it and a throwaway storage dir."""
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://x:x@localhost/x")
+    monkeypatch.setenv("RUMBO_STORAGE_DIR", str(tmp_path / "env-storage"))
+    get_settings.cache_clear()
+    get_cipher.cache_clear()
     yield
-    get_storage.cache_clear()
+    get_cipher.cache_clear()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -35,8 +39,16 @@ def storage(tmp_path: Path) -> FileStorage:
     return FileStorage(tmp_path / "attachments")
 
 
-def with_storage(actor: Actor, storage: FileStorage) -> None:
+def stored_files(storage: FileStorage) -> list[Path]:
+    return [p for p in storage._root.rglob("*") if p.is_file()]  # noqa: SLF001
+
+
+def with_storage(actor: Actor, storage: FileStorage, max_bytes: int | None = None) -> None:
     actor.app.dependency_overrides[get_storage] = lambda: storage  # type: ignore[attr-defined]
+    if max_bytes is not None:
+        base = actor.app.dependency_overrides[get_settings]()  # type: ignore[attr-defined]
+        limited = base.model_copy(update={"document_max_bytes": max_bytes})
+        actor.app.dependency_overrides[get_settings] = lambda: limited  # type: ignore[attr-defined]
 
 
 async def new_trip(actor: Actor) -> str:

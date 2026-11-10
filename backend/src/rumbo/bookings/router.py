@@ -1,19 +1,17 @@
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
-from starlette.concurrency import iterate_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rumbo.bookings import service
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate
 from rumbo.common.db import get_session
-from rumbo.common.storage import MAX_FILE_BYTES, FileStorage, OpenedFile, get_storage
+from rumbo.common.storage import FileStorage
+from rumbo.config import Settings, get_settings
 from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}/bookings", tags=["bookings"])
@@ -21,12 +19,19 @@ router = APIRouter(prefix="/trips/{trip_id}/bookings", tags=["bookings"])
 Db = Annotated[AsyncSession, Depends(get_session)]
 AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
+_CHUNK = 64 * 1024
+
+
+def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> FileStorage:
+    return FileStorage(settings.storage_dir)
+
+
 Storage = Annotated[FileStorage, Depends(get_storage)]
+AppSettings = Annotated[Settings, Depends(get_settings)]
 
 _EXTENSIONS = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}
 # Multipart framing around the file; a larger declared body is refused before it is read.
 _MULTIPART_SLACK = 64 * 1024
-_MAX_BODY = MAX_FILE_BYTES + _MULTIPART_SLACK
 _UPLOAD_BODY: dict[str, object] = {
     "requestBody": {
         "required": True,
@@ -85,12 +90,14 @@ async def upload_attachment(
     access: Editor,
     db: Db,
     storage: Storage,
+    settings: AppSettings,
 ) -> BookingOut:
     # Membership, role and the booking are checked before any of the body is read, and the body
     # is counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
     await service.get_booking(db, access.trip.id, booking_id)
+    max_body = settings.document_max_bytes + _MULTIPART_SLACK
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > _MAX_BODY:
+    if declared.isdigit() and int(declared) > max_body:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
@@ -99,7 +106,7 @@ async def upload_attachment(
         total = 0
         async for chunk in request.stream():
             total += len(chunk)
-            if total > _MAX_BODY:
+            if total > max_body:
                 raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
             yield chunk
 
@@ -113,35 +120,43 @@ async def upload_attachment(
         file = form.get("file")
         if not isinstance(file, UploadFile):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
+        data = await _read_limited(file, settings.document_max_bytes)
         return await service.set_attachment(
-            db, storage, access, booking_id, file.file, file.content_type or ""
+            db,
+            storage,
+            access,
+            booking_id,
+            data,
+            file.content_type or "",
+            max_bytes=settings.document_max_bytes,
         )
     finally:
         await form.close()
 
 
-async def _stream(opened: OpenedFile) -> AsyncIterator[bytes]:
-    try:
-        async for chunk in iterate_in_threadpool(service.iter_file(opened)):
-            yield chunk
-    finally:
-        opened.close()
+async def _read_limited(file: UploadFile, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(_CHUNK):
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.get("/{booking_id}/attachment")
 async def download_attachment(
     trip_id: uuid.UUID, booking_id: uuid.UUID, access: AnyMember, db: Db, storage: Storage
-) -> StreamingResponse:
-    opened = await service.open_attachment(db, storage, access, booking_id)
+) -> Response:
+    opened = await service.read_attachment(db, storage, access, booking_id)
     # Disposition and names are server-chosen: the stored name is never user input.
     kind = "attachment" if opened.content_type == "application/pdf" else "inline"
     extension = _EXTENSIONS[opened.content_type]
-    return StreamingResponse(
-        _stream(opened),
+    return Response(
+        opened.data,
         media_type=opened.content_type,
-        background=BackgroundTask(opened.close),
         headers={
-            "Content-Length": str(opened.size),
             "Content-Disposition": f'{kind}; filename="booking-{booking_id}.{extension}"',
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",

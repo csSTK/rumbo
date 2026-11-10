@@ -4,12 +4,11 @@ Rows change through the ORM so `SyncMixin` bumps `version`. `attachment_key` is 
 is only ever set by `set_attachment` with a key the storage generated.
 """
 
-import asyncio
 import contextlib
 import uuid
-from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, BinaryIO
+from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
@@ -19,18 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
-from rumbo.common.storage import (
-    FileStorage,
-    FileTooLargeError,
-    OpenedFile,
-    StorageError,
-    StoredFileNotFoundError,
-    UnsupportedFileTypeError,
-)
+from rumbo.common.crypto import SecretDecryptionError, get_cipher
+from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, Stop
 
-_CHUNK = 64 * 1024
 # Clients may send the common non-standard alias.
 _CHECKED = ("price_minor", "currency", "starts_at", "ends_at")
 _TYPE_ALIASES = {"image/jpg": "image/jpeg"}
@@ -171,21 +163,39 @@ async def delete_booking(db: AsyncSession, access: TripAccess, booking_id: uuid.
 # --- attachments ---
 
 
-def _storage_error(error: StorageError) -> HTTPException:
-    if isinstance(error, FileTooLargeError):
-        return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-    if isinstance(error, UnsupportedFileTypeError):
-        return HTTPException(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
-        )
-    if isinstance(error, StoredFileNotFoundError):  # includes InvalidStorageKeyError
-        return HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
-    return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Storage error")
+_SIGNATURES: tuple[tuple[str, bytes], ...] = (
+    ("application/pdf", b"%PDF-"),
+    ("image/png", b"\x89PNG\r\n\x1a\n"),
+    ("image/jpeg", b"\xff\xd8\xff"),
+)
+
+
+@dataclass(frozen=True)
+class StoredAttachment:
+    data: bytes
+    content_type: str
+
+
+def sniff(data: bytes) -> str | None:
+    """The real type from magic bytes (PDF, PNG, JPEG); declared types and names are ignored."""
+    for content_type, signature in _SIGNATURES:
+        if data.startswith(signature):
+            return content_type
+    return None
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+
+
+def _context(booking_id: uuid.UUID, key: str) -> bytes:
+    """Binds a blob to its booking and storage key: a swapped file fails authentication."""
+    return f"booking:{booking_id}:{key}".encode()
 
 
 async def _discard(storage: FileStorage, key: str) -> None:
-    with contextlib.suppress(StorageError):
-        await asyncio.to_thread(storage.delete, key)
+    with contextlib.suppress(InvalidStorageKey, OSError):
+        await storage.delete(key)
 
 
 async def set_attachment(
@@ -193,24 +203,33 @@ async def set_attachment(
     storage: FileStorage,
     access: TripAccess,
     booking_id: uuid.UUID,
-    data: BinaryIO,
+    data: bytes,
     declared_type: str,
+    *,
+    max_bytes: int,
 ) -> BookingOut:
-    """Store the file, point the booking at it, then delete the file it replaces."""
+    """Seal and store the file, point the booking at it, then delete the file it replaces."""
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     declared = declared_type.split(";", 1)[0].strip().lower()
-    try:
-        saved = await asyncio.to_thread(storage.save, data, _TYPE_ALIASES.get(declared, declared))
-    except StorageError as error:
+    declared = _TYPE_ALIASES.get(declared, declared)
+    if len(data) > max_bytes:
         await db.rollback()
-        raise _storage_error(error) from None
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+    if sniff(data) is None or sniff(data) != declared:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
+        )
+    key = await storage.put_with(
+        lambda k: get_cipher().encrypt_bytes(data, _context(booking_id, k))
+    )
     old_key = booking.attachment_key
-    booking.attachment_key = saved.key
+    booking.attachment_key = key
     try:
         await db.commit()
     except BaseException:
         await db.rollback()
-        await _discard(storage, saved.key)
+        await _discard(storage, key)
         raise
     if old_key is not None:
         await _discard(storage, old_key)
@@ -225,25 +244,30 @@ async def clear_attachment(
     key = booking.attachment_key
     if key is None:
         await db.rollback()
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+        raise _not_found()
     booking.attachment_key = None
     await db.commit()
     await _discard(storage, key)
 
 
-async def open_attachment(
+async def read_attachment(
     db: AsyncSession, storage: FileStorage, access: TripAccess, booking_id: uuid.UUID
-) -> OpenedFile:
+) -> StoredAttachment:
     booking = await get_booking(db, access.trip.id, booking_id)
     key = booking.attachment_key
     if key is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+        raise _not_found()
     try:
-        return await asyncio.to_thread(storage.open, key)
-    except StorageError as error:
-        raise _storage_error(error) from None
-
-
-def iter_file(opened: OpenedFile) -> Iterator[bytes]:
-    while chunk := opened.stream.read(_CHUNK):
-        yield chunk
+        blob = await storage.get(key)
+    except (FileNotFoundError, InvalidStorageKey):
+        raise _not_found() from None
+    try:
+        data = get_cipher().decrypt_bytes(blob, _context(booking_id, key))
+    except SecretDecryptionError:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored attachment could not be read"
+        ) from None
+    content_type = sniff(data)
+    if content_type is None:
+        raise _not_found()
+    return StoredAttachment(data, content_type)

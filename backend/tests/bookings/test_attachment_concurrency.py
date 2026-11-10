@@ -3,7 +3,6 @@
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +43,10 @@ async def committed(database_url: str) -> AsyncIterator[tuple[Any, uuid.UUID, uu
         await engine.dispose()
 
 
+def _file_names(root: Path) -> list[str]:
+    return [p.name for p in root.rglob("*") if p.is_file()]
+
+
 async def test_concurrent_uploads_leave_exactly_one_file(committed: Any, tmp_path: Path) -> None:
     maker, trip_id, booking_id = committed
     storage = FileStorage(tmp_path / "att")
@@ -53,12 +56,14 @@ async def test_concurrent_uploads_leave_exactly_one_file(committed: Any, tmp_pat
             trip = await db.get(Trip, trip_id)
             assert trip is not None
             access = TripAccess(trip=trip, user=None, role="owner")  # type: ignore[arg-type]
-            await service.set_attachment(db, storage, access, booking_id, BytesIO(data), ctype)
+            await service.set_attachment(
+                db, storage, access, booking_id, data, ctype, max_bytes=10_000
+            )
 
     await asyncio.gather(upload(PDF, "application/pdf"), upload(PNG, "image/png"))
     async with maker() as s:
         booking = await s.get(Booking, booking_id)
         assert booking is not None and booking.attachment_key is not None
         assert booking.version == 3
-        files = [p.name for p in storage.root.iterdir() if p.name != ".tmp"]
+        files = _file_names(tmp_path)
         assert files == [booking.attachment_key]
