@@ -2,12 +2,13 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
 from rumbo.auth.models import User
+from rumbo.budget.models import Expense, ExpenseShare, Settlement
 from rumbo.config import Settings
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Trip, TripMember
@@ -21,6 +22,36 @@ def _out(trip: Trip, role: str) -> TripOut:
 
 def _conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
+
+
+class _MemberHasBudgetEntries(HTTPException):
+    code = "member_has_budget_entries"
+
+    def __init__(self) -> None:
+        super().__init__(
+            status.HTTP_409_CONFLICT, "Settle or reassign this member's expenses first."
+        )
+
+
+async def _has_budget_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Any expense paid, share held or settlement of this member in the trip, soft-deleted rows
+    included: they keep referencing the membership (composite FKs)."""
+    return bool(
+        await db.scalar(
+            select(
+                or_(
+                    exists().where(Expense.trip_id == trip_id, Expense.paid_by_user_id == user_id),
+                    exists().where(
+                        ExpenseShare.trip_id == trip_id, ExpenseShare.user_id == user_id
+                    ),
+                    exists().where(
+                        Settlement.trip_id == trip_id,
+                        or_(Settlement.from_user_id == user_id, Settlement.to_user_id == user_id),
+                    ),
+                )
+            )
+        )
+    )
 
 
 async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
@@ -153,5 +184,7 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     if member.role == "owner" and await _owner_count(db, access.trip.id) <= 1:
         raise _conflict("A trip needs at least one owner")
+    if await _has_budget_entries(db, access.trip.id, user_id):
+        raise _MemberHasBudgetEntries()
     await db.delete(member)
     await db.commit()

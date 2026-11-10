@@ -20,9 +20,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.budget.balances import ExpenseFlow, Transfer, compute_balances, suggest_transfers
 from rumbo.budget.fx import convert
-from rumbo.budget.models import Expense, ExpenseShare
-from rumbo.budget.schemas import ExpenseCreate, ExpenseOut, ExpenseUpdate, ShareIn
+from rumbo.budget.models import Expense, ExpenseShare, Settlement
+from rumbo.budget.schemas import (
+    BalanceOut,
+    BalancesOut,
+    ExpenseCreate,
+    ExpenseOut,
+    ExpenseUpdate,
+    SettlementCreate,
+    SettlementOut,
+    ShareIn,
+    TransferOut,
+)
 from rumbo.budget.splits import SplitError, allocate, split_equal, split_exact, split_shares
 from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess
@@ -303,4 +314,99 @@ async def delete_expense(db: AsyncSession, access: TripAccess, expense_id: uuid.
         raise _not_found()
     if expense.deleted_at is None:
         expense.deleted_at = func.now()
+        await db.commit()
+
+
+async def get_balances(db: AsyncSession, trip: Trip) -> BalancesOut:
+    """Balances per member in the trip currency plus greedy settle-up suggestions."""
+    expenses = await db.scalars(
+        select(Expense).where(Expense.trip_id == trip.id, Expense.deleted_at.is_(None))
+    )
+    settlements = await db.scalars(
+        select(Settlement).where(Settlement.trip_id == trip.id, Settlement.deleted_at.is_(None))
+    )
+    flows = [
+        ExpenseFlow(
+            e.paid_by_user_id, e.amount_trip_minor, {s.user_id: s.share_minor for s in e.shares}
+        )
+        for e in expenses
+    ]
+    paid = [Transfer(s.from_user_id, s.to_user_id, s.amount_minor) for s in settlements]
+    balances = compute_balances(await _member_ids(db, trip.id), flows, paid)
+    return BalancesOut(
+        currency=await trip_currency(db, trip),
+        balances=[
+            BalanceOut(user_id=u, balance_minor=b)
+            for u, b in sorted(balances.items(), key=lambda p: str(p[0]))
+        ],
+        suggestions=[
+            TransferOut(from_user_id=t.from_user, to_user_id=t.to_user, amount_minor=t.amount)
+            for t in suggest_transfers(balances)
+        ],
+    )
+
+
+async def _load_settlement(db: AsyncSession, trip_id: uuid.UUID, id: uuid.UUID) -> Settlement:
+    row = await db.scalar(
+        select(Settlement)
+        .where(Settlement.id == id, Settlement.trip_id == trip_id, Settlement.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Settlement not found")
+    return row
+
+
+async def list_settlements(db: AsyncSession, trip_id: uuid.UUID) -> list[SettlementOut]:
+    rows = await db.scalars(
+        select(Settlement)
+        .where(Settlement.trip_id == trip_id, Settlement.deleted_at.is_(None))
+        .order_by(Settlement.settled_on, Settlement.created_at, Settlement.id)
+    )
+    return [SettlementOut.model_validate(r) for r in rows]
+
+
+async def create_settlement(
+    db: AsyncSession, access: TripAccess, body: SettlementCreate
+) -> SettlementOut:
+    trip = access.trip
+    if body.from_user_id == body.to_user_id:
+        raise _invalid("a settlement needs two different members")
+    members = await _member_ids(db, trip.id)
+    if not {body.from_user_id, body.to_user_id} <= members:
+        raise _invalid("settlements can only name trip members")
+    row = Settlement(
+        trip_id=trip.id,
+        from_user_id=body.from_user_id,
+        to_user_id=body.to_user_id,
+        amount_minor=body.amount_minor,
+        currency=await trip_currency(db, trip),
+        settled_on=body.settled_on,
+    )
+    if body.id is not None:
+        row.id = body.id
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError as error:
+        await db.rollback()
+        if "pk_settlements" in str(error.orig):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "A settlement with this id exists"
+            ) from None
+        raise _invalid("The settlement members are invalid") from None
+    return SettlementOut.model_validate(await _load_settlement(db, trip.id, row.id))
+
+
+async def delete_settlement(db: AsyncSession, access: TripAccess, id: uuid.UUID) -> None:
+    """Soft delete; deleting an already deleted settlement is a no-op."""
+    row = await db.scalar(
+        select(Settlement)
+        .where(Settlement.id == id, Settlement.trip_id == access.trip.id)
+        .with_for_update()
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Settlement not found")
+    if row.deleted_at is None:
+        row.deleted_at = func.now()
         await db.commit()

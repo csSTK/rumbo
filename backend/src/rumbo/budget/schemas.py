@@ -103,3 +103,47 @@ class ExpenseOut(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+class SettlementCreate(BaseModel):
+    """A payment between two members, in the trip currency (the server sets `currency`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID | None = None
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    amount_minor: Annotated[int, Field(ge=1, le=2_000_000_000)]
+    settled_on: date
+
+
+class SettlementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    amount_minor: int
+    currency: str
+    settled_on: date
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BalanceOut(BaseModel):
+    user_id: uuid.UUID
+    balance_minor: int  # positive: owed to them, negative: they owe
+
+
+class TransferOut(BaseModel):
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    amount_minor: int
+
+
+class BalancesOut(BaseModel):
+    currency: str
+    balances: list[BalanceOut]
+    suggestions: list[TransferOut]

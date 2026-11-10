@@ -4,8 +4,7 @@ An entry says which rows a user may see (`visible`), which of those a pull retur
 (`changed`), how a row is serialized (`to_row`) and how a client write is applied. Writes reuse
 the existing feature services (roles, contiguous positions, derived route legs), so sync cannot
 bypass their rules. A table without a handler for an operation is read-only for clients for
-that operation. Adding Expense later is one new entry here, its row schema and its
-name in `TableName`.
+that operation. A new synced table is one entry here, its row schema and its name in `TableName`.
 """
 
 import uuid
@@ -26,8 +25,8 @@ from rumbo.bookings.models import Booking
 from rumbo.bookings.schemas import BookingCreate, BookingUpdate
 from rumbo.budget import service as budget
 from rumbo.budget.fx import get_rate_source
-from rumbo.budget.models import Expense
-from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate
+from rumbo.budget.models import Expense, Settlement
+from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate, SettlementCreate
 from rumbo.budget.splits import SplitError, allocate
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
@@ -38,6 +37,7 @@ from rumbo.sync.schemas import (
     PlaceCreate,
     PlaceRow,
     RouteLegRow,
+    SettlementRow,
     StopRow,
     TripRow,
 )
@@ -392,6 +392,33 @@ async def _delete_expense(ctx: Ctx, row: Expense, access: TripAccess) -> None:
     await budget.delete_expense(ctx.db, access, row.id)
 
 
+# --- settlements (immutable for clients: create and soft delete; no update) ---
+
+
+def _settlement_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Settlement.trip_id.in_(_member_trips(uid))
+
+
+def _settlement_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_settlement_visible(uid), _fresh(Settlement, lo, Settlement.trip_id.in_(full)))
+
+
+async def _trip_id_of_settlement(ctx: Ctx, row: Settlement) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_settlement(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await budget.create_settlement(ctx.db, access, SettlementCreate(id=id, **data))
+
+
+async def _delete_settlement(ctx: Ctx, row: Settlement, access: TripAccess) -> None:
+    await budget.delete_settlement(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -474,6 +501,17 @@ TABLES: dict[str, SyncTable] = {
             create=_create_expense,
             update=_update_expense,
             delete=_delete_expense,
+        ),
+        SyncTable(
+            "settlements",
+            Settlement,
+            SettlementRow.model_validate,
+            _settlement_visible,
+            _settlement_changed,
+            ignored=frozenset({"currency"}),
+            trip_id_of=_trip_id_of_settlement,
+            create=_create_settlement,
+            delete=_delete_settlement,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

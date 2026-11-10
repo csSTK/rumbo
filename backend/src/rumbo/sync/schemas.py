@@ -10,7 +10,9 @@ from rumbo.bookings.schemas import BookingOut
 from rumbo.budget.schemas import ShareOut
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
-TableName = Literal["trips", "days", "stops", "places", "bookings", "route_legs", "expenses"]
+TableName = Literal[
+    "trips", "days", "stops", "places", "bookings", "route_legs", "expenses", "settlements"
+]
 MAX_CHANGES = 500
 
 
@@ -108,7 +110,18 @@ class ExpenseRow(SyncRow):
     shares: list[ShareOut]
 
 
-AnyRow = TripRow | DayRow | StopRow | PlaceRow | BookingRow | RouteLegRow | ExpenseRow
+class SettlementRow(SyncRow):
+    trip_id: uuid.UUID
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    amount_minor: int
+    currency: str
+    settled_on: date
+
+
+AnyRow = (
+    TripRow | DayRow | StopRow | PlaceRow | BookingRow | RouteLegRow | ExpenseRow | SettlementRow
+)
 
 
 class PlaceCreate(BaseModel):
@@ -150,6 +163,7 @@ class SyncPullResponse(BaseModel):
     bookings: list[BookingRow]
     route_legs: list[RouteLegRow]
     expenses: list[ExpenseRow]
+    settlements: list[SettlementRow]
 
 
 class SyncChange(BaseModel):
