@@ -1,18 +1,107 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stubApi } from '../../assistant/testUtil'
 import type { Issue } from '../api'
 import { Warnings } from './Warnings'
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const TRIP = 't1'
+const EXPLAIN = `POST /api/trips/${TRIP}/feasibility/explain`
+const issue: Issue = {
+  severity: 'warning', day_id: 'd1', stop_id: null, code: 'weather',
+  message: 'Heavy rain expected in Porto.',
+}
+const keys = (status: string) => () =>
+  Response.json({ active_provider: 'anthropic', providers: [{ provider: 'anthropic', status, hint: null, base_url: null, model: null }] })
+const explained = () =>
+  Response.json({
+    ai: true, fallback_reason: null,
+    issues: [{ ...issue, ai_message: 'Rain is likely, <b>bring</b> a coat.', suggestion: 'Swap the beach for a museum.' }],
+  })
+
+function setup(handlers: Parameters<typeof stubApi>[0], tripId: string | undefined = TRIP) {
+  const calls = stubApi(handlers)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <Warnings issues={[issue]} tripId={tripId} />
+    </QueryClientProvider>,
+  )
+  return calls
+}
+const openChip = () => userEvent.click(screen.getByRole('button', { name: 'Warning: Heavy rain expected in Porto.' }))
+const details = () => screen.getByRole('region', { name: 'Warning details' })
+
 describe('Warnings', () => {
   it('renders a weather warning with its own suggested fix', async () => {
-    const issue: Issue = {
-      severity: 'warning', day_id: 'd1', stop_id: null, code: 'weather',
-      message: 'Heavy rain expected in Porto.',
-    }
-    render(<Warnings issues={[issue]} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Warning: Heavy rain expected in Porto.' }))
-    expect(screen.getByRole('region', { name: 'Warning details' })).toHaveTextContent(/forecast/i)
+    setup({}, undefined)
+    await openChip()
+    expect(details()).toHaveTextContent(/forecast/i)
     expect(screen.getByText(/Suggested fix: (?!Review this part)/)).toBeInTheDocument()
+  })
+
+  it('shows the AI wording and suggestion next to the plain message, as text only', async () => {
+    setup({ 'GET /api/ai-settings': keys('valid'), [EXPLAIN]: explained })
+    await openChip()
+    await waitFor(() => expect(details()).toHaveTextContent('Swap the beach for a museum.'))
+    expect(details()).toHaveTextContent('Heavy rain expected in Porto.')
+    expect(details()).toHaveTextContent('Rain is likely, <b>bring</b> a coat.')
+    expect(details().querySelector('b')).toBeNull()
+  })
+
+  it.each([
+    ['an invalid key', 'invalid'],
+    ['no key', 'not_set'],
+  ])('does not call explain with %s and keeps the plain message', async (_n, status) => {
+    const calls = setup({ 'GET /api/ai-settings': keys(status), [EXPLAIN]: explained })
+    await new Promise((r) => setTimeout(r, 30))
+    await openChip()
+    expect(calls.some((c) => c.key === EXPLAIN)).toBe(false)
+    expect(details()).toHaveTextContent('Heavy rain expected in Porto.')
+    expect(screen.queryByText('AI wording')).toBeNull()
+  })
+
+  it('does not call explain while offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const calls = setup({ 'GET /api/ai-settings': keys('valid'), [EXPLAIN]: explained })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(calls.some((c) => c.key === EXPLAIN)).toBe(false)
+  })
+
+  it.each([
+    ['an ai:false fallback', () => Response.json({ ai: false, fallback_reason: 'llm_error', issues: [{ ...issue, ai_message: null, suggestion: null }] })],
+    ['a failing request', () => Response.json({ code: 'x', message: 'x' }, { status: 500 })],
+  ])('shows the plain warning on %s', async (_n, reply) => {
+    const calls = setup({ 'GET /api/ai-settings': keys('valid'), [EXPLAIN]: reply })
+    await waitFor(() => expect(calls.some((c) => c.key === EXPLAIN)).toBe(true))
+    await new Promise((r) => setTimeout(r, 30))
+    await openChip()
+    expect(details()).toHaveTextContent('Heavy rain expected in Porto.')
+    expect(screen.queryByText('AI wording')).toBeNull()
+  })
+  it('does not re-post explain when remounted after a failure', async () => {
+    const calls = stubApi({
+      'GET /api/ai-settings': keys('valid'),
+      [EXPLAIN]: () => Response.json({ code: 'x', message: 'x' }, { status: 500 }),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = (
+      <QueryClientProvider client={client}>
+        <Warnings issues={[issue]} tripId={TRIP} />
+      </QueryClientProvider>
+    )
+    const first = render(ui)
+    await waitFor(() => expect(calls.filter((c) => c.key === EXPLAIN)).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 30))
+    first.unmount()
+    render(ui)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(calls.filter((c) => c.key === EXPLAIN)).toHaveLength(1)
   })
 })

@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Issue, IssueCode } from "../api";
+import { matchExplained, useExplained } from "./explain";
 import { ErrorIcon, WarningIcon } from "./icons";
 
 const FIX: Record<IssueCode, string> = {
@@ -17,13 +18,17 @@ const FIX: Record<IssueCode, string> = {
 export function Warnings({
   issues,
   action,
+  tripId,
 }: {
   issues: Issue[];
+  /** With a trip, the opened warning also shows AI wording when the user has a valid key and is online. */
+  tripId?: string;
   /** Extra controls for an opened warning (e.g. "Suggest chargers"). */
   action?: (issue: Issue) => ReactNode;
 }) {
   const detailsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const explained = matchExplained(issues, useExplained(tripId, issues.length > 0));
   if (issues.length === 0) return null;
   const keyOf = (i: Issue, n: number) => `${i.code}:${i.stop_id ?? i.day_id ?? ""}:${n}`;
   const keys = issues.map(keyOf);
@@ -50,6 +55,16 @@ export function Warnings({
       {open >= 0 && (
         <section id={detailsId} className="warnings__details" role="region" aria-label="Warning details" data-severity={issues[open].severity}>
           <p className="warnings__message">{issues[open].message}</p>
+          {explained[open]?.ai_message && (
+            <p className="warnings__ai">
+              <span className="warnings__ai-label">AI wording</span> {explained[open]?.ai_message}
+            </p>
+          )}
+          {explained[open]?.suggestion && (
+            <p className="warnings__ai">
+              <span className="warnings__ai-label">AI suggestion</span> {explained[open]?.suggestion}
+            </p>
+          )}
           <p className="warnings__fix">Suggested fix: {FIX[issues[open].code] ?? "Review this part of the plan."}</p>
           {action?.(issues[open])}
         </section>

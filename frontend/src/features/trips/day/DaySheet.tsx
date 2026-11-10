@@ -167,7 +167,7 @@ export function DaySheet({
               Warnings and drive times can only be refreshed online.
             </p>
           )}
-          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} />
+          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} tripId={tripId} />
         </>
       )}
 
