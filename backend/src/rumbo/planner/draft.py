@@ -18,7 +18,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any
 
 from pydantic import ValidationError
@@ -111,6 +111,9 @@ class DraftJob:
     def __post_init__(self) -> None:
         if self.key_version is None and self.access.config is not None:
             object.__setattr__(self, "key_version", self.access.config.verified_at)
+
+    # trip position of the first draft day (reflow: the real day's position, for date checks)
+    day_position: int = 0
 
 
 DraftRunner = Callable[[DraftJob], Awaitable[None]]
@@ -251,6 +254,7 @@ class Resolved:
     opening_hours: str | None
     price_hint_minor: int | None
     price_hint_currency: str | None
+    planned_arrival: time | None = None  # kept stops of a reflow only
 
 
 class Budget:
@@ -345,7 +349,7 @@ def _assess(
     trip = job.trip
     day_ids = [uuid.uuid4() for _ in draft.days]
     stop_ids = [[uuid.uuid4() for _ in d.stops] for d in draft.days]
-    days = [f.DayData(id=day_ids[i], position=i) for i in range(len(draft.days))]
+    days = [f.DayData(id=day_ids[i], position=job.day_position + i) for i in range(len(draft.days))]
     stops = [
         f.StopData(
             id=stop_ids[i][j],
@@ -355,6 +359,7 @@ def _assess(
             name=s.name,
             place_resolved=resolved[i][j] is not None,
             opening_hours=r.opening_hours if (r := resolved[i][j]) else None,
+            planned_arrival=r.planned_arrival if r else None,
             duration_minutes=s.duration_minutes,
             price_hint_minor=r.price_hint_minor if r else None,
             price_hint_currency=r.price_hint_currency if r else None,

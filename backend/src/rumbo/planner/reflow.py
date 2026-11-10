@@ -119,8 +119,9 @@ async def snapshot_job(
             opening_hours=place.opening_hours,
             price_hint_minor=place.price_hint_minor,
             price_hint_currency=place.price_hint_currency,
+            planned_arrival=stop.planned_arrival,
         )
-        for i, (_, place) in enumerate(rows)
+        for i, (stop, place) in enumerate(rows)
     }
     return DraftJob(
         run_id=uuid.UUID(int=0),  # placeholder until the run row exists
@@ -135,6 +136,7 @@ async def snapshot_job(
         schema=LlmReflow,
         first_turn=reflow_turn(snapshot.for_prompt(), day_data, issues, request),
         pinned=pinned,
+        day_position=day.position,
         proposal_extra={
             "day_id": str(day.id),
             "day_version": day.version,

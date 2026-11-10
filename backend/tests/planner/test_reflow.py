@@ -12,7 +12,7 @@ from rumbo.planner.draft import run_draft
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.router import draft_ai
 from rumbo.planner.schemas import ReflowProposal
-from rumbo.trips.models import Stop
+from rumbo.trips.models import Place, Stop
 from tests.assistant.conftest import reply
 from tests.planner.test_draft import KEY, FakeGeocoder, FakeRouter
 from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
@@ -291,3 +291,28 @@ async def test_running_reflows_are_capped_and_409_releases_the_reservation(
     rid = runs_[0]["id"]
     assert (await a.post(f"/api/trips/{t}/planner-runs/{rid}/discard")).status_code == 200
     assert (await _start(a, t, day["id"])).status_code == 201
+
+
+async def test_reflow_flags_closure_on_the_real_weekday(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    # 2026-11-09 is a Monday; the reflowed day is the third one = Wednesday.
+    t = await _trip(a, vehicle_profile="car", start_date="2026-11-09", end_date="2026-11-12")
+    await _day(a, t)
+    await _day(a, t)
+    day = await _day(a, t)
+    place = await _place(db_session, "Mo-Tu museum")
+    row = await db_session.get(Place, uuid.UUID(place))
+    assert row is not None
+    row.opening_hours = "Mo-Tu 09:00-18:00"
+    await db_session.commit()
+    await _stop(a, t, day["id"], place, kind="sight", planned_arrival="10:00:00")
+    same = reply(reflow_json([rs("Mo-Tu museum", 0)]))  # the closure also triggers the repair round
+    run = await _reflow(a, db_session, llm, t, day, [same, same])
+    assert run.status == "proposed", run.error
+    issues = ReflowProposal.model_validate(run.proposal).issues
+    assert any(i.code == "closed" and "Wed" in i.message for i in issues), issues
