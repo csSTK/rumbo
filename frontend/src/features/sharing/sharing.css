@@ -1,0 +1,146 @@
+.share__text {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.share__link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.share__row {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.share__copy {
+  flex: none;
+}
+
+/* Public shared trip: full-bleed map behind a glass header and a scrollable day list. */
+.shared {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-7);
+  width: 100%;
+  min-height: 100dvh;
+  padding: var(--space-7);
+  pointer-events: none;
+  animation: shared-in var(--duration-slow) var(--ease-out) both;
+}
+
+.shared > * {
+  pointer-events: auto;
+}
+
+.shared__header,
+.shared__days {
+  width: 100%;
+  max-width: var(--content-form);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.shared__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-8);
+}
+
+.shared__title {
+  margin: 0;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  line-height: var(--text-display-leading);
+  letter-spacing: var(--text-display-tracking);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.shared__meta {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.shared__days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding: var(--space-8);
+}
+
+.shared__day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.shared__day-title {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-title-leading);
+  letter-spacing: var(--text-title-tracking);
+  color: var(--color-ink);
+}
+
+.shared__stops {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shared__stop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.shared__stop-name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink);
+}
+
+.shared__leg {
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+  color: var(--color-ink-muted);
+}
+
+.shared__notice {
+  max-width: var(--content-form);
+  margin: var(--space-10) auto;
+}
+
+@keyframes shared-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset));
+  }
+}
+
+/* Above the day sheet and map controls of the trip page. */
+.share__backdrop {
+  z-index: 10;
+}

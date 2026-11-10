@@ -223,6 +223,27 @@ describe('TripPage map', () => {
     )
   })
 
+  it('offers Share to the owner only and opens the share dialog', async () => {
+    await setup([])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Share' }))
+    expect(await screen.findByRole('dialog', { name: 'Share this trip' })).toBeInTheDocument()
+  })
+
+  it('hides Share from editors and viewers', async () => {
+    await setup([], 'editor')
+    renderPage()
+    await screen.findByRole('link', { name: 'Members' })
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+  })
+
+  it('disables Share offline', async () => {
+    await setup([])
+    setOnline(false)
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Share' })).toBeDisabled()
+  })
+
   it('offers the offline map for the whole trip, with an estimate from its stops', async () => {
     vi.stubGlobal('caches', { open: async () => ({}) })
     await setup([twoStopDay()])

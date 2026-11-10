@@ -1,0 +1,167 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const id = '11111111-1111-4111-8111-111111111111'
+const trip = {
+  id,
+  title: 'Lofoten',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: '2026-11-09T10:00:00Z',
+  updated_at: '2026-11-09T10:00:00Z',
+}
+const TOKEN = 'tok_AbC-123'
+const shared = {
+  trip: { title: 'Lofoten', start_date: '2027-06-01', end_date: '2027-06-02', travel_style: 'road_trip' },
+  days: [
+    {
+      position: 0,
+      title: 'Reine',
+      stops: [
+        { id: 's1', position: 0, kind: 'sight', planned_arrival: '10:00:00', planned_departure: null, duration_minutes: 90, place: { name: 'Reine', longitude: 13.09, latitude: 67.93 } },
+        { id: 's2', position: 1, kind: 'sleep', planned_arrival: null, planned_departure: null, duration_minutes: null, place: { name: 'Hamnoy', longitude: 13.13, latitude: 67.95 } },
+      ],
+    },
+  ],
+  legs: [{ from_stop_id: 's1', to_stop_id: 's2', mode: 'car', distance_m: 5000, duration_s: 600, geometry: [[13.09, 67.93], [13.13, 67.95]] }],
+}
+const unauthorized = { code: 'unauthorized', message: 'Not signed in' }
+
+/** An anonymous visitor's page: only the public shared API answers; anything else fails the test. */
+async function anonymousPage(browser: import('@playwright/test').Browser, baseURL: string | undefined, calls: string[]): Promise<Page> {
+  const context = await browser.newContext({ baseURL })
+  const page = await context.newPage()
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    const url = new URL(route.request().url())
+    const key = `${route.request().method()} ${url.pathname}`
+    calls.push(key)
+    if (key === `GET /api/shared/${TOKEN}`) return route.fulfill({ json: shared })
+    if (key === 'GET /api/auth/me') return route.fulfill({ status: 401, json: unauthorized })
+    if (key === 'GET /api/auth/config') return route.fulfill({ json: { dev_login: false } })
+    return route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })
+  })
+  return page
+}
+
+test('owner creates, copies and revokes a share link; an anonymous visitor opens it', async ({ page, api, context, browser, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  let active = false
+  api.mock('GET', `/api/trips/${id}/share-link`, {
+    respond: () => ({ active, created_at: active ? '2026-11-09T10:00:00Z' : null }),
+  })
+  api.mock('POST', `/api/trips/${id}/share-link`, {
+    status: 201,
+    respond: () => {
+      active = true
+      return { token: TOKEN, created_at: '2026-11-09T10:00:00Z' }
+    },
+  })
+  api.mock('DELETE', `/api/trips/${id}/share-link`, {
+    status: 204,
+    respond: () => {
+      active = false
+      return null
+    },
+  })
+
+  await page.goto(`/trips/${id}`)
+  await page.getByRole('button', { name: 'Share' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share this trip' })
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  const link = dialog.getByLabel('Share link')
+  await expect(link).toHaveValue(/\/shared\/tok_AbC-123$/)
+  await dialog.getByRole('button', { name: 'Copy' }).click()
+  await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible()
+  const url = await link.inputValue()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+
+  // Anonymous browser context: sees the itinerary, is asked to sign in to copy, never calls sync.
+  const calls: string[] = []
+  const visitor = await anonymousPage(browser, baseURL, calls)
+  await visitor.goto(new URL(url).pathname)
+  await expect(visitor.getByRole('heading', { name: 'Lofoten' })).toBeVisible()
+  await expect(visitor.getByRole('region', { name: 'Day 1: Reine' }).getByText('Hamnoy')).toBeVisible()
+  await expect(visitor.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer')
+  await visitor.getByRole('button', { name: 'Copy to my trips' }).click()
+  await expect(visitor).toHaveURL(/\/login$/)
+  expect(calls.some((c) => c.includes('/api/sync'))).toBe(false)
+  await visitor.context().close()
+
+  // Revoke.
+  await dialog.getByRole('button', { name: 'Revoke link' }).click()
+  await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible()
+})
+
+test('a viewer does not see the Share button', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'viewer' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  await page.goto(`/trips/${id}`)
+  await expect(page.getByRole('link', { name: 'Members' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0)
+})
+
+test('a revoked or unknown link says so', async ({ page, api }) => {
+  api.mock('GET', `/api/shared/${TOKEN}`, { status: 404, body: { code: 'not_found', message: 'Not found' } })
+  await page.goto(`/shared/${TOKEN}`)
+  await expect(page.getByRole('alert')).toContainText('no longer available')
+})
+
+test('a signed-in user copies the shared trip with a new start date', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
+  let body: unknown = null
+  api.mock('POST', `/api/shared/${TOKEN}/copy`, {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return { ...trip, id: '22222222-2222-4222-8222-222222222222', role: 'owner' }
+    },
+  })
+  api.mock('GET', '/api/trips/22222222-2222-4222-8222-222222222222/feasibility', { body: [] })
+  serveSync(api, new FakeSyncServer({ trip: { ...trip, id: '22222222-2222-4222-8222-222222222222' }, role: 'owner' }))
+
+  await page.goto(`/shared/${TOKEN}`)
+  await page.getByRole('button', { name: 'Copy to my trips' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Copy to my trips' })
+  await dialog.getByRole('button', { name: 'Copy trip' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('start date')
+  await dialog.getByLabel('Start date').fill('2027-08-01')
+  await dialog.getByRole('button', { name: 'Copy trip' }).click()
+  await expect(page).toHaveURL(/\/trips\/22222222-2222-4222-8222-222222222222$/)
+  expect(body).toEqual({ start_date: '2027-08-01' })
+})
+
+test('copying while signed out goes to sign-in and returns to the shared page afterwards', async ({ page, api }) => {
+  let signedIn = false
+  api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
+  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: null } })
+  // Until the dev login happens, /me answers 401 (this route runs before the fixture's).
+  await page.route('**/api/auth/me', async (route) => {
+    if (signedIn) return route.fallback()
+    await route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Not signed in' } })
+  })
+  api.mock('GET', '/api/auth/config', { body: { dev_login: true } })
+  api.mock('POST', '/api/auth/dev-login', { respond: () => ((signedIn = true), { id: 'u1' }) })
+  api.mock('GET', '/api/trips', { body: [] })
+
+  await page.goto(`/shared/${TOKEN}`)
+  await page.getByRole('button', { name: 'Copy to my trips' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Sign in instantly (dev)' }).click()
+  await expect(page).toHaveURL(new RegExp(`/shared/${TOKEN}$`))
+  await expect(page.getByRole('heading', { name: 'Lofoten' })).toBeVisible()
+})

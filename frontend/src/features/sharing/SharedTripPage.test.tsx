@@ -1,0 +1,194 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
+import { MockMap } from '../../test/maplibre-mock'
+import { SharedTripPage } from './SharedTripPage'
+import { rememberReturnTo, takeReturnTo } from './returnTo'
+
+vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+  document.head.querySelectorAll('meta[name="referrer"]').forEach((m) => m.remove())
+})
+
+const shared = {
+  trip: { title: 'Portugal', start_date: '2027-05-03', end_date: '2027-05-04', travel_style: 'road_trip' },
+  days: [
+    {
+      position: 0,
+      title: 'Coast',
+      stops: [
+        { id: 's1', position: 0, kind: 'sight', planned_arrival: '09:30:00', planned_departure: null, duration_minutes: 60, place: { name: 'Lisbon', longitude: -9.14, latitude: 38.72 } },
+        { id: 's2', position: 1, kind: 'sleep', planned_arrival: null, planned_departure: null, duration_minutes: null, place: { name: 'Faro', longitude: -7.93, latitude: 37.02 } },
+      ],
+    },
+    { position: 1, title: null, stops: [] },
+  ],
+  legs: [
+    { from_stop_id: 's1', to_stop_id: 's2', mode: 'car', distance_m: 278000, duration_s: 10200, geometry: [[-9.14, 38.72], [-8.5, 37.5], [-7.93, 37.02]] },
+  ],
+}
+
+interface Stub {
+  status?: number
+  signedIn?: boolean
+  copyStatus?: number
+}
+
+function stubApi(stub: Stub = {}) {
+  const fn = vi.fn((url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (url === '/api/shared/tok') {
+      return Promise.resolve(
+        stub.status
+          ? Response.json({ code: 'x', message: 'nope' }, { status: stub.status })
+          : Response.json(shared),
+      )
+    }
+    if (url === '/api/auth/me') {
+      return Promise.resolve(
+        stub.signedIn
+          ? Response.json({ id: 'u1', email: 'a@b.c', display_name: null })
+          : Response.json({ code: 'unauthorized', message: 'Not signed in' }, { status: 401 }),
+      )
+    }
+    if (url === '/api/shared/tok/copy' && method === 'POST') {
+      return Promise.resolve(
+        stub.copyStatus
+          ? Response.json({ code: 'x', message: 'Could not copy' }, { status: stub.copyStatus })
+          : Response.json({ id: 'new-trip' }, { status: 201 }),
+      )
+    }
+    return Promise.reject(new Error(`unexpected ${url}`))
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+function renderPage(props: { onCopied?: (id: string) => void; onNeedSignIn?: () => void } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <SharedTripPage token="tok" onCopied={props.onCopied ?? vi.fn()} onNeedSignIn={props.onNeedSignIn ?? vi.fn()} />
+    </QueryClientProvider>,
+  )
+}
+
+describe('SharedTripPage', () => {
+  it('shows the itinerary read-only: title, days, stops, times and leg summary', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    const day = screen.getByRole('region', { name: 'Day 1: Coast' })
+    expect(within(day).getByText('Lisbon')).toBeInTheDocument()
+    expect(within(day).getByText('Faro')).toBeInTheDocument()
+    expect(within(day).getByText(/09:30/)).toBeInTheDocument()
+    expect(within(day).getByText(/278 km/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Day 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /delete|add|edit/i })).not.toBeInTheDocument()
+  })
+
+  it('draws markers and the route line on the map', async () => {
+    MockMap.instances.length = 0
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('img', { name: 'Lisbon' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination')
+  })
+
+  it('sets Referrer-Policy no-referrer while shown and removes it after', async () => {
+    stubApi()
+    const client = new QueryClient()
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer')
+    unmount()
+    expect(document.head.querySelector('meta[name="referrer"]')).toBeNull()
+  })
+
+  it('writes nothing to the local database', async () => {
+    stubApi()
+    const spy = vi.spyOn(db, 'clearAll')
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(spy).not.toHaveBeenCalled()
+    expect(await db.trips.count()).toBe(0)
+  })
+
+  it.each([
+    [404, /no longer available/i],
+    [429, /too many requests/i],
+    [500, /could not load/i],
+  ])('shows a friendly message for status %i', async (status, text) => {
+    stubApi({ status })
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('asks a signed-in visitor for a start date and copies the trip', async () => {
+    const fn = stubApi({ signedIn: true })
+    const onCopied = vi.fn()
+    const user = userEvent.setup()
+    renderPage({ onCopied })
+    await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Start date'), '2027-08-01')
+    await user.click(within(dialog).getByRole('button', { name: 'Copy trip' }))
+    await waitFor(() => expect(onCopied).toHaveBeenCalledWith('new-trip'))
+    const post = fn.mock.calls.find(([u]) => u === '/api/shared/tok/copy')!
+    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ start_date: '2027-08-01' })
+  })
+
+  it('requires a start date before copying', async () => {
+    const fn = stubApi({ signedIn: true })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
+    await user.click(await screen.findByRole('button', { name: 'Copy trip' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/start date/i)
+    expect(fn.mock.calls.some(([u]) => u === '/api/shared/tok/copy')).toBe(false)
+  })
+
+  it('shows the error when copying fails', async () => {
+    stubApi({ signedIn: true, copyStatus: 404 })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
+    await user.type(await screen.findByLabelText('Start date'), '2027-08-01')
+    await user.click(screen.getByRole('button', { name: 'Copy trip' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy')
+  })
+
+  it('sends a signed-out visitor to sign-in and remembers the shared page', async () => {
+    stubApi({ signedIn: false })
+    const onNeedSignIn = vi.fn()
+    const user = userEvent.setup()
+    renderPage({ onNeedSignIn })
+    await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
+    await waitFor(() => expect(onNeedSignIn).toHaveBeenCalled())
+    expect(takeReturnTo()).toBe('/shared/tok')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('returnTo', () => {
+  it('returns a remembered shared path once', () => {
+    rememberReturnTo('/shared/abc_DEF-1')
+    expect(takeReturnTo()).toBe('/shared/abc_DEF-1')
+    expect(takeReturnTo()).toBeNull()
+  })
+
+  it('ignores anything that is not a shared page path', () => {
+    sessionStorage.setItem('rumbo.returnTo', 'https://evil.example/shared/x')
+    expect(takeReturnTo()).toBeNull()
+    sessionStorage.setItem('rumbo.returnTo', '//evil.example')
+    expect(takeReturnTo()).toBeNull()
+  })
+})

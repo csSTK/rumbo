@@ -186,6 +186,24 @@
   text-decoration: none;
 }
 
+.trip-page__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trip-page__action:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.trip-page__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .trip-page__title {
   margin: 0;
   font-size: var(--text-display-size);

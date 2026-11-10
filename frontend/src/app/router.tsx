@@ -5,9 +5,12 @@ import {
   createRouter,
   Link,
   Outlet,
+  redirect,
   useNavigate,
   type RouterHistory,
 } from '@tanstack/react-router'
+import { SharedTripPage } from '../features/sharing/SharedTripPage'
+import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
@@ -44,7 +47,12 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: async () => {
+      await requireSession(queryClient)
+      // Back from the sign-in detour that started on a shared trip.
+      const back = takeReturnTo()
+      if (back) throw redirect({ to: back })
+    },
     component: TripListRoute,
   })
 
@@ -110,6 +118,23 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     ),
   })
 
+  // Public: no session guard, and nothing here touches the sync engine or the local store.
+  const sharedRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/shared/$token',
+    component: function Shared() {
+      const { token } = sharedRoute.useParams()
+      const navigate = useNavigate()
+      return (
+        <SharedTripPage
+          token={token}
+          onCopied={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+          onNeedSignIn={() => void navigate({ to: '/login' })}
+        />
+      )
+    },
+  })
+
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/login',
@@ -129,7 +154,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, aiSettingsRoute, documentsRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
   })
 }

@@ -93,3 +93,34 @@ describe('trip routes', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 })
+
+describe('shared trip route', () => {
+  it('is public: an anonymous visitor sees the shared trip without being sent to sign-in', async () => {
+    const fn = vi.fn((url: string) =>
+      url === '/api/shared/tok'
+        ? Promise.resolve(Response.json({ trip: { title: 'Portugal', start_date: null, end_date: null, travel_style: 'road_trip' }, days: [], legs: [] }))
+        : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/shared/tok')
+    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/shared/tok')
+    expect(fn.mock.calls.some(([u]) => u === '/api/auth/me')).toBe(false)
+  })
+
+  it('returns to the shared page after sign-in', async () => {
+    sessionStorage.setItem('rumbo.returnTo', '/shared/tok')
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+        : url === '/api/shared/tok'
+          ? Promise.resolve(Response.json({ trip: { title: 'Portugal', start_date: null, end_date: null, travel_style: 'road_trip' }, days: [], legs: [] }))
+          : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/shared/tok')
+    sessionStorage.clear()
+  })
+})

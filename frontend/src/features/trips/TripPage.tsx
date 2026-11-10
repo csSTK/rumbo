@@ -19,6 +19,7 @@ import { DaySheet } from "./day/DaySheet";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { OfflineMapControl } from "./OfflineMapControl";
+import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import "./trips.css";
 
@@ -76,6 +77,7 @@ export function TripPage({ tripId }: { tripId: string }) {
   const online = useOnlineStatus();
   const [chatOpen, setChatOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [proposed, setProposed] = useState<MapMarker[]>([]);
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
@@ -154,6 +156,17 @@ export function TripPage({ tripId }: { tripId: string }) {
           >
             Members
           </Link>
+          {data?.role === "owner" && (
+            <button
+              type="button"
+              className="trip-page__back trip-page__action"
+              disabled={!online}
+              title={online ? undefined : "Sharing needs a connection."}
+              onClick={() => setShareOpen(true)}
+            >
+              Share
+            </button>
+          )}
         </div>
         {isPending && <div aria-busy="true" />}
         {missing && (
@@ -177,6 +190,7 @@ export function TripPage({ tripId }: { tripId: string }) {
           </>
         )}
       </div>
+      {shareOpen && <ShareDialog tripId={tripId} onClose={() => setShareOpen(false)} />}
       {data && (
         <AssistantLauncher
           tripId={tripId}
