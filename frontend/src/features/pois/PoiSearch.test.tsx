@@ -76,6 +76,13 @@ function stubApi(pois: unknown[] = [charger]) {
   return urls
 }
 
+function stubApiFailure(status: number, detail: string) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(Response.json({ detail }, { status }))),
+  )
+}
+
 function setOnline(online: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
   act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
@@ -205,5 +212,30 @@ describe('PoiSearch', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
     expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+  })
+
+  it('tells the user to wait a minute when the search is rate limited (429)', async () => {
+    stubApiFailure(429, 'Too many POI searches')
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/try again in a minute/i)
+  })
+
+  it('shows a place-search message for a provider failure (502)', async () => {
+    stubApiFailure(502, 'POI search failed')
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/could not load places/i)
+    expect(alert).not.toHaveTextContent(/try again in a minute/i)
+  })
+
+  it('shows the place-search message when the network is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/could not load places/i)
+    expect(alert).not.toHaveTextContent(/try again in a minute/i)
   })
 })

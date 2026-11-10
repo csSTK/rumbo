@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";
+import { ApiError } from "../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Day, Leg } from "../trips/api";
 import { ChevronLeftIcon, PlusIcon } from "../trips/day/icons";
@@ -163,7 +164,9 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
       )}
       {options && results.isError && (
         <p role="alert" className="day-sheet__notice">
-          Place search failed.
+          {results.error instanceof ApiError && results.error.status === 429
+            ? "Too many searches. Try again in a minute."
+            : "Could not load places. Try again later."}
         </p>
       )}
       {options && results.data?.length === 0 && <p className="day-sheet__hint">Nothing found here.</p>}
