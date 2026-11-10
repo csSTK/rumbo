@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import factory
@@ -162,24 +163,40 @@ async def save_config(
     await _check_connection(provider, body.api_key, model, client_url)
 
     sealed = _seal(user_id, provider, body.api_key)
-    row = await get_config(db, user_id, provider)
-    if row is None:
-        row = UserAiProviderConfig(user_id=user_id, provider=provider)
-        db.add(row)
-    row.base_url = stored_url
-    row.model = model
-    row.api_key_ciphertext = sealed
-    row.api_key_hint = key_hint(body.api_key)
-    row.status = "valid"
-    row.verified_at = datetime.now(UTC)
-    row.last_error = None
+    # Upserts, not get-then-insert: two first saves racing for the same user would both see
+    # "no row" and the loser would hit the primary key.
+    values = {
+        "base_url": stored_url,
+        "model": model,
+        "api_key_ciphertext": sealed,
+        "api_key_hint": key_hint(body.api_key),
+        "status": "valid",
+        "verified_at": datetime.now(UTC),
+        "last_error": None,
+    }
+    row = (
+        await db.execute(
+            pg_insert(UserAiProviderConfig)
+            .values(user_id=user_id, provider=provider, **values)
+            .on_conflict_do_update(
+                index_elements=[UserAiProviderConfig.user_id, UserAiProviderConfig.provider],
+                set_={**values, "updated_at": func.now()},
+            )
+            .returning(UserAiProviderConfig)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
 
-    state = await db.get(UserAiSettings, user_id)
-    if state is None:
-        state = UserAiSettings(user_id=user_id, active_provider=None)
-        db.add(state)
-    if state.active_provider is None:
-        state.active_provider = provider
+    # The first saved provider becomes active; an already active one is left alone.
+    await db.execute(
+        pg_insert(UserAiSettings)
+        .values(user_id=user_id, active_provider=provider)
+        .on_conflict_do_update(
+            index_elements=[UserAiSettings.user_id],
+            set_={"active_provider": provider, "updated_at": func.now()},
+            where=UserAiSettings.active_provider.is_(None),
+        )
+    )
     await db.commit()
     return _provider_out(provider, row)
 
