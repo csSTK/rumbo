@@ -141,6 +141,18 @@ async def prepare(
     return [p for p in pairs if p.key not in before or dirty(p.key)]
 
 
+async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
+    """Soft-delete every live leg (the vehicle profile changed) and return all pairs to route.
+
+    Call after the profile change was flushed, before the commit.
+    """
+    await db.flush()
+    now = datetime.now(UTC)
+    for leg in (await _live_legs(db, trip_id)).values():
+        leg.deleted_at = now
+    return await consecutive_pairs(db, trip_id)
+
+
 async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]) -> None:
     """Phase 3. Never raises for routing problems."""
     profile = _profile(trip)

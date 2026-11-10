@@ -331,3 +331,48 @@ async def test_storing_failure_after_commit_does_not_fail_the_write(  # type: ig
     # The stop writes returned 201 inside _setup; the legs were never stored.
     legs = await _legs(a, t)
     assert [leg["status"] for leg in legs] == ["uncomputed", "uncomputed"]
+
+
+async def test_vehicle_profile_change_recomputes_all_legs_car_to_camper(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    assert [c[2] for c in router.calls] == ["car", "car"]
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "camper"})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["camper", "camper"]
+    legs = await _legs(a, t)
+    assert [leg["status"] for leg in legs] == ["computed", "computed"]
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert len(live) == 2
+    total = (await db_session.scalars(select(RouteLeg))).all()
+    assert len(total) == 4  # old car legs soft-deleted
+
+
+async def test_vehicle_profile_change_null_to_car_computes_legs(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(make_actor, db_session)
+    assert router.calls == []
+    r = await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "car"})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["car", "car"]
+    assert [leg["status"] for leg in await _legs(a, t)] == ["computed", "computed"]
+
+
+async def test_vehicle_profile_to_null_drops_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"vehicle_profile": None})
+    assert r.status_code == 200, r.text
+    assert router.calls == []
+    assert [leg["status"] for leg in await _legs(a, t)] == ["not_applicable"] * 2
+
+
+async def test_other_trip_edit_keeps_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"title": "Renamed", "vehicle_profile": "car"})
+    assert r.status_code == 200, r.text
+    assert router.calls == []

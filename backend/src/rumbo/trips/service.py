@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
+from rumbo.integrations.routing import Router
+from rumbo.trips import legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Trip, TripMember
 from rumbo.trips.schemas import MemberOut, TripCreate, TripOut, TripUpdate
@@ -81,7 +83,9 @@ def get_trip(access: TripAccess) -> TripOut:
     return _out(access.trip, access.role)
 
 
-async def update_trip(db: AsyncSession, access: TripAccess, body: TripUpdate) -> TripOut:
+async def update_trip(
+    db: AsyncSession, access: TripAccess, body: TripUpdate, router: Router | None = None
+) -> TripOut:
     changes = body.model_dump(exclude_unset=True)
     trip = access.trip
     # Days carry no dates (date = start_date + position), so moving the start date shifts the
@@ -99,9 +103,17 @@ async def update_trip(db: AsyncSession, access: TripAccess, body: TripUpdate) ->
     if start is not None and end is not None and end < start:
         raise HTTPException(422, "end_date must not be before start_date")
     # ORM attribute assignment so the version bump event fires.
+    profile_changed = "vehicle_profile" in changes and changes["vehicle_profile"] != (
+        trip.vehicle_profile
+    )
     for field, value in changes.items():
         setattr(trip, field, value)
+    # Legs of the old profile are wrong (or not applicable): drop them all in this transaction.
+    # Without a router (sync push) they stay uncomputed until POST /legs/recompute.
+    pairs = await legs.invalidate_all(db, trip.id) if profile_changed else []
     await db.commit()
+    if pairs and router is not None:
+        await legs.compute(db, trip, router, pairs)
     await db.refresh(trip)
     return _out(trip, access.role)
 

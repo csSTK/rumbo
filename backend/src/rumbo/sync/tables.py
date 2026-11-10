@@ -141,7 +141,7 @@ async def _create_trip(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
 
 
 async def _update_trip(ctx: Ctx, row: Trip, access: TripAccess, data: Data) -> None:
-    await trip_service.update_trip(ctx.db, access, TripUpdate(**data))
+    await trip_service.update_trip(ctx.db, access, TripUpdate(**data), ctx.routing)
 
 
 async def _delete_trip(ctx: Ctx, row: Trip, access: TripAccess) -> None:

@@ -8,6 +8,7 @@ from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import invites, service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.invite_limit import enforce_invite_limits
@@ -48,8 +49,14 @@ async def get_trip(trip_id: uuid.UUID, access: AnyMember) -> TripOut:
 
 
 @router.patch("/{trip_id}")
-async def update_trip(trip_id: uuid.UUID, body: TripUpdate, access: Editor, db: Db) -> TripOut:
-    return await service.update_trip(db, access, body)
+async def update_trip(
+    trip_id: uuid.UUID,
+    body: TripUpdate,
+    access: Editor,
+    db: Db,
+    routing: Annotated[Router, Depends(get_router)],
+) -> TripOut:
+    return await service.update_trip(db, access, body, routing)
 
 
 @router.delete("/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)
