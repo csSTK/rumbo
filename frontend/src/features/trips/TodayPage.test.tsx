@@ -168,6 +168,19 @@ describe('TodayPage', () => {
     }
   })
 
+  it("still lists today's bookings on a day without stops", async () => {
+    await seed({ end_date: '2027-06-05' })
+    await db.bookings.put({
+      id: 'bk', version: 1, deleted_at: null, trip_id: TRIP_ID, stop_id: null, type: 'accommodation', provider: 'Hotel Sol',
+      confirmation_code: null, starts_at: '2027-06-05T14:00:00Z', ends_at: '2027-06-07T10:00:00Z', start_place_id: null,
+      end_place_id: null, price_minor: null, currency: null, details: {}, has_attachment: false, source: 'manual',
+    } as never)
+    vi.setSystemTime(new Date('2027-06-05T12:00:00Z'))
+    renderToday()
+    expect(await screen.findByText(/nothing planned for today/i)).toBeInTheDocument()
+    expect(await screen.findByText('Check-in 15:00')).toBeInTheDocument()
+  })
+
   it('shows an empty day when nothing is planned for today', async () => {
     await seed({ end_date: '2027-06-05' })
     vi.setSystemTime(new Date('2027-06-05T12:00:00Z'))

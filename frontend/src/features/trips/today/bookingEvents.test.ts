@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import type { Booking } from "../../bookings/api";
+import { todaysBookings } from "./bookingEvents";
+
+function booking(id: string, type: string, starts_at: string | null, ends_at: string | null = null): Booking {
+  return {
+    id, version: 1, trip_id: "t", stop_id: null, type, provider: id, confirmation_code: null, starts_at, ends_at,
+    start_place_id: null, end_place_id: null, price_minor: null, currency: null, details: {}, has_attachment: false,
+    source: "manual",
+  };
+}
+const Lisbon = "Europe/Lisbon"; // UTC+1 in summer
+const rows = (bs: Booking[], date = "2027-06-02", zone: string | null = Lisbon) =>
+  todaysBookings(bs, date, zone).map((r) => [r.booking.id, r.label]);
+
+describe("todaysBookings", () => {
+  it("labels check-in, check-out and departures with the time in the Today zone, in time order", () => {
+    expect(
+      rows([
+        booking("hotel", "accommodation", "2027-06-02T14:00:00Z", "2027-06-04T10:00:00Z"), // 15:00
+        booking("bus", "bus", "2027-06-02T06:40:00Z"), // 07:40
+        booking("prev", "accommodation", "2027-06-01T14:00:00Z", "2027-06-02T10:00:00Z"), // out 11:00
+      ]),
+    ).toEqual([
+      ["bus", "Departs 07:40"],
+      ["prev", "Check-out 11:00"],
+      ["hotel", "Check-in 15:00"],
+    ]);
+  });
+
+  it("shows a stay covering today without a time, ahead of timed entries", () => {
+    expect(
+      rows([
+        booking("camp", "campsite", "2027-06-01T14:00:00Z", "2027-06-04T09:00:00Z"),
+        booking("train", "train", "2027-06-02T08:00:00Z", "2027-06-02T10:30:00Z"),
+      ]),
+    ).toEqual([
+      ["camp", "Staying"],
+      ["train", "Departs 09:00 · Arrives 11:30"],
+    ]);
+  });
+
+  it("uses the Today zone at the day boundary", () => {
+    const bs = [
+      booking("late", "flight", "2027-06-01T22:30:00Z"), // Lisbon 23:30 on 1 June
+      booking("early", "flight", "2027-06-01T23:30:00Z"), // Lisbon 00:30 on 2 June
+      booking("next", "flight", "2027-06-02T23:30:00Z"), // Lisbon 00:30 on 3 June
+    ];
+    expect(rows(bs, "2027-06-02")).toEqual([["early", "Departs 00:30"]]);
+    expect(rows(bs, "2027-06-01")).toEqual([["late", "Departs 23:30"]]);
+  });
+
+  it("covers arrival of an overnight trip, rentals and other types, and skips undated or other-day ones", () => {
+    expect(
+      rows([
+        booking("ferry", "ferry", "2027-06-01T21:00:00Z", "2027-06-02T06:00:00Z"),
+        booking("car", "car_rental", "2027-06-02T09:00:00Z", "2027-06-05T09:00:00Z"),
+        booking("tour", "activity", "2027-06-02T11:00:00Z"),
+        booking("none", "other", null),
+        booking("gone", "other", "2027-06-09T11:00:00Z"),
+      ]),
+    ).toEqual([
+      ["ferry", "Arrives 07:00"],
+      ["car", "Pick-up 10:00"],
+      ["tour", "Starts 12:00"],
+    ]);
+  });
+
+  it("falls back to the device zone when the day has none", () => {
+    expect(rows([booking("x", "bus", "2027-06-02T10:00:00Z")], "2027-06-02", null).length).toBe(1);
+  });
+});

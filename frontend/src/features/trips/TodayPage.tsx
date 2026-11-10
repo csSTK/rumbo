@@ -127,6 +127,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
       <>
         <h2 className="today__day">Day {pick.dayIndex + 1}</h2>
         <Empty tripId={tripId} title="Nothing planned for today" text="Add stops to this day in the trip overview." />
+        <TodaySections tripId={tripId} day={pick.day} date={pick.date} timeZone={pick.timeZone} />
       </>
     );
   } else {
@@ -158,7 +159,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
             </li>
           ))}
         </ol>
-        <TodaySections tripId={tripId} day={pick.day} date={pick.date} />
+        <TodaySections tripId={tripId} day={pick.day} date={pick.date} timeZone={pick.timeZone} />
       </>
     );
   }

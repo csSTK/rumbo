@@ -1,0 +1,81 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../../shared/offline/db";
+import type { Day } from "../api";
+import { TodayBookings } from "./TodayBookings";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, params, className }: { children: React.ReactNode; to: string; params?: Record<string, string>; className?: string }) => (
+    <a href={to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? "")} className={className}>
+      {children}
+    </a>
+  ),
+}));
+
+const TRIP = "t1";
+const day = { id: "d1", trip_id: TRIP, position: 1, stops: [] } as unknown as Day;
+const row = (id: string, type: string, starts_at: string | null, ends_at: string | null = null, extra = {}) => ({
+  id, version: 1, deleted_at: null, trip_id: TRIP, stop_id: null, type, provider: `P-${id}`, confirmation_code: null,
+  starts_at, ends_at, start_place_id: null, end_place_id: null, price_minor: null, currency: null, details: {},
+  has_attachment: false, source: "manual", ...extra,
+});
+const put = async (...rows: Record<string, unknown>[]) => {
+  for (const r of rows) await db.bookings.put(r as never);
+};
+const renderIt = () => render(<TodayBookings tripId={TRIP} day={day} date="2027-06-02" timeZone="Europe/Lisbon" />);
+
+beforeEach(async () => {
+  await db.clearAll();
+  await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: "Portugal" } as never);
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:ticket"), revokeObjectURL: vi.fn() }));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("TodayBookings", () => {
+  it("lists today's bookings in time order with event labels, each opening the booking", async () => {
+    await put(
+      row("hotel", "accommodation", "2027-06-02T14:00:00Z", "2027-06-04T10:00:00Z"),
+      row("bus", "bus", "2027-06-02T06:40:00Z"),
+      row("other-day", "bus", "2027-06-09T06:40:00Z"),
+    );
+    renderIt();
+    const list = await screen.findByRole("list", { name: "Today's bookings" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("P-bus");
+    expect(items[0]).toHaveTextContent("Departs 07:40");
+    expect(items[1]).toHaveTextContent("Check-in 15:00");
+    expect(within(items[1]).getByRole("link")).toHaveAttribute("href", "/trips/t1/bookings/hotel");
+  });
+
+  it("shows a multi-day stay covering today", async () => {
+    await put(row("camp", "campsite", "2027-06-01T14:00:00Z", "2027-06-04T09:00:00Z"));
+    renderIt();
+    expect(await screen.findByText("Staying")).toBeInTheDocument();
+  });
+
+  it("opens a stored ticket offline from the device", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const fetchMock = vi.fn(() => Promise.reject(new TypeError("offline")));
+    vi.stubGlobal("fetch", fetchMock);
+    await put(row("train", "train", "2027-06-02T08:00:00Z", null, { has_attachment: true }), row("bus", "bus", "2027-06-02T09:00:00Z"));
+    await db.attachments.put({ booking_id: "train", trip_id: TRIP, version: 1, type: "image/png", size: 3 } as never);
+    await db.attachment_files.put({ booking_id: "train", data: new Uint8Array([1, 2, 3]).buffer } as never);
+    renderIt();
+    const buttons = await screen.findAllByRole("button", { name: /ticket/i });
+    expect(buttons).toHaveLength(1); // only the booking with a stored ticket
+    await userEvent.click(buttons[0]);
+    expect(await screen.findByRole("img", { name: "Ticket" })).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows an empty state when nothing is booked today", async () => {
+    await put(row("other-day", "bus", "2027-06-09T06:40:00Z"));
+    renderIt();
+    expect(await screen.findByText("No bookings today.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Today's bookings" })).not.toBeInTheDocument();
+  });
+});

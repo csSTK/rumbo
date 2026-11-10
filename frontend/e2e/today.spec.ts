@@ -28,6 +28,7 @@ function backend(api: ApiMock) {
   server.addStop('s1', 'd1', 0, 'p-s1', { planned_arrival: '09:00:00' })
   server.addStop('s2', 'd2', 0, 'p-s2', { planned_arrival: '09:30:00' })
   server.addStop('s3', 'd2', 1, 'p-s3', { planned_arrival: '12:30:00' })
+  server.addBooking('b1', TRIP_ID, { type: 'accommodation', provider: 'Hotel Sol', starts_at: '2027-07-13T14:00:00Z', ends_at: '2027-07-15T10:00:00Z' })
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
@@ -49,6 +50,11 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   await expect(stops.nth(0)).toContainText('Sintra')
   await expect(page.getByRole('region', { name: 'Next leg' })).toContainText('Sintra')
   await expect(page.getByRole('link', { name: 'Open in maps' })).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\//)
+
+  const bookings = page.getByRole('list', { name: "Today's bookings" }).getByRole('listitem')
+  await expect(bookings).toHaveCount(1)
+  await expect(bookings.first()).toContainText('Hotel Sol')
+  await expect(bookings.first()).toContainText('Check-in 15:00') // Lisbon summer time
 
   // Back to the overview: no redirect loop.
   await page.getByRole('link', { name: 'Trip overview' }).click()

@@ -1,19 +1,26 @@
 import type { Day } from "../api";
 
+import { TodayBookings } from "./TodayBookings";
+
 export interface TodaySectionProps {
   tripId: string;
-  /** Today's day of the trip. */
-  day: Day;
+  /** Today's day of the trip; null when nothing was planned for it. */
+  day: Day | null;
   /** The local date being shown (YYYY-MM-DD, in the day's time zone). */
   date: string;
+  /** IANA zone of today's day (null: device zone); instants are shown and compared in it. */
+  timeZone: string | null;
 }
 
 /**
  * Extension point below the stops. Later beads add their section here as one component each:
- * - rumbo-1ci.2: today's bookings (`<TodayBookings {...props} />`)
  * - rumbo-1ci.3: today's spending vs the daily budget (`<TodaySpending {...props} />`)
  * Each section reads its own data from the local store and renders nothing when it has nothing to show.
  */
-export function TodaySections(_props: TodaySectionProps) {
-  return <div data-today-section="extensions" />;
+export function TodaySections(props: TodaySectionProps) {
+  return (
+    <div data-today-section="extensions" className="today__sections">
+      <TodayBookings {...props} />
+    </div>
+  );
 }
