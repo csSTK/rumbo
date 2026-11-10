@@ -79,4 +79,4 @@ the new PNGs. The map canvas is hidden, dates and animations are fixed.
 
 ## Secrets
 
-Never commit `.env`; it is git-ignored. Users' AI API keys and document vault files are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded documents unreadable. Vault files live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
+Never commit `.env`; it is git-ignored. Users' AI API keys , document vault files and booking attachments are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded files unreadable. Vault files and booking attachments live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
