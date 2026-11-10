@@ -255,9 +255,7 @@ async def test_copy_clones_itinerary_for_caller_with_shifted_dates(make_actor, d
     assert len(await _days(owner, t)) == 2
 
 
-async def test_copy_clones_user_places_reuses_cache(
-    make_actor, db_session
-) -> None:  # type: ignore[no-untyped-def]
+async def test_copy_clones_user_places_reuses_cache(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     owner = await make_actor("owner@example.com")
     _use(owner, FakeRouter())
     t = await _trip(owner, start_date="2027-05-01", end_date="2027-05-02")
