@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     )
     overpass_timeout: float = Field(default=30, gt=0, validation_alias="OVERPASS_TIMEOUT")
     overpass_query_timeout: int = Field(default=25, gt=0, validation_alias="OVERPASS_QUERY_TIMEOUT")
+    # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
+    open_meteo_url: str = Field(
+        default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"
+    )
+    open_meteo_timeout: float = Field(default=10, gt=0, validation_alias="OPEN_METEO_TIMEOUT")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
