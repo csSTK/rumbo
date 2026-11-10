@@ -9,6 +9,7 @@ from rumbo.ai_settings.router import router as ai_settings_router
 from rumbo.assistant.router import router as assistant_router
 from rumbo.auth.router import me_router
 from rumbo.auth.router import router as auth_router
+from rumbo.bookings.inbox_router import router as inbox_router
 from rumbo.bookings.router import router as bookings_router
 from rumbo.budget.router import router as budget_router
 from rumbo.common.db import get_session
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     api.include_router(share_link_router)
     api.include_router(shared_router)
     api.include_router(bookings_router)
+    api.include_router(inbox_router)
     api.include_router(budget_router)
     api.include_router(planner_router)
     api.include_router(polls_router)

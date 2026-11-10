@@ -6,7 +6,7 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from rumbo.common.db import Base, SyncMixin
+from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
 
 BOOKING_TYPES = (
     "accommodation",
@@ -66,5 +66,31 @@ class Booking(SyncMixin, Base):
     # codes are private, so the API hands out short-lived signed URLs for this key.
     attachment_key: Mapped[str | None] = mapped_column(Text, default=None)
     source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
-    # Becomes an FK to inbound_emails.id when the email-import epic adds that table.
-    inbound_email_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Set when the booking was confirmed from an inbound email; deleting the email row only
+    # clears this link.
+    inbound_email_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("inbound_emails.id", ondelete="SET NULL"), default=None, index=True
+    )
+
+
+INBOUND_EMAIL_STATUSES = ("pending", "parsed", "needs_review", "failed", "ignored")
+
+
+class InboundEmail(IdTimestampMixin, Base):
+    """A forwarded or polled booking email. Untrusted input: `extracted` is only a proposal the
+    user confirms (needs_review -> Booking); it never becomes a booking by itself."""
+
+    __tablename__ = "inbound_emails"
+    __table_args__ = (CheckConstraint(_in("status", INBOUND_EMAIL_STATUSES), name="status"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    subject: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sender: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Object-storage key of the raw mail (deleted after 30 days), never the mail itself.
+    raw_object_key: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    extracted: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    error: Mapped[str | None] = mapped_column(Text, default=None)

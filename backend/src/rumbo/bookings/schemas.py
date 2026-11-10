@@ -227,3 +227,9 @@ class BookingOut(BaseModel):
     def from_model(cls, booking: "Booking") -> "BookingOut":
         fields = {n: getattr(booking, n) for n in cls.model_fields if n != "has_attachment"}
         return cls(has_attachment=booking.attachment_key is not None, **fields)
+
+
+class InboxAddressOut(BaseModel):
+    """The user's personal address for forwarding booking emails."""
+
+    address: str

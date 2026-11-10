@@ -46,6 +46,11 @@ class Settings(BaseSettings):
         default="none", validation_alias="SMTP_TLS"
     )
 
+    # Mailbox that receives forwarded booking emails (IMAP polling is a later task). Users get
+    # the plus-address `<local>+<inbox_token>@<domain>`; unset means the forwarding address
+    # cannot be shown yet.
+    imap_address: str | None = Field(default=None, validation_alias="IMAP_ADDRESS")
+
     # MapTiler key for place search (server-side only; never sent to the client).
     maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")
 

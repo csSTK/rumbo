@@ -10,11 +10,12 @@ from rumbo.common.crypto import get_cipher
 from rumbo.common.storage import FileStorage
 from rumbo.config import get_settings
 from rumbo.trips.models import Place
+from tests.ai_settings.conftest import fake_factory
 from tests.auth.conftest import mailer, settings
 from tests.trips.conftest import Actor, make_actor
 
 # Re-exported so pytest finds the shared fixtures here.
-__all__ = ["Actor", "mailer", "make_actor", "settings"]
+__all__ = ["Actor", "fake_factory", "mailer", "make_actor", "settings"]
 
 PDF = b"%PDF-1.4\n" + b"x" * 100
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 100
