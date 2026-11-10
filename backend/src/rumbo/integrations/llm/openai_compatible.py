@@ -24,7 +24,7 @@ import openai
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response
+from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
@@ -71,12 +71,17 @@ class OpenAICompatibleClient(LlmClient):
         model: str,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
+        api_key = require_api_key(api_key)
         self.model = model
         self._http = http_client or create_safe_client()
         # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
         self._sdk = openai.AsyncOpenAI(
             api_key=api_key, base_url=base_url, http_client=self._http, max_retries=1
         )
+        # The SDK fills these from OPENAI_ORG_ID / OPENAI_PROJECT_ID / OPENAI_CUSTOM_HEADERS.
+        self._sdk.organization = None
+        self._sdk.project = None
+        self._sdk._custom_headers = {}
 
     def __repr__(self) -> str:  # never show the key
         return f"OpenAICompatibleClient(model={self.model!r})"

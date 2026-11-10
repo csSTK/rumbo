@@ -24,7 +24,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as gt
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response
+from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
@@ -63,6 +63,9 @@ _REFUSAL_FINISH = {
 }
 
 
+_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/"
+
+
 class GeminiClient(LlmClient):
     provider = PROVIDER
 
@@ -74,10 +77,15 @@ class GeminiClient(LlmClient):
         base_url: str | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
+        api_key = require_api_key(api_key)
         self.model = model
         self._http = http_client or create_safe_client()
-        options = gt.HttpOptions(httpx_async_client=self._http, base_url=base_url)
-        self._sdk = genai.Client(api_key=api_key, http_options=options)
+        # Explicit base URL and vertexai=False: the SDK would otherwise read
+        # GOOGLE_GEMINI_BASE_URL / GOOGLE_GENAI_USE_VERTEXAI / GOOGLE_CLOUD_* from the env.
+        options = gt.HttpOptions(
+            httpx_async_client=self._http, base_url=base_url or _DEFAULT_BASE_URL
+        )
+        self._sdk = genai.Client(api_key=api_key, vertexai=False, http_options=options)
 
     def __repr__(self) -> str:  # never show the key
         return f"GeminiClient(model={self.model!r})"

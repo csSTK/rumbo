@@ -90,12 +90,14 @@ def _sse(chunks: list[str]) -> httpx.Response:
 
 
 class OpenAIHarness(AdapterHarness):
-    def client(self, handler: Handler) -> OpenAICompatibleClient:
+    expected_host = "llm.example.com"
+
+    def client(self, handler: Handler, *, api_key: str = SECRET) -> OpenAICompatibleClient:
         http = create_safe_client(
             allow_private=False, resolver=_public_resolver, inner=httpx.MockTransport(handler)
         )
         return OpenAICompatibleClient(
-            api_key=SECRET, base_url=BASE_URL, model=MODEL, http_client=http
+            api_key=api_key, base_url=BASE_URL, model=MODEL, http_client=http
         )
 
     def text(

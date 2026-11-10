@@ -69,11 +69,13 @@ def _sse(events: list[tuple[str, dict[str, object]]]) -> httpx.Response:
 
 
 class AnthropicHarness(AdapterHarness):
-    def client(self, handler: Handler) -> AnthropicClient:
+    expected_host = "api.anthropic.com"
+
+    def client(self, handler: Handler, *, api_key: str = SECRET) -> AnthropicClient:
         http = create_safe_client(
             allow_private=False, resolver=_public_resolver, inner=httpx.MockTransport(handler)
         )
-        return AnthropicClient(api_key=SECRET, http_client=http)
+        return AnthropicClient(api_key=api_key, http_client=http)
 
     def text(
         self, text: str, *, stop: str = "end_turn", usage: Usage | None = None

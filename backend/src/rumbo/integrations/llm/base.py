@@ -8,6 +8,7 @@ from typing import Self
 from pydantic import BaseModel, ValidationError
 
 from rumbo.integrations.llm.types import (
+    LlmAuthError,
     LlmOutputError,
     LlmRefusalError,
     LlmRequest,
@@ -15,6 +16,19 @@ from rumbo.integrations.llm.types import (
     LlmStream,
     LlmTruncatedError,
 )
+
+
+def require_api_key(api_key: str) -> str:
+    """Return the stripped key, or raise before any SDK client exists.
+
+    An empty key would make the SDKs fall back to the server's own env keys
+    (GOOGLE_API_KEY, ANTHROPIC_API_KEY, ...) and bill/act as the server. Every adapter
+    passes the key explicitly, so the env is never read.
+    """
+    key = api_key.strip() if isinstance(api_key, str) else ""
+    if not key:
+        raise LlmAuthError("An API key is required")
+    return key
 
 
 class LlmClient(abc.ABC):

@@ -72,14 +72,16 @@ def _sse(bodies: list[dict[str, Any]]) -> httpx.Response:
 
 
 class GeminiHarness(AdapterHarness):
+    expected_host = "generativelanguage.googleapis.com"
+
     def expected_usage(self, usage: Usage) -> Usage:
         return usage.model_copy(update={"cache_write_tokens": 0})  # Gemini reports no writes
 
-    def client(self, handler: Handler) -> GeminiClient:
+    def client(self, handler: Handler, *, api_key: str = SECRET) -> GeminiClient:
         http = create_safe_client(
             allow_private=False, resolver=_public_resolver, inner=httpx.MockTransport(handler)
         )
-        return GeminiClient(api_key=SECRET, model=MODEL, http_client=http)
+        return GeminiClient(api_key=api_key, model=MODEL, http_client=http)
 
     def text(
         self, text: str, *, stop: str = "end_turn", usage: Usage | None = None

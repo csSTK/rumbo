@@ -21,7 +21,7 @@ from typing import Any
 import anthropic
 import httpx
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response
+from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
@@ -59,6 +59,9 @@ _STOP_REASONS: dict[str, StopReason] = {
 }
 
 
+_DEFAULT_BASE_URL = "https://api.anthropic.com"
+
+
 class AnthropicClient(LlmClient):
     provider = PROVIDER
 
@@ -70,12 +73,17 @@ class AnthropicClient(LlmClient):
         base_url: str | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
+        api_key = require_api_key(api_key)
         self.model = model
         self._http = http_client or create_safe_client()
         # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
         self._sdk = anthropic.AsyncAnthropic(
-            api_key=api_key, base_url=base_url, http_client=self._http, max_retries=1
+            api_key=api_key,
+            base_url=base_url or _DEFAULT_BASE_URL,  # explicit: ANTHROPIC_BASE_URL is never read
+            http_client=self._http,
+            max_retries=1,
         )
+        self._sdk._custom_headers = {}  # drop headers injected via ANTHROPIC_CUSTOM_HEADERS
 
     def __repr__(self) -> str:  # never show the key
         return f"AnthropicClient(model={self.model!r})"

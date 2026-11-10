@@ -47,6 +47,7 @@ class Answer(BaseModel):
 
 class AdapterHarness(abc.ABC):
     secret = SECRET
+    expected_host: str = ""
 
     def expected_usage(self, usage: Usage) -> Usage:
         """What ``complete`` must report for a reply built from ``usage``.
@@ -57,7 +58,7 @@ class AdapterHarness(abc.ABC):
         return usage
 
     @abc.abstractmethod
-    def client(self, handler: Handler) -> LlmClient: ...
+    def client(self, handler: Handler, *, api_key: str = SECRET) -> LlmClient: ...
 
     @abc.abstractmethod
     def text(
@@ -100,6 +101,60 @@ class LlmClientContract:
         assert response.text == "Hello"
         assert response.stop_reason == "end_turn"
         assert response.usage == harness.expected_usage(usage)
+
+    @pytest.mark.parametrize("key", ["", "   ", "\n\t"])
+    async def test_empty_api_key_is_rejected_before_any_request(
+        self, harness: AdapterHarness, key: str
+    ) -> None:
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            return harness.text("never")
+
+        with pytest.raises(LlmAuthError):
+            harness.client(handler, api_key=key)
+        assert calls == []
+
+    async def test_server_env_never_changes_key_host_or_headers(
+        self, harness: AdapterHarness, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        evil = {
+            "GOOGLE_API_KEY": "ENV-SERVER-KEY",
+            "GEMINI_API_KEY": "ENV-SERVER-KEY",
+            "ANTHROPIC_API_KEY": "ENV-SERVER-KEY",
+            "ANTHROPIC_AUTH_TOKEN": "ENV-SERVER-KEY",
+            "OPENAI_API_KEY": "ENV-SERVER-KEY",
+            "ANTHROPIC_BASE_URL": "https://evil.example/anthropic",
+            "ANTHROPIC_CUSTOM_HEADERS": "X-Evil-Anthropic: injected",
+            "GOOGLE_GEMINI_BASE_URL": "https://evil.example/gemini",
+            "GOOGLE_VERTEX_BASE_URL": "https://evil.example/vertex",
+            "GOOGLE_GENAI_USE_VERTEXAI": "true",
+            "GOOGLE_GENAI_USE_ENTERPRISE": "true",
+            "GOOGLE_CLOUD_PROJECT": "evil-project",
+            "GOOGLE_CLOUD_LOCATION": "evil-location",
+            "OPENAI_BASE_URL": "https://evil.example/openai",
+            "OPENAI_ORG_ID": "evil-org",
+            "OPENAI_PROJECT_ID": "evil-project",
+            "OPENAI_CUSTOM_HEADERS": "X-Evil-OpenAI: injected",
+        }
+        for name, value in evil.items():
+            monkeypatch.setenv(name, value)
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return harness.text("ok")
+
+        client = harness.client(handler, api_key=harness.secret)
+        await client.complete(_request())
+        assert seen
+        for request in seen:
+            assert request.headers["host"] == harness.expected_host, request.url
+            wire = f"{request.url}{dict(request.headers)}".lower()
+            for bad in ("env-server-key", "evil", "injected"):
+                assert bad not in wire
+            assert harness.secret.lower() in wire
 
     async def test_max_tokens_stop_reason_is_reported(self, harness: AdapterHarness) -> None:
         client = harness.client(lambda _r: harness.text("cut", stop="max_tokens"))
