@@ -1,0 +1,48 @@
+import pytest
+
+from rumbo.common import ratelimit
+from rumbo.common.ratelimit import RateLimiter
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_limits_within_window_and_recovers(clock: list[float]) -> None:
+    limiter = RateLimiter(2, 10)
+    assert limiter.allow("a")
+    assert limiter.allow("a")
+    assert not limiter.allow("a")
+    assert limiter.allow("b")
+    clock[0] += 11
+    assert limiter.allow("a")
+
+
+def test_expired_keys_are_pruned(clock: list[float]) -> None:
+    limiter = RateLimiter(5, 10)
+    for i in range(1000):
+        limiter.allow(f"user{i}@example.com")
+    assert len(limiter._hits) == 1000
+    clock[0] += 11
+    limiter.allow("fresh")
+    assert len(limiter._hits) == 1
+
+
+def test_many_distinct_keys_stay_bounded(clock: list[float]) -> None:
+    limiter = RateLimiter(5, 10, max_keys=100)
+    for i in range(5000):
+        clock[0] += 0.001
+        limiter.allow(f"ip{i}")
+        assert len(limiter._hits) <= 100
+
+
+def test_cap_keeps_most_recent_keys(clock: list[float]) -> None:
+    limiter = RateLimiter(1, 10, max_keys=3)
+    for key in ("a", "b", "c", "d"):
+        clock[0] += 1
+        assert limiter.allow(key)
+    assert not limiter.allow("d")
+    assert len(limiter._hits) <= 3
