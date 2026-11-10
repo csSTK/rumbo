@@ -1,10 +1,10 @@
-import uuid
-
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.deps import AiAccess
+from rumbo.auth.models import User
 from rumbo.config import Settings
 from rumbo.integrations.llm.types import Completed, LlmError, LlmRequest, TextDelta, TextPart
 from rumbo.main import create_app
@@ -59,8 +59,10 @@ async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeM
             jobs.append(job)
 
         app.dependency_overrides[get_draft_runner] = lambda: record
+        # The reservation row has a FK to users, so the access carries the signed-in user's id.
+        user_id = (await db_session.scalars(select(User.id).where(User.email == email))).one()
         app.dependency_overrides[draft_ai] = lambda: AiAccess(
-            user_id=uuid.uuid4(),
+            user_id=user_id,
             provider="anthropic",
             model="m",
             config=None,  # type: ignore[arg-type]

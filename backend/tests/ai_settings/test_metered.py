@@ -107,3 +107,28 @@ async def test_limit_is_checked_before_the_client_is_built(  # type: ignore[no-u
     with pytest.raises(AiDailyLimitReached):
         async with metered_client(db_session, Boom(uid, BlockingClient()), "chat", limited):  # type: ignore[arg-type]
             pass
+
+
+@pytest.mark.parametrize("passed_in", [False, True])
+async def test_failing_client_construction_releases_the_reservation(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings, passed_in
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+
+    class Broken(Access):
+        def client(self) -> LlmClient:
+            raise RuntimeError("cannot decrypt")
+
+    access = Broken(uid, BlockingClient())
+    kwargs = {}
+    if passed_in:
+        kwargs = {
+            "check_limit": False,
+            "reservation": await service.reserve_usage(
+                db_session, uid, "chat", "anthropic", "m", settings
+            ),
+        }
+    with pytest.raises(RuntimeError):
+        async with metered_client(db_session, access, "chat", settings, **kwargs):  # type: ignore[arg-type]
+            pass
+    assert (await db_session.scalars(select(AiUsage))).all() == []

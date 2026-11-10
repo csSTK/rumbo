@@ -73,6 +73,7 @@ async def send_message(
     access = await get_trip_access(db, user, session.trip_id)  # current membership and role
     context = await chat.build_context(db, access, body.view)
     # Before the stream starts, so a reached limit is a plain 429.
+    # Not atomic with the later usage row; rumbo-11y.37 moves this to ai_service.reserve_usage.
     await ai_service.check_daily_limit(db, user.id, "chat", settings)
 
     async def events() -> AsyncIterator[str]:

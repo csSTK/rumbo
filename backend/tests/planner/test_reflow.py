@@ -256,3 +256,16 @@ async def test_reflow_day_must_belong_to_the_trip(make_actor, db_session, llm) -
     r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x", "day_id": day["id"]})
     assert r.status_code == 422  # day_id only belongs to reflow
     assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []
+
+
+async def test_reflow_for_a_foreign_day_releases_its_reservation(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import select
+
+    from rumbo.ai_settings.models import AiUsage
+
+    a, t, _, _ = await _setup(make_actor, db_session)
+    r = await _start(a, t, str(uuid.uuid4()))
+    assert r.status_code == 404
+    assert (await db_session.scalars(select(AiUsage))).all() == []

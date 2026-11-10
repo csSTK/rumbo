@@ -2,7 +2,8 @@
 
 Features use ``async with metered_client(...) as client`` instead of ``AiAccess.client()``:
 
-- the daily limit of the feature is checked before the first call (``check_limit``);
+- the daily limit of the feature is checked and one call reserved atomically before the first
+  call (``check_limit``, advisory lock); the reservation row is settled with the usage afterwards;
 - all calls through ``client`` add up into ONE usage row, written in ``finally`` (also when the
   run fails, so failed runs count against the limit too);
 - a provider 401 (``LlmAuthError``) marks the config ``invalid`` (rumbo-11y.11);
@@ -11,6 +12,7 @@ Features use ``async with metered_client(...) as client`` instead of ``AiAccess.
 
 import logging
 import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -91,12 +93,32 @@ async def metered_client(
     settings: Settings,
     *,
     check_limit: bool = True,
+    reservation: uuid.UUID | None = None,
 ) -> AsyncIterator[MeteredClient]:
-    """Yield the user's client. Pass ``check_limit=False`` when the caller already ran
-    ``service.check_daily_limit`` (e.g. before starting a streamed response)."""
+    """Yield the user's client. Entering commits the caller's session (reservation, usage row).
+
+    Pass ``check_limit=False`` when the caller already checked the limit (chat, until
+    rumbo-11y.37), or ``reservation=`` (from ``service.reserve_usage``) to settle a reservation
+    made earlier, e.g. in the request handler of a background run.
+
+    Accepted orphan cases: if the process dies after the reservation is made, or ``finish_usage``
+    / ``release_usage`` fails (logged and swallowed), the empty reservation row stays and counts
+    as one call against the daily limit."""
     if check_limit:
-        await service.check_daily_limit(db, access.user_id, feature, settings)
-    client = MeteredClient(access.client())
+        # Atomic check + reserve: concurrent runs cannot overshoot the daily limit.
+        reservation = await service.reserve_usage(
+            db, access.user_id, feature, access.provider, access.model, settings
+        )
+    try:
+        client = MeteredClient(access.client())
+    except BaseException:
+        if reservation is not None:  # e.g. key decryption failed: give the slot back
+            try:
+                with anyio.CancelScope(shield=True):
+                    await service.release_usage(db, reservation)
+            except Exception as exc:
+                logger.error("ai reservation release failed: %s", type(exc).__name__)
+        raise
     started = time.monotonic()
     try:
         yield client
@@ -108,9 +130,12 @@ async def metered_client(
                 if client.auth_failed:
                     await service.mark_config_invalid(db, access.user_id, access.provider)
                 if client.calls:
-                    await service.record_usage(
-                        db, access.user_id, feature, access.provider, access.model, client.usage
-                    )
+                    if reservation is not None:
+                        await service.finish_usage(db, reservation, client.usage)
+                    else:
+                        await service.record_usage(
+                            db, access.user_id, feature, access.provider, access.model, client.usage
+                        )
                     logger.info(
                         "ai_call feature=%s provider=%s model=%s calls=%d in=%d out=%d "
                         "cache_read=%d ms=%d",
@@ -123,5 +148,7 @@ async def metered_client(
                         client.usage.cache_read_tokens,
                         int((time.monotonic() - started) * 1000),
                     )
+                elif reservation is not None:
+                    await service.release_usage(db, reservation)
         except Exception as exc:  # never mask the real error
             logger.error("ai usage bookkeeping failed: %s", type(exc).__name__)

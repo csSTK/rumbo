@@ -592,3 +592,39 @@ async def test_slow_pipeline_times_out_and_fails_safely(  # type: ignore[no-unty
     run = await asyncio.wait_for(_run(db_session, job, SlowGeocoder(), FakeRouter(), rid), 10)
     assert run.status == "failed"
     assert run.error and "too long" in run.error
+
+
+async def test_limit_counts_runs_still_in_flight_and_job_carries_the_reservation(  # type: ignore[no-untyped-def]
+    make_actor, db_session, settings
+) -> None:
+    """The limit is reserved when the run is created, not when the pipeline later records usage:
+    with a limit of 2, the 3rd POST is 429 although no pipeline has finished."""
+    from rumbo.ai_settings.models import AiUsage
+
+    settings.ai_daily_limit_drafts = 2
+    a = await make_actor("a@example.com")
+    for _ in range(2):  # separate trips: only one running draft per trip
+        t = (await a.post("/api/trips", {"title": "T", "travel_style": "road_trip"})).json()["id"]
+        assert (await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})).status_code == 201
+    t = (await a.post("/api/trips", {"title": "T", "travel_style": "road_trip"})).json()["id"]
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})
+    assert r.status_code == 429 and r.json()["code"] == "AI_DAILY_LIMIT"
+    assert len(a.jobs) == 2 and all(j.reservation is not None for j in a.jobs)  # type: ignore[attr-defined]
+    used = (await db_session.scalars(select(AiUsage))).all()
+    assert len(used) == 2
+
+
+async def test_reservation_is_released_when_the_run_is_not_created(  # type: ignore[no-untyped-def]
+    make_actor, db_session, settings
+) -> None:
+    """Third draft on the same trip hits the running-drafts cap (409): its reservation is given
+    back, so it does not eat into the daily limit."""
+    from rumbo.ai_settings.models import AiUsage
+
+    a = await make_actor("a@example.com")
+    t = (await a.post("/api/trips", {"title": "T", "travel_style": "road_trip"})).json()["id"]
+    for _ in range(2):
+        assert (await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})).status_code == 201
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})
+    assert r.status_code == 409, r.text
+    assert len((await db_session.scalars(select(AiUsage))).all()) == 2

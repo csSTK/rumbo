@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -282,6 +282,47 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "reflow": settings.ai_daily_limit_reflow,
         "hints": settings.ai_daily_limit_hints,
     }.get(feature)
+
+
+async def reserve_usage(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    feature: str,
+    provider: str,
+    model: str,
+    settings: Settings,
+) -> uuid.UUID:
+    """Atomically check the daily limit and reserve one call (an empty usage row).
+
+    A per-user/feature advisory lock serialises concurrent reservations, so parallel requests
+    cannot overshoot the limit. The lock lasts until the commit below. Settle the row with
+    ``finish_usage`` or give it back with ``release_usage``. Commits the caller's session.
+    """
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"ai_usage:{user_id}:{feature}"},
+    )
+    await check_daily_limit(db, user_id, feature, settings)
+    row = AiUsage(user_id=user_id, feature=feature, provider=provider, model=model)
+    db.add(row)
+    await db.commit()
+    return row.id
+
+
+async def finish_usage(db: AsyncSession, usage_id: uuid.UUID, usage: Usage) -> None:
+    row = await db.get(AiUsage, usage_id)
+    if row is None:
+        return
+    row.input_tokens = usage.input_tokens
+    row.output_tokens = usage.output_tokens
+    row.cache_read_tokens = usage.cache_read_tokens
+    await db.commit()
+
+
+async def release_usage(db: AsyncSession, usage_id: uuid.UUID) -> None:
+    """Drop a reservation when no provider call was made."""
+    await db.execute(delete(AiUsage).where(AiUsage.id == usage_id))
+    await db.commit()
 
 
 async def check_daily_limit(

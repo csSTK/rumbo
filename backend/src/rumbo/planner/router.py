@@ -121,50 +121,58 @@ async def create_run(
     """Stores a run in `running`. For drafts and reflows (AI key required, daily limit checked
     first) the pipeline runs as a background task after this response and finishes the run.
     A reflow (body `day_id`) covers one day: 404 for a day outside the trip."""
-    if ai is not None and body.kind == "reflow" and body.day_id is not None:
-        await ai_service.check_daily_limit(db, ai.user_id, "reflow", settings)
-        job = await reflow.snapshot_job(
-            db,
-            access.trip,
-            body.day_id,
-            request=body.prompt,
-            access=ai,
-            settings=settings,
-            geocoder=geocoder,
-            router=routing,
-        )
+    if ai is None:
         run = await runs.create_run(db, access, body)
+        return PlannerRunOut.model_validate(run)
+    day_id = body.day_id if body.kind == "reflow" else None
+    feature = "reflow" if day_id is not None else "draft"
+    # Atomic limit check + reservation (commits); settled by the pipeline, released on failure.
+    # Accepted orphans: if the process dies before the background task runs, or finish/release
+    # fails (logged, swallowed), the empty reservation row stays and counts as one call.
+    reservation = await ai_service.reserve_usage(
+        db, ai.user_id, feature, ai.provider, ai.model, settings
+    )
+    try:
+        if day_id is not None:
+            job = await reflow.snapshot_job(
+                db,
+                access.trip,
+                day_id,
+                request=body.prompt,
+                access=ai,
+                settings=settings,
+                geocoder=geocoder,
+                router=routing,
+            )
+            run = await runs.create_run(db, access, body)
+        else:
+            run = await runs.create_limited_draft_run(db, access, body, MAX_RUNNING_DRAFTS)
+            trip = access.trip
+            job = DraftJob(
+                run_id=run.id,
+                access=ai,
+                trip=TripSnapshot(
+                    title=trip.title,
+                    travel_style=trip.travel_style,
+                    start_date=trip.start_date,
+                    end_date=trip.end_date,
+                    vehicle_profile=trip.vehicle_profile,
+                    max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
+                    ev_range_km=trip.ev_range_km,
+                    daily_budget_minor=trip.daily_budget_minor,
+                    daily_budget_currency=trip.daily_budget_currency,
+                ),
+                prompt=body.prompt,
+                settings=settings,
+                geocoder=geocoder,
+                router=routing,
+            )
         out = PlannerRunOut.model_validate(run)
-        background.add_task(runner, dataclasses.replace(job, run_id=run.id))
-        return out
-    if ai is not None:
-        await ai_service.check_daily_limit(db, ai.user_id, "draft", settings)
-        run = await runs.create_limited_draft_run(db, access, body, MAX_RUNNING_DRAFTS)
-    else:
-        run = await runs.create_run(db, access, body)
-    out = PlannerRunOut.model_validate(run)
-    if ai is not None:
-        trip = access.trip
-        job = DraftJob(
-            run_id=run.id,
-            access=ai,
-            trip=TripSnapshot(
-                title=trip.title,
-                travel_style=trip.travel_style,
-                start_date=trip.start_date,
-                end_date=trip.end_date,
-                vehicle_profile=trip.vehicle_profile,
-                max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
-                ev_range_km=trip.ev_range_km,
-                daily_budget_minor=trip.daily_budget_minor,
-                daily_budget_currency=trip.daily_budget_currency,
-            ),
-            prompt=body.prompt,
-            settings=settings,
-            geocoder=geocoder,
-            router=routing,
-        )
-        background.add_task(runner, job)
+    except BaseException:
+        await db.rollback()
+        await ai_service.release_usage(db, reservation)
+        raise
+    background.add_task(runner, dataclasses.replace(job, run_id=run.id, reservation=reservation))
     return out
 
 

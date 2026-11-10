@@ -93,6 +93,8 @@ class DraftJob:
     settings: Settings
     geocoder: Geocoder
     router: Router
+    # AiUsage row reserved by the request handler (``service.reserve_usage``); settled by run_draft
+    reservation: uuid.UUID | None = None
     # Variants of the same pipeline (reflow of one day sets these):
     feature: str = "draft"  # AiUsage feature and daily limit
     system: str = SYSTEM_PROMPT
@@ -550,7 +552,12 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
     error: str | None = None
     try:
         async with metered_client(
-            db, job.access, job.feature, job.settings, check_limit=False
+            db,
+            job.access,
+            job.feature,
+            job.settings,
+            check_limit=False,
+            reservation=job.reservation,
         ) as client:
             async with asyncio.timeout(job.settings.draft_timeout):
                 proposal, model = await _pipeline(db, job, client)
