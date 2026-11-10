@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.bookings.models import Booking
 from rumbo.budget.balances import ExpenseFlow, Transfer, compute_balances, suggest_transfers
 from rumbo.budget.fx import convert
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
@@ -80,6 +81,20 @@ async def _check_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID | N
     )
     if found is None:
         raise _invalid("day_id must be a day of this trip")
+
+
+async def _check_booking(
+    db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID | None
+) -> None:
+    if booking_id is None:
+        return
+    found = await db.scalar(
+        select(Booking.id).where(
+            Booking.id == booking_id, Booking.trip_id == trip_id, Booking.deleted_at.is_(None)
+        )
+    )
+    if found is None:
+        raise _invalid("booking_id must be a booking of this trip")
 
 
 async def _split(
@@ -177,6 +192,7 @@ async def create_expense(
     trip = access.trip
     payer = body.paid_by_user_id or access.user.id
     await _check_day(db, trip.id, body.day_id)
+    await _check_booking(db, trip.id, body.booking_id)
     members = await _member_ids(db, trip.id)
     conversion = await convert(
         db,
@@ -249,6 +265,8 @@ async def update_expense(
 
     if "day_id" in sent:
         await _check_day(db, trip.id, body.day_id)
+    if "booking_id" in sent:
+        await _check_booking(db, trip.id, body.booking_id)
     for field in _PLAIN:
         if field in sent:
             setattr(expense, field, getattr(body, field))

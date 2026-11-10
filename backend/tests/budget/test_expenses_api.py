@@ -391,3 +391,39 @@ async def test_random_inputs_always_sum_to_converted_total(make_actor, db_sessio
             assert e["shares"] == []
         else:
             assert sum(s["share_minor"] for s in e["shares"]) == e["amount_trip_minor"]
+
+
+async def _booking(actor, trip_id):  # type: ignore[no-untyped-def]
+    r = await actor.post(f"/api/trips/{trip_id}/bookings", {"type": "accommodation"})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_booking_id_must_be_a_live_booking_of_the_same_trip(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, _, d, ids, t = await _setup(make_actor, db_session)
+    url = f"/api/trips/{t}/expenses"
+    other = (await d.post("/api/trips", {"title": "X", "travel_style": "road_trip"})).json()["id"]
+    foreign = await _booking(d, other)
+    assert (await a.post(url, _body(booking_id=foreign))).status_code == 422
+    assert (await a.post(url, _body(booking_id=str(uuid.uuid4())))).status_code == 422
+    gone = await _booking(a, t)
+    assert (await a.delete(f"/api/trips/{t}/bookings/{gone}")).status_code == 204
+    assert (await a.post(url, _body(booking_id=gone))).status_code == 422
+    ok = await _booking(a, t)
+    r = await a.post(url, _body(booking_id=ok))
+    assert r.status_code == 201, r.text
+    assert r.json()["booking_id"] == ok
+
+
+async def test_update_booking_id_is_checked_too(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, _, d, _, t = await _setup(make_actor, db_session)
+    url = f"/api/trips/{t}/expenses"
+    e = (await a.post(url, _body())).json()
+    other = (await d.post("/api/trips", {"title": "X", "travel_style": "road_trip"})).json()["id"]
+    foreign = await _booking(d, other)
+    assert (await a.patch(f"{url}/{e['id']}", {"booking_id": foreign})).status_code == 422
+    assert (await a.patch(f"{url}/{e['id']}", {"booking_id": str(uuid.uuid4())})).status_code == 422
+    ok = await _booking(a, t)
+    r = await a.patch(f"{url}/{e['id']}", {"booking_id": ok})
+    assert r.status_code == 200 and r.json()["booking_id"] == ok
+    assert (await a.patch(f"{url}/{e['id']}", {"booking_id": None})).json()["booking_id"] is None

@@ -200,7 +200,7 @@ Untrusted input: extractions are never turned into bookings automatically. The u
 | id | uuid | |
 | trip_id | uuid | |
 | day_id | uuid, nullable | for the daily budget view |
-| booking_id | uuid, nullable | when the expense comes from a booking |
+| booking_id | uuid, nullable | when the expense comes from a booking; must be a live booking of the same trip (422 otherwise) |
 | paid_by_user_id | uuid | |
 | category | enum | `accommodation`, `transport`, `fuel`, `food`, `activities`, `tolls`, `other` |
 | amount_minor + currency | int + char(3) | original currency |
@@ -214,10 +214,13 @@ Untrusted input: extractions are never turned into bookings automatically. The u
 | Field | Type | Notes |
 | --- | --- | --- |
 | expense_id, user_id | uuid | composite PK; user must be a trip member |
+| trip_id | uuid | denormalized from the expense so the composite FKs below can check membership and expense/trip agreement |
 | share_minor | int | the user's part, in the trip currency |
 | weight | int, nullable | for `shares` (e.g. 2 adults : 1 child) |
 
 Rules: the shares of an expense always add up to `amount_trip_minor`; rounding cents go to the payer. With `split_method = none` there are no rows.
+
+Member FKs: payer, share holders and settlement parties reference `trip_members (trip_id, user_id)` through composite FKs, so budget rows can only name members of their own trip. They are `DEFERRABLE INITIALLY IMMEDIATE` so a retention purge of a whole trip can defer them while the cascade runs. Trade-off: removing a member who still appears in an expense, share or settlement (soft-deleted rows included) is blocked with `409 member_has_budget_entries`; settle or reassign first.
 
 Balances are **computed, not stored**: per member, `paid − owed` across the trip's expenses. "Settle up" suggests the fewest transfers (greedy match of debtors and creditors).
 
@@ -230,7 +233,10 @@ Balances are **computed, not stored**: per member, `paid − owed` across the tr
 | amount_minor + currency | int + char(3) | trip currency |
 | settled_on | date | |
 
-A recorded payment between members; it counts towards the balances.
+A recorded payment between members; it counts towards the balances. `currency` is the trip currency and is set by the server (a client-sent value is ignored or rejected).
+
+### FxRate and FxFetch
+Cache tables, not trip data and not synced. `fx_rates (rate_date, currency, rate)`: ECB daily reference rates, units of `currency` per 1 EUR. `fx_fetches (fetch_date, kind)`: one row per day and kind (`daily` | `history`) an upstream fetch was attempted, success or not, so the ECB is called at most once a day per kind.
 
 ### TransportStatus (post-MVP)
 

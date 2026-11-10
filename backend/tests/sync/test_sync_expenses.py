@@ -280,3 +280,14 @@ async def test_update_exact_amount_change_with_scaled_shares_is_applied(  # type
     assert res["row"]["amount_trip_minor"] == 2000
     amounts = {s["user_id"]: s["share_minor"] for s in res["row"]["shares"]}
     assert amounts == {uid["a"]: 1200, uid["b"]: 800}
+
+
+async def test_foreign_booking_id_is_rejected_cleanly(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    other = await make_actor("z@example.com")
+    ot = _id()
+    assert (await push(other, trip_change(ot))).status_code == 200
+    booking = (await other.post(f"/api/trips/{ot}/bookings", {"type": "accommodation"})).json()
+    r = await push(a, expense_change(_id(), t, uid, booking_id=booking["id"]))
+    res = r.json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "invalid", res
