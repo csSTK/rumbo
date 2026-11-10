@@ -510,3 +510,67 @@ async def test_third_concurrent_draft_run_is_refused(make_actor, db_session, llm
 
 async def runs_for(a, t):  # type: ignore[no-untyped-def]
     return (await a.get(f"/api/trips/{t}/planner-runs")).json()
+
+
+class _KeyChangingGeocoder(FakeGeocoder):
+    """Changes the user's key while the pipeline is between its first and second LLM call."""
+
+    def __init__(self, change) -> None:  # type: ignore[no-untyped-def]
+        super().__init__(missing=("Sight a0",))  # forces a repair round
+        self.change = change
+        self.changed = False
+
+    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+        if not self.changed:
+            self.changed = True
+            await self.change()
+        return await super().search(query, near)
+
+
+async def test_removing_the_key_mid_run_fails_the_run(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.ai_settings import service
+
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json())
+
+    async def remove() -> None:
+        await service.delete_config(db_session, job.access.user_id, "anthropic")
+
+    run = await _run(db_session, job, _KeyChangingGeocoder(remove), FakeRouter(), rid)
+    assert run.status == "failed" and run.proposal is None
+    assert run.error == str(draft_mod.AiKeyChanged()) and KEY not in run.error
+    assert draft_mod.AiKeyChanged.code == "ai_key_removed"
+    assert len(llm.requests) == 1  # no LLM call after the removal
+
+
+async def test_replacing_the_key_mid_run_also_stops_it(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json())
+
+    async def replace() -> None:
+        r = await a.client.put(
+            "/api/ai-settings/providers/anthropic",
+            json={"api_key": KEY.replace("a1b2", "c3d4")},
+            headers=a._headers(),
+        )
+        assert r.status_code == 200, r.text
+
+    run = await _run(db_session, job, _KeyChangingGeocoder(replace), FakeRouter(), rid)
+    assert run.status == "failed" and run.error == str(draft_mod.AiKeyChanged())
+    assert len(llm.requests) == 1
+
+
+async def test_key_removed_during_the_last_call_is_not_saved(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.ai_settings import service
+
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.script = [reply(draft_json())]
+
+    async def remove() -> None:
+        await service.delete_config(db_session, job.access.user_id, "anthropic")
+
+    geo = _KeyChangingGeocoder(remove)
+    geo.missing = ()  # no repair round: the removal lands before the result is saved
+    run = await _run(db_session, job, geo, FakeRouter(), rid)
+    assert run.status == "failed" and run.proposal is None
+    assert len(llm.requests) == 1

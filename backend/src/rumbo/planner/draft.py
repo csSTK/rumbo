@@ -17,14 +17,16 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.ai_settings.metered import MeteredClient, metered_client
+from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import Settings
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
@@ -99,6 +101,13 @@ class DraftJob:
     pinned: Mapping[int, "Resolved"] = field(default_factory=dict)
     # fields merged into the stored proposal (reflow: day id and versions)
     proposal_extra: Mapping[str, Any] = field(default_factory=dict)
+    # Version (`verified_at`, set on every save) of the key config at request time, copied
+    # once: the config object may be expired or detached by the time the background run starts.
+    key_version: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.key_version is None and self.access.config is not None:
+            object.__setattr__(self, "key_version", self.access.config.verified_at)
 
 
 DraftRunner = Callable[[DraftJob], Awaitable[None]]
@@ -123,6 +132,46 @@ def get_draft_runner() -> DraftRunner:
 
 class DraftFailed(Exception):
     """The run cannot produce a proposal; the message is shown to the user."""
+
+
+AI_KEY_REMOVED = "ai_key_removed"
+
+
+class AiKeyChanged(DraftFailed):
+    """The user's key was removed, replaced, switched or marked invalid while the run was going."""
+
+    code = AI_KEY_REMOVED
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Your AI key was removed or changed while this ran, so the run was stopped. "
+            "Start it again with your current key."
+        )
+
+
+async def _ensure_key_unchanged(db: AsyncSession, job: DraftJob) -> None:
+    """Fails the run unless the user's active provider config is still the one it started with:
+    same provider, same row version (`verified_at`, so a replaced key or model counts) and still
+    valid. Reads plain columns so a stale session cache can't hide a change."""
+    active = (
+        await db.execute(
+            select(UserAiSettings.active_provider).where(
+                UserAiSettings.user_id == job.access.user_id
+            )
+        )
+    ).scalar_one_or_none()
+    row = None
+    if active == job.access.provider:
+        row = (
+            await db.execute(
+                select(UserAiProviderConfig.status, UserAiProviderConfig.verified_at).where(
+                    UserAiProviderConfig.user_id == job.access.user_id,
+                    UserAiProviderConfig.provider == active,
+                )
+            )
+        ).one_or_none()
+    if row is None or row.status != "valid" or row.verified_at != job.key_version:
+        raise AiKeyChanged
 
 
 def _failure_message(exc: LlmError) -> str:
@@ -176,13 +225,15 @@ async def _stream_once(
 
 
 async def _ask(
-    client: MeteredClient, job: DraftJob, messages: list[Message]
+    db: AsyncSession, client: MeteredClient, job: DraftJob, messages: list[Message]
 ) -> tuple[LlmDraft, str]:
     """One draft call; invalid output is retried once."""
+    await _ensure_key_unchanged(db, job)
     request = _request(job, messages)
     try:
         return await _stream_once(client, request, job.schema)
     except LlmOutputError:
+        await _ensure_key_unchanged(db, job)
         return await _stream_once(client, request, job.schema)
 
 
@@ -467,7 +518,7 @@ async def _pipeline(
     budget = Budget()
     first = job.first_turn or user_turn(job.trip.for_prompt(), job.prompt)
     messages = [Message(role="user", content=first)]
-    draft, model = await _ask(client, job, messages)
+    draft, model = await _ask(db, client, job, messages)
     proposal, blocking = await _assess_draft(db, job, budget, draft)
     for _ in range(MAX_REPAIR_ROUNDS if blocking else 0):
         messages = [
@@ -476,8 +527,8 @@ async def _pipeline(
             Message(role="user", content=repair_turn(_issues_for_model(proposal, draft))),
         ]
         try:
-            fixed, fixed_model = await _ask(client, job, messages)
-        except LlmAuthError:
+            fixed, fixed_model = await _ask(db, client, job, messages)
+        except (LlmAuthError, DraftFailed):
             raise
         except LlmError:
             break  # keep the first draft with its issues
@@ -501,6 +552,10 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
             db, job.access, job.feature, job.settings, check_limit=False
         ) as client:
             proposal, model = await _pipeline(db, job, client)
+        await _ensure_key_unchanged(db, job)  # before the result is saved
+    except DraftFailed as exc:
+        proposal = None
+        error = str(exc)
     except LlmError as exc:
         error = _failure_message(exc)
     except Exception as exc:
