@@ -33,6 +33,10 @@ export interface OutboxEntry {
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */
   conflict?: { row: SyncedRow | null }
+  /** Consecutive pushes of this entry the server answered with a 4xx. Reset by a new edit. */
+  failures?: number
+  /** Set after repeated 4xx: held back from pushes (like a conflict) until the row is edited again. */
+  quarantined?: boolean
 }
 
 /** An opt-in offline copy of a vault document: its metadata and decrypted bytes. Cleared on sign-out. */

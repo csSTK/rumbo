@@ -13,6 +13,7 @@ import { onOutboxWrite } from './outbox'
 import { addSyncErrors, type SyncError } from './syncState'
 
 const MAX_CHANGES = 500
+const MAX_ENTRY_FAILURES = 3
 const MAX_PUSH_ROUNDS = 5
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
@@ -85,6 +86,16 @@ async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
   }
   if (response.status === 401) reportUnauthorized('/sync')
   throw new ApiError(response.status, { code: 'sync_failed', message: 'Sync push failed' })
+}
+
+/** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */
+function isEntryFailure(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![401, 403, 408, 429].includes(error.status)
+  )
 }
 
 export function createSyncEngine(db: RumboDb): SyncEngine {
@@ -185,15 +196,43 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   /** Pushes everything pending (outside conflicts). Returns true if a further round is needed. */
   async function push(): Promise<boolean> {
     const pending = (await db.outbox.toArray())
-      .filter((e) => !e.conflict)
+      .filter((e) => !e.conflict && !e.quarantined)
       .sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table))
     let followUps = false
+    let failure: ApiError | null = null
     for (let i = 0; i < pending.length; i += MAX_CHANGES) {
       const chunk = pending.slice(i, i + MAX_CHANGES)
-      const results = await postChanges(chunk)
-      followUps = (await applyResults(chunk, results)) || followUps
+      try {
+        const results = await postChanges(chunk)
+        followUps = (await applyResults(chunk, results)) || followUps
+      } catch (error) {
+        if (!isEntryFailure(error)) throw error
+        // A 4xx on the whole push: find the entry behind it by pushing them one by one.
+        for (const entry of chunk) {
+          try {
+            followUps = (await applyResults([entry], await postChanges([entry]))) || followUps
+          } catch (single) {
+            if (!isEntryFailure(single)) throw single
+            await recordFailure(entry)
+            failure = (await db.outbox.get(entry.key))?.quarantined ? failure : single
+          }
+        }
+      }
     }
+    // Entries that failed but are not quarantined yet: retry with backoff so they can be counted.
+    if (failure) throw failure
     return followUps
+  }
+
+  /** Counts a 4xx against one entry; the 3rd quarantines it (the warning reads it from the outbox, so it survives a reload). */
+  async function recordFailure(entry: OutboxEntry): Promise<void> {
+    await db.transaction('rw', db.outbox, async () => {
+      const current = await db.outbox.get(entry.key)
+      if (!current || current.rev !== entry.rev) return // edited meanwhile: start over
+      const failures = (current.failures ?? 0) + 1
+      const quarantined = failures >= MAX_ENTRY_FAILURES
+      await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true } : {}) })
+    })
   }
 
   // ---- pull -------------------------------------------------------------------------------

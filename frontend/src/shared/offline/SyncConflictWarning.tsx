@@ -47,6 +47,8 @@ export function SyncConflictWarning({
   engine?: SyncEngine
 }) {
   const [conflicts, setConflicts] = useState<OutboxEntry[]>([])
+  const [held, setHeld] = useState<OutboxEntry[]>([])
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const errors = useSyncErrors()
 
   useEffect(() => {
@@ -56,7 +58,16 @@ export function SyncConflictWarning({
     return () => subscription.unsubscribe()
   }, [db])
 
-  if (conflicts.length === 0 && errors.length === 0) return null
+  // Quarantined entries live in Dexie, so the warning survives a reload.
+  useEffect(() => {
+    const subscription = liveQuery(() =>
+      db.outbox.toArray().then((all) => all.filter((e) => e.quarantined)),
+    ).subscribe({ next: setHeld, error: () => setHeld([]) })
+    return () => subscription.unsubscribe()
+  }, [db])
+
+  const quarantined = held.filter((e) => !dismissed.has(e.key))
+  if (conflicts.length === 0 && errors.length === 0 && quarantined.length === 0) return null
 
   return (
     <section className="sync-warning" role="alert" aria-label="Sync problems">
@@ -96,6 +107,22 @@ export function SyncConflictWarning({
             </li>
           )
         })}
+        {quarantined.map((entry) => (
+          <li key={`quarantined:${entry.key}`} className="sync-warning__row">
+            <p className="sync-warning__text">
+              A {LABELS[entry.table] ?? entry.table} change could not be synced and is on hold. Edit it again to retry.
+            </p>
+            <div className="sync-warning__actions">
+              <button
+                type="button"
+                className="sync-warning__button"
+                onClick={() => setDismissed((d) => new Set(d).add(entry.key))}
+              >
+                Dismiss
+              </button>
+            </div>
+          </li>
+        ))}
         {errors.map((error) => (
           <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
             <p className="sync-warning__text">

@@ -38,3 +38,37 @@ describe('SyncConflictWarning', () => {
     await db.delete()
   })
 })
+
+describe('SyncConflictWarning quarantine', () => {
+  const quarantined = {
+    key: 'stops:s1',
+    table: 'stops' as const,
+    id: 's1',
+    base_version: 1,
+    deleted: false,
+    data: { name: 'x' },
+    rev: 1,
+    failures: 3,
+    quarantined: true,
+  }
+
+  it('shows a quarantined entry already in Dexie, and hides it once released', async () => {
+    const db = new RumboDb('warn-quarantine')
+    await db.outbox.put(quarantined)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    const { quarantined: _q, failures: _f, ...released } = quarantined
+    await db.outbox.put(released)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await db.delete()
+  })
+
+  it('dismiss hides it for this session', async () => {
+    const db = new RumboDb('warn-quarantine-dismiss')
+    await db.outbox.put(quarantined)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await userEvent.click(await screen.findByRole('button', { name: /dismiss/i }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await db.delete()
+  })
+})

@@ -311,6 +311,60 @@ describe('push', () => {
     expect(getSyncErrors()[0]).toMatchObject({ table: 'trips', id: T1, code: 'forbidden' })
   })
 
+  describe('quarantine', () => {
+    const T2 = '00000000-0000-4000-8000-000000000002'
+    function badPost(body: { changes: Record<string, unknown>[] }) {
+      if (body.changes.some((c) => c.id === T1)) return new Response('bad', { status: 422 })
+      return Response.json({
+        results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: tripRow({ id: c.id, version: 2 }) })),
+      })
+    }
+    async function seed() {
+      await db.trips.bulkPut([tripRow(), tripRow({ id: T2 })] as never)
+      await enqueueChange(db, 'trips', T1, { title: 'bad' })
+      await enqueueChange(db, 'trips', T2, { title: 'good' })
+    }
+
+    it('keeps syncing the other entries while one fails with 422', async () => {
+      await seed()
+      route({ post: badPost })
+      await expect(engine.syncNow()).resolves.toBe('retry')
+      const left = await db.outbox.toArray()
+      expect(left.map((e) => e.id)).toEqual([T1])
+      expect(left[0].failures).toBe(1)
+    })
+
+    it('quarantines the entry after 3 failures, shows an error and syncs on', async () => {
+      await seed()
+      route({ post: badPost })
+      await engine.syncNow()
+      await engine.syncNow()
+      await expect(engine.syncNow()).resolves.toBe('ok')
+      const entry = await db.outbox.get(`trips:${T1}`)
+      expect(entry?.quarantined).toBe(true)
+      const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length
+      await expect(engine.syncNow()).resolves.toBe('ok')
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length).toBe(posts)
+    })
+
+    it('a new edit releases a quarantined entry', async () => {
+      await seed()
+      route({ post: badPost })
+      for (let i = 0; i < 3; i += 1) await engine.syncNow()
+      await enqueueChange(db, 'trips', T1, { title: 'fixed' })
+      const entry = await db.outbox.get(`trips:${T1}`)
+      expect(entry?.quarantined).toBeUndefined()
+      expect(entry?.failures).toBeUndefined()
+    })
+
+    it('a 401 still stops the engine', async () => {
+      await seed()
+      route({ post: () => new Response('no', { status: 401 }) })
+      await expect(engine.syncNow()).resolves.toBe('stopped')
+      expect((await db.outbox.toArray()).every((e) => !e.failures)).toBe(true)
+    })
+  })
+
   it('re-sends a lost overnight_stop_id as a follow-up update', async () => {
     await enqueueChange(db, 'days', D1, { trip_id: T1, position: 0, overnight_stop_id: 's1' })
     const bodies: { changes: Record<string, unknown>[] }[] = []

@@ -10,6 +10,11 @@ export function onOutboxWrite(listener: () => void): () => void {
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
+function withoutFailures(entry: OutboxEntry): OutboxEntry {
+  const { failures: _failures, quarantined: _quarantined, ...rest } = entry
+  return rest
+}
+
 /**
  * Record a local write: applies it to the local row (optimistic) and queues it for the server.
  * Edits to one row coalesce into one entry that keeps the first `base_version`.
@@ -36,9 +41,10 @@ export async function enqueueChange(
       await rows.delete(id)
       return
     }
+    // A new edit may fix what the server refused, so it releases a quarantined entry.
     const entry: OutboxEntry = existing
       ? {
-          ...existing,
+          ...withoutFailures(existing),
           data: { ...existing.data, ...data },
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,
