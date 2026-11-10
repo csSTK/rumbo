@@ -7,7 +7,7 @@ One line per file or folder: `path: what it is`.
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
 - backend/.python-version: pins Python 3.13 for uv
 - backend/uv.lock: uv lockfile
-- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`) and the tolls router (`/api/tolls`)
+- backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`) and the tolls router (`/api/tolls`); also includes the polls router (`/api/trips/{id}/polls`) and the documents router
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, RUMBO_SECRET_KEY, SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50); `RUMBO_STORAGE_DIR` (vault files, default backend/storage) and `RUMBO_DOCUMENT_MAX_BYTES` (default 10 MB)
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
 - backend/src/rumbo/jobs/runner.py: `Job`, `run_job` (own session, per-job Postgres advisory xact lock so one worker runs a job at a time, logs failures instead of raising), injectable clock
@@ -85,7 +85,7 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/polls/schemas.py: `PollCreate` (question, optional day_id, 2-10 distinct place_ids), `VoteRequest`, `CloseRequest` (add_winner_to_day, day_id, option_id), `PollOut` with options (votes), total_votes, my_vote_option_id
 - backend/src/rumbo/polls/service.py: polls logic (online only). Create/list/get/delete, vote (replaces; poll row locked, closed -> 409), unvote, `close_poll` (winner = most votes, tie or no votes -> 409 unless `option_id`; winner stop via `itinerary_service.create_stop` in one transaction, legs routed after commit; needs a live day else 422)
 - backend/src/rumbo/polls/router.py: `/api/trips/{id}/polls` (GET/POST, GET/DELETE `/{poll_id}`, POST/DELETE `/{poll_id}/vote`, POST `/{poll_id}/close`); viewer reads and votes, editor creates/closes/deletes
-- backend/migrations/versions/20261109_0011_polls_tables.py: creates polls, poll_options, poll_votes (revision 0011)
+- backend/migrations/versions/20261109_0012_polls_tables.py: creates polls, poll_options, poll_votes (revision 0012)
 - backend/tests/polls/: model constraint, cascade and composite FK tests (`test_models.py`), migration up/down (`test_migration.py`), API roles/votes/close/winner tests (`test_api.py`, fixtures re-exported in `conftest.py`)
 - backend/src/rumbo/pois/router.py: `GET /api/places/search?q&near=lon,lat` (signed-in only; 503 without MAPTILER_KEY, 502 on provider failure); `tolls_router` `GET /api/tolls` (signed-in; the static toll table sorted by country code, `Cache-Control: private, max-age=604800`)
 - backend/src/rumbo/pois/service.py: `upsert_places` (shared cache keyed by `external_ref`, revives soft-deleted rows, race-safe), `to_out`
