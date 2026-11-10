@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tzfpy import get_tz
 
+from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
 from rumbo.pois.cache import TtlCache
@@ -82,9 +83,6 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
 POI_LIMIT = 50  # per category; a result this long may be truncated and is never cached
 POI_CACHE_TTL = 24 * 3600
 POI_CACHE_SIZE = 512
-UNKNOWN_COUNTRY = (
-    "ZZ"  # OSM results carry no country; ISO "user-assigned", matches the sync pattern
-)
 
 _FALLBACK_NAMES = {
     PoiCategory.CAMPSITE: "Campsite",
@@ -150,7 +148,9 @@ def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
         longitude=r.longitude,
         latitude=r.latitude,
         address=None,
-        country_code=UNKNOWN_COUNTRY,
+        country_code=(
+            r.country_code or country_for_point(r.longitude, r.latitude) or UNKNOWN_COUNTRY
+        ),
         timezone=timezone,
         category=r.category.value,
         external_ref=f"osm:{r.osm_id}",

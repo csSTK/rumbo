@@ -312,3 +312,36 @@ async def test_adapter_reported_truncation_is_not_cached(alice, source) -> None:
     await alice.get(url)
     await alice.get(url)
     assert len(source.calls) == 2
+
+
+async def _stored_countries(db: AsyncSession) -> dict[str, str]:
+    return {p.external_ref: p.country_code for p in (await db.scalars(select(Place))).all()}
+
+
+async def test_poi_in_france_is_stored_as_fr_without_a_tag(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    source.by_category[PoiCategory.CAMPSITE] = [_poi("node/10", longitude=2.35, latitude=48.85)]
+    r = await alice.get(f"{NEARBY}?near=2.35,48.85&category=campsite&radius_km=5")
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["country_code"] == "FR"
+    assert await _stored_countries(db_session) == {"osm:node/10": "FR"}
+
+
+async def test_addr_country_tag_wins_over_the_point_lookup(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    # Point lies in France but the tag says Monaco-style enclave data: the tag is used.
+    source.by_category[PoiCategory.CAMPSITE] = [
+        _poi("node/11", longitude=2.35, latitude=48.85, country_code="MC")
+    ]
+    await alice.get(f"{NEARBY}?near=2.35,48.85&category=campsite&radius_km=5")
+    assert await _stored_countries(db_session) == {"osm:node/11": "MC"}
+
+
+async def test_poi_without_resolvable_country_is_unknown(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    source.by_category[PoiCategory.CAMPSITE] = [_poi("node/12", longitude=-30.0, latitude=30.0)]
+    await alice.get(f"{NEARBY}?near=-30,30&category=campsite&radius_km=5")
+    assert await _stored_countries(db_session) == {"osm:node/12": "ZZ"}

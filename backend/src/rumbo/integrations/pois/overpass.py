@@ -6,6 +6,7 @@ import httpx
 from fastapi import Depends
 
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.country import normalize_country
 from rumbo.integrations.pois.base import (
     LonLat,
     PoiCategory,
@@ -202,6 +203,7 @@ def _parse_element(element: Any) -> PoiResult | None:
             latitude=lat,
             category=category,
             opening_hours=str(hours)[:300] if hours else None,
+            country_code=normalize_country(tags.get("addr:country")),
             details=details,
         )
     except (KeyError, TypeError, ValueError, AttributeError):

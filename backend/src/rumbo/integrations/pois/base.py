@@ -35,6 +35,7 @@ class PoiResult:
     latitude: float
     category: PoiCategory
     opening_hours: str | None = None
+    country_code: str | None = None  # ISO alpha-2 from the OSM addr:country tag, if present
     # Selected raw OSM tags (charging: capacity, socket:*).
     details: dict[str, str] = field(default_factory=dict)
 

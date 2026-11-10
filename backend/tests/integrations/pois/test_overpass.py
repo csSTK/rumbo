@@ -302,3 +302,13 @@ async def test_not_truncated_below_cap() -> None:
         (0, 0), 1000, [PoiCategory.FUEL], limit=3
     )
     assert res.truncated is False  # type: ignore[attr-defined]
+
+
+async def test_addr_country_tag_is_passed_through_normalized() -> None:
+    node = {**CAMP, "tags": {**CAMP["tags"], "addr:country": "fr"}}  # type: ignore[dict-item]
+    bad = {**CAMP, "id": 2, "tags": {**CAMP["tags"], "addr:country": "France"}}  # type: ignore[dict-item]
+    none = {**CAMP, "id": 3}
+    out = await _client(_ok([node, bad, none])).search_around(
+        (-9.1, 38.7), 5000, [PoiCategory.CAMPSITE]
+    )
+    assert [r.country_code for r in out] == ["FR", None, None]
