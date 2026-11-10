@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import cast
 
 from fastapi import FastAPI, Request
@@ -14,6 +15,7 @@ _STATUS_CODES = {
     405: "method_not_allowed",
     409: "conflict",
     422: "validation_error",
+    429: "rate_limited",
 }
 
 
@@ -22,15 +24,19 @@ class ErrorResponse(BaseModel):
     message: str
 
 
-def _error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(ErrorResponse(code=code, message=message).model_dump(), status_code=status)
+def _error(
+    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        ErrorResponse(code=code, message=message).model_dump(), status_code=status, headers=headers
+    )
 
 
 async def _http_exception_handler(_: Request, error: Exception) -> JSONResponse:
     exc = cast(StarletteHTTPException, error)
     # An exception may carry its own machine code (e.g. AI_KEY_REQUIRED).
     code = getattr(exc, "code", None) or _STATUS_CODES.get(exc.status_code, "error")
-    return _error(exc.status_code, code, str(exc.detail))
+    return _error(exc.status_code, code, str(exc.detail), exc.headers)
 
 
 async def _validation_handler(_: Request, error: Exception) -> JSONResponse:

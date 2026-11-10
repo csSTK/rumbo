@@ -166,6 +166,27 @@ async def test_missing_key_returns_503(
     assert r.status_code == 503
 
 
+async def test_search_rate_limit_is_per_user_with_retry_after(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, settings: Settings
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    for _ in range(settings.place_search_rate_limit):
+        assert (
+            await auth_client.get("/api/places/search", params={"q": "cabo"})
+        ).status_code == 200
+    calls = len(geocoder.calls)
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 429
+    assert r.json()["code"] == "rate_limited"
+    assert int(r.headers["Retry-After"]) > 0
+    assert len(geocoder.calls) == calls  # MapTiler not reached
+    # another user is unaffected
+    await auth_client.post("/api/auth/logout")
+    auth_client.cookies.clear()
+    await sign_in(auth_client, mailer, "b@example.com")
+    assert (await auth_client.get("/api/places/search", params={"q": "cabo"})).status_code == 200
+
+
 def test_maptiler_key_is_a_secret_setting() -> None:
     s = Settings(
         database_url="postgresql+asyncpg://x:x@localhost/x",

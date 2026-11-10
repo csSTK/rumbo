@@ -65,7 +65,26 @@ def _near(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "near: invalid value") from None
 
 
-@router.get("/search")
+def _search_rate_limit(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Per-user limit on place search (it spends the shared MapTiler quota)."""
+    state = request.app.state
+    if not hasattr(state, "place_search_limiter"):
+        state.place_search_limiter = RateLimiter(
+            settings.place_search_rate_limit, _RATE_WINDOW_SECONDS
+        )
+    if not state.place_search_limiter.allow(str(user.id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many place searches, try again shortly",
+            headers={"Retry-After": str(_RATE_WINDOW_SECONDS)},
+        )
+
+
+@router.get("/search", dependencies=[Depends(_search_rate_limit)])
 async def search_places(
     q: Annotated[str, Query(min_length=1, max_length=200)],
     near: Annotated[tuple[float, float] | None, Depends(_near)],
