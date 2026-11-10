@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
@@ -10,6 +10,7 @@ from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.trips import service
 from rumbo.trips.access import TripAccess, require_trip_role
+from rumbo.trips.invite_limit import enforce_invite_limits
 from rumbo.trips.schemas import (
     InviteRequest,
     MemberOut,
@@ -64,10 +65,12 @@ async def list_members(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[Me
 async def invite_member(
     trip_id: uuid.UUID,
     body: InviteRequest,
+    request: Request,
     access: Owner,
     db: Db,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> MemberOut:
+    enforce_invite_limits(request, settings, access.user.id, body.email)
     return await service.invite_member(db, settings, access, body.email, body.role)
 
 

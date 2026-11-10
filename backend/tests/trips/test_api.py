@@ -197,3 +197,51 @@ async def test_requires_csrf_on_writes(make_actor) -> None:  # type: ignore[no-u
     a = await make_actor("a@example.com")
     r = await a.client.post("/api/trips", json=NEW)
     assert r.status_code == 403
+
+
+async def test_invites_are_rate_limited_per_inviter(make_actor, mailer: FakeMailer) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.invite_limit import InviteLimiters
+
+    a = await make_actor("a@example.com")
+    tid = (await _create(a))["id"]
+    a.app.state.invite_limiters = InviteLimiters(per_user=2, per_email=10)
+    before = len(mailer.sent)
+    codes = [(await _invite(a, tid, f"u{i}@example.com", "viewer")).status_code for i in range(3)]
+    assert codes == [201, 201, 429]
+    assert len(mailer.sent) == before + 2
+    r = await _invite(a, tid, "u9@example.com", "viewer")
+    assert r.json()["code"] == "rate_limited"
+    assert r.status_code == 429
+    assert r.headers["retry-after"] == "3600"
+    members = (await a.get(f"/api/trips/{tid}/members")).json()
+    assert "u9@example.com" not in [m["email"] for m in members]
+
+
+async def test_invites_are_rate_limited_per_address_across_trips(
+    make_actor, mailer: FakeMailer
+) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.invite_limit import InviteLimiters
+
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    ta, tb = (await _create(a))["id"], (await _create(b))["id"]
+    # each actor has its own app in tests; share one limiter set like one process would
+    a.app.state.invite_limiters = b.app.state.invite_limiters = InviteLimiters(10, 1)
+    before = len(mailer.sent)
+    assert (await _invite(a, ta, "victim@example.com", "viewer")).status_code == 201
+    r = await _invite(b, tb, "victim@example.com", "viewer")
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    assert len(mailer.sent) == before + 1
+
+
+async def test_rate_limit_runs_after_authorization(make_actor) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.invite_limit import InviteLimiters
+
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    tid = (await _create(a))["id"]
+    a.app.state.invite_limiters = b.app.state.invite_limiters = InviteLimiters(1, 1)
+    # a non-member is refused (404) and does not burn the limit
+    assert (await _invite(b, tid, "x@example.com", "viewer")).status_code == 404
+    assert (await _invite(b, tid, "x@example.com", "viewer")).status_code == 404
+    assert (await _invite(a, tid, "x@example.com", "viewer")).status_code == 201
