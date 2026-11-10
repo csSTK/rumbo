@@ -54,6 +54,17 @@ describe('SignOutButton', () => {
     expect(client.getQueryData(api.meQuery.queryKey)).toBeUndefined()
   })
 
+  it('clears every cached query, not only the session, so the next user sees nothing stale', async () => {
+    const { client, onSignedOut } = setup()
+    client.setQueryData(['trips'], [{ id: 't1', title: 'Previous user trip' }])
+    client.setQueryData(['trip', 't1', 'days'], [{ id: 'd1' }])
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
+    expect(client.getQueryCache().getAll()).toHaveLength(0)
+    expect(client.getQueryData(['trips'])).toBeUndefined()
+    expect(client.getQueryData(['trip', 't1', 'days'])).toBeUndefined()
+  })
+
   it('syncs first, and signs out when the sync cleared the outbox', async () => {
     await addPending(2)
     syncNow.mockImplementation(async () => {

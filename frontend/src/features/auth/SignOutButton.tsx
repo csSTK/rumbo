@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
-import { logout, meQuery } from './api'
+import { logout } from './api'
 import './sign-out.css'
 
 /**
@@ -17,7 +17,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
   const signOut = useMutation({
     mutationFn: () => logout(),
     onSuccess: () => {
-      client.removeQueries({ queryKey: meQuery.queryKey })
+      client.clear()
       onSignedOut()
     },
   })
