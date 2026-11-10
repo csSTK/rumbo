@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,24 +127,30 @@ async def list_members(db: AsyncSession, trip_id: uuid.UUID) -> list[MemberOut]:
     ]
 
 
-async def _owner_count(db: AsyncSession, trip_id: uuid.UUID) -> int:
-    return int(
-        await db.scalar(
-            select(func.count())
-            .select_from(TripMember)
-            .where(TripMember.trip_id == trip_id, TripMember.role == "owner")
-        )
-        or 0
+async def _lock_owners(db: AsyncSession, trip_id: uuid.UUID) -> int:
+    """Lock the trip's owner rows and return how many there are.
+
+    Concurrent demotions/removals serialize here; the loser re-evaluates the
+    owner set after the winner commits, so the last owner cannot disappear.
+    """
+    rows = await db.scalars(
+        select(TripMember)
+        .where(TripMember.trip_id == trip_id, TripMember.role == "owner")
+        .order_by(TripMember.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    return len(rows.all())
 
 
 async def change_role(
     db: AsyncSession, access: TripAccess, user_id: uuid.UUID, role: str
 ) -> MemberOut:
-    member = await db.get(TripMember, (access.trip.id, user_id))
+    owners = await _lock_owners(db, access.trip.id)
+    member = await db.get(TripMember, (access.trip.id, user_id), populate_existing=True)
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
-    if member.role == "owner" and role != "owner" and await _owner_count(db, access.trip.id) <= 1:
+    if member.role == "owner" and role != "owner" and owners <= 1:
         raise conflict("A trip needs at least one owner")
     member.role = role
     await db.commit()
@@ -163,10 +169,11 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     """Owners remove anyone; every member may remove themselves (leave)."""
     if user_id != access.user.id and access.role != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only owners can remove other members")
-    member = await db.get(TripMember, (access.trip.id, user_id))
+    owners = await _lock_owners(db, access.trip.id)
+    member = await db.get(TripMember, (access.trip.id, user_id), populate_existing=True)
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
-    if member.role == "owner" and await _owner_count(db, access.trip.id) <= 1:
+    if member.role == "owner" and owners <= 1:
         raise conflict("A trip needs at least one owner")
     if await _has_budget_entries(db, access.trip.id, user_id):
         raise _MemberHasBudgetEntries()
