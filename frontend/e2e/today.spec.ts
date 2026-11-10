@@ -32,6 +32,7 @@ function backend(api: ApiMock) {
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
+  api.mock('GET', '/api/me', { body: { id: 'u1', email: 'ada@example.com', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/ai-settings', {
     body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
   })
@@ -55,6 +56,10 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   await expect(bookings).toHaveCount(1)
   await expect(bookings.first()).toContainText('Hotel Sol')
   await expect(bookings.first()).toContainText('Check-in 15:00') // Lisbon summer time
+
+  const spending = page.getByRole('region', { name: "Today's spending" })
+  await expect(spending).toBeVisible()
+  await expect(spending.getByRole('button', { name: 'Add expense' })).toBeVisible()
 
   // Back to the overview: no redirect loop.
   await page.getByRole('link', { name: 'Trip overview' }).click()

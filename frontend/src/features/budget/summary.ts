@@ -49,10 +49,18 @@ export function groupExpenses(expenses: Expense[], dayCount: number, tripStart: 
       key: date,
       label: n ? `Day ${n} · ${dateLabel(date)}` : dateLabel(date),
       expenses: list,
-      spentMinor: totalSpent(list),
-      unconverted: list.filter((e) => e.amount_trip_minor === null).length,
+      ...spendOf(list),
     }
   })
+}
+
+function spendOf(list: Expense[]): { spentMinor: number; unconverted: number } {
+  return { spentMinor: totalSpent(list), unconverted: list.filter((e) => e.amount_trip_minor === null).length }
+}
+
+/** Spent on one `spent_on` date; the same sums the budget screen shows for that day's group. */
+export function spendOnDate(expenses: Expense[], date: string): { spentMinor: number; unconverted: number } {
+  return spendOf(expenses.filter((e) => e.spent_on === date))
 }
 
 export function totalSpent(expenses: Expense[]): number {

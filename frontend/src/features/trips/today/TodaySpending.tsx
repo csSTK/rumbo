@@ -1,0 +1,39 @@
+import { useState } from "react";
+import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
+import { useExpenses, useTripCurrency } from "../../budget/hooks";
+import { dailySpendLabel, spendOnDate } from "../../budget/summary";
+import { useTrip } from "../hooks";
+import type { TodaySectionProps } from "./TodaySections";
+
+/**
+ * Spent today vs the planned daily budget, from the local expenses. "Today" is `date` (the date in the Today zone),
+ * matched against `spent_on`, which is also how the budget screen groups its days; the sums and wording come from
+ * the same `spendOnDate` / `dailySpendLabel` it uses.
+ */
+export function TodaySpending({ tripId, date }: TodaySectionProps) {
+  const trip = useTrip(tripId);
+  const currency = useTripCurrency(tripId);
+  const expenses = useExpenses(tripId, currency);
+  const [adding, setAdding] = useState(false);
+  if (!trip.data || !expenses) return null;
+
+  const canEdit = trip.data.role !== "viewer";
+  const { spentMinor, unconverted } = spendOnDate(expenses, date);
+  const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency);
+  return (
+    <section className="today__spending" aria-labelledby="today-spending-title">
+      <h2 id="today-spending-title" className="today__section-title">Today's spending</h2>
+      <p className={spend.over ? "today__spend today__spend--over" : "today__spend"}>
+        <span className="today__spend-amount">{spend.text}</span>
+        {spend.over && <span className="today__spend-flag"> · Over budget</span>}
+      </p>
+      {unconverted > 0 && <p className="today__done">Some amounts are converted after sync.</p>}
+      {canEdit && (
+        <button type="button" className="today__button today__button--primary" onClick={() => setAdding(true)}>
+          Add expense
+        </button>
+      )}
+      {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} date={date} onClose={() => setAdding(false)} />}
+    </section>
+  );
+}

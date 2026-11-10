@@ -86,7 +86,8 @@ describe('TodayPage', () => {
     expect(rows[0]).toHaveTextContent('Sintra')
     expect(rows[0]).toHaveTextContent('Arrives 09:30')
     expect(rows[1]).toHaveTextContent('Cascais')
-    expect(fetchMock).not.toHaveBeenCalled()
+    // Only the best-effort home-currency lookup (spending section) may try the network; its failure is harmless.
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/me')).toEqual([])
   })
 
   it('shows the next leg (drive time and distance) to the first stop not yet left', async () => {

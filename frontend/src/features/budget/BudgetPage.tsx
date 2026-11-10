@@ -1,14 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { db } from '../../shared/offline/db'
-import { settingsQuery } from '../settings/api'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice } from '../bookings/api'
 import { BalancesSection } from './BalancesSection'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel } from './api'
-import { useExpenses } from './hooks'
+import { useExpenses, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
 import { dailySpendLabel, groupExpenses, totalSpent } from './summary'
 import './budget.css'
@@ -17,9 +15,7 @@ import './budget.css'
 export function BudgetPage({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId)
   const days = useDays(tripId)
-  // The server's trip currency is the daily budget's, else the owner's home currency.
-  const home = useQuery(settingsQuery).data?.home_currency
-  const currency = trip.data?.daily_budget_currency ?? home ?? 'EUR'
+  const currency = useTripCurrency(tripId)
   const expenses = useExpenses(tripId, currency)
   const [adding, setAdding] = useState(false)
 

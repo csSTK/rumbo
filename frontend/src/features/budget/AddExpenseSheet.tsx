@@ -22,11 +22,13 @@ const name = (m: Member) => m.display_name || m.email
 interface Props {
   tripId: string
   tripCurrency: string
+  /** Starts the date field on this day (YYYY-MM-DD) instead of the device's today. */
+  date?: string
   onClose: () => void
 }
 
 /** Adds an expense to the local store; the sync engine converts and splits it on the server. */
-export function AddExpenseSheet({ tripId, tripCurrency, onClose }: Props) {
+export function AddExpenseSheet({ tripId, tripCurrency, date, onClose }: Props) {
   const amountRef = useRef<HTMLInputElement>(null)
   const trip = useTrip(tripId).data
   const days = useDays(tripId)
@@ -38,7 +40,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, onClose }: Props) {
   const [amount, setAmount] = useState('')
   const [currency, setCurrency] = useState(tripCurrency)
   const [category, setCategory] = useState<Category>('food')
-  const [spentOn, setSpentOn] = useState(() => today())
+  const [spentOn, setSpentOn] = useState(() => date ?? today())
   const [note, setNote] = useState('')
   const [paidBy, setPaidBy] = useState('')
   const [method, setMethod] = useState<SplitMethod>('none')

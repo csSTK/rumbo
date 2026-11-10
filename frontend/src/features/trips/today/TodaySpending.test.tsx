@@ -1,0 +1,125 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from '../../../app/router'
+import { db } from '../../../shared/offline/db'
+import type { Day } from '../api'
+import { TodaySpending } from './TodaySpending'
+
+const TRIP = '11111111-1111-4111-8111-111111111111'
+const DATE = '2026-11-10'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
+const MEMBERS = [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }]
+type Role = 'owner' | 'editor' | 'viewer'
+const day = { id: 'd1', trip_id: TRIP, position: 0, stops: [] } as unknown as Day
+
+function expense(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id, version: 1, deleted_at: null, trip_id: TRIP, day_id: null, booking_id: null, paid_by_user_id: 'u1',
+    category: 'food', amount_minor: 4200, currency: 'EUR', amount_trip_minor: 4200, fx_rate: '1',
+    spent_on: DATE, note: 'Dinner', split_method: 'none', shares: [],
+    created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', ...over,
+  }
+}
+
+async function setup(role: Role, rows: Record<string, unknown>[] = [], budget: number | null = 6000) {
+  await db.clearAll()
+  await db.setMeta('cursor', 'c0')
+  await db.trips.put({
+    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: DATE, end_date: '2026-11-12',
+    travel_style: 'road_trip', daily_budget_minor: budget, daily_budget_currency: budget === null ? null : 'EUR',
+    created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+  } as never)
+  await db.memberships.put({ trip_id: TRIP, role })
+  await db.days.bulkPut([
+    { id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null },
+  ] as never)
+  await db.expenses.bulkPut(rows as never)
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+    if (url === '/api/me') return Promise.resolve(Response.json({ home_currency: 'EUR' }))
+    return Promise.reject(new Error(`unexpected ${url}`))
+  }))
+}
+
+function wrap(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return <QueryClientProvider client={client}>{node}</QueryClientProvider>
+}
+const renderIt = () => render(wrap(<TodaySpending tripId={TRIP} day={day} date={DATE} timeZone="Europe/Oslo" />))
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('TodaySpending', () => {
+  it('shows spent today vs the daily budget', async () => {
+    await setup('owner', [expense('e1'), expense('e2', { amount_minor: 1000, amount_trip_minor: 1000 }), expense('e3', { spent_on: '2026-11-11' })])
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/52.*of.*60/)).toBeInTheDocument()
+    expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the same spent/budget text as the budget screen for that day', async () => {
+    await setup('owner', [expense('e1'), expense('e2', { amount_minor: 1000, amount_trip_minor: 1000 })])
+    renderIt()
+    const today = await within(await screen.findByRole('region', { name: "Today's spending" })).findByText(/of/)
+    const todayText = today.textContent
+    cleanup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createAppRouter(client, createMemoryHistory({ initialEntries: [`/trips/${TRIP}/budget`] }))
+    render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+    const group = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(within(group).getByText(/of/).textContent).toBe(todayText)
+  })
+
+  it('marks over budget with the danger chip', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 7000, amount_trip_minor: 7000 })])
+    renderIt()
+    const over = await screen.findByText(/over budget/i)
+    expect(over.closest('.today__spend--over')).not.toBeNull()
+  })
+
+  it('shows just the spent amount without a budget', async () => {
+    await setup('owner', [expense('e1')], null)
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/42/)).toBeInTheDocument()
+    expect(within(section).queryByText(/ of /)).not.toBeInTheDocument()
+  })
+
+  it('leaves unconverted foreign expenses out of the total and says so, like the budget screen', async () => {
+    await setup('owner', [expense('e1'), expense('e2', { currency: 'NOK', amount_minor: 50000, amount_trip_minor: null })])
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/42.*of.*60/)).toBeInTheDocument()
+    expect(within(section).getByText('Some amounts are converted after sync.')).toBeInTheDocument()
+  })
+
+  it('shows zero spent with no expenses today', async () => {
+    await setup('owner', [])
+    renderIt()
+    expect(await screen.findByText(/0.*of.*60/)).toBeInTheDocument()
+  })
+
+  it('hides Add expense from viewers', async () => {
+    await setup('viewer', [expense('e1')])
+    renderIt()
+    await screen.findByText(/42.*of.*60/)
+    expect(screen.queryByRole('button', { name: 'Add expense' })).not.toBeInTheDocument()
+  })
+
+  it("opens the add sheet with today's date", async () => {
+    await setup('editor', [])
+    renderIt()
+    await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
+    const dateInput = await screen.findByLabelText(/date/i)
+    await waitFor(() => expect(dateInput).toHaveValue(DATE))
+  })
+})
