@@ -97,6 +97,17 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 
 MVP: one owner and optional editors/viewers. Voting and per-person date ranges come later (group travel).
 
+### TripShareLink
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade |
+| token_hash | text, unique | SHA-256 of the random link token; the token is shown once and never stored |
+| created_by_user_id | uuid, nullable | FK users, set null |
+| revoked_at | timestamptz, nullable | at most one unrevoked link per trip (enforced by the service) |
+
+Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines.
+
 ### Day
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -264,6 +275,19 @@ One row per booking, overwritten on each poll (current state, not a history). Po
 | user_agent | text, nullable | to show "this device" in settings |
 
 Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). Expired endpoints (410) are deleted.
+
+### Document
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | FK users, cascade; owner only, never shared with trip members |
+| trip_id | uuid, nullable | FK trips, set null |
+| kind | enum | `passport`, `visa`, `insurance`, `id_card`, `other` |
+| title | text | |
+| expires_on | date, nullable | reminders at 90/30/7 days |
+| storage_key | text, unique | file in `RUMBO_STORAGE_DIR`, AES-GCM encrypted with `RUMBO_SECRET_KEY` |
+| content_type, size | text, bigint | type sniffed from magic bytes |
+| reminders_sent | smallint[] | thresholds already mailed; reset when `expires_on` changes |
 
 ### ChatSession
 | Field | Type | Notes |
