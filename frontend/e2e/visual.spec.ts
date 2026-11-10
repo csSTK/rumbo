@@ -256,7 +256,7 @@ test.describe('trip', () => {
     api.mock('GET', `/api/trips/${TRIP_ID}/planner-runs`, {
       body: [
         {
-          id: 'run-1', trip_id: TRIP_ID, kind: 'draft', status: 'proposed', prompt: 'Lisbon to Porto', proposal,
+          id: 'run-1', trip_id: TRIP_ID, kind: 'draft', status: 'proposed', prompt: 'Lisbon to Porto by camper, 3 days, low budget', proposal,
           model: 'm', error: null, applied_days: [], created_by_user_id: null, created_at: NOW, updated_at: NOW,
         },
       ],

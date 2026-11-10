@@ -68,6 +68,8 @@ export function PlannerSheet({
   const client = useQueryClient()
   const [prompt, setPrompt] = useState('')
   const [announce, setAnnounce] = useState('')
+  const [needsPrompt, setNeedsPrompt] = useState(false)
+  const promptRef = useRef<HTMLTextAreaElement>(null)
   const seen = useRef(new Map<string, PlannerRun['status']>())
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -129,9 +131,17 @@ export function PlannerSheet({
     },
   })
 
+  // The button stays enabled (also while a proposal is shown); an empty prompt sends nothing and asks for one.
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (prompt.trim() && !start.isPending) start.mutate()
+    if (start.isPending) return
+    if (!prompt.trim()) {
+      setNeedsPrompt(true)
+      promptRef.current?.focus()
+      return
+    }
+    setNeedsPrompt(false)
+    start.mutate()
   }
 
   return (
@@ -153,14 +163,23 @@ export function PlannerSheet({
             </label>
             <textarea
               id="planner-prompt"
+              ref={promptRef}
               className="planner__input"
               rows={3}
               maxLength={4000}
               placeholder="10 days Portugal by van, low budget, start in Lisbon"
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              aria-invalid={needsPrompt}
+              aria-describedby={needsPrompt ? 'planner-prompt-hint' : undefined}
+              onChange={(e) => {
+                setPrompt(e.target.value)
+                setNeedsPrompt(false)
+              }}
             />
-            <button type="submit" className="planner__button planner__button--primary" disabled={!prompt.trim() || start.isPending}>
+            <p id="planner-prompt-hint" role="status" className="planner__hint">
+              {needsPrompt ? 'Describe the trip first.' : ''}
+            </p>
+            <button type="submit" className="planner__button planner__button--primary" disabled={start.isPending}>
               Draft trip
             </button>
             {start.isError && (

@@ -178,6 +178,36 @@ describe('PlannerLauncher', () => {
   })
 
   describe('proposal', () => {
+    it('keeps Draft trip enabled while a proposal is shown', async () => {
+      setup({ [RUNS]: () => Response.json([run()]) })
+      await open()
+      expect(await screen.findByRole('button', { name: 'Apply day 1' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Draft trip' })).toBeEnabled()
+    })
+
+    it('keeps Draft trip enabled after the proposal is discarded', async () => {
+      const calls = setup({
+        [RUNS]: () => Response.json([run()]),
+        'POST /api/trips/t1/planner-runs/r1/discard': () => Response.json(run({ status: 'discarded', proposal: null })),
+      })
+      await open()
+      await userEvent.click(await screen.findByRole('button', { name: 'Discard draft' }))
+      await waitFor(() => expect(screen.queryByText('Sintra to Porto')).toBeNull())
+      expect(calls.some((c) => c.key === 'POST /api/trips/t1/planner-runs/r1/discard')).toBe(true)
+      expect(screen.getByRole('button', { name: 'Draft trip' })).toBeEnabled()
+    })
+
+    it('an empty prompt is not sent; the prompt gets focus and asks for a description', async () => {
+      const calls = setup({ [RUNS]: () => Response.json([run()]) })
+      await open()
+      await userEvent.click(screen.getByRole('button', { name: 'Draft trip' }))
+      const box = screen.getByRole('textbox', { name: 'What should the trip look like?' })
+      expect(box).toHaveFocus()
+      expect(box).toHaveAttribute('aria-invalid', 'true')
+      expect(box).toHaveAccessibleDescription('Describe the trip first.')
+      expect(calls.some((c) => c.key === POST_RUNS)).toBe(false)
+    })
+
     it('lists days and stops with issues inline and assumptions', async () => {
       setup({ [RUNS]: () => Response.json([run()]) })
       await open()
