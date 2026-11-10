@@ -1,0 +1,29 @@
+import { clearOfflineTiles } from '../../features/map/offlineTiles'
+import { stopAttachmentSync } from './attachments'
+import { db } from './db'
+import { syncEngine } from './instance'
+
+let pending: Promise<void> | null = null
+
+/**
+ * Wipes all local data (every Dexie table incl. outbox, document and ticket copies, plus map
+ * tiles) after stopping the sync engines, which waits for a run in flight. One wipe at a time
+ * for the whole app: calls while one is pending share it.
+ */
+export function wipeLocalData(): Promise<void> {
+  if (pending) return pending
+  const run = (async () => {
+    await Promise.all([syncEngine.stop(), stopAttachmentSync()])
+    await Promise.all([db.clearAll(), clearOfflineTiles()])
+  })()
+  const tracked = run.finally(() => {
+    if (pending === tracked) pending = null
+  })
+  pending = tracked
+  return tracked
+}
+
+/** Resolves once a pending wipe is done (immediately when there is none). Never rejects. */
+export function whenWiped(): Promise<void> {
+  return pending ? pending.catch(() => undefined) : Promise.resolve()
+}

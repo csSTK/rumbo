@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { ApiError } from '../api/apiFetch'
 import { meQuery, type SessionUser } from '../../features/auth/api'
 import { clearOfflineTiles } from '../../features/map/offlineTiles'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { syncEngine } from './instance'
+import { whenWiped, wipeLocalData } from './wipe'
 
 const USER_KEY = 'userId'
 
@@ -21,14 +23,28 @@ export function SyncRunner() {
   )
   const previous = useRef<string | undefined>(undefined)
 
+  // The server says there is no session (401 from /auth/me, e.g. the first look after an offline
+  // cold start with an expired session): treat it like sign-out, even without a previous user ref.
+  // Stop the engines first (waits for a run in flight) so nothing writes after the wipe, then clear
+  // everything the store holds (outbox, documents, tickets, tiles) and the previous user's queries.
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'error') return
+        if (event.query.queryKey[0] !== meQuery.queryKey[0] || event.query.queryKey[1] !== meQuery.queryKey[1]) return
+        const error = event.action.error
+        if (!(error instanceof ApiError) || error.status !== 401) return
+        client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
+        void wipeLocalData().catch(() => undefined)
+      }),
+    [client],
+  )
+
   useEffect(() => {
     let cancelled = false
     if (userId === undefined) {
       if (previous.current !== undefined) {
-        void Promise.all([syncEngine.stop(), stopAttachmentSync()]).then(async () => {
-          await Promise.all([db.clearAll(), clearOfflineTiles()])
-          client.clear()
-        })
+        void wipeLocalData().then(() => client.clear())
       }
       previous.current = undefined
       return
@@ -38,6 +54,8 @@ export function SyncRunner() {
     const switched = previous.current !== undefined && previous.current !== userId
     previous.current = userId
     void (async () => {
+      await whenWiped() // a pending 401 wipe must finish before this user's data is checked or written
+      if (cancelled) return
       await Promise.all([syncEngine.stop(), stopAttachmentSync()]) // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {

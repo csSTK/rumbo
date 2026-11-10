@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { redirect } from '@tanstack/react-router'
 import { ApiError } from '../../shared/api/apiFetch'
+import { whenWiped } from '../../shared/offline/wipe'
 import { meQuery, type SessionUser } from './api'
 
 /**
@@ -9,9 +10,14 @@ import { meQuery, type SessionUser } from './api'
  */
 async function currentUser(client: QueryClient): Promise<SessionUser | null | undefined> {
   try {
-    return await client.fetchQuery(meQuery)
+    const user = await client.fetchQuery(meQuery)
+    await whenWiped() // a 401 elsewhere may have started a wipe; no screen before it is done
+    return user
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return null
+    if (error instanceof ApiError && error.status === 401) {
+      await whenWiped() // the local data is gone before the login screen shows
+      return null
+    }
     return undefined
   }
 }

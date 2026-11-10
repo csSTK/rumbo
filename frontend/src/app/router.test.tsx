@@ -5,6 +5,15 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from './router'
 
+vi.mock('../shared/offline/wipe', () => {
+  let pending: Promise<void> | null = null
+  return {
+    holdWipe: (p: Promise<void> | null) => void (pending = p),
+    whenWiped: () => pending ?? Promise.resolve(),
+    wipeLocalData: vi.fn(),
+  }
+})
+
 afterEach(() => vi.unstubAllGlobals())
 
 function mockMe(response: Response | Error) {
@@ -35,6 +44,22 @@ const unauthorized = () =>
   Response.json({ code: 'unauthorized', message: 'Not signed in' }, { status: 401 })
 
 describe('auth guard', () => {
+  it('redirects to login only after a pending wipe finished', async () => {
+    const { holdWipe } = (await import('../shared/offline/wipe')) as unknown as {
+      holdWipe: (p: Promise<void> | null) => void
+    }
+    let done!: () => void
+    holdWipe(new Promise<void>((r) => (done = r)))
+    mockMe(unauthorized())
+    const router = renderAt('/')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(router.state.location.pathname).not.toBe('/login')
+    expect(screen.queryByRole('heading', { name: 'Sign in to Rumbo' })).toBeNull()
+    done()
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    holdWipe(null)
+  })
+
   it('redirects an unauthenticated visitor from / to the sign-in screen', async () => {
     mockMe(unauthorized())
     const router = renderAt('/')

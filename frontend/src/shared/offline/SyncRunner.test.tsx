@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { meQuery } from '../../features/auth/api'
+import { ApiError } from '../api/apiFetch'
 import { db } from './db'
 import { SyncRunner } from './SyncRunner'
+import { whenWiped } from './wipe'
 
 const calls: string[] = []
 const clearTiles = vi.fn(async () => undefined)
@@ -180,5 +182,66 @@ describe('SyncRunner', () => {
     })
     await vi.waitFor(() => expect(client.getQueryData(['trips'])).toBeUndefined())
     expect(client.getQueryData(meQuery.queryKey)).toMatchObject({ id: 'b' })
+  })
+
+  it('wipes everything on a 401 from /auth/me after an offline cold start (no previous user)', async () => {
+    await seed('old')
+    await db.document_files.put({ id: 'd', data: new ArrayBuffer(2) } as never)
+    await db.attachment_files.put({ booking_id: 'b', data: new ArrayBuffer(3) })
+    const client = new QueryClient()
+    mount(client) // offline start: no session known
+    await act(async () => {
+      await client.fetchQuery(meQuery).catch(() => undefined) // back online: 401
+    })
+    await vi.waitFor(async () => expect(await db.trips.count()).toBe(0))
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.document_files.count()).toBe(0)
+    expect(await db.attachment_files.count()).toBe(0)
+    expect(await db.getMeta('userId')).toBeUndefined()
+    expect(clearTiles).toHaveBeenCalled()
+    expect(calls).not.toContain('start')
+  })
+
+  it('does not wipe on other /auth/me failures (server down)', async () => {
+    await seed('old')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'x', message: 'x' }, { status: 503 })))
+    const client = new QueryClient()
+    mount(client)
+    await act(async () => {
+      await client.fetchQuery(meQuery).catch((e) => expect(e).toBeInstanceOf(ApiError))
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await db.trips.count()).toBe(1)
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('a user signing in while a 401 wipe hangs ends with a running engine and intact data', async () => {
+    await seed('old')
+    let release!: () => void
+    const { syncEngine } = await import('./instance')
+    // The run in flight: the first stop (by the wipe) hangs until released.
+    vi.mocked(syncEngine.stop).mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (release = r))
+      calls.push('stop')
+    })
+    const client = new QueryClient()
+    mount(client)
+    await act(async () => {
+      await client.fetchQuery(meQuery).catch(() => undefined) // 401 starts the wipe
+    })
+    // New user signs in while the wipe is still pending.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(user('new'))))
+    await act(async () => {
+      await client.fetchQuery({ ...meQuery, staleTime: 0 })
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(calls).not.toContain('start') // waits for the wipe
+    await act(async () => {
+      release()
+      await whenWiped()
+    })
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(calls.lastIndexOf('start')).toBeGreaterThan(calls.lastIndexOf('stop'))
+    expect(await db.getMeta('userId')).toBe('new')
   })
 })
