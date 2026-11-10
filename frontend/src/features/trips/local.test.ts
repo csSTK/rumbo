@@ -8,8 +8,12 @@ import {
   writeAddStop,
   writeCreateDay,
   writeCreateTrip,
+  writeDeleteDay,
   writeDeleteStop,
+  writeDeleteTrip,
+  writeMoveDay,
   writePatchStop,
+  writePatchTrip,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -200,5 +204,45 @@ describe('writing', () => {
     expect(d1.overnight_stop_id).toBeNull()
     expect(await db.stops.get('s1')).toMatchObject({ deleted_at: expect.any(String) })
     expect(await db.outbox.get('stops:s1')).toMatchObject({ deleted: true })
+  })
+})
+
+describe('trip and day edits', () => {
+  it('queues a trip patch with only the changed fields and updates the local row', async () => {
+    await writePatchTrip(db, T, { title: 'Algarve', daily_budget_minor: 5000, daily_budget_currency: 'EUR' })
+    expect((await readTrip(db, T)).trip).toMatchObject({ title: 'Algarve', daily_budget_minor: 5000 })
+    expect(await db.outbox.get(`trips:${T}`)).toMatchObject({
+      base_version: 1,
+      data: { title: 'Algarve', daily_budget_minor: 5000, daily_budget_currency: 'EUR' },
+    })
+  })
+
+  it('deletes a trip as a tombstone that hides it and queues the delete', async () => {
+    await writeDeleteTrip(db, T)
+    expect((await readTrip(db, T)).trip).toBeNull()
+    expect((await readTrips(db)).trips).toEqual([])
+    expect(await db.outbox.get(`trips:${T}`)).toMatchObject({ deleted: true })
+  })
+
+  it('moves a day, keeping positions contiguous and queueing only the moved day', async () => {
+    await writeMoveDay(db, 'd2', 0)
+    expect((await readDays(db, T)).map((d) => d.id)).toEqual(['d2', 'd1'])
+    expect((await db.days.get('d1'))?.position).toBe(1)
+    expect(await db.outbox.get('days:d2')).toMatchObject({ data: { position: 0 } })
+    expect(await db.outbox.get('days:d1')).toBeUndefined()
+  })
+
+  it('deletes a day as a tombstone, hides its stops and closes the position gap', async () => {
+    await writeDeleteDay(db, 'd1')
+    const days = await readDays(db, T)
+    expect(days.map((d) => [d.id, d.position])).toEqual([['d2', 0]])
+    expect(await db.outbox.get('days:d1')).toMatchObject({ deleted: true })
+    expect((await db.days.get('d1'))?.deleted_at).toBeTruthy()
+  })
+
+  it('drops the queued create of a stop in a deleted day that the server never saw', async () => {
+    const id = await writeAddStop(db, 'd1', { id: 'p-s1', name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: null } as never)
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get(`stops:${id}`)).toBeUndefined()
   })
 })

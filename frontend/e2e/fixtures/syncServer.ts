@@ -110,6 +110,10 @@ export class FakeSyncServer {
       row.deleted_at = NOW
       row.version += 1
       if (c.table === 'stops') this.resequence(row.day_id as string)
+      if (c.table === 'days') {
+        this.liveDays(row.trip_id as string).forEach((d, i) => (d.position = i))
+        for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
+      }
       return row
     }
     if (!row) {
@@ -163,8 +167,19 @@ export class FakeSyncServer {
         }
       })
     }
+    if (position !== undefined && c.table === 'days') {
+      const order = this.liveDays(row.trip_id as string).filter((d) => d !== row)
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((d, i) => (d.position = i))
+    }
     row.version += 1
     return row
+  }
+
+  private liveDays(tripId: string) {
+    return this.days
+      .filter((d) => d.trip_id === tripId && !d.deleted_at)
+      .sort((a, b) => (a.position as number) - (b.position as number))
   }
 
   /** One leg per consecutive pair of live stops; legs of pairs that no longer exist become tombstones. */

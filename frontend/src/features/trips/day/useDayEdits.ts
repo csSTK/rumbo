@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { db } from "../../../shared/offline/db";
 import type { PlaceResult, StopKind, StopPatch } from "../api";
-import { writeAddStop, writeCreateDay, writeDeleteStop, writePatchStop } from "../local";
+import { writeAddStop, writeCreateDay, writeDeleteDay, writeDeleteStop, writeMoveDay, writePatchStop } from "../local";
 
 /**
  * Edits for the day view. Every edit is written to the local store and queued for sync, so list
@@ -24,6 +24,8 @@ export function useDayEdits(tripId: string) {
   return {
     /** Appends a day; resolves to its id (undefined when the write failed). */
     newDay: () => run(() => writeCreateDay(db, tripId)),
+    moveDay: (dayId: string, position: number) => run(() => writeMoveDay(db, dayId, position)),
+    removeDay: (dayId: string) => run(() => writeDeleteDay(db, dayId)),
     add: (dayId: string, place: PlaceResult, kind?: StopKind) =>
       run(() => writeAddStop(db, dayId, place, kind)),
     /** Adds a stop and moves it to `position` (e.g. right after the stop it follows). */

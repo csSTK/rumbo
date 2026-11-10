@@ -36,6 +36,20 @@ export interface TripCreate {
   daily_budget_currency?: string | null;
 }
 
+/** Changed trip fields; the server rejects null for title and travel_style. */
+export type TripPatch = Partial<
+  Pick<
+    Trip,
+    | "title"
+    | "start_date"
+    | "end_date"
+    | "travel_style"
+    | "vehicle_profile"
+    | "daily_budget_minor"
+    | "daily_budget_currency"
+  >
+>;
+
 export interface PlaceBrief {
   id: string;
   name: string;

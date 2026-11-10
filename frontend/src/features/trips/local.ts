@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
-import { enqueueChange } from "../../shared/offline/outbox";
-import type { Day, Leg, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate } from "./api";
+import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
+import type { Day, Leg, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -236,4 +236,51 @@ export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void
   }
   const day = await db.days.get(dayId);
   if (day?.overnight_stop_id === stopId) await db.days.update(dayId, { overnight_stop_id: null });
+}
+
+/** Writes the changed trip fields (only those; the server bumps legs when the vehicle changes). */
+export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPatch): Promise<void> {
+  const trip = await db.trips.get(tripId);
+  if (!trip || !live(trip)) return;
+  await enqueueChange(db, "trips", tripId, { ...patch });
+}
+
+/** Deletes a trip (tombstone; the server only accepts it from an owner). Days and stops hide with it. */
+export async function writeDeleteTrip(db: RumboDb, tripId: string): Promise<void> {
+  await enqueueChange(db, "trips", tripId, {}, { deleted: true });
+}
+
+/** Moves a day to `position`; only the moved day is queued, the server renumbers the others. */
+export async function writeMoveDay(db: RumboDb, dayId: string, position: number): Promise<void> {
+  const day = await db.days.get(dayId);
+  if (!day || !live(day)) return;
+  const order = (await liveDays(db, day.trip_id as string))
+    .filter((d) => d.id !== dayId)
+    .sort((a, b) => (a.position as number) - (b.position as number));
+  const at = Math.max(0, Math.min(position, order.length));
+  order.splice(at, 0, day);
+  for (const [i, d] of order.entries()) {
+    if (d.id !== dayId && d.position !== i) await db.days.update(d.id, { position: i });
+  }
+  await enqueueChange(db, "days", dayId, { position: at });
+}
+
+/** Deletes a day (tombstone) and closes the position gap. Its stops hide with it. */
+export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> {
+  const day = await db.days.get(dayId);
+  if (!day) return;
+  // Stops the server never saw must not be pushed into a day that is gone.
+  for (const stop of await liveStops(db, dayId)) {
+    const queuedStop = await db.outbox.get(outboxKey("stops", stop.id));
+    if (queuedStop && queuedStop.base_version === null) {
+      await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
+    }
+  }
+  await enqueueChange(db, "days", dayId, {}, { deleted: true });
+  const rest = (await liveDays(db, day.trip_id as string)).sort(
+    (a, b) => (a.position as number) - (b.position as number),
+  );
+  for (const [i, d] of rest.entries()) {
+    if (d.position !== i) await db.days.update(d.id, { position: i });
+  }
 }

@@ -63,6 +63,13 @@
   box-shadow: var(--shadow-focus);
 }
 
+.day-sheet__manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+}
+
 .day-sheet__hint {
   margin: 0;
   padding: var(--space-5) 0;

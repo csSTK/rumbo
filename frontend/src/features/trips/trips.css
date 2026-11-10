@@ -208,6 +208,16 @@
   cursor: default;
 }
 
+.trip-page__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-9);
+}
+
+.trip-page__action--danger {
+  color: var(--color-danger-ink);
+}
+
 .trip-page__title {
   margin: 0;
   font-size: var(--text-display-size);

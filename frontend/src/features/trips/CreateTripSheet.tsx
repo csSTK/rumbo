@@ -1,28 +1,41 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { toMinor } from "../../shared/money";
+import { fromMinor, toMinor } from "../../shared/money";
 import { db } from "../../shared/offline/db";
 import {
   STYLE_LABEL,
   VEHICLE_LABEL,
   type TravelStyle,
+  type Trip,
   type TripCreate,
+  type TripPatch,
   type VehicleProfile,
 } from "./api";
-import { writeCreateTrip } from "./local";
+import { writeCreateTrip, writePatchTrip } from "./local";
 import "./create-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 const VEHICLES = Object.keys(VEHICLE_LABEL) as VehicleProfile[];
 
-export function CreateTripSheet({ onClose }: { onClose: () => void }) {
+/** The trip form: creates a trip, or with `trip` edits it (only changed fields are saved). */
+export function CreateTripSheet({
+  onClose,
+  trip,
+}: {
+  onClose: () => void;
+  trip?: Trip;
+}) {
   const titleRef = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [style, setStyle] = useState<TravelStyle>("road_trip");
-  const [vehicle, setVehicle] = useState<VehicleProfile | "">("");
-  const [budget, setBudget] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [title, setTitle] = useState(trip?.title ?? "");
+  const [start, setStart] = useState(trip?.start_date ?? "");
+  const [end, setEnd] = useState(trip?.end_date ?? "");
+  const [style, setStyle] = useState<TravelStyle>(trip?.travel_style ?? "road_trip");
+  const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip?.vehicle_profile ?? "");
+  const [budget, setBudget] = useState(
+    trip?.daily_budget_minor != null && trip.daily_budget_currency
+      ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
+      : "",
+  );
+  const [currency, setCurrency] = useState(trip?.daily_budget_currency ?? "EUR");
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,8 +70,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
       minor = toMinor(amount, currency);
     }
     setProblem(null);
-    create({
-      id: crypto.randomUUID(),
+    const fields = {
       title: trimmed,
       start_date: start || null,
       end_date: end || null,
@@ -67,7 +79,14 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
       daily_budget_minor: minor,
       daily_budget_currency:
         minor === null ? null : currency.trim().toUpperCase(),
-    });
+    };
+    if (!trip) return create({ id: crypto.randomUUID(), ...fields });
+    const changed: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== trip[key as keyof Trip]) changed[key] = value;
+    }
+    if (Object.keys(changed).length === 0) return onClose();
+    writePatchTrip(db, trip.id, changed as TripPatch).then(onClose, () => setFailed(true));
   }
 
   const message =
@@ -86,7 +105,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
         onSubmit={onSubmit}
       >
         <h2 id="create-trip-title" className="sheet__title">
-          New trip
+          {trip ? "Edit trip" : "New trip"}
         </h2>
 
         <label className="sheet__label" htmlFor="trip-title">
@@ -202,6 +221,12 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        {trip && vehicle !== (trip.vehicle_profile ?? "") && (
+          <p className="sheet__text">
+            Changing the vehicle recalculates the routes of this trip.
+          </p>
+        )}
+
         {message && (
           <p role="alert" className="sheet__notice">
             {message}
@@ -220,7 +245,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
             type="submit"
             className="sheet__button"
           >
-            Create trip
+            {trip ? "Save" : "Create trip"}
           </button>
         </div>
       </form>

@@ -17,7 +17,8 @@ import { AddStop } from "./AddStop";
 import { POI_STOP_KIND } from "../../pois/api";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
-import { PlusIcon } from "./icons";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { PlusIcon, TrashIcon } from "./icons";
 import { legsForDay, summarize } from "./stats";
 import { StopDetail } from "./StopDetail";
 import { StopRow } from "./StopRow";
@@ -68,8 +69,10 @@ export function DaySheet({
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const rows = useRef<HTMLElement[]>([]);
   const selected = days.find((d) => d.id === selectedId) ?? null;
+  const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const last = selected?.stops[selected.stops.length - 1];
   const near: [number, number] | null = last
@@ -146,6 +149,49 @@ export function DaySheet({
         <p role="alert" className="day-sheet__notice">
           Could not save that change on this device. Try again.
         </p>
+      )}
+
+      {canEdit && selected && !openStop && (
+        <div className="day-sheet__manage" role="group" aria-label="Manage day">
+          <button
+            type="button"
+            className="day-sheet__secondary"
+            disabled={selectedIndex === 0}
+            onClick={() => void edits.moveDay(selected.id, selectedIndex - 1)}
+          >
+            Move day earlier
+          </button>
+          <button
+            type="button"
+            className="day-sheet__secondary"
+            disabled={selectedIndex === days.length - 1}
+            onClick={() => void edits.moveDay(selected.id, selectedIndex + 1)}
+          >
+            Move day later
+          </button>
+          <button type="button" className="day-sheet__danger" onClick={() => setConfirmDelete(true)}>
+            <TrashIcon />
+            Delete day
+          </button>
+        </div>
+      )}
+
+      {confirmDelete && selected && (
+        <ConfirmDialog
+          title={`Delete Day ${selectedIndex + 1}?`}
+          message={
+            selected.stops.length > 0
+              ? `Its ${selected.stops.length} stop${selected.stops.length === 1 ? "" : "s"} will be removed too.`
+              : "This day has no stops."
+          }
+          confirmLabel="Delete"
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void edits.removeDay(selected.id);
+            select(null);
+          }}
+        />
       )}
 
       {days.length > 0 && !openStop && (

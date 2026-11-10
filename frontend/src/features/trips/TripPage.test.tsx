@@ -8,11 +8,14 @@ import { TripPage } from './TripPage'
 import { seedItinerary, type SeedDay } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
+const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
+  useNavigate: () => navigate,
 }))
 
 afterEach(() => {
+  navigate.mockClear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -937,5 +940,99 @@ describe('suggest chargers for EV range warnings', () => {
     await openWarning()
     await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load charger/i)
+  })
+})
+
+describe('TripPage edit and delete', () => {
+  it('lets an editor edit the trip locally but not delete it', async () => {
+    await setup([], 'editor')
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+  })
+
+  it('offers neither to a viewer', async () => {
+    await setup([], 'viewer')
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+  })
+
+  it('edits the title and budget through the outbox, minor units included', async () => {
+    await setup([], 'editor')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit trip' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit trip' })
+    const title = within(dialog).getByLabelText('Title')
+    expect(title).toHaveValue('Portugal')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Algarve')
+    await userEvent.type(within(dialog).getByLabelText('Daily budget'), '45,50')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(async () =>
+      expect(await queued(`trips:${TRIP_ID}`)).toMatchObject({
+        data: { title: 'Algarve', daily_budget_minor: 4550, daily_budget_currency: 'EUR' },
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: 'Algarve' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Edit trip' })).not.toBeInTheDocument()
+  })
+
+  it('asks before deleting a trip; cancel keeps it', async () => {
+    await setup([], 'owner')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete trip' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await queued(`trips:${TRIP_ID}`)).toBeUndefined()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('deletes the trip after confirming and returns to the list', async () => {
+    await setup([], 'owner')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete trip' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(async () => expect(await queued(`trips:${TRIP_ID}`)).toMatchObject({ deleted: true }))
+    expect(navigate).toHaveBeenCalledWith({ to: '/' })
+  })
+
+  it('reorders days and keeps the moved day selected', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)]), day('d2', 1, [stop('s2', 'Faro', -7.9, 37, 0)])])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move day earlier' }))
+    await waitFor(async () => expect(await queued('days:d2')).toMatchObject({ data: { position: 0 } }))
+    expect((await db.days.get('d1'))?.position).toBe(1)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-pressed', 'true'),
+    )
+    expect(screen.getByRole('button', { name: 'Move day earlier' })).toBeDisabled()
+  })
+
+  it('deletes a day only after confirming', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)]), day('d2', 1, [])])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete day' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    expect(await queued('days:d1')).toBeUndefined()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete day' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(async () => expect(await queued('days:d1')).toMatchObject({ deleted: true }))
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Day 2' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Day 1' })).toBeInTheDocument()
+  })
+
+  it('hides day management from viewers', async () => {
+    await setup([day('d1', 0, [])], 'viewer')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(screen.queryByRole('button', { name: 'Delete day' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Move day earlier' })).not.toBeInTheDocument()
   })
 })

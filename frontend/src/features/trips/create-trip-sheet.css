@@ -174,6 +174,18 @@
   color: var(--color-ink);
 }
 
+.sheet__button--danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
+.sheet__text {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
 .sheet__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }

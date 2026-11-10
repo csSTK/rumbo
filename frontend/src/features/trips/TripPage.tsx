@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { syncEngine } from "../../shared/offline/instance";
@@ -21,6 +21,10 @@ import { usePlaceZones } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { CreateTripSheet } from "./CreateTripSheet";
+import { writeDeleteTrip } from "./local";
+import { db } from "../../shared/offline/db";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
@@ -101,6 +105,9 @@ export function TripPage({
   const [chatOpen, setChatOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const navigate = useNavigate();
   const [proposed, setProposed] = useState<MapMarker[]>([]);
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
   const [pollMarkers, setPollMarkers] = useState<MapMarker[]>([]);
@@ -223,6 +230,26 @@ export function TripPage({
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {data.role !== "viewer" && (
+              <div className="trip-page__tools">
+                <button
+                  type="button"
+                  className="trip-page__back trip-page__action"
+                  onClick={() => setEditOpen(true)}
+                >
+                  Edit trip
+                </button>
+                {data.role === "owner" && (
+                  <button
+                    type="button"
+                    className="trip-page__back trip-page__action trip-page__action--danger"
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    Delete trip
+                  </button>
+                )}
+              </div>
+            )}
             <OfflineMapControl
               tripId={tripId}
               routes={tripRoutes}
@@ -232,6 +259,19 @@ export function TripPage({
           </>
         )}
       </div>
+      {editOpen && data && <CreateTripSheet trip={data} onClose={() => setEditOpen(false)} />}
+      {deleteOpen && (
+        <ConfirmDialog
+          title="Delete this trip?"
+          message="The trip with all its days and stops is removed for everyone on it."
+          confirmLabel="Delete"
+          onCancel={() => setDeleteOpen(false)}
+          onConfirm={() => {
+            setDeleteOpen(false);
+            void writeDeleteTrip(db, tripId).then(() => navigate({ to: "/" }));
+          }}
+        />
+      )}
       {shareOpen && <ShareDialog tripId={tripId} onClose={() => setShareOpen(false)} />}
       {data && (
         <AssistantLauncher
