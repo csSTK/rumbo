@@ -74,9 +74,10 @@ export const runsQuery = (tripId: string) =>
   queryOptions({
     queryKey: ['planner-runs', tripId],
     queryFn: () => apiFetch<PlannerRun[]>(`/trips/${tripId}/planner-runs`),
-    // Poll only while a draft is running; a stopped run never changes by itself.
+    // Poll only while a draft or reflow is running (the only kinds with a pipeline); a stopped
+    // run, or a kind nothing runs, never changes by itself.
     refetchInterval: (query) =>
-      query.state.data?.some((r) => r.status === 'running') ? pollDelay(query.state.dataUpdateCount) : false,
+      query.state.data?.some((r) => r.status === 'running' && r.kind !== 'feasibility') ? pollDelay(query.state.dataUpdateCount) : false,
   })
 
 /** Runs that still need the user's attention (in progress or waiting for a decision). */

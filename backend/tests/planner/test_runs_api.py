@@ -45,6 +45,14 @@ async def _run(a, db: AsyncSession, t: str, proposal: dict | None) -> dict:  # t
     return run
 
 
+async def test_create_rejects_kind_without_pipeline(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"kind": "feasibility", "prompt": "x"})
+    assert r.status_code == 422
+    assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []
+
+
 async def test_create_stores_running_run_and_list_get(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     t = await _trip(a)

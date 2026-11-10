@@ -144,6 +144,8 @@ class PlannerRunCreate(BaseModel):
 
     @model_validator(mode="after")
     def _kind_fields(self) -> "PlannerRunCreate":
+        if self.kind not in ("draft", "reflow"):
+            raise ValueError(f"no pipeline runs kind {self.kind!r}")
         if self.kind == "reflow":
             if self.day_id is None:
                 raise ValueError("day_id is required for a reflow run")

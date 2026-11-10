@@ -378,12 +378,12 @@ async def test_daily_limit_blocks_before_a_run_exists(
     assert (await a.get(f"/api/trips/{t}/planner-runs")).json() == []
 
 
-async def test_non_draft_kinds_need_no_ai(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_kind_without_pipeline_is_rejected_before_ai(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     a.app.dependency_overrides.pop(draft_ai)
     t = (await a.post("/api/trips", {"title": "T", "travel_style": "road_trip"})).json()["id"]
     r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x", "kind": "feasibility"})
-    assert r.status_code == 201 and a.jobs == []  # type: ignore[attr-defined]
+    assert r.status_code == 422 and a.jobs == []  # type: ignore[attr-defined]
 
 
 # --- review round 1 -----------------------------------------------------------------------------
