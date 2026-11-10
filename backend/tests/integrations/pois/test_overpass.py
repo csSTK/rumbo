@@ -210,6 +210,15 @@ async def test_non_ascii_retry_after_is_ignored() -> None:
     assert exc.value.retry_after is None
 
 
+async def test_huge_retry_after_digits_are_ignored() -> None:
+    # 5000 ASCII digits pass isdigit() but exceed Python's int-string limit.
+    huge = "9" * 5000
+    c = _client(lambda r: httpx.Response(429, headers={"Retry-After": huge}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await c.search_around((0, 0), 1000, [PoiCategory.FUEL])
+    assert exc.value.retry_after is None
+
+
 async def test_string_radius_and_coords_are_coerced() -> None:
     seen: list[httpx.Request] = []
     await _client(_ok([], seen)).search_around(

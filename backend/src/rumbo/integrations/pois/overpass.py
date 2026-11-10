@@ -121,7 +121,10 @@ class OverpassClient:
 
 def _retry_after(response: httpx.Response) -> int | None:
     value = response.headers.get("Retry-After", "")
-    return int(value) if value.isascii() and value.isdigit() else None
+    # Length guard: int() raises past ~4300 digits, and 9 digits is far beyond any real Retry-After.
+    if not (value.isascii() and value.isdigit() and len(value) <= 9):
+        return None
+    return int(value)
 
 
 def _radius(radius_m: int) -> int:
