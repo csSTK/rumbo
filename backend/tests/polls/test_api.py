@@ -2,7 +2,8 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.trips.test_itinerary import _day, _days, _place, _trip
+from tests.polls.test_place_refs import shared_place
+from tests.trips.test_itinerary import _day, _days, _trip
 
 
 async def _invite(owner, t: str, email: str, role: str) -> None:  # type: ignore[no-untyped-def]
@@ -29,7 +30,7 @@ async def _setup(make_actor, db: AsyncSession):  # type: ignore[no-untyped-def]
     t = await _trip(a)
     await _invite(a, t, "e@example.com", "editor")
     await _invite(a, t, "v@example.com", "viewer")
-    p1, p2, p3 = await _place(db, "One"), await _place(db, "Two"), await _place(db, "Three")
+    p1, p2, p3 = await shared_place(db), await shared_place(db), await shared_place(db)
     return a, e, v, o, t, [p1, p2, p3]
 
 

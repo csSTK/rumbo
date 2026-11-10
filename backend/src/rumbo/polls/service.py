@@ -24,6 +24,7 @@ from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import PlaceBrief, StopCreate
 from rumbo.trips.models import Day, Place
+from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
 
@@ -177,9 +178,11 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
         raise _invalid("place_ids must be distinct")
     if body.day_id is not None and await _live_day(db, access.trip.id, body.day_id) is None:
         raise _invalid("day_id does not belong to this trip")
-    found = set(await db.scalars(select(Place.id).where(Place.id.in_(body.place_ids))))
-    if found != set(body.place_ids):
-        raise _invalid("place_ids contains a place that does not exist")
+    # Same policy as bookings: private places of other users (or only in deleted stops) read as
+    # nonexistent, so a poll cannot leak their name or coordinates.
+    for place_id in body.place_ids:
+        if not await usable_in_trip(db, access.trip.id, place_id):
+            raise _invalid("place_ids contains a place that does not exist")
     poll = Poll(
         trip_id=access.trip.id,
         day_id=body.day_id,
