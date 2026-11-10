@@ -317,6 +317,29 @@ async def test_streamed_tool_call_is_assembled() -> None:
     assert [(c.id, c.name, c.input) for c in last.response.tool_calls] == [("c1", "t", {"a": 1})]  # type: ignore[union-attr]
 
 
+async def test_tool_calls_with_stop_finish_reason_are_tool_use() -> None:
+    # Ollama and OpenRouter report finish_reason "stop" alongside tool_calls.
+    call = {"id": "c1", "type": "function", "function": {"name": "t", "arguments": "{}"}}
+    reply = _completion({"content": "", "tool_calls": [call]}, "stop", None)
+    response = await OpenAIHarness().client(lambda _r: reply).complete(_plain())
+    assert response.stop_reason == "tool_use"
+    assert [c.name for c in response.tool_calls] == ["t"]
+
+
+async def test_streamed_tool_calls_with_stop_finish_reason_are_tool_use() -> None:
+    def delta(**tc: Any) -> str:
+        return _chunk([{"index": 0, "delta": {"tool_calls": [{"index": 0, **tc}]}}])
+
+    events = [
+        delta(id="c1", type="function", function={"name": "t", "arguments": "{}"}),
+        _chunk([{"index": 0, "delta": {}, "finish_reason": "stop"}]),
+    ]
+    client = OpenAIHarness().client(lambda _r: _sse(events))
+    last = [e async for e in client.stream(_plain())][-1]
+    assert last.response.stop_reason == "tool_use"  # type: ignore[union-attr]
+    assert [c.name for c in last.response.tool_calls] == ["t"]  # type: ignore[union-attr]
+
+
 async def test_credit_and_rate_errors_are_distinct() -> None:
     harness = OpenAIHarness()
     with pytest.raises(LlmQuotaError):

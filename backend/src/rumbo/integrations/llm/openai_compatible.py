@@ -147,7 +147,7 @@ class OpenAICompatibleClient(LlmClient):
         content.extend(_tool_use(c["id"], c["name"], c["args"]) for _, c in sorted(calls.items()))
         response = LlmResponse(
             content=content,
-            stop_reason=_stop_reason(finish, refusal),
+            stop_reason=_stop_reason(finish, refusal, has_tool_calls=bool(calls)),
             usage=_usage(usage),
             model=model,
         )
@@ -230,9 +230,12 @@ def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
         raise LlmOutputError("The model returned invalid tool arguments.") from None
 
 
-def _stop_reason(finish: str | None, refusal: bool) -> StopReason:
+def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> StopReason:
     if refusal:
         return "refusal"
+    # Some servers (Ollama, OpenRouter) send finish_reason "stop" together with tool calls.
+    if has_tool_calls:
+        return "tool_use"
     return _FINISH_REASONS.get(finish or "", "other")
 
 
@@ -265,7 +268,11 @@ def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
             content.append(_tool_use(call.id, call.function.name, call.function.arguments))
     return LlmResponse(
         content=content,
-        stop_reason=_stop_reason(choice.finish_reason, bool(getattr(message, "refusal", None))),
+        stop_reason=_stop_reason(
+            choice.finish_reason,
+            bool(getattr(message, "refusal", None)),
+            has_tool_calls=any(isinstance(p, ToolUsePart) for p in content),
+        ),
         usage=_usage(completion.usage),
         model=completion.model or fallback_model,
     )
