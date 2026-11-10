@@ -253,3 +253,128 @@ async def test_chunked_body_over_cap_is_aborted_with_413(make_actor, settings: S
     assert r.status_code == 413
     assert sent < total_chunks  # the app stopped reading
     assert (await a.get(URL)).json() == []
+
+
+def _multipart_headers(boundary: str, **extra: str) -> dict[str, str]:
+    return {"Content-Type": f"multipart/form-data; boundary={boundary}", **extra}
+
+
+async def test_unauthenticated_upload_is_rejected_without_reading_the_body(client) -> None:  # type: ignore[no-untyped-def]
+    sent = 0
+
+    async def body():  # type: ignore[no-untyped-def]
+        nonlocal sent
+        for _ in range(100):
+            sent += 1
+            yield b"0" * 16384
+
+    r = await client.post(URL, content=body(), headers=_multipart_headers("xBx"))
+    assert r.status_code == 401
+    assert sent <= 1  # nothing was spooled
+
+
+async def test_missing_csrf_upload_is_rejected_without_reading_the_body(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    sent = 0
+
+    async def body():  # type: ignore[no-untyped-def]
+        nonlocal sent
+        for _ in range(100):
+            sent += 1
+            yield b"0" * 16384
+
+    r = await a.client.post(URL, content=body(), headers=_multipart_headers("xBx"))
+    assert r.status_code == 403
+    assert sent <= 1
+
+
+async def test_non_ascii_digit_content_length_over_asgi_is_400(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    cookies = "; ".join(f"{k}={v}" for k, v in a.client.cookies.items())
+    # Raw header bytes: Arabic-indic digits, which httpx itself cannot send.
+    headers = [
+        (b"host", b"test"),
+        (b"cookie", cookies.encode()),
+        (b"x-csrf-token", a._headers()["X-CSRF-Token"].encode()),
+        (b"content-type", b"multipart/form-data; boundary=xBx"),
+        (b"content-length", "\u0661\u0662\u0663".encode()),
+    ]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": URL,
+        "raw_path": URL.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+    sent: list[dict] = []
+
+    async def receive():  # type: ignore[no-untyped-def]
+        return {"type": "http.request", "body": b"x", "more_body": False}
+
+    async def send(message):  # type: ignore[no-untyped-def]
+        sent.append(message)
+
+    await a.app(scope, receive, send)  # type: ignore[operator]
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 400
+
+
+def _part(boundary: str, name: str, value: bytes, filename: str | None = None) -> bytes:
+    disp = f'form-data; name="{name}"' + (f'; filename="{filename}"' if filename else "")
+    ctype = b"Content-Type: application/pdf\r\n" if filename else b""
+    return (
+        f"--{boundary}\r\nContent-Disposition: {disp}\r\n".encode()
+        + ctype
+        + b"\r\n"
+        + value
+        + b"\r\n"
+    )
+
+
+async def _raw_upload(a, parts: list[bytes], boundary="xBx", content_type=None):  # type: ignore[no-untyped-def]
+    body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    ct = content_type or f"multipart/form-data; boundary={boundary}"
+    return await a.client.post(URL, content=body, headers={**a._headers(), "Content-Type": ct})
+
+
+def _base(b: str = "xBx") -> list[bytes]:
+    return [_part(b, "kind", b"passport"), _part(b, "title", b"T")]
+
+
+async def test_second_file_part_is_422(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    parts = [*_base(), _part("xBx", "file", PDF, "a.pdf"), _part("xBx", "file", PDF, "b.pdf")]
+    assert (await _raw_upload(a, parts)).status_code == 422
+
+
+async def test_more_than_five_fields_is_422(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    parts = [*_base(), *[_part("xBx", f"x{i}", b"1") for i in range(5)]]
+    parts.append(_part("xBx", "file", PDF, "a.pdf"))
+    assert (await _raw_upload(a, parts)).status_code == 422
+
+
+async def test_huge_non_file_field_hits_the_body_cap(make_actor, settings: Settings) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    big = b"a" * (1024 * 1024 + 10)
+    parts = [_part("xBx", "kind", b"passport"), _part("xBx", "title", big)]
+    parts.append(_part("xBx", "file", PDF, "a.pdf"))
+    r = await _raw_upload(a, parts)
+    # The total body cap (limit + 64 KiB) fires before the parser's 1 MiB part limit.
+    assert r.status_code == 413
+
+
+async def test_wrong_content_type_and_missing_boundary_are_422(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    parts = [*_base(), _part("xBx", "file", PDF, "a.pdf")]
+    r = await _raw_upload(a, parts, content_type="application/json")
+    assert r.status_code == 422
+    r = await _raw_upload(a, parts, content_type="multipart/form-data")
+    assert r.status_code == 422

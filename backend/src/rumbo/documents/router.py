@@ -1,27 +1,27 @@
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncGenerator
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, get_args
 
 from fastapi import (
     APIRouter,
     Depends,
-    File,
-    Form,
     HTTPException,
     Request,
     Response,
-    UploadFile,
     status,
 )
-from fastapi.routing import APIRoute
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.types import Message
+from starlette.datastructures import FormData, UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.common.storage import FileStorage
+from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
 from rumbo.documents import service
 from rumbo.documents.schemas import DocumentKind, DocumentOut, DocumentUpdate, Title
@@ -34,40 +34,29 @@ def _too_large() -> HTTPException:
     return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Request body is too large")
 
 
-class BodyLimitedRoute(APIRoute):
-    """Caps the request body of POST routes before Starlette spools the multipart form: a
-    declared Content-Length over the cap is rejected unread, and a streamed (chunked) body
-    is aborted once it exceeds the cap."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def limited(request: Request) -> Response:
-            if request.method != "POST":
-                return await handler(request)
-            get = request.app.dependency_overrides.get(get_settings, get_settings)
-            cap = get().document_max_bytes + _MULTIPART_OVERHEAD
-            declared = request.headers.get("content-length")
-            if declared is not None and declared.isdigit() and int(declared) > cap:
-                raise _too_large()
-            received = 0
-            receive = request.receive
-
-            async def counting_receive() -> Message:
-                nonlocal received
-                message = await receive()
-                if message["type"] == "http.request":
-                    received += len(message.get("body", b""))
-                    if received > cap:
-                        raise _too_large()
-                return message
-
-            return await handler(Request(request.scope, counting_receive))
-
-        return limited
+_UPLOAD_BODY: dict[str, object] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file", "kind", "title"],
+                    "properties": {
+                        "file": {"type": "string", "format": "binary"},
+                        "kind": {"type": "string", "enum": list(get_args(DocumentKind))},
+                        "title": {"type": "string"},
+                        "expires_on": {"type": "string", "format": "date"},
+                        "trip_id": {"type": "string", "format": "uuid"},
+                    },
+                }
+            }
+        },
+    }
+}
 
 
-router = APIRouter(prefix="/documents", tags=["documents"], route_class=BodyLimitedRoute)
+router = APIRouter(prefix="/documents", tags=["documents"])
 
 Db = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -102,19 +91,67 @@ async def list_documents(
     return [DocumentOut.model_validate(d) for d in docs]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+class _UploadFields(BaseModel):
+    kind: DocumentKind
+    title: Title
+    expires_on: date | None = None
+    trip_id: uuid.UUID | None = None
+
+
+def _parse_fields(form: FormData) -> _UploadFields:
+    raw = {k: v for k, v in form.items() if isinstance(v, str) and v != ""}
+    try:
+        return _UploadFields.model_validate(raw)
+    except ValidationError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            jsonable_encoder(
+                exc.errors(include_url=False, include_context=False, include_input=False)
+            ),
+        ) from None
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, openapi_extra=_UPLOAD_BODY)
 async def upload_document(
+    request: Request,
     user: CurrentUser,
     db: Db,
     storage: Storage,
     settings: Annotated[Settings, Depends(get_settings)],
-    file: Annotated[UploadFile, File()],
-    kind: Annotated[DocumentKind, Form()],
-    title: Annotated[Title, Form()],
-    expires_on: Annotated[date | None, Form()] = None,
-    trip_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> DocumentOut:
-    data = await _read_limited(file, settings.document_max_bytes)
+    # Session and CSRF ran above without touching the body, so an unauthenticated client never
+    # makes the server read or spool it. The size cap is enforced as the body streams in.
+    max_body = settings.document_max_bytes + _MULTIPART_OVERHEAD
+    declared = declared_length(request)
+    if declared is not None and declared > max_body:
+        raise _too_large()
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
+    # Release the pooled DB connection while the (slow) client upload is read.
+    await db.commit()
+
+    async def capped() -> AsyncGenerator[bytes]:
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_body:
+                raise _too_large()
+            yield chunk
+
+    try:
+        form = await MultiPartParser(request.headers, capped(), max_files=1, max_fields=5).parse()
+    except MultiPartException:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid multipart form"
+        ) from None
+    try:
+        fields = _parse_fields(form)
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
+        data = await _read_limited(file, settings.document_max_bytes)
+    finally:
+        await form.close()
     meta = service.sniff(data)
     if meta is None:
         raise HTTPException(
@@ -126,10 +163,10 @@ async def upload_document(
         user,
         data=data,
         meta=meta,
-        kind=kind,
-        title=title,
-        expires_on=expires_on,
-        trip_id=trip_id,
+        kind=fields.kind,
+        title=fields.title,
+        expires_on=fields.expires_on,
+        trip_id=fields.trip_id,
     )
     return DocumentOut.model_validate(doc)
 
