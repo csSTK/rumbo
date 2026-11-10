@@ -3,7 +3,10 @@ import { db } from './db'
 import { wipeLocalData } from './wipe'
 
 const clearTiles = vi.fn(async () => undefined)
-vi.mock('../../features/map/offlineTiles', () => ({ clearOfflineTiles: () => clearTiles() }))
+vi.mock('../../features/map/offlineTiles', () => ({
+  clearOfflineTiles: () => clearTiles(),
+  abortTileDownloads: async () => undefined,
+}))
 vi.mock('./instance', () => ({ syncEngine: { start: vi.fn(), stop: vi.fn(async () => undefined) } }))
 
 beforeEach(async () => {

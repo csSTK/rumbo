@@ -8,6 +8,7 @@ import {
   downloadTripTiles,
   readTripTiles,
   tileCacheSupported,
+  verifyTripTiles,
 } from '../map/offlineTiles'
 import type { RouteLine } from '../map/TripMap'
 import { MAX_TILES, planCorridor, type LngLat } from '../map/tiles'
@@ -57,6 +58,10 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
   useEffect(() => {
     if (complete && marked === false) void markTripOffline(tripId)
   }, [complete, marked, tripId])
+  // The browser may have evicted tiles since the last visit: marks the trip incomplete (resume).
+  useEffect(() => {
+    if (tileCacheSupported()) void verifyTripTiles(tripId).catch(() => undefined)
+  }, [tripId])
   useEffect(() => {
     let live = true
     void navigator.storage?.estimate?.().then((e) => {

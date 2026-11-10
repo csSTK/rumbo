@@ -1,4 +1,4 @@
-import { clearOfflineTiles } from '../../features/map/offlineTiles'
+import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlineTiles'
 import { stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { syncEngine } from './instance'
@@ -14,6 +14,8 @@ export function wipeLocalData(): Promise<void> {
   if (pending) return pending
   const run = (async () => {
     await Promise.all([syncEngine.stop(), stopAttachmentSync()])
+    // A running tile download would re-create cache/index entries after the wipe.
+    await abortTileDownloads()
     await Promise.all([db.clearAll(), clearOfflineTiles()])
   })()
   const tracked = run.finally(() => {

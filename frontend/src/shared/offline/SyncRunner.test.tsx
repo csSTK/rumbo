@@ -10,7 +10,11 @@ import { whenWiped } from './wipe'
 
 const calls: string[] = []
 const clearTiles = vi.fn(async () => undefined)
-vi.mock('../../features/map/offlineTiles', () => ({ clearOfflineTiles: () => clearTiles() }))
+const abortTiles = vi.fn(async () => undefined)
+vi.mock('../../features/map/offlineTiles', () => ({
+  clearOfflineTiles: () => clearTiles(),
+  abortTileDownloads: () => abortTiles(),
+}))
 vi.mock('./instance', () => ({
   syncEngine: {
     start: vi.fn(() => void calls.push('start')),
@@ -45,6 +49,8 @@ async function seed(userId: string) {
 beforeEach(async () => {
   calls.length = 0
   clearTiles.mockClear()
+  abortTiles.mockReset()
+  abortTiles.mockResolvedValue(undefined)
   await db.clearAll()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized', message: 'x' }, { status: 401 })))
 })
@@ -103,6 +109,21 @@ describe('SyncRunner', () => {
     mount(other)
     await vi.waitFor(async () => expect(await db.getMeta('userId')).toBe('new'))
     expect(await db.attachment_files.count()).toBe(0)
+  })
+
+  it('aborts running tile downloads on sign-out before wiping the tiles', async () => {
+    await seed('u1')
+    const order: string[] = []
+    abortTiles.mockImplementation(async () => void order.push('abort'))
+    clearTiles.mockImplementation(async () => void order.push('clear'))
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(abortTiles).not.toHaveBeenCalled()
+    act(() => void client.removeQueries({ queryKey: meQuery.queryKey }))
+    await vi.waitFor(() => expect(clearTiles).toHaveBeenCalled())
+    expect(order).toEqual(['abort', 'clear'])
   })
 
   it('keeps the data of the same user', async () => {

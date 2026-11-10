@@ -87,15 +87,44 @@ async function tileTemplate(cache: Cache, fetchFn: typeof fetch, signal?: AbortS
   return template
 }
 
+interface ActiveDownload {
+  tripId: string
+  controller: AbortController
+  settled: Promise<unknown>
+}
+const active = new Set<ActiveDownload>()
+
+/**
+ * Aborts every running download and resolves once they have all stopped, so a wipe that follows
+ * cannot be undone by a download re-creating cache or index entries.
+ */
+export async function abortTileDownloads(): Promise<void> {
+  const running = [...active]
+  for (const d of running) d.controller.abort()
+  await Promise.all(running.map((d) => d.settled))
+}
+
 /**
  * Downloads the corridor's tiles into the tile cache with limited concurrency. Idempotent and
  * resumable: tiles already stored are skipped, progress is saved as it goes, and a failure or
  * abort leaves the trip marked incomplete so the next run continues.
  */
-export async function downloadTripTiles(
+export function downloadTripTiles(tripId: string, plan: CorridorPlan, options: DownloadOptions = {}): Promise<void> {
+  const controller = new AbortController()
+  const outer = options.signal
+  if (outer?.aborted) controller.abort()
+  else outer?.addEventListener('abort', () => controller.abort(), { once: true })
+  const run = runDownload(tripId, plan, { ...options, signal: controller.signal })
+  const entry: ActiveDownload = { tripId, controller, settled: run.catch(() => undefined) }
+  active.add(entry)
+  void entry.settled.then(() => active.delete(entry))
+  return run
+}
+
+async function runDownload(
   tripId: string,
   plan: CorridorPlan,
-  { fetchFn = fetch, concurrency = DEFAULT_CONCURRENCY, signal, onProgress }: DownloadOptions = {},
+  { fetchFn = fetch, concurrency = DEFAULT_CONCURRENCY, signal, onProgress }: DownloadOptions,
 ): Promise<void> {
   const cache = await caches.open(TILE_CACHE)
   const template = await tileTemplate(cache, fetchFn, signal)
@@ -134,15 +163,15 @@ export async function downloadTripTiles(
       if (i >= urls.length) return
       const url = urls[i]
       try {
-        if (!(url in sizes)) {
-          const hit = await cache.match(url)
-          if (hit) {
-            sizes[url] = (await hit.arrayBuffer()).byteLength // stored earlier or by another trip
-          } else {
-            const res = await fetchFn(url, { signal })
-            if (!res.ok) throw new Error(`Tile download failed (${res.status})`)
-            sizes[url] = await storeResponse(cache, url, res)
-          }
+        // Always look in the cache: the index can be stale when the browser evicted tiles.
+        const hit = await cache.match(url)
+        if (hit) {
+          if (!(url in sizes)) sizes[url] = (await hit.arrayBuffer()).byteLength // stored earlier or by another trip
+        } else {
+          delete sizes[url]
+          const res = await fetchFn(url, { signal })
+          if (!res.ok) throw new Error(`Tile download failed (${res.status})`)
+          sizes[url] = await storeResponse(cache, url, res)
         }
       } catch (error) {
         failure ??= error
@@ -163,6 +192,34 @@ export async function downloadTripTiles(
     throw failure
   }
   await save(true)
+}
+
+/**
+ * Checks the index against the cache (the browser may have evicted tiles, e.g. iOS under storage
+ * pressure). Missing tiles are dropped from the sizes and a complete trip becomes incomplete, so
+ * the UI offers a resume. Returns the up-to-date record; skips trips that are downloading now.
+ */
+export async function verifyTripTiles(tripId: string): Promise<TripTiles | undefined> {
+  const trip = await index.trips.get(tripId)
+  if (!trip || [...active].some((d) => d.tripId === tripId)) return trip
+  const cache = tileCacheSupported() ? await caches.open(TILE_CACHE) : null
+  const sizes: Record<string, number> = {}
+  let missing = false
+  for (const url of trip.urls) {
+    if (cache && (await cache.match(url))) {
+      if (url in trip.sizes) sizes[url] = trip.sizes[url]
+    } else missing = true
+  }
+  if (!missing && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
+  const next: TripTiles = {
+    ...trip,
+    sizes,
+    bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
+    complete: trip.complete && !missing,
+    updatedAt: Date.now(),
+  }
+  await index.trips.put(next)
+  return next
 }
 
 async function urlsOfOtherTrips(tripId: string): Promise<Set<string>> {

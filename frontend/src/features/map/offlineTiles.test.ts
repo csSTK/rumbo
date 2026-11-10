@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   TILEJSON_URL,
+  abortTileDownloads,
   clearOfflineTiles,
   deleteTripTiles,
   downloadTripTiles,
   readTripTiles,
   totalTileBytes,
+  verifyTripTiles,
 } from './offlineTiles'
 import { FakeCache } from '../../test/fakeCaches'
 import { planCorridor } from './tiles'
@@ -159,5 +161,80 @@ describe('clearOfflineTiles', () => {
     expect(await readTripTiles('t1')).toBeUndefined()
     expect(await totalTileBytes()).toBe(0)
     expect(del).toHaveBeenCalledWith('rumbo-tiles')
+  })
+})
+
+describe('verifyTripTiles', () => {
+  it('keeps a complete trip complete while every tile is cached', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const info = await verifyTripTiles('t1')
+    expect(info?.complete).toBe(true)
+  })
+
+  it('marks the trip incomplete when tiles were evicted, and drops them from the sizes', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const before = (await readTripTiles('t1'))!
+    cache.store.delete(before.urls[0])
+    cache.store.delete(before.urls[1])
+    const info = await verifyTripTiles('t1')
+    expect(info?.complete).toBe(false)
+    expect(Object.keys(info!.sizes)).toHaveLength(before.urls.length - 2)
+    expect(info!.bytes).toBe(before.bytes - 200)
+    expect((await readTripTiles('t1'))?.complete).toBe(false)
+  })
+
+  it('marks the trip incomplete when the whole cache is gone', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    cache.store.clear()
+    expect((await verifyTripTiles('t1'))?.complete).toBe(false)
+  })
+
+  it('returns undefined for an unknown trip', async () => {
+    expect(await verifyTripTiles('nope')).toBeUndefined()
+  })
+
+  it('a resume refetches only the evicted tiles', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    const urls = (await readTripTiles('t1'))!.urls
+    cache.store.delete(urls[0])
+    const second = fakeFetch()
+    await downloadTripTiles('t1', plan, { fetchFn: second })
+    const tileCalls = second.mock.calls.filter(([u]) => String(u) !== TILEJSON_URL).map(([u]) => String(u))
+    expect(tileCalls).toEqual([urls[0]])
+    expect(cache.store.has(urls[0])).toBe(true)
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
+  })
+})
+
+describe('abortTileDownloads', () => {
+  it('aborts running downloads and resolves once they settled, so a wipe afterwards stays empty', async () => {
+    const plan = planCorridor([line], [])
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === TILEJSON_URL) {
+        return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      }
+      await gate
+      if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+      return new Response(new Uint8Array(10))
+    })
+    const running = downloadTripTiles('t1', plan, { fetchFn })
+    const settled = running.then(
+      () => 'ok',
+      (e: Error) => e.name,
+    )
+    await vi.waitFor(() => expect(fetchFn.mock.calls.length).toBeGreaterThan(1))
+    const aborting = abortTileDownloads()
+    release()
+    await aborting
+    expect(await settled).toBe('AbortError')
+    await clearOfflineTiles()
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
+  it('resolves when nothing is downloading', async () => {
+    await expect(abortTileDownloads()).resolves.toBeUndefined()
   })
 })
