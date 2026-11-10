@@ -108,3 +108,6 @@ class InboundEmail(IdTimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     extracted: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)
+    # Extraction retry state: failed attempts so far and the earliest time of the next one.
+    extraction_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

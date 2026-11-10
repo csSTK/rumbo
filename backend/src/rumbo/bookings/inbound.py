@@ -38,7 +38,7 @@ class IngestOutcome(StrEnum):
     INVALID = "invalid"
 
 
-def _context(email_id: uuid.UUID, key: str) -> bytes:
+def mail_context(email_id: uuid.UUID, key: str) -> bytes:
     """Binds the stored mail to its row and storage key: a swapped file fails authentication."""
     return f"inbound_email:{email_id}:{key}".encode()
 
@@ -132,7 +132,7 @@ async def ingest_raw_email(
 
         email_id = uuid.uuid4()
         key = await storage.put_with(
-            lambda k: get_cipher().encrypt_bytes(raw, _context(email_id, k))
+            lambda k: get_cipher().encrypt_bytes(raw, mail_context(email_id, k))
         )
         try:
             session.add(

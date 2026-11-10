@@ -72,3 +72,38 @@ def test_inbound_emails_migration_upgrades_and_downgrades(database_url: str) -> 
     command.upgrade(config, "head")
     assert "inbound_emails" in _tables(url)
     assert "fk_bookings_inbound_email_id_inbound_emails" in _booking_fks(url)
+
+
+def _extraction_state(url: str) -> dict[str, tuple[str, str | None]]:
+    rows = asyncio.run(
+        _run(
+            url,
+            "SELECT column_name || ':' || is_nullable || ':' || coalesce(column_default, '') "
+            "FROM information_schema.columns WHERE table_name = 'inbound_emails' "
+            "AND column_name IN ('extraction_attempts', 'next_attempt_at')",
+        )
+    )
+    out: dict[str, tuple[str, str | None]] = {}
+    for row in rows:
+        name, nullable, default = str(row).split(":", 2)
+        out[name] = (nullable, default or None)
+    return out
+
+
+def test_extraction_state_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    state = _extraction_state(url)
+    assert state["extraction_attempts"] == ("NO", "0")
+    assert state["next_attempt_at"][0] == "YES"
+    command.downgrade(config, "0017")
+    assert _extraction_state(url) == {}
+    assert "inbound_emails" in _tables(url)
+    command.upgrade(config, "head")
+    assert set(_extraction_state(url)) == {"extraction_attempts", "next_attempt_at"}
