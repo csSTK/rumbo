@@ -6,6 +6,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
 from rumbo.trips.access import TripAccess
@@ -106,7 +107,10 @@ async def update_trip(db: AsyncSession, access: TripAccess, body: TripUpdate) ->
 
 
 async def delete_trip(db: AsyncSession, access: TripAccess) -> None:
+    """Soft delete. The trip's chat sessions and messages go in the same transaction
+    (AI_FLOW: chat data is deleted with the trip). The trip row itself stays."""
     access.trip.deleted_at = datetime.now(UTC)
+    await assistant_service.delete_trip_chats(db, access.trip.id)
     await db.commit()
 
 

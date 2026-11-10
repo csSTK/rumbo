@@ -5,7 +5,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import event, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapper, attributes
@@ -70,6 +70,12 @@ async def get_own_session(db: AsyncSession, user: User, session_id: uuid.UUID) -
 async def delete_session(db: AsyncSession, session: ChatSession) -> None:
     await db.delete(session)  # messages go with it (FK cascade)
     await db.commit()
+
+
+async def delete_trip_chats(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """Delete every chat session of a trip (all users); messages go with them (FK cascade).
+    No commit: the caller (trip soft delete) commits in the same transaction."""
+    await db.execute(delete(ChatSession).where(ChatSession.trip_id == trip_id))
 
 
 async def list_messages(db: AsyncSession, session: ChatSession) -> list[ChatMessage]:
