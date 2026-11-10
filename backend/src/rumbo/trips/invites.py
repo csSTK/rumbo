@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
@@ -53,7 +54,12 @@ async def invite_member(
         db.add(invite)
     else:
         invite.role = role
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A concurrent invite of the same address won the race (one pending invite per address).
+        await db.rollback()
+        raise conflict("Already invited to this trip") from None
     await db.refresh(invite)
     out = _out_invite(invite)
     await auth_service.request_magic_link(db, settings, email)
