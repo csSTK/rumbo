@@ -32,6 +32,19 @@ def _invalid(message: str) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
+_ID_TAKEN = "A booking with this id already exists"
+# A client id used by a booking of another trip gets the same response as any invalid id, so the
+# response does not reveal that the id exists.
+_INVALID_ID = "Invalid booking id"
+
+
+def _id_taken(existing_trip_id: uuid.UUID | None, trip_id: uuid.UUID) -> HTTPException:
+    """Same-trip duplicate: 409 (idempotent retries). Another trip's booking: invalid id."""
+    if existing_trip_id is None or existing_trip_id == trip_id:
+        return HTTPException(status.HTTP_409_CONFLICT, _ID_TAKEN)
+    return _invalid(_INVALID_ID)
+
+
 def _clean_details(details: dict[str, Any]) -> dict[str, Any]:
     """Blank strings mean "not set": drop them before validation."""
     return {k: v for k, v in details.items() if not (isinstance(v, str) and not v.strip())}
@@ -135,8 +148,10 @@ async def add_booking(
     await _check_refs(db, trip_id, body.stop_id, (body.start_place_id, body.end_place_id))
     values = body.model_dump(exclude={"id", "details"})
     details = _validated_details(body.type, body.details)
-    if body.id is not None and await db.get(Booking, body.id) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "A booking with this id already exists")
+    if body.id is not None:
+        existing = await db.get(Booking, body.id)
+        if existing is not None:
+            raise _id_taken(existing.trip_id, trip_id)
     booking = Booking(
         trip_id=trip_id, details=details, source=source, inbound_email_id=inbound_email_id, **values
     )
@@ -152,9 +167,11 @@ async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCrea
         booking = await add_booking(db, access, body)
         await db.commit()
     except IntegrityError:
+        # A concurrent create of the same id won the race: judge it like an existing row.
         await db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A booking with this id already exists"
+        existing = await db.get(Booking, body.id) if body.id is not None else None
+        raise _id_taken(
+            existing.trip_id if existing is not None else None, access.trip.id
         ) from None
     return BookingOut.from_model(booking)
 
