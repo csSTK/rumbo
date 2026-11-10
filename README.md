@@ -81,6 +81,10 @@ the new PNGs. The map canvas is hidden, dates and animations are fixed.
 
 Never commit `.env`; it is git-ignored. Users' AI API keys , document vault files and booking attachments are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded files unreadable. Vault files and booking attachments live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
 
+## Behind a reverse proxy
+
+Per-IP rate limits (magic-link requests, public share links) use the direct peer address. If Rumbo runs behind a reverse proxy, set `RUMBO_TRUSTED_PROXIES` to the proxy's IPs or CIDRs (comma-separated, e.g. `127.0.0.1,172.18.0.0/16`); `X-Forwarded-For` is then read only from those peers (rightmost untrusted hop). Leave it empty otherwise, or clients could forge their IP. Your proxy must set or append `X-Forwarded-For`. uvicorn and `fastapi run` also apply `--proxy-headers` with `--forwarded-allow-ips` (default `127.0.0.1` / `$FORWARDED_ALLOW_IPS`) and rewrite the peer address themselves: configure trust in one place only, either there or in `RUMBO_TRUSTED_PROXIES`, and never use `*` for `--forwarded-allow-ips`.
+
 ## Email booking import
 
 The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Back up that directory together with the database and the secret key.

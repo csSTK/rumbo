@@ -1,3 +1,4 @@
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -83,7 +84,20 @@ class Settings(BaseSettings):
     open_meteo_timeout: float = Field(default=10, gt=0, validation_alias="OPEN_METEO_TIMEOUT")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
+    # Place searches per user per minute (each reaches the shared MapTiler quota).
+    place_search_rate_limit: int = Field(
+        default=60, gt=0, validation_alias="PLACE_SEARCH_RATE_LIMIT"
+    )
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
+    # Trip invites per hour: per inviting user, and per invited address (across all trips).
+    invite_rate_limit: int = Field(default=20, gt=0, validation_alias="INVITE_RATE_LIMIT")
+    invite_email_rate_limit: int = Field(
+        default=3, gt=0, validation_alias="INVITE_EMAIL_RATE_LIMIT"
+    )
+
+    # Reverse proxies whose X-Forwarded-For is believed (comma-separated IPs/CIDRs).
+    # Empty = trust nobody: rate limits key on the direct peer address.
+    trusted_proxies: str = Field(default="", validation_alias="RUMBO_TRUSTED_PROXIES")
 
     # Where uploaded documents (document vault) are stored, encrypted. Mount a volume here.
     storage_dir: Path = Field(default=BACKEND_DIR / "storage", validation_alias="RUMBO_STORAGE_DIR")
@@ -110,6 +124,13 @@ class Settings(BaseSettings):
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
     ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
+
+    @model_validator(mode="after")
+    def _validate_trusted_proxies(self) -> "Settings":
+        for part in self.trusted_proxies.split(","):
+            if part.strip():
+                ipaddress.ip_network(part.strip(), strict=False)  # ValueError names the bad entry
+        return self
 
     @model_validator(mode="after")
     def _refuse_dev_login_on_secure_host(self) -> "Settings":

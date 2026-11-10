@@ -13,6 +13,7 @@ from rumbo.common.auth import (
     current_user,
     set_session_cookies,
 )
+from rumbo.common.client_ip import client_ip
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
@@ -46,7 +47,7 @@ async def request_link(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
     by_email, by_ip = _limiters(request)
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request, settings)
     # Evaluate both so each records the attempt.
     email_ok = by_email.allow(body.email)
     ip_ok = by_ip.allow(ip)

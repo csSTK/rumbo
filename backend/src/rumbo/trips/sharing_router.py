@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
+from rumbo.common.client_ip import client_ip
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
@@ -31,7 +32,7 @@ def _rate_limit(request: Request, settings: Annotated[Settings, Depends(get_sett
     state = request.app.state
     if not hasattr(state, "share_limiter"):
         state.share_limiter = RateLimiter(settings.share_rate_limit, _RATE_WINDOW_SECONDS)
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request, settings)
     if not state.share_limiter.allow(ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests")
 
