@@ -1,0 +1,48 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { InboxAddressCard } from './InboxAddressCard'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function renderCard(respond: () => Response) {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(respond())))
+  const root = createRootRoute()
+  const page = createRoute({ getParentRoute: () => root, path: '/', component: InboxAddressCard })
+  const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
+  const inbox = createRoute({ getParentRoute: () => root, path: '/inbox', component: () => null })
+  const router = createRouter({ routeTree: root.addChildren([page, ai, inbox]), history: createMemoryHistory({ initialEntries: ['/'] }) })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+}
+
+describe('InboxAddressCard', () => {
+  it('shows the address and copies it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    renderCard(() => Response.json({ address: 'bookings+tok@rumbo.example' }))
+    expect(await screen.findByText('bookings+tok@rumbo.example')).toBeInTheDocument()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('bookings+tok@rumbo.example')
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Review imported bookings' })).toHaveAttribute('href', '/inbox')
+  })
+
+  it('explains that an AI key is needed', async () => {
+    renderCard(() => Response.json({ code: 'AI_KEY_REQUIRED', message: 'x' }, { status: 403 }))
+    expect(await screen.findByText(/Add an AI key/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/settings/ai')
+  })
+
+  it('renders nothing when the inbox is not configured', async () => {
+    renderCard(() => Response.json({ code: 'INBOX_NOT_CONFIGURED', message: 'x' }, { status: 503 }))
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('heading', { name: 'Booking import' })).toBeNull()
+  })
+})

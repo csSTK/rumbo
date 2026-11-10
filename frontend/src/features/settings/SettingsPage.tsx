@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
+import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -139,6 +140,8 @@ function SettingsForm({ user }: { user: UserSettings }) {
           <span>Documents</span>
         </Link>
       </div>
+
+      <InboxAddressCard />
 
       {save.isError && (
         <p role="alert" className="settings__notice">

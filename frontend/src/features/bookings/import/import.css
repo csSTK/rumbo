@@ -1,0 +1,37 @@
+.import__email {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.import__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.import__subject {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.import__status,
+.import__hint {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.import__draft,
+.import__failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}

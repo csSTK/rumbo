@@ -41,6 +41,8 @@ export const test = base.extend<{ api: ApiMock }>({
     ])
     // The trip page asks for the AI config to decide whether to show the assistant button.
     mocks.set('GET /api/ai-settings', { body: { active_provider: null, providers: [] } })
+    // Settings asks for the forwarding address; by default the inbox is not configured.
+    mocks.set('GET /api/inbox/address', { status: 503, body: { code: 'INBOX_NOT_CONFIGURED', message: 'Not configured' } })
     // The day view asks for the toll table; by default it is empty.
     mocks.set('GET /api/tolls', { body: [] })
     const unmocked: string[] = []

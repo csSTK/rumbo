@@ -233,3 +233,8 @@
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+.settings__mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

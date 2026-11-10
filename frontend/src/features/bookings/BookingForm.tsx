@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useDays } from '../trips/hooks'
 import {
   BOOKING_TYPES,
@@ -30,16 +30,22 @@ function toIso(local: string): string | null {
 
 interface Props {
   tripId: string
-  initial?: Booking
+  initial?: Partial<Booking>
   defaultCurrency?: string | null
   onSubmit: (input: BookingInput) => void
-  onCancel: () => void
+  onCancel?: () => void
+  /** Label of the submit button. */
+  submitLabel?: string
+  /** Hide the linked-stop picker (e.g. while the target trip is still being chosen). */
+  hideStop?: boolean
+  /** Extra buttons next to the submit button. */
+  actions?: ReactNode
 }
 
 /** Create or edit a booking; the details fields follow the chosen type. */
-export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCancel }: Props) {
+export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCancel, submitLabel = 'Save booking', hideStop, actions }: Props) {
   const days = useDays(tripId)
-  const [type, setType] = useState<BookingType>(initial && isBookingType(initial.type) ? initial.type : 'accommodation')
+  const [type, setType] = useState<BookingType>(initial?.type && isBookingType(initial.type) ? initial.type : 'accommodation')
   const [provider, setProvider] = useState(initial?.provider ?? '')
   const [code, setCode] = useState(initial?.confirmation_code ?? '')
   const [starts, setStarts] = useState(toLocalInput(initial?.starts_at ?? null))
@@ -140,6 +146,7 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
           <input value={currency} maxLength={3} autoCapitalize="characters" onChange={(e) => setCurrency(e.target.value)} />
         </label>
       </div>
+      {!hideStop && (
       <label className="booking-form__field">
         <span>Linked stop</span>
         <select value={stopId} onChange={(e) => setStopId(e.target.value)}>
@@ -151,6 +158,7 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
           ))}
         </select>
       </label>
+      )}
       <fieldset className="booking-form__details">
         <legend>{TYPE_LABEL[type]} details</legend>
         {fields.map((f) => (
@@ -181,11 +189,14 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
         </p>
       )}
       <div className="booking-form__actions">
-        <button type="button" className="bookings__button bookings__button--quiet" onClick={onCancel}>
-          Cancel
-        </button>
+        {onCancel && (
+          <button type="button" className="bookings__button bookings__button--quiet" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        {actions}
         <button type="submit" className="bookings__button">
-          Save booking
+          {submitLabel}
         </button>
       </div>
     </form>

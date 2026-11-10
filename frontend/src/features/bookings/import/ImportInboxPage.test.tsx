@@ -1,0 +1,179 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from '../../../app/router'
+import { db } from '../../../shared/offline/db'
+import { syncEngine } from '../../../shared/offline/instance'
+
+const TRIP_A = '11111111-1111-4111-8111-111111111111'
+const TRIP_B = '22222222-2222-4222-8222-222222222222'
+const TRIP_V = '33333333-3333-4333-8333-333333333333'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
+
+function draft(index: number, over: Record<string, unknown> = {}) {
+  return {
+    index, type: 'train', provider: 'Renfe', confirmation_code: 'ABC123', starts_at: '2026-11-10T08:00:00Z',
+    ends_at: null, start_location: 'Madrid', end_location: 'Sevilla', start_place_id: null, end_place_id: null,
+    price_minor: 4550, currency: 'EUR', details: { seat: '12A' }, trip_id: TRIP_A, notes: [],
+    confirmed_booking_id: null, dismissed: false, ...over,
+  }
+}
+
+function email(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id, received_at: '2026-11-09T10:00:00Z', subject: `Mail ${id}`, sender: 'noreply@renfe.example',
+    status: 'needs_review', error: null, drafts: [draft(0)], raw_available: true, ...over,
+  }
+}
+
+interface Call { method: string; url: string; body?: unknown }
+
+async function setup(emails: Record<string, unknown>[], respond?: (call: Call) => Response | undefined) {
+  await db.clearAll()
+  await db.setMeta('cursor', 'c0')
+  const base = { version: 1, deleted_at: null, start_date: null, end_date: null, travel_style: 'road_trip', created_at: 'x', updated_at: 'x' }
+  await db.trips.bulkPut([
+    { ...base, id: TRIP_A, title: 'Lofoten' },
+    { ...base, id: TRIP_B, title: 'Portugal' },
+    { ...base, id: TRIP_V, title: 'Viewer trip' },
+  ] as never)
+  await db.memberships.bulkPut([
+    { trip_id: TRIP_A, role: 'owner' },
+    { trip_id: TRIP_B, role: 'editor' },
+    { trip_id: TRIP_V, role: 'viewer' },
+  ])
+  const calls: Call[] = []
+  vi.spyOn(syncEngine, 'syncNow').mockResolvedValue(undefined as never)
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    const call = { method, url, body: init?.body ? JSON.parse(init.body as string) : undefined }
+    calls.push(call)
+    const custom = respond?.(call)
+    if (custom) return Promise.resolve(custom)
+    if (method === 'GET' && url === '/api/inbox/emails') return Promise.resolve(Response.json(emails))
+    return Promise.reject(new Error(`unexpected ${method} ${url}`))
+  }))
+  return { calls }
+}
+
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(client, createMemoryHistory({ initialEntries: [path] }))
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('import inbox list', () => {
+  it('shows pending, review, failed and empty states', async () => {
+    await setup([
+      email('e1', { status: 'pending', drafts: [] }),
+      email('e2'),
+      email('e3', { status: 'failed', error: 'mail_too_large', drafts: [] }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findByText('Reading…')).toBeInTheDocument()
+    expect(screen.getByText('Mail e2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    expect(screen.getByText('This email is too large to read.')).toBeInTheDocument()
+  })
+
+  it('shows an empty message', async () => {
+    await setup([])
+    renderAt('/inbox')
+    expect(await screen.findByText(/Nothing to review/)).toBeInTheDocument()
+  })
+
+  it('links to AI settings for ai_key_required and offers retry only with raw mail', async () => {
+    const { calls } = await setup(
+      [
+        email('e1', { status: 'failed', error: 'ai_key_required', drafts: [] }),
+        email('e2', { status: 'failed', error: 'mail_unreadable', drafts: [], raw_available: false }),
+      ],
+      (c) => (c.url === '/api/inbox/emails/e1/retry' ? Response.json(email('e1', { status: 'pending', drafts: [] })) : undefined),
+    )
+    renderAt('/inbox')
+    expect(await screen.findByText('Add your AI key to read booking emails.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/settings/ai')
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e1/retry' && c.method === 'POST')).toBe(true))
+  })
+
+  it('shows an offline hint', async () => {
+    await setup([])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt('/inbox')
+    expect(await screen.findByText(/needs a connection/i)).toBeInTheDocument()
+  })
+})
+
+describe('draft review', () => {
+  it('prefills the matched trip, lists only writable trips and confirms edited fields', async () => {
+    const { calls } = await setup([email('e1')], (c) =>
+      c.url === '/api/inbox/emails/e1/drafts/0/confirm' ? Response.json({ id: 'b1' }, { status: 201 }) : undefined,
+    )
+    renderAt('/inbox')
+    const trip = await screen.findByLabelText('Trip')
+    expect(trip).toHaveValue(TRIP_A)
+    expect(within(trip).queryByRole('option', { name: 'Viewer trip' })).toBeNull()
+    await userEvent.selectOptions(trip, TRIP_B)
+    const provider = screen.getByLabelText('Provider')
+    await userEvent.clear(provider)
+    await userEvent.type(provider, 'Iryo')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    const call = calls.find((c) => c.url.endsWith('/drafts/0/confirm'))!
+    expect(call.method).toBe('POST')
+    const body = call.body as { trip_id: string; booking: Record<string, unknown> }
+    expect(body.trip_id).toBe(TRIP_B)
+    expect(body.booking).toMatchObject({ type: 'train', provider: 'Iryo', confirmation_code: 'ABC123', price_minor: 4550, currency: 'EUR', details: { seat: '12A' } })
+    await waitFor(() => expect(syncEngine.syncNow).toHaveBeenCalled())
+  })
+
+  it('requires a trip when none matched', async () => {
+    const { calls } = await setup([email('e1', { drafts: [draft(0, { trip_id: null })] })])
+    renderAt('/inbox')
+    expect(await screen.findByLabelText('Trip')).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a trip')
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
+  it('shows 409 and 422 errors', async () => {
+    let status = 409
+    await setup([email('e1')], (c) =>
+      c.method === 'POST'
+        ? Response.json(status === 409 ? { code: 'CONFLICT', message: 'x' } : { code: 'VALIDATION_ERROR', message: 'Price must be positive' }, { status })
+        : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('already been handled')
+    status = 422
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
+  })
+
+  it('dismisses a draft and ignores an email', async () => {
+    const { calls } = await setup([email('e1'), email('e2')], (c) =>
+      c.method === 'POST' ? Response.json(email('e1', { status: 'ignored', drafts: [] })) : undefined,
+    )
+    renderAt('/inbox')
+    await screen.findByText('Mail e1')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0])
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e1/drafts/0/dismiss')).toBe(true))
+    await userEvent.click(screen.getAllByRole('button', { name: 'Ignore email' })[1])
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e2/ignore')).toBe(true))
+  })
+})

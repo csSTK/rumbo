@@ -15,6 +15,7 @@ import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
 import { BookingsPage } from '../features/bookings/BookingsPage'
 import { BudgetPage } from '../features/budget/BudgetPage'
+import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
@@ -88,6 +89,13 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
       const { tripId } = bookingsRoute.useParams()
       return <BookingsPage tripId={tripId} />
     },
+  })
+
+  const inboxRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/inbox',
+    beforeLoad: () => requireSession(queryClient),
+    component: ImportInboxPage,
   })
 
   const budgetRoute = createRoute({
@@ -198,7 +206,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
   })
 }
