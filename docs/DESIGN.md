@@ -66,7 +66,7 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 
 ## Desktop layout
 
-From **1024 px** viewport width (`DESKTOP_QUERY` in `frontend/src/shared/styles/layout.ts`, the only place the breakpoint is defined; components read it with `useDesktopLayout()` and expose it to CSS as `data-layout='desktop'`, because media queries cannot use tokens and feature CSS may not hardcode sizes) the trip page uses a **left side panel**; below it the phone layout applies unchanged.
+Decided 2026-11-09 (breakpoint set to 1024 px on 2026-11-10). From **1024 px** viewport width (`DESKTOP_QUERY` in `frontend/src/shared/styles/layout.ts`, the only place the breakpoint is defined; components read it with `useDesktopLayout()` and expose it to CSS as `data-layout='desktop'`, because media queries cannot use tokens and feature CSS may not hardcode sizes) the trip page uses a **left side panel**; below it the phone layout applies unchanged.
 
 - **Panel:** one fixed glass surface (`--size-panel`, 400 px wide) on the left, `--space-7` from the top, bottom and left edges, `--radius-sheet`, same glass, border and shadow as the phone sheet. The map stays full-bleed behind and to the right of it.
 - **Content:** the trip header (back / members links, title, meta, offline map control) on top, the day sheet filling the rest. The sheet scrolls inside the panel; the header stays put. The header and sheet lose their own glass, border and shadow: the panel is the surface.
@@ -78,10 +78,6 @@ From **1024 px** viewport width (`DESKTOP_QUERY` in `frontend/src/shared/styles/
 ## Screens in scope (MVP)
 
 Start page (tagline "Find your course."), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
-
-## Desktop layout
-
-Decided 2026-11-09. From 900 px viewport width the trip screens switch from floating sheets to a fixed side panel on the **left** (400 px wide, full height, glass surface, `--radius-sheet` on the right corners only). The panel holds the trip header card on top and the sheet content (day pills, stops, add stop) below, scrolling inside; no drag handle or snap points. The map fills the remaining width to the right. Below 900 px the phone layout (header card + snapping sheet over the map) is unchanged.
 
 ## Map style
 
