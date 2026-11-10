@@ -7,7 +7,7 @@ from sqlalchemy import select
 from rumbo.common.auth import hash_token
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import get_router
-from rumbo.trips.models import Day, RouteLeg, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember, TripShareLink
 from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
 from tests.trips.test_legs import FakeRouter, _use
 
@@ -253,6 +253,80 @@ async def test_copy_clones_itinerary_for_caller_with_shifted_dates(make_actor, d
     me = (await copier.get("/api/me")).json()["id"]
     assert [(str(m.user_id), m.role) for m in members] == [(me, "owner")]
     assert len(await _days(owner, t)) == 2
+
+
+async def test_copy_clones_user_places_reuses_cache(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    owner = await make_actor("owner@example.com")
+    _use(owner, FakeRouter())
+    t = await _trip(owner, start_date="2027-05-01", end_date="2027-05-02")
+    mine = Place(
+        name="My secret spot",
+        location=(-9.1, 38.7),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        category="camp",
+        address="Rua Privada 1",
+        opening_hours="24/7",
+        price_hint_minor=900,
+        price_hint_currency="EUR",
+    )
+    cached = Place(
+        name="Cached",
+        location=(-8.6, 41.1),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        external_ref="osm:node:1",
+    )
+    db_session.add_all([mine, cached])
+    await db_session.commit()
+    d1 = await _day(owner, t)
+    await _stop(owner, t, d1["id"], str(mine.id))
+    await _stop(owner, t, d1["id"], str(mine.id))  # same place twice -> one clone
+    await _stop(owner, t, d1["id"], str(cached.id))
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new_trip = uuid.UUID(r.json()["id"])
+
+    rows = (
+        await db_session.execute(
+            select(Stop, Place)
+            .join(Day, Day.id == Stop.day_id)
+            .join(Place, Place.id == Stop.place_id)
+            .where(Day.trip_id == new_trip, Stop.deleted_at.is_(None))
+            .order_by(Stop.position)
+        )
+    ).all()
+    assert len(rows) == 3
+    (_, p_a), (_, p_b), (_, p_c) = rows
+    assert p_a.id != mine.id and p_a.id == p_b.id  # cloned once, shared within the copy
+    assert p_c.id == cached.id  # shared cache reused
+    assert p_a.external_ref is None
+    assert (p_a.name, p_a.location, p_a.country_code, p_a.timezone, p_a.category) == (
+        "My secret spot",
+        mine.location,
+        "PT",
+        "Europe/Lisbon",
+        "camp",
+    )
+    # Fields the public view hides are not copied.
+    assert p_a.address is None and p_a.opening_hours is None
+    assert p_a.price_hint_minor is None and p_a.price_hint_currency is None
+    # The source trip still points at the original place.
+    src_place_ids = set(
+        await db_session.scalars(
+            select(Stop.place_id)
+            .join(Day, Day.id == Stop.day_id)
+            .where(Day.trip_id == uuid.UUID(t), Stop.deleted_at.is_(None))
+        )
+    )
+    assert src_place_ids == {mine.id, cached.id}
+    await db_session.refresh(mine)
+    assert mine.address == "Rua Privada 1"
 
 
 async def test_copy_of_revoked_or_unknown_token_is_404(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

@@ -169,6 +169,25 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
     )
 
 
+async def _place_for_copy(db: AsyncSession, place: Place) -> uuid.UUID:
+    """Shared-cache places are reused; a user-created place is cloned so the copy never
+    references the owner's row. Only what the public view shows (name, coordinates) plus
+    the non-null basics (country, timezone) and category; address, opening hours and price
+    hints stay behind."""
+    if place.external_ref is not None:
+        return place.id
+    clone = Place(
+        name=place.name,
+        location=place.location,
+        country_code=place.country_code,
+        timezone=place.timezone,
+        category=place.category,
+    )
+    db.add(clone)
+    await db.flush()
+    return clone.id
+
+
 async def copy_trip(
     db: AsyncSession, user: User, routing: Router, token: str, start_date: date
 ) -> TripOut:
@@ -196,19 +215,22 @@ async def copy_trip(
         db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
         await db.flush()
         access = TripAccess(trip=trip, user=user, role="owner")
+        place_map: dict[uuid.UUID, uuid.UUID] = {}
         for day, stops in itinerary:
             new_day = await itinerary_service.create_day(
                 atomic, access, deferred, DayCreate(title=day.title)
             )
             new_ids: dict[uuid.UUID, uuid.UUID] = {}
-            for stop, _place in stops:
+            for stop, place in stops:
+                if place.id not in place_map:
+                    place_map[place.id] = await _place_for_copy(db, place)
                 created = await itinerary_service.create_stop(
                     atomic,
                     access,
                     deferred,
                     new_day.id,
                     StopCreate(
-                        place_id=stop.place_id,
+                        place_id=place_map[place.id],
                         kind=cast(StopKind, stop.kind),
                         planned_arrival=stop.planned_arrival,
                         planned_departure=stop.planned_departure,
