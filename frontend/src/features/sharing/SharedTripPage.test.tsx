@@ -178,6 +178,10 @@ describe('SharedTripPage', () => {
   })
 })
 
+function setRaw(path: string) {
+  localStorage.setItem('rumbo.returnTo', JSON.stringify({ path, at: Date.now() }))
+}
+
 describe('returnTo', () => {
   it('returns a remembered shared path once', () => {
     rememberReturnTo('/shared/abc_DEF-1')
@@ -186,9 +190,9 @@ describe('returnTo', () => {
   })
 
   it('ignores anything that is not a shared page path', () => {
-    sessionStorage.setItem('rumbo.returnTo', 'https://evil.example/shared/x')
+    setRaw('https://evil.example/shared/x')
     expect(takeReturnTo()).toBeNull()
-    sessionStorage.setItem('rumbo.returnTo', '//evil.example')
+    setRaw('//evil.example')
     expect(takeReturnTo()).toBeNull()
   })
 })

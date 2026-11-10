@@ -55,7 +55,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     path: '/',
     beforeLoad: async () => {
       await requireSession(queryClient)
-      // Back from the sign-in detour that started on a shared trip.
+      // Back from the sign-in detour that started on a guarded or shared page.
       const back = takeReturnTo()
       if (back) throw redirect({ to: back })
     },
@@ -67,7 +67,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     path: '/trips/$tripId',
     validateSearch: (search: Record<string, unknown>): { overview?: boolean } =>
       search.overview === true || search.overview === 'true' ? { overview: true } : {},
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Trip() {
       const { tripId } = tripRoute.useParams()
       const { overview } = tripRoute.useSearch()
@@ -86,7 +86,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const todayRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/today',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Today() {
       const { tripId } = todayRoute.useParams()
       return <TodayPage tripId={tripId} />
@@ -96,7 +96,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const membersRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/members',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Members() {
       const { tripId } = membersRoute.useParams()
       return <MembersPage tripId={tripId} />
@@ -106,7 +106,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const bookingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/bookings',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Bookings() {
       const { tripId } = bookingsRoute.useParams()
       return <BookingsPage tripId={tripId} />
@@ -116,14 +116,14 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const inboxRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/inbox',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: ImportInboxPage,
   })
 
   const budgetRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/budget',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Budget() {
       const { tripId } = budgetRoute.useParams()
       return <BudgetPage tripId={tripId} />
@@ -133,7 +133,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const newBookingRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/bookings/new',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function NewBooking() {
       const { tripId } = newBookingRoute.useParams()
       return <NewBookingPage tripId={tripId} />
@@ -143,7 +143,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const bookingRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/bookings/$bookingId',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function BookingDetail() {
       const { tripId, bookingId } = bookingRoute.useParams()
       return <BookingDetailPage tripId={tripId} bookingId={bookingId} />
@@ -153,7 +153,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: () => (
       <>
         <SettingsPage />
@@ -167,7 +167,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const aiSettingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/ai',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: () => (
       <>
         <AiSettingsPage />
@@ -181,7 +181,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const documentsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/documents',
-    beforeLoad: () => requireSession(queryClient),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: () => (
       <>
         <DocumentsPage />

@@ -85,3 +85,16 @@ test('without dev login there is no dev button', async ({ page, api }) => {
   await expect(page.getByRole('button', { name: 'Send sign-in link' })).toBeVisible()
   await expect(page.getByRole('button', { name: /sign in instantly/i })).toHaveCount(0)
 })
+
+test('signing in from a trip deep link returns to that trip', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  await page.goto('/trips/t1')
+  await expect(page).toHaveURL(/\/login$/)
+  // The mailed link opens the app at / with the session cookie set (here: /me now succeeds).
+  api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
+  api.mock('GET', '/api/trips/t1/feasibility', { body: [] })
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/trips\/t1$/)
+})

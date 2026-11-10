@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { redirect } from '@tanstack/react-router'
 import { ApiError } from '../../shared/api/apiFetch'
 import { whenWiped } from '../../shared/offline/wipe'
+import { rememberReturnTo } from '../sharing/returnTo'
 import { meQuery, type SessionUser } from './api'
 
 /**
@@ -22,9 +23,15 @@ async function currentUser(client: QueryClient): Promise<SessionUser | null | un
   }
 }
 
-/** Route guard: signed-out visitors go to the sign-in screen. */
-export async function requireSession(client: QueryClient): Promise<void> {
-  if ((await currentUser(client)) === null) throw redirect({ to: '/login' })
+/**
+ * Route guard: signed-out visitors go to the sign-in screen; the path they wanted is remembered
+ * (validated same-origin app paths only) so sign-in returns there.
+ */
+export async function requireSession(client: QueryClient, location?: { pathname: string }): Promise<void> {
+  if ((await currentUser(client)) === null) {
+    if (location) rememberReturnTo(location.pathname)
+    throw redirect({ to: '/login' })
+  }
 }
 
 /** Route guard for /login: a signed-in user goes on to the trip list. */

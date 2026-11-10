@@ -167,7 +167,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/api/unauthorized.ts: `reportUnauthorized(path)` (called by apiFetch, sync push, documents, assistant stream, ticket fetch on a 401; /auth/* and /shared/* exempt) / `onUnauthorized(handler)` registry
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
 - frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, applies the user's saved theme when it resolves; api.test.ts covers it, requestLink, fetchAuthConfig, devLogin, logout) and SessionUser type
-- frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login), redirectIfSignedIn; network failures let the offline app through
+- frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login, remembers the wanted path via returnTo), redirectIfSignedIn; network failures let the offline app through
 - frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state, dev-only "Sign in instantly" button when /auth/config says so); login.css, LoginPage.test.tsx
 - frontend/src/features/auth/SignOutButton.tsx: sign-out pill (syncs first; confirm dialog when unsynced changes remain; POST /auth/logout, clears the whole query cache; role=alert error and stays signed in when logout fails); sign-out.css, SignOutButton.test.tsx
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
@@ -193,7 +193,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/trips/TripListPage.tsx: trip list from the local store (glass cards, empty state, New trip button); trips.css; TripListPage.test.tsx covers list, offline, create and open flows
 - frontend/src/features/trips/CreateTripSheet.tsx: bottom sheet form (title, dates, travel style, vehicle, daily budget); saves locally via writeCreateTrip (works offline); create-trip-sheet.css
 - frontend/src/features/sharing/api.ts: hand-typed share-link and public shared-trip API (status/create/revoke, `sharedTripQuery`, `copySharedTrip`), `shareUrl`
-- frontend/src/features/sharing/returnTo.ts: remembers a `/shared/<token>` path in sessionStorage across the sign-in detour (`rememberReturnTo`/`takeReturnTo`; only shared-page paths, consumed by the `/` route)
+- frontend/src/features/sharing/returnTo.ts: remembers a validated same-origin app path (no scheme, `//`, backslash, query, dot segments, `/login`) in localStorage for 30 min across the sign-in detour, also via a magic link in a new tab (`rememberReturnTo`/`takeReturnTo`/`isSafeReturnPath`; consumed by the `/` route); returnTo.test.ts is the open-redirect test
 - frontend/src/features/sharing/ShareDialog.tsx: owner dialog in the trip header: status, create (full link shown once with Copy), revoke, create new; online only
 - frontend/src/features/sharing/SharedTripPage.tsx: public read-only `/shared/$token` page: lazy TripMap (markers + route lines), day list, sets `referrer: no-referrer` meta, never touches Dexie or the sync engine; "Copy to my trips" probes `/auth/me` directly, asks for a start date, or sends signed-out visitors to sign-in
 - frontend/src/features/sharing/sharing.css: styles for the share dialog and the public page (design tokens only)

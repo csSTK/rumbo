@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { rememberReturnTo } from '../features/sharing/returnTo'
 import { createAppRouter } from './router'
 
 vi.mock('../shared/offline/wipe', () => {
@@ -94,6 +95,32 @@ describe('auth guard', () => {
   })
 })
 
+describe('sign-in returns to the guarded deep link', () => {
+  it('remembers a trip deep link and returns to it once signed in', async () => {
+    localStorage.clear()
+    mockMe(unauthorized())
+    renderAt('/trips/abc')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('rumbo.returnTo') ?? '{}').path).toBe('/trips/abc')
+    localStorage.clear()
+  })
+
+  it('returns to the remembered page when the magic link lands on /', async () => {
+    // Not a trip page: it would mount the map, which needs WebGL (absent in jsdom).
+    rememberReturnTo('/settings/ai')
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+        : Promise.resolve(Response.json([])),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/')
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/settings/ai'))
+    expect(localStorage.getItem('rumbo.returnTo')).toBeNull()
+    localStorage.clear()
+  })
+})
+
 describe('ai settings route', () => {
   it('guards /settings/ai like the other pages', async () => {
     mockMe(unauthorized())
@@ -144,7 +171,7 @@ describe('shared trip route', () => {
   })
 
   it('returns to the shared page after sign-in', async () => {
-    sessionStorage.setItem('rumbo.returnTo', '/shared/tok')
+    rememberReturnTo('/shared/tok')
     const fn = vi.fn((url: string) =>
       url === '/api/auth/me'
         ? Promise.resolve(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
@@ -156,6 +183,6 @@ describe('shared trip route', () => {
     const router = renderAt('/')
     expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/shared/tok')
-    sessionStorage.clear()
+    localStorage.clear()
   })
 })
