@@ -57,6 +57,12 @@ export const test = base.extend<{ api: ApiMock }>({
       const schedule = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/([^/]+)\/schedule$/)
       // The day view also asks for budget hints; by default there are none.
       const hints = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/[^/]+\/hints$/)
+      // ... and the forecast; by default there is none.
+      const weather = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/weather$/.test(url.pathname)
+      if (!mocked && weather) {
+        await route.fulfill({ json: [] })
+        return
+      }
       if (!mocked && hints) {
         await route.fulfill({ json: { anchor: null, options: [], links: [] } })
         return

@@ -179,7 +179,8 @@ export type IssueCode =
   | "no_overnight"
   | "ev_range"
   | "budget"
-  | "unresolved_place";
+  | "unresolved_place"
+  | "weather";
 
 export interface Issue {
   severity: "error" | "warning";

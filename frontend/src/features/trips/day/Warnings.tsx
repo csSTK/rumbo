@@ -10,6 +10,7 @@ const FIX: Record<IssueCode, string> = {
   ev_range: "Add a charging stop along this drive.",
   budget: "Raise the daily budget or choose cheaper stops.",
   unresolved_place: "Replace this stop with a place from the search.",
+  weather: "Check the forecast and move outdoor plans to a better day, or plan for the conditions.",
 };
 
 /** One-line warning chips; tapping a chip opens its details and a suggested fix. */

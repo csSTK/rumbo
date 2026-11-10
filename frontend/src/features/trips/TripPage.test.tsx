@@ -134,6 +134,8 @@ interface Routing {
   schedule?: unknown
   /** Answer of GET /tolls; unset: the 404 default. */
   tolls?: unknown
+  /** Answer of GET /weather; unset: the 404 default (no forecast). */
+  weather?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
   /** Answer of GET /days/d1/hints; unset: the 404 default (no budget ideas). */
@@ -163,6 +165,7 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
       if (url === `/api/trips/${TRIP_ID}/days/d1/hints` && routing.hints) return json(routing.hints)
+      if (url === `/api/trips/${TRIP_ID}/weather` && routing.weather) return json(routing.weather)
       if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
@@ -249,7 +252,8 @@ describe('TripPage map', () => {
     await setup([twoStopDay()])
     vi.stubGlobal('caches', { open: async () => ({}) }) // setup replaced fetch only
     renderPage()
-    expect(await screen.findByRole('button', { name: 'Make available offline' })).toBeEnabled()
+    const button = await screen.findByRole('button', { name: 'Make available offline' })
+    await waitFor(() => expect(button).toBeEnabled())
     expect(screen.getByText(/\d+ tiles/)).toBeInTheDocument()
   })
 
@@ -526,6 +530,19 @@ describe('route lines, stats and warnings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
     expect(screen.queryByRole('region', { name: 'Tolls and vignettes' })).not.toBeInTheDocument()
     expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
+  })
+
+  it('shows a forecast chip only on days with weather data', async () => {
+    const weather = [
+      { day_id: 'd1', date: '2026-11-10', weather_code: 0, temp_max: 21.4, temp_min: 12.1, precipitation_mm: 0,
+        precipitation_probability: 0, wind_gusts_kmh: 10, location_name: 'Sintra' },
+    ]
+    await setup([twoStopDay(), day('d2', 1, [], null)], 'owner', { legs: [], issues: [], weather })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByLabelText(/Clear in Sintra/)).toHaveTextContent('21° / 12°')
+    await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
+    expect(screen.queryByLabelText(/in Sintra/)).not.toBeInTheDocument()
   })
 
   it('draws an uncomputed leg as a dashed straight line and says the drive time is unknown', async () => {

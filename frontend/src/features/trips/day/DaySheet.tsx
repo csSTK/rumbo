@@ -6,6 +6,7 @@ import { usePendingChanges } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
+import { useDayWeather } from "../../weather/api";
 import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
@@ -58,6 +59,7 @@ export function DaySheet({
 }: Props) {
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
+  const weather = useDayWeather(tripId, selectedId);
   const online = useOnlineStatus();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const rows = useRef<HTMLElement[]>([]);
@@ -151,6 +153,7 @@ export function DaySheet({
             retrying={retryingLegs}
             onRetry={onRetryLegs}
             tolls={tolls}
+            weather={weather}
           />
           {!selected && <TollCard days={days} legs={legs} tolls={tolls} />}
           {!online && (
