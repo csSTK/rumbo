@@ -73,6 +73,25 @@ async def _check_refs(
         place = await db.get(Place, place_id)
         if place is None or place.deleted_at is not None:
             raise _invalid("place not found")
+        # User-created places (no external_ref) are private: only usable where a live stop of this
+        # trip already uses them. Shared-cache places are usable by any trip.
+        if place.external_ref is None and not await _used_in_trip(db, trip_id, place_id):
+            raise _invalid("place not found")
+
+
+async def _used_in_trip(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> bool:
+    found = await db.scalar(
+        select(Stop.id)
+        .join(Day, Day.id == Stop.day_id)
+        .where(
+            Stop.place_id == place_id,
+            Day.trip_id == trip_id,
+            Stop.deleted_at.is_(None),
+            Day.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 async def get_booking(

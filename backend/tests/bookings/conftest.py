@@ -91,6 +91,20 @@ async def new_place(db: AsyncSession) -> str:
     return str(place.id)
 
 
+async def new_shared_place(db: AsyncSession) -> str:
+    """A shared-cache place (provider `external_ref`), usable by any trip."""
+    place = Place(
+        name="Sintra",
+        location=(-9.4, 38.8),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        external_ref="osm:sintra",
+    )
+    db.add(place)
+    await db.flush()
+    return str(place.id)
+
+
 async def new_stop(actor: Actor, db: AsyncSession, trip: str) -> str:
     place = await new_place(db)
     day = (await actor.post(f"/api/trips/{trip}/days", {})).json()["id"]

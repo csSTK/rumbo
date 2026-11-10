@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking, InboundEmail
-from tests.bookings.conftest import Actor, new_id, new_place, new_trip
+from tests.bookings.conftest import Actor, new_id, new_shared_place, new_trip
 from tests.bookings.test_api import invite
 
 BASE = "/api/inbox/emails"
@@ -185,7 +185,7 @@ async def test_confirm_creates_one_booking_with_source_and_link(make_actor, db_s
 async def test_confirm_uses_the_edited_fields(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     trip = await new_trip(a)
-    place = await new_place(db_session)
+    place = await new_shared_place(db_session)
     eid = await make_email(db_session, a)
     r = await a.post(
         confirm_url(eid),

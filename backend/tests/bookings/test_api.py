@@ -2,7 +2,14 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.bookings.conftest import Actor, new_booking, new_id, new_place, new_stop, new_trip
+from tests.bookings.conftest import (
+    Actor,
+    new_booking,
+    new_id,
+    new_shared_place,
+    new_stop,
+    new_trip,
+)
 
 
 async def invite(owner: Actor, trip: str, email: str, role: str) -> None:
@@ -131,7 +138,7 @@ async def test_deleted_stop_is_rejected(make_actor, db_session: AsyncSession) ->
 async def test_place_ids_must_exist(make_actor, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     t = await new_trip(a)
-    place = await new_place(db_session)
+    place = await new_shared_place(db_session)
     b = await new_booking(a, t, start_place_id=place, end_place_id=place)
     assert b["start_place_id"] == place and b["end_place_id"] == place
     assert (
