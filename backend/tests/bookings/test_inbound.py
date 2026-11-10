@@ -167,6 +167,30 @@ async def test_same_message_id_for_another_user_is_not_a_duplicate(
         )
 
 
+async def test_same_message_id_with_different_content_is_stored_not_dropped(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    """A token holder pre-sending a forged mail with the expected Message-ID must not suppress
+    the real confirmation."""
+    user = await make_inbox_user(maker)
+    to = f"trips+{user.inbox_token}@example.com"
+    forged = make_mail(to, subject="forged")
+    real = make_mail(to, subject="real")
+    assert (
+        await ingest_raw_email(maker, storage, forged, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.STORED
+    )
+    assert (
+        await ingest_raw_email(maker, storage, real, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.STORED
+    )
+    assert (
+        await ingest_raw_email(maker, storage, real, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.DUPLICATE
+    )
+    assert len(await rows(maker, user)) == 2
+
+
 async def test_mail_without_message_id_dedupes_by_content_hash(
     maker: async_sessionmaker[AsyncSession], storage: FileStorage
 ) -> None:
@@ -188,7 +212,11 @@ async def test_unique_message_id_per_user_is_enforced_by_the_database(
 
     def row() -> InboundEmail:
         return InboundEmail(
-            user_id=user.id, received_at=NOW, raw_object_key="k", message_id="<dup@x>"
+            user_id=user.id,
+            received_at=NOW,
+            raw_object_key="k",
+            message_id="<dup@x>",
+            content_hash="h",
         )
 
     db_session.add(row())
@@ -254,3 +282,33 @@ async def test_commit_failure_rolls_back_and_deletes_the_blob(
     monkeypatch.undo()
     assert await rows(maker, user) == []
     assert stored_files(storage) == []
+
+
+async def test_rotated_token_no_longer_routes_and_the_new_one_does(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    from rumbo.auth.service import rotate_inbox_token
+
+    user = await make_inbox_user(maker)
+    other = await make_inbox_user(maker)
+    old = user.inbox_token
+    async with maker() as s:
+        new = await rotate_inbox_token(s, user.id)
+        await s.commit()
+    assert new != old
+    stale = make_mail(f"trips+{old}@example.com", message_id="<old@mail.example>")
+    assert (
+        await ingest_raw_email(maker, storage, stale, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.UNKNOWN_TOKEN
+    )
+    assert await rows(maker, user) == []
+    fresh = make_mail(f"trips+{new}@example.com", message_id="<new@mail.example>")
+    assert (
+        await ingest_raw_email(maker, storage, fresh, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.STORED
+    )
+    ok = make_mail(f"trips+{other.inbox_token}@example.com", message_id="<o@mail.example>")
+    assert (
+        await ingest_raw_email(maker, storage, ok, imap_address=ADDRESS, now=NOW)
+        is IngestOutcome.STORED
+    )

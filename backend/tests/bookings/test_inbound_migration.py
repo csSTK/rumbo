@@ -134,3 +134,55 @@ def test_raw_key_nullable_migration_upgrades_and_downgrades(database_url: str) -
     assert _raw_key_nullable(url) is False
     command.upgrade(config, "head")
     assert _raw_key_nullable(url) is True
+
+
+def _content_hash_state(url: str) -> tuple[bool, list[str]]:
+    col = asyncio.run(
+        _run(
+            url,
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'inbound_emails' AND column_name = 'content_hash'",
+        )
+    )
+    cols = asyncio.run(
+        _run(
+            url,
+            "SELECT a.attname FROM pg_constraint c JOIN pg_attribute a "
+            "ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+            "WHERE c.conname = 'uq_inbound_emails_user_message_id' ORDER BY a.attname",
+        )
+    )
+    return bool(col), [str(c) for c in cols]
+
+
+def test_content_hash_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    assert _content_hash_state(url) == (True, ["content_hash", "message_id", "user_id"])
+    uid = uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            f"INSERT INTO users (id, email, inbox_token) VALUES ('{uid}', 'm@example.com', 'tok')",  # noqa: S608
+        )
+    )
+    for h in ("h1", "h2"):
+        asyncio.run(
+            _run(
+                url,
+                "INSERT INTO inbound_emails (id, user_id, message_id, content_hash, received_at, "  # noqa: S608
+                f"raw_object_key) VALUES ('{uuid.uuid4()}', '{uid}', '<dup@x>', '{h}', now(), 'k')",
+            )
+        )
+    command.downgrade(config, "0020")
+    assert _content_hash_state(url) == (False, ["message_id", "user_id"])
+    kept = asyncio.run(_run(url, "SELECT message_id FROM inbound_emails"))
+    assert len(kept) == 2 and len(set(kept)) == 2 and "<dup@x>" in kept
+    command.upgrade(config, "head")
+    assert _content_hash_state(url) == (True, ["content_hash", "message_id", "user_id"])

@@ -91,15 +91,20 @@ class InboundEmail(IdTimestampMixin, Base):
     __tablename__ = "inbound_emails"
     __table_args__ = (
         CheckConstraint(_in("status", INBOUND_EMAIL_STATUSES), name="status"),
-        UniqueConstraint("user_id", "message_id", name="uq_inbound_emails_user_message_id"),
+        UniqueConstraint(
+            "user_id", "message_id", "content_hash", name="uq_inbound_emails_user_message_id"
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    # Message-ID header (or `sha256:<hex>` of the raw mail when it has none): the same mail is
-    # stored once per user even if the poller sees it twice.
+    # Message-ID header (or `sha256:<hex>` of the raw mail when it has none). Together with
+    # `content_hash` the same mail is stored once per user even if the poller sees it twice; the
+    # sender-controlled ID alone must not let a forged mail suppress a real one.
     message_id: Mapped[str | None] = mapped_column(Text, default=None)
+    # sha256 hex of the raw mail; null on rows from before the column existed.
+    content_hash: Mapped[str | None] = mapped_column(Text, default=None)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     subject: Mapped[str] = mapped_column(Text, default="", server_default="")
     sender: Mapped[str] = mapped_column(Text, default="", server_default="")

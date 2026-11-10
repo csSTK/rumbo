@@ -111,13 +111,15 @@ async def ingest_raw_email(
     """Store one raw mail for the user its plus-address names, in its own transaction that is
     committed before this returns (so the caller may mark the mail handled afterwards).
 
-    Idempotent per user and Message-ID (or content hash when the mail has none). Never logs the
+    Idempotent per user, Message-ID and raw-mail hash: a redelivery of the same bytes dedupes,
+    a different mail reusing a Message-ID is stored. Never logs the
     token. On any error nothing is committed and the stored blob is deleted, then it re-raises.
     """
     try:
         msg = BytesParser(policy=default).parsebytes(raw, headersonly=True)
         token = recipient_token(msg, imap_address)
         message_id = _message_id(msg, raw)
+        content_hash = hashlib.sha256(raw).hexdigest()
         subject, sender = _clean(msg.get("Subject")), _clean(msg.get("From"))
         received_at = _received_at(msg, now)
     except Exception:  # malformed headers; it will never parse, so the caller drops it
@@ -131,7 +133,9 @@ async def ingest_raw_email(
             return IngestOutcome.UNKNOWN_TOKEN
         exists = await session.scalar(
             select(InboundEmail.id).where(
-                InboundEmail.user_id == user.id, InboundEmail.message_id == message_id
+                InboundEmail.user_id == user.id,
+                InboundEmail.message_id == message_id,
+                InboundEmail.content_hash == content_hash,
             )
         )
         if exists is not None:
@@ -147,6 +151,7 @@ async def ingest_raw_email(
                     id=email_id,
                     user_id=user.id,
                     message_id=message_id,
+                    content_hash=content_hash,
                     received_at=received_at,
                     subject=subject,
                     sender=sender,

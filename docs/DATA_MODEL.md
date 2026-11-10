@@ -200,7 +200,8 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | --- | --- | --- |
 | id | uuid | |
 | user_id | uuid | resolved from the `inbox_token`; cascade on user delete |
-| message_id | text, nullable | dedupe key, unique per user: the Message-ID header; `sha256-id:<hex>` when it is longer than 200 chars; `sha256:<hex>` of the raw mail when there is none |
+| message_id | text, nullable | dedupe key, unique per user together with `content_hash`: the Message-ID header; `sha256-id:<hex>` when it is longer than 200 chars; `sha256:<hex>` of the raw mail when there is none |
+| content_hash | text, nullable | sha256 hex of the raw mail; part of the dedupe key so a forged mail reusing a Message-ID does not suppress the real one; null on rows from before migration 0021 |
 | received_at | timestamptz | |
 | subject, sender | text | |
 | raw_object_key | text, nullable | AES-GCM sealed raw mail in `RUMBO_STORAGE_DIR/inbound_mail`; null = purged after `INBOUND_MAIL_RETENTION_DAYS` (default 30), the row and its drafts stay |
