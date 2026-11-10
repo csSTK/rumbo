@@ -202,3 +202,48 @@ async def test_logout_deletes_session_and_clears_cookies(
     assert r.status_code == 204
     assert (await db_session.scalars(select(Session))).all() == []
     assert (await auth_client.get("/api/auth/me")).status_code == 401
+
+
+def _set_csrf(client: AsyncClient, value: str) -> None:
+    for cookie in list(client.cookies.jar):
+        if cookie.name == "rumbo_csrf":
+            client.cookies.jar.clear(cookie.domain, cookie.path, cookie.name)
+    client.cookies.set("rumbo_csrf", value)
+
+
+async def test_foreign_csrf_token_is_rejected_even_when_cookie_matches(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    """Cookie injection (sibling subdomain): attacker sets cookie and header to the same value."""
+    await sign_in(auth_client, mailer)
+    _set_csrf(auth_client, "attacker-value")
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": "attacker-value"})
+    assert r.status_code == 403
+    assert (await auth_client.get("/api/auth/me")).status_code == 200
+
+
+async def test_csrf_token_of_another_session_is_rejected(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    other_csrf = auth_client.cookies["rumbo_csrf"]
+    auth_client.cookies.clear()
+    await sign_in(auth_client, mailer, "b@example.com")
+    _set_csrf(auth_client, other_csrf)
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": other_csrf})
+    assert r.status_code == 403
+
+
+async def test_stale_csrf_cookie_is_reissued_on_safe_request(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    """Sessions from before the binding keep working: GET /me re-issues the bound cookie."""
+    await sign_in(auth_client, mailer)
+    good = auth_client.cookies["rumbo_csrf"]
+    _set_csrf(auth_client, "old-random-token")
+    r = await auth_client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert f"rumbo_csrf={good}" in r.headers.get_list("set-cookie")[0]
+    _set_csrf(auth_client, good)  # the jar would otherwise hold both domain variants
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": good})
+    assert r.status_code == 204

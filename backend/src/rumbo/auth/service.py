@@ -73,8 +73,8 @@ async def consume_magic_link(db: AsyncSession, token: str) -> User | None:
     return await db.get(User, user_id)
 
 
-async def create_session(db: AsyncSession, user: User) -> tuple[str, str]:
-    """Returns (session cookie value, csrf token)."""
+async def create_session(db: AsyncSession, user: User) -> str:
+    """Returns the session cookie value (the CSRF token is derived from it)."""
     token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     db.add(
@@ -86,7 +86,7 @@ async def create_session(db: AsyncSession, user: User) -> tuple[str, str]:
         )
     )
     await db.commit()
-    return token, secrets.token_urlsafe(32)
+    return token
 
 
 async def delete_session(db: AsyncSession, session: Session) -> None:
@@ -102,7 +102,7 @@ async def update_settings(db: AsyncSession, user: User, changes: dict[str, str])
     return user
 
 
-async def dev_login(db: AsyncSession, email: str) -> tuple[str, str]:
+async def dev_login(db: AsyncSession, email: str) -> str:
     """Dev only: find or create the user and open a session, skipping the magic link."""
     user = await get_or_create_user(db, email)
     return await create_session(db, user)

@@ -24,9 +24,31 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def set_session_cookies(
-    response: Response, settings: Settings, session_token: str, csrf_token: str | None
-) -> None:
+def csrf_token_for(settings: Settings, session_token: str) -> str:
+    """CSRF token bound to one session: HMAC(server key, session cookie value).
+
+    A cookie injected from a sibling subdomain cannot forge it without the server key.
+    """
+    key = hmac.new(
+        settings.secret_key.get_secret_value().encode(), b"rumbo-csrf-v1", hashlib.sha256
+    ).digest()
+    return hmac.new(key, session_token.encode(), hashlib.sha256).hexdigest()
+
+
+def set_csrf_cookie(response: Response, settings: Settings, session_token: str) -> None:
+    # Readable by the frontend so it can echo the value in the X-CSRF-Token header.
+    response.set_cookie(
+        CSRF_COOKIE,
+        csrf_token_for(settings, session_token),
+        max_age=int(SESSION_TTL.total_seconds()),
+        httponly=False,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+def set_session_cookies(response: Response, settings: Settings, session_token: str) -> None:
     max_age = int(SESSION_TTL.total_seconds())
     response.set_cookie(
         SESSION_COOKIE,
@@ -37,17 +59,7 @@ def set_session_cookies(
         samesite="lax",
         path="/",
     )
-    if csrf_token:
-        # Readable by the frontend so it can echo the value in the X-CSRF-Token header.
-        response.set_cookie(
-            CSRF_COOKIE,
-            csrf_token,
-            max_age=max_age,
-            httponly=False,
-            secure=settings.cookie_secure,
-            samesite="lax",
-            path="/",
-        )
+    set_csrf_cookie(response, settings, session_token)
 
 
 def clear_session_cookies(response: Response) -> None:
@@ -76,17 +88,26 @@ async def current_session(
     if session is None:
         raise _unauthorized()
 
+    expected_csrf = csrf_token_for(settings, token)
     if request.method not in _SAFE_METHODS:
+        # Double submit, but the value must also be the one derived from this session.
         cookie = request.cookies.get(CSRF_COOKIE, "")
         header = request.headers.get(CSRF_HEADER, "")
-        if not cookie or not hmac.compare_digest(cookie.encode(), header.encode()):
+        if (
+            not header
+            or not hmac.compare_digest(cookie.encode(), header.encode())
+            or not hmac.compare_digest(header.encode(), expected_csrf.encode())
+        ):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid CSRF token")
+    elif request.cookies.get(CSRF_COOKIE) != expected_csrf:
+        # Sessions from before the binding (random cookie) or an injected cookie: re-issue it.
+        set_csrf_cookie(response, settings, token)
 
     if now - session.last_seen_at > SESSION_REFRESH_AFTER:
         session.last_seen_at = now
         session.expires_at = now + SESSION_TTL
         await db.commit()
-        set_session_cookies(response, settings, token, request.cookies.get(CSRF_COOKIE))
+        set_session_cookies(response, settings, token)
     return session
 
 

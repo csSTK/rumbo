@@ -66,9 +66,9 @@ async def verify(
     if user is None:
         # Same answer for unknown, used and expired tokens.
         return RedirectResponse(f"{base}/login?error=invalid_link", status.HTTP_303_SEE_OTHER)
-    session_token, csrf_token = await service.create_session(db, user)
+    session_token = await service.create_session(db, user)
     response = RedirectResponse(f"{base}/", status.HTTP_303_SEE_OTHER)
-    set_session_cookies(response, settings, session_token, csrf_token)
+    set_session_cookies(response, settings, session_token)
     return response
 
 
@@ -93,9 +93,9 @@ async def dev_login(
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
-    session_token, csrf_token = await service.dev_login(db, body.email)
+    session_token = await service.dev_login(db, body.email)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    set_session_cookies(response, settings, session_token, csrf_token)
+    set_session_cookies(response, settings, session_token)
     return response
 
 
