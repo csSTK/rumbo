@@ -1,6 +1,7 @@
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Response, status
+from fastapi import APIRouter, Depends, FastAPI, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,7 @@ from rumbo.bookings.router import router as bookings_router
 from rumbo.budget.router import router as budget_router
 from rumbo.common.db import get_session
 from rumbo.common.errors import register_error_handlers
+from rumbo.common.log_redaction import install_access_log_redaction
 from rumbo.documents.router import router as documents_router
 from rumbo.planner.router import router as planner_router
 from rumbo.pois.router import router as places_router
@@ -36,6 +38,16 @@ class HealthResponse(BaseModel):
 def create_app() -> FastAPI:
     app = FastAPI(title="Rumbo", docs_url="/api/docs", openapi_url="/api/openapi.json")
     register_error_handlers(app)
+    install_access_log_redaction()
+
+    @app.middleware("http")
+    async def no_referrer(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # Share tokens live in URLs; never leak them via Referer from API responses.
+        response = await call_next(request)
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
 
     api = APIRouter(prefix="/api")
 
