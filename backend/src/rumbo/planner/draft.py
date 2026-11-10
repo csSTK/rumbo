@@ -255,6 +255,7 @@ class Resolved:
     price_hint_minor: int | None
     price_hint_currency: str | None
     planned_arrival: time | None = None  # kept stops of a reflow only
+    stop_id: uuid.UUID | None = None  # kept stops of a reflow only: the live stop
 
 
 class Budget:
@@ -413,6 +414,7 @@ def _assess(
                         kind=s.kind,
                         duration_minutes=s.duration_minutes,
                         reason=s.reason,
+                        kept_stop_id=(r.stop_id if (r := resolved[i][j]) else None),
                     )
                     for j, s in enumerate(d.stops)
                 ],

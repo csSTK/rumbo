@@ -202,12 +202,20 @@ async def _apply_reflow(
     atomic = cast(AsyncSession, _AtomicSession(db))
     deferred = cast(Router, _DeferRouting())
     before = await legs.snapshot(db, trip_id)
+    # User data of the kept stops comes from the live rows (found by the pipeline-set
+    # `kept_stop_id`), never from LLM output; each live stop is claimed once.
+    unclaimed = {s.id: s for s in live}
     try:
         for stop in live:
             await itinerary_service.delete_stop(atomic, access, deferred, stop.id)
         for proposed in new_stops:
             if proposed.place_id is None:  # checked above; keeps the type narrow
                 continue
+            arrival = departure = None
+            notes = proposed.reason or None
+            kept = unclaimed.pop(proposed.kept_stop_id, None) if proposed.kept_stop_id else None
+            if kept is not None:
+                arrival, departure, notes = kept.planned_arrival, kept.planned_departure, kept.notes
             await itinerary_service.create_stop(
                 atomic,
                 access,
@@ -217,7 +225,9 @@ async def _apply_reflow(
                     place_id=proposed.place_id,
                     kind=proposed.kind,
                     duration_minutes=proposed.duration_minutes,
-                    notes=proposed.reason or None,
+                    planned_arrival=arrival,
+                    planned_departure=departure,
+                    notes=notes,
                 ),
             )
         run.applied_days = [0]

@@ -120,6 +120,7 @@ async def snapshot_job(
             price_hint_minor=place.price_hint_minor,
             price_hint_currency=place.price_hint_currency,
             planned_arrival=stop.planned_arrival,
+            stop_id=stop.id,
         )
         for i, (stop, place) in enumerate(rows)
     }

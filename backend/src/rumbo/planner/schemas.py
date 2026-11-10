@@ -70,6 +70,8 @@ class DraftStop(BaseModel):
     kind: StopKind = "other"
     duration_minutes: Annotated[int, Field(ge=0, le=100_000)] | None = None
     reason: Text = ""
+    # Reflow only: the live stop this entry keeps. Set by the pipeline, never from model output.
+    kept_stop_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _resolved_xor_flagged(self) -> "DraftStop":

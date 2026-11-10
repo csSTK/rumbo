@@ -316,3 +316,126 @@ async def test_reflow_flags_closure_on_the_real_weekday(make_actor, db_session, 
     assert run.status == "proposed", run.error
     issues = ReflowProposal.model_validate(run.proposal).issues
     assert any(i.code == "closed" and "Wed" in i.message for i in issues), issues
+
+
+async def test_apply_keeps_times_and_notes_of_kept_stops(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car")
+    day = await _day(a, t, title="Messy")
+    await _stop(
+        a,
+        t,
+        day["id"],
+        await _place(db_session, "Old one"),
+        planned_arrival="09:30:00",
+        planned_departure="10:15:00",
+        notes="Book the table",
+    )
+    await _stop(a, t, day["id"], await _place(db_session, "Old two"), notes="Ask for Ana")
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [
+            reply(
+                reflow_json(
+                    [rs("Old two", keep=1), rs("New cafe", kind="food"), rs("Old one", keep=0)]
+                )
+            )
+        ],
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    stops = next(d for d in await _days(a, t) if d["id"] == day["id"])["stops"]
+    assert [s["notes"] for s in stops] == ["Ask for Ana", "Better order.", "Book the table"]
+    assert stops[0]["planned_arrival"] is None
+    assert stops[2]["planned_arrival"] == "09:30:00"
+    assert stops[2]["planned_departure"] == "10:15:00"
+
+
+async def test_apply_carries_data_by_stop_identity_not_by_place(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    """Day starts and ends at the same hotel (two live stops, one place): a reorder swaps
+    nothing, and a new stop at a dropped stop's place inherits nothing."""
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car")
+    day = await _day(a, t, title="Loop")
+    hotel = await _place(db_session, "Hotel")
+    await _stop(
+        a,
+        t,
+        day["id"],
+        hotel,
+        planned_arrival="08:00:00",
+        planned_departure="08:30:00",
+        notes="Out",
+    )
+    await _stop(a, t, day["id"], await _place(db_session, "Viewpoint"), notes="Sunset")
+    await _stop(a, t, day["id"], hotel, planned_arrival="21:00:00", notes="Back")
+    await _stop(a, t, day["id"], await _place(db_session, "Dropped"), notes="Secret")
+    geo = FakeGeocoder()
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        # last hotel first, then the first hotel; the Dropped stop is replaced by a new stop
+        [reply(reflow_json([rs("Hotel", keep=2), rs("Viewpoint", keep=1), rs("Hotel", keep=0)]))],
+        geo=geo,
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    stops = next(d for d in await _days(a, t) if d["id"] == day["id"])["stops"]
+    assert [(s["notes"], s["planned_arrival"]) for s in stops] == [
+        ("Back", "21:00:00"),
+        ("Sunset", None),
+        ("Out", "08:00:00"),
+    ]
+    assert stops[2]["planned_departure"] == "08:30:00"
+
+
+async def test_new_stop_at_a_dropped_stops_place_inherits_nothing(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car")
+    day = await _day(a, t, title="Swap")
+    place = Place(
+        name="Dropped",
+        location=(-9.5, 38.78),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        external_ref="fake:Dropped, Portugal",
+    )
+    db_session.add(place)
+    await db_session.commit()
+    await _stop(a, t, day["id"], str(place.id), planned_arrival="10:00:00", notes="Secret")
+    await _stop(a, t, day["id"], await _place(db_session, "Kept"), notes="Mine")
+    run = await _reflow(
+        a, db_session, llm, t, day, [reply(reflow_json([rs("Dropped"), rs("Kept", keep=1)]))]
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    stops = next(d for d in await _days(a, t) if d["id"] == day["id"])["stops"]
+    assert stops[0]["place"]["id"] == str(place.id)  # really the same place
+    assert (stops[0]["notes"], stops[0]["planned_arrival"]) == ("Better order.", None)
+    assert (stops[1]["notes"], stops[1]["planned_arrival"]) == ("Mine", None)
