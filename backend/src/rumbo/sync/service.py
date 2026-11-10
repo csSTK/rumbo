@@ -13,6 +13,13 @@ transaction) pins the cursor, so pulls resend rows until it ends. `pg_stat_activ
 other sessions of the same role (the app uses one): the protection only covers transactions
 visible to the app's database role. This session's own transaction is
 excluded. A sequence column would not help: sequence values are also handed out before commit.
+Pagination: a pull returns at most `limit` rows in total, merged over all tables in
+`(updated_at, id)` order. `next_page` (`<updated_at>|<id>` of the last row sent) goes back as
+`after`, together with the same `since` and `full_trips`: the page filter is an extra keyset
+condition on top of the usual one, so each page continues exactly where the last one ended, also
+for rows included for another reason than their own `updated_at` (full trips, newly referenced
+places). Clients keep the cursor of the FIRST page: later pages may carry a newer one, but rows
+committed meanwhile with an older `updated_at` would be skipped by it.
 The push response has no cursor: clients keep their last pull cursor, so changes of other users
 are never skipped.
 
@@ -28,7 +35,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import ScalarResult, select, text
+from sqlalchemy import ScalarResult, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +54,8 @@ from rumbo.trips.access import ROLE_RANK, get_trip_access
 from rumbo.trips.models import Trip, TripMember
 
 OVERLAP = timedelta(seconds=2)
+DEFAULT_PAGE_SIZE = 500
+MAX_PAGE_SIZE = 1000
 # Keys of a client row that the server always owns.
 SERVER_KEYS = frozenset({"id", "version", "created_at", "updated_at", "deleted_at"})
 _CODES = {403: "forbidden", 404: "not_found", 409: "conflict", 422: "invalid"}
@@ -67,8 +76,29 @@ def parse_cursor(value: str) -> datetime:
     return cursor.astimezone(UTC)
 
 
+def _format_page(updated_at: datetime, id: uuid.UUID) -> str:
+    return f"{updated_at.astimezone(UTC).isoformat()}|{id}"
+
+
+def parse_page(value: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        stamp, raw_id = value.split("|", 1)
+        updated_at = datetime.fromisoformat(stamp)
+        row_id = uuid.UUID(raw_id)
+    except ValueError:
+        raise HTTPException(422, "after: invalid page token") from None
+    if updated_at.tzinfo is None:
+        raise HTTPException(422, "after: invalid page token")
+    return updated_at.astimezone(UTC), row_id
+
+
 async def pull(
-    db: AsyncSession, user_id: uuid.UUID, since: datetime | None, full_trips: set[uuid.UUID]
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    since: datetime | None,
+    full_trips: set[uuid.UUID],
+    after: tuple[datetime, uuid.UUID] | None = None,
+    limit: int = DEFAULT_PAGE_SIZE,
 ) -> SyncPullResponse:
     # pg_stat_activity is cached per transaction; make sure this read is current.
     await db.execute(text("SELECT pg_stat_clear_snapshot()"))
@@ -93,15 +123,30 @@ async def pull(
     memberships = [Membership(trip_id=t, role=r) for t, r in rows.all()]
     full = full_trips & {m.trip_id for m in memberships}
     lo = None if since is None else since - OVERLAP
-    tables: dict[str, list[Any]] = {}
+    # Up to limit + 1 rows per table; the merged first `limit` are the page.
+    candidates: list[tuple[datetime, uuid.UUID, str, Any]] = []
     for name, table in TABLES.items():
+        query = select(table.model).where(table.changed(user_id, lo, full))
+        if after is not None:
+            query = query.where(tuple_(table.model.updated_at, table.model.id) > tuple_(*after))
         found: ScalarResult[Any] = await db.scalars(
-            select(table.model)
-            .where(table.changed(user_id, lo, full))
-            .order_by(table.model.updated_at, table.model.id)
+            query.order_by(table.model.updated_at, table.model.id).limit(limit + 1)
         )
-        tables[name] = [table.to_row(r) for r in found]
-    return SyncPullResponse(cursor=_format_cursor(now), memberships=memberships, **tables)
+        candidates.extend((r.updated_at, r.id, name, r) for r in found)
+    candidates.sort(key=lambda c: (c[0], c[1]))
+    page = candidates[:limit]
+    has_more = len(candidates) > limit
+    tables: dict[str, list[Any]] = {name: [] for name in TABLES}
+    for _, _, name, row in page:
+        tables[name].append(TABLES[name].to_row(row))
+    next_page = _format_page(page[-1][0], page[-1][1]) if has_more else None
+    return SyncPullResponse(
+        cursor=_format_cursor(now),
+        memberships=memberships,
+        has_more=has_more,
+        next_page=next_page,
+        **tables,
+    )
 
 
 async def push(db: AsyncSession, user: User, routing: Router, body: SyncPush) -> SyncPushResponse:

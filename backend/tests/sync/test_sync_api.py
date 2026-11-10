@@ -504,3 +504,84 @@ async def test_unknown_table_and_oversized_batch_are_validation_errors(make_acto
     assert (
         await a.post("/api/sync", {"changes": [trip_change(_id()) for _ in range(501)]})
     ).status_code == 422
+
+
+async def _pull_all(actor, since: str | None, limit: int, **params):  # type: ignore[no-untyped-def]
+    """Follow `next_page` until `has_more` is false; returns (pages, merged rows per table)."""
+    pages = []
+    after = None
+    while True:
+        page = await pull(actor, since, limit=limit, after=after, **params)
+        pages.append(page)
+        assert len(pages) < 100, "pagination does not terminate"
+        if not page["has_more"]:
+            break
+        assert page["next_page"]
+        after = page["next_page"]
+    merged = {name: [r for p in pages for r in p[name]] for name in get_args(TableName)}
+    return pages, merged
+
+
+async def test_pull_without_more_rows_has_no_continuation(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    await seed(a)
+    body = await pull(a)
+    assert body["has_more"] is False
+    assert body["next_page"] is None
+
+
+async def test_pull_pages_cover_every_row_exactly_once(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)  # 1 trip + 1 place + 1 day + 2 stops = 5 rows
+    pages, merged = await _pull_all(a, None, limit=2)
+    assert len(pages) == 3
+    assert [sum(len(p[n]) for n in get_args(TableName)) for p in pages] == [2, 2, 1]
+    assert ids(merged["trips"]) == {s["trip"]}
+    assert ids(merged["places"]) == {s["place"]}
+    assert ids(merged["days"]) == {s["day"]}
+    assert ids(merged["stops"]) == {s["s1"], s["s2"]}
+    all_ids = [r["id"] for n in get_args(TableName) for r in merged[n]]
+    assert len(all_ids) == len(set(all_ids)) == 5
+
+
+async def test_pull_pages_with_identical_timestamps_lose_no_rows(  # type: ignore[no-untyped-def]
+    make_actor, db_session: AsyncSession
+) -> None:
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    await db_session.execute(text("UPDATE stops SET updated_at = '2026-01-01T00:00:00Z'"))
+    await db_session.execute(text("UPDATE trips SET updated_at = '2026-01-01T00:00:00Z'"))
+    await db_session.execute(text("UPDATE days SET updated_at = '2026-01-01T00:00:00Z'"))
+    await db_session.execute(text("UPDATE places SET updated_at = '2026-01-01T00:00:00Z'"))
+    await db_session.commit()
+    _, merged = await _pull_all(a, None, limit=1)
+    assert ids(merged["stops"]) == {s["s1"], s["s2"]}
+    assert sum(len(v) for v in merged.values()) == 5
+
+
+async def test_pull_pages_keep_the_cursor_filter_and_full_trips(  # type: ignore[no-untyped-def]
+    make_actor, db_session: AsyncSession
+) -> None:
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    first = await pull(a)
+    for stmt in (
+        "UPDATE trips SET updated_at = now() - interval '2 hours'",
+        "UPDATE days SET updated_at = now() - interval '2 hours'",
+        "UPDATE stops SET updated_at = now() - interval '2 hours'",
+        "UPDATE places SET updated_at = now() - interval '2 hours'",
+    ):
+        await db_session.execute(text(stmt))
+    await db_session.commit()
+    _, merged = await _pull_all(a, first["cursor"], limit=2)
+    assert sum(len(v) for v in merged.values()) == 0
+    _, merged = await _pull_all(a, first["cursor"], limit=2, full_trips=s["trip"])
+    assert ids(merged["stops"]) == {s["s1"], s["s2"]}
+    assert ids(merged["trips"]) == {s["trip"]}
+
+
+async def test_pull_limit_is_validated_and_after_must_be_valid(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    for params in ({"limit": 0}, {"limit": 100000}, {"after": "nonsense"}):
+        r = await a.client.get("/api/sync", params=params)
+        assert r.status_code == 422, params

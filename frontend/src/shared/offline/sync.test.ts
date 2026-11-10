@@ -687,6 +687,91 @@ describe('review fixes', () => {
     expect(await db.getMeta('cursor')).toBe('c-first')
   })
 
+  it('follows has_more with after=next_page and keeps the first cursor', async () => {
+    const urls: string[] = []
+    route({
+      get: () => {
+        const url = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string
+        urls.push(url)
+        const after = new URL(url, 'http://x').searchParams.get('after')
+        if (!after) {
+          return Response.json(
+            pullBody({ cursor: 'c-1', has_more: true, next_page: 'p1', trips: [tripRow()] }),
+          )
+        }
+        if (after === 'p1') {
+          return Response.json(
+            pullBody({
+              cursor: 'c-2',
+              has_more: true,
+              next_page: 'p2',
+              days: [{ id: D1, trip_id: T1, version: 1 }],
+            }),
+          )
+        }
+        return Response.json(
+          pullBody({ cursor: 'c-3', has_more: false, next_page: null, stops: [{ id: 's9', day_id: D1, version: 1 }] }),
+        )
+      },
+    })
+    await engine.syncNow()
+    expect(urls).toHaveLength(3)
+    expect(urls[1]).toContain('after=p1')
+    expect(urls[2]).toContain('after=p2')
+    expect((await db.trips.get(T1))?.title).toBe('Coast')
+    expect(await db.days.get(D1)).toBeDefined()
+    expect(await db.stops.get('s9')).toBeDefined()
+    expect(await db.getMeta('cursor')).toBe('c-1')
+  })
+
+  it('pages the full_trips follow-up with the same since and full_trips', async () => {
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    const urls: string[] = []
+    route({
+      get: () => {
+        const url = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string
+        urls.push(url)
+        const params = new URL(url, 'http://x').searchParams
+        const memberships = [
+          { trip_id: T1, role: 'owner' },
+          { trip_id: T2, role: 'viewer' },
+        ]
+        if (!params.has('full_trips')) return Response.json(pullBody({ memberships, cursor: 'c-first' }))
+        if (!params.has('after')) {
+          return Response.json(
+            pullBody({ memberships, has_more: true, next_page: 'q1', trips: [tripRow({ id: T2, title: 'Full' })] }),
+          )
+        }
+        return Response.json(pullBody({ memberships, days: [{ id: D1, trip_id: T2, version: 1 }] }))
+      },
+    })
+    await engine.syncNow()
+    expect(urls).toHaveLength(3)
+    expect(urls[2]).toContain('since=')
+    expect(urls[2]).toContain(`full_trips=${T2}`)
+    expect(urls[2]).toContain('after=q1')
+    expect((await db.trips.get(T2))?.title).toBe('Full')
+    expect(await db.days.get(D1)).toBeDefined()
+    expect(await db.getMeta('cursor')).toBe('c-first')
+  })
+
+  it('stores nothing and keeps the cursor when a later page fails', async () => {
+    route({ get: () => Response.json(pullBody({ cursor: 'old' })) })
+    await engine.syncNow()
+    route({
+      get: () => {
+        const url = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string
+        return url.includes('after=')
+          ? new Response('boom', { status: 500 })
+          : Response.json(pullBody({ cursor: 'new', has_more: true, next_page: 'p1', trips: [tripRow()] }))
+      },
+    })
+    expect(await engine.syncNow()).toBe('retry')
+    expect(await db.trips.get(T1)).toBeUndefined()
+    expect(await db.getMeta('cursor')).toBe('old')
+  })
+
   it('applying the same pull twice is idempotent', async () => {
     const body = pullBody({ trips: [tripRow({ version: 2, title: 'Same' })] })
     route({ get: () => Response.json(body) })

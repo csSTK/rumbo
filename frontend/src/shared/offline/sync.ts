@@ -18,9 +18,13 @@ const MAX_PUSH_ROUNDS = 5
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
 const CURSOR_KEY = 'cursor'
+const MAX_PULL_PAGES = 10_000
 
 interface PullResponse {
   cursor: string
+  /** More rows follow: request again with `after = next_page` (same `since` and `full_trips`). */
+  has_more?: boolean
+  next_page?: string | null
   memberships: Membership[]
   trips: SyncedRow[]
   days: SyncedRow[]
@@ -237,10 +241,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   // ---- pull -------------------------------------------------------------------------------
 
-  function pullUrl(cursor: string | undefined, fullTrips: string[]): string {
+  function pullUrl(cursor: string | undefined, fullTrips: string[], after?: string): string {
     const params = new URLSearchParams()
     if (cursor) params.set('since', cursor)
     for (const id of fullTrips) params.append('full_trips', id)
+    if (after) params.set('after', after)
     const query = params.toString()
     return query ? `/sync?${query}` : '/sync'
   }
@@ -320,15 +325,29 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     await Promise.all([...leaving].map((id) => deleteTripTiles(id).catch(() => undefined)))
   }
 
+  /** All pages of one pull (same since and full_trips); nothing is stored until every page arrived. */
+  async function fetchPages(cursor: string | undefined, fullTrips: string[]): Promise<PullResponse[]> {
+    const pages: PullResponse[] = []
+    let after: string | undefined
+    for (let i = 0; i < MAX_PULL_PAGES; i += 1) {
+      const page = await apiFetch<PullResponse>(pullUrl(cursor, fullTrips, after))
+      pages.push(page)
+      if (!page.has_more) return pages
+      if (!page.next_page) throw new Error('sync pull: has_more without next_page')
+      after = page.next_page
+    }
+    throw new Error('sync pull: too many pages')
+  }
+
   async function pull(): Promise<void> {
     const cursor = await db.getMeta<string>(CURSOR_KEY)
-    const first = await apiFetch<PullResponse>(pullUrl(cursor, []))
-    const responses = [first]
+    const responses = await fetchPages(cursor, [])
+    const first = responses[0]
     if (cursor) {
       // Trips we just gained access to: the cursor only covers changes, so fetch them whole.
       const known = new Set(await db.trips.toCollection().primaryKeys())
       const fresh = first.memberships.map((m) => m.trip_id).filter((id) => !known.has(id))
-      if (fresh.length > 0) responses.push(await apiFetch<PullResponse>(pullUrl(cursor, fresh)))
+      if (fresh.length > 0) responses.push(...(await fetchPages(cursor, fresh)))
     }
     // Keep the first cursor: the follow-up request may be newer, but its rows are all applied.
     await applyPull(responses, first.cursor)

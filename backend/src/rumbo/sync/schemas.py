@@ -152,9 +152,14 @@ class SyncPullResponse(BaseModel):
     `memberships` is the full list on every pull: a trip the client holds that is missing here
     was deleted or the user lost access, so the client drops it and its children. A trip that
     appears here but is unknown to the client is fetched in full with `full_trips`.
+
+    Paged: at most `limit` rows in total. While `has_more`, request again with the same `since`
+    and `full_trips` and `after=next_page`; keep the cursor of the first page.
     """
 
     cursor: str
+    has_more: bool = False
+    next_page: str | None = None
     memberships: list[Membership]
     trips: list[TripRow]
     days: list[DayRow]

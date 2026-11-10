@@ -26,9 +26,14 @@ async def pull(
         list[uuid.UUID] | None,
         Query(description="trips to send in full regardless of the cursor (newly seen trips)"),
     ] = None,
+    after: Annotated[str | None, Query(description="`next_page` of the previous page")] = None,
+    limit: Annotated[
+        int, Query(ge=1, le=service.MAX_PAGE_SIZE, description="max rows in this page")
+    ] = service.DEFAULT_PAGE_SIZE,
 ) -> SyncPullResponse:
     cursor = service.parse_cursor(since) if since else None
-    return await service.pull(db, user.id, cursor, set(full_trips or ()))
+    page = service.parse_page(after) if after else None
+    return await service.pull(db, user.id, cursor, set(full_trips or ()), page, limit)
 
 
 @router.post("", responses={status.HTTP_409_CONFLICT: {"model": SyncPushResponse}})
