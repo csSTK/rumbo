@@ -13,6 +13,7 @@ Everything the model returns is untrusted: it is validated and turned into a `Dr
 that the user applies later. Geocoding and routing calls are capped per draft.
 """
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -551,11 +552,15 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
         async with metered_client(
             db, job.access, job.feature, job.settings, check_limit=False
         ) as client:
-            proposal, model = await _pipeline(db, job, client)
+            async with asyncio.timeout(job.settings.draft_timeout):
+                proposal, model = await _pipeline(db, job, client)
         await _ensure_key_unchanged(db, job)  # before the result is saved
     except DraftFailed as exc:
         proposal = None
         error = str(exc)
+    except TimeoutError:
+        logger.error("draft pipeline timed out run=%s", job.run_id)
+        error = "The draft took too long. Try again."
     except LlmError as exc:
         error = _failure_message(exc)
     except Exception as exc:

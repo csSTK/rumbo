@@ -574,3 +574,21 @@ async def test_key_removed_during_the_last_call_is_not_saved(make_actor, db_sess
     run = await _run(db_session, job, geo, FakeRouter(), rid)
     assert run.status == "failed" and run.proposal is None
     assert len(llm.requests) == 1
+
+
+async def test_slow_pipeline_times_out_and_fails_safely(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    import asyncio
+
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json())
+
+    class SlowGeocoder(FakeGeocoder):
+        async def search(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            await asyncio.sleep(30)
+
+    job = dataclasses.replace(job, settings=job.settings.model_copy(update={"draft_timeout": 0.2}))
+    run = await asyncio.wait_for(_run(db_session, job, SlowGeocoder(), FakeRouter(), rid), 10)
+    assert run.status == "failed"
+    assert run.error and "too long" in run.error
