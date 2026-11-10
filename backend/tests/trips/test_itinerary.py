@@ -250,7 +250,7 @@ async def test_roles_and_isolation(make_actor, db_session) -> None:  # type: ign
     stranger = await make_actor("s@example.com")
     t = await _trip(owner)
     for email, role in (("v@example.com", "viewer"), ("e@example.com", "editor")):
-        r = await owner.post(f"/api/trips/{t}/members", {"email": email, "role": role})
+        r = await owner.invite(t, email, role)
         assert r.status_code == 201
     place = await _place(db_session)
     d = await _day(owner, t)

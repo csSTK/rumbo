@@ -114,3 +114,25 @@ class MemberOut(BaseModel):
     email: str
     display_name: str
     role: Role
+
+
+class InviteOut(BaseModel):
+    """A trip invite as the owner sees it. Deliberately has no user fields, so the response is
+    the same whether or not the address has an account."""
+
+    id: uuid.UUID
+    email: str
+    role: Role
+    status: Literal["pending", "accepted", "declined", "revoked"]
+    created_at: datetime
+
+
+class InvitationOut(BaseModel):
+    """A pending invite as the invitee sees it."""
+
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    trip_title: str
+    role: Role
+    invited_by_name: str | None
+    created_at: datetime

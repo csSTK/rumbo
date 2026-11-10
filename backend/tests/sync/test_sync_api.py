@@ -67,7 +67,7 @@ async def seed(actor):  # type: ignore[no-untyped-def]
 
 
 async def invite(owner, trip: str, email: str, role: str):  # type: ignore[no-untyped-def]
-    r = await owner.post(f"/api/trips/{trip}/members", {"email": email, "role": role})
+    r = await owner.invite(trip, email, role)
     assert r.status_code == 201, r.text
 
 

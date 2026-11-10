@@ -13,7 +13,7 @@ from tests.bookings.conftest import (
 
 
 async def invite(owner: Actor, trip: str, email: str, role: str) -> None:
-    r = await owner.post(f"/api/trips/{trip}/members", {"email": email, "role": role})
+    r = await owner.invite(trip, email, role)
     assert r.status_code == 201, r.text
 
 

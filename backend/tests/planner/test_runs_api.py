@@ -62,7 +62,7 @@ async def test_roles_and_isolation(make_actor, db_session) -> None:  # type: ign
     v = await make_actor("v@example.com")
     o = await make_actor("o@example.com")
     t = await _trip(a)
-    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    r = await a.invite(t, "v@example.com", "viewer")
     assert r.status_code in (200, 201), r.text
     run = await _run(a, db_session, t, None)
     assert (await v.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})).status_code == 403

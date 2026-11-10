@@ -26,6 +26,7 @@ from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
 TRAVEL_STYLES = ("road_trip", "backpacking")
 VEHICLE_PROFILES = ("car", "camper", "ev", "motorbike")
 MEMBER_ROLES = ("owner", "editor", "viewer")
+INVITE_STATUSES = ("pending", "accepted", "declined", "revoked")
 STOP_KINDS = ("sight", "food", "sleep", "fuel", "charging", "transport", "other")
 STOP_SOURCES = ("manual", "ai", "import")
 LEG_MODES = ("drive", "walk", "transit", "ferry", "flight")
@@ -286,3 +287,36 @@ class TripShareLink(IdTimestampMixin, Base):
         default=None,
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class TripInvite(IdTimestampMixin, Base):
+    """Invitation to join a trip. Becomes a TripMember only when the invitee accepts. Matched by
+    email (normalized), so it works before the invitee has an account."""
+
+    __tablename__ = "trip_invites"
+    __table_args__ = (
+        CheckConstraint(_in("role", MEMBER_ROLES), name="role"),
+        CheckConstraint(_in("status", INVITE_STATUSES), name="status"),
+        Index(
+            "uq_trip_invites_pending",
+            "trip_id",
+            "email",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE", name="fk_trip_invites_trip_id_trips"),
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    role: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id", ondelete="SET NULL", name="fk_trip_invites_invited_by_user_id_users"
+        ),
+        default=None,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

@@ -234,9 +234,7 @@ async def test_weather_access(make_actor, db_session) -> None:  # type: ignore[n
     for x in (a, viewer, b):
         x.app.dependency_overrides[get_weather_source] = lambda: FakeWeather()  # type: ignore[attr-defined]
     t, _ = await _setup(a, db_session, [0])
-    assert (
-        await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
-    ).status_code == 201
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
     assert (await viewer.get(f"/api/trips/{t}/weather")).status_code == 200
     assert (await b.get(f"/api/trips/{t}/weather")).status_code == 404
 

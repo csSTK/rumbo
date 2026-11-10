@@ -97,6 +97,21 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 
 MVP: one owner and optional editors/viewers. Voting and per-person date ranges come later (group travel).
 
+### TripInvite
+Pending invitation to a trip; becomes a TripMember only when the invitee accepts. Matched by email, so it works before the invitee has an account.
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK, cascade |
+| email | string | normalised (lower case) |
+| role | enum | owner, editor, viewer |
+| status | enum | pending, accepted, declined, revoked |
+| invited_by_user_id | uuid? | FK, set null |
+| resolved_at | timestamptz? | when it left `pending` |
+| created_at / updated_at | timestamptz | |
+
+Unique pending invite per `(trip_id, email)` (partial unique index where `status = 'pending'`); a declined or revoked invite can be re-issued. No expiry: owners revoke. The invite response never says whether the address has an account. Accept locks the row, creates the membership with `ON CONFLICT DO NOTHING` and is idempotent; a revoked or declined invite cannot be accepted (409). Trips sync only for members, so nothing syncs before accept.
+
 ### TripShareLink
 | Field | Type | Notes |
 | --- | --- | --- |

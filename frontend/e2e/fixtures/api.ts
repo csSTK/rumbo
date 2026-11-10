@@ -39,6 +39,8 @@ export const test = base.extend<{ api: ApiMock }>({
         },
       ],
     ])
+    // The trip list asks for pending trip invitations; by default there are none.
+    mocks.set('GET /api/invites', { body: [] })
     // The trip page asks for the AI config to decide whether to show the assistant button.
     mocks.set('GET /api/ai-settings', { body: { active_provider: null, providers: [] } })
     // Settings asks for the forwarding address; by default the inbox is not configured.

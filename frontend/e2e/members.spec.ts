@@ -27,9 +27,10 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   api.mock('GET', `/api/trips/${id}/members`, {
     body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }],
   })
+  api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
   api.mock('POST', `/api/trips/${id}/members`, {
     status: 201,
-    body: { user_id: 'u3', email: 'cy@example.com', display_name: 'cy', role: 'viewer' },
+    body: { id: 'i1', email: 'cy@example.com', role: 'viewer', status: 'pending', created_at: '2026-11-10T10:00:00Z' },
   })
   api.mock('DELETE', `/api/trips/${id}/members/u1`, {
     status: 409,
@@ -62,4 +63,42 @@ test('viewer sees a read-only list', async ({ page, api }) => {
   await expect(page.getByRole('combobox')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Remove/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Leave trip' })).toBeVisible()
+})
+
+test('invitee accepts an invitation from the trip list', async ({ page, api }) => {
+  api.signedIn()
+  const invite = {
+    id: 'i1',
+    trip_id: id,
+    trip_title: 'Lofoten',
+    role: 'editor',
+    invited_by_name: 'Ada',
+    created_at: '2026-11-10T10:00:00Z',
+  }
+  api.mock('GET', '/api/invites', { body: [invite] })
+  api.mock('POST', '/api/invites/i1/accept', { body: { ...trip, role: 'editor' } })
+
+  await page.goto('/')
+  const card = page.getByRole('listitem', { name: 'Invitation to Lofoten' })
+  await expect(card).toContainText('Ada invited you as editor')
+  api.mock('GET', '/api/invites', { body: [] })
+  await page.getByRole('button', { name: 'Accept invitation to Lofoten' }).click()
+  await expect(card).toHaveCount(0)
+})
+
+test('owner revokes a pending invitation', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }] })
+  api.mock('GET', `/api/trips/${id}/invites`, {
+    body: [{ id: 'i1', email: 'cy@example.com', role: 'viewer', status: 'pending', created_at: '2026-11-10T10:00:00Z' }],
+  })
+  api.mock('DELETE', `/api/trips/${id}/invites/i1`, { status: 204 })
+
+  await page.goto(`/trips/${id}/members`)
+  const pending = page.getByRole('listitem', { name: 'Invitation for cy@example.com' })
+  await expect(pending).toBeVisible()
+  api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
+  await pending.getByRole('button', { name: /Revoke/ }).click()
+  await expect(pending).toHaveCount(0)
 })

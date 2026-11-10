@@ -48,9 +48,7 @@ async def test_schedule_access(make_actor, db_session) -> None:  # type: ignore[
     d = await _day(a, t)
     other = await _trip(a)
     od = await _day(a, other)
-    assert (
-        await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
-    ).status_code == 201
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
     url = f"/api/trips/{t}/days/{d['id']}/schedule"
     assert (await viewer.get(url)).status_code == 200
     assert (await b.get(url)).status_code == 404

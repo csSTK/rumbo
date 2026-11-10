@@ -8,11 +8,14 @@ import {
   changeRole,
   inviteMember,
   membersQuery,
+  tripInvitesQuery,
   removeMember,
+  revokeInvite,
   ROLE_LABEL,
   ROLES,
   type Member,
   type Role,
+  type TripInvite,
 } from "./api";
 import "./members.css";
 
@@ -36,12 +39,14 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const online = useOnlineStatus();
   const me = useQuery(meQuery);
   const members = useQuery(membersQuery(tripId));
+  const isOwner = trip.data?.role === "owner";
+  const invites = useQuery({ ...tripInvitesQuery(tripId), enabled: isOwner });
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("editor");
   const [invited, setInvited] = useState<string | null>(null);
 
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["trips", tripId, "members"] });
+    queryClient.invalidateQueries({ queryKey: ["trips", tripId] });
 
   const invite = useMutation({
     mutationFn: () => inviteMember(tripId, email.trim(), inviteRole),
@@ -50,6 +55,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
       setEmail("");
       void refresh();
     },
+  });
+  const revoke = useMutation({
+    mutationFn: (inviteId: string) => revokeInvite(tripId, inviteId),
+    onSettled: () => void refresh(),
   });
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: Role }) =>
@@ -68,13 +77,38 @@ export function MembersPage({ tripId }: { tripId: string }) {
     },
   });
 
-  const isOwner = trip.data?.role === "owner";
-  const failure = invite.error ?? setRole.error ?? remove.error;
+  const failure =
+    invite.error ?? setRole.error ?? remove.error ?? revoke.error;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setInvited(null);
     if (email.trim()) invite.mutate();
+  }
+
+  function pendingRow(item: TripInvite) {
+    return (
+      <li
+        key={item.id}
+        className="members__row"
+        aria-label={`Invitation for ${item.email}`}
+      >
+        <div className="members__who">
+          <span className="members__name">{item.email}</span>
+          <span className="members__email">Invitation pending</span>
+        </div>
+        <span className="members__role">{ROLE_LABEL[item.role]}</span>
+        <button
+          type="button"
+          className="members__button members__button--danger"
+          aria-label={`Revoke invitation for ${item.email}`}
+          disabled={!online || revoke.isPending}
+          onClick={() => revoke.mutate(item.id)}
+        >
+          Revoke
+        </button>
+      </li>
+    );
   }
 
   function row(member: Member) {
@@ -153,6 +187,14 @@ export function MembersPage({ tripId }: { tripId: string }) {
       {trip.data && members.data && (
         <>
           <ul className="members__list">{members.data.map(row)}</ul>
+          {isOwner && invites.data && invites.data.length > 0 && (
+            <>
+              <h2 className="members__subtitle">Pending invitations</h2>
+              <ul className="members__list">
+                {invites.data.map(pendingRow)}
+              </ul>
+            </>
+          )}
           {isOwner && (
             <form className="members__invite" onSubmit={submit}>
               <h2 className="members__subtitle">Invite someone</h2>
@@ -190,7 +232,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
           )}
           {invited && (
             <p role="status" className="members__success">
-              Invited {invited}
+              Invited {invited}. They can accept it from their trip list.
             </p>
           )}
         </>

@@ -82,13 +82,26 @@ async function stubApi(
       return Promise.resolve(
         Response.json(
           {
-            user_id: "u3",
+            id: "i1",
             email: "cy@example.com",
-            display_name: "cy",
             role: "viewer",
+            status: "pending",
+            created_at: "2026-11-10T10:00:00Z",
           },
           { status: 201 },
         ),
+      );
+    if (key === `GET /api/trips/${TRIP_ID}/invites`)
+      return Promise.resolve(
+        Response.json([
+          {
+            id: "i9",
+            email: "dee@example.com",
+            role: "editor",
+            status: "pending",
+            created_at: "2026-11-10T10:00:00Z",
+          },
+        ]),
       );
     if (method === "PATCH" || method === "DELETE")
       return Promise.resolve(
@@ -142,6 +155,26 @@ describe("members screen as owner", () => {
       method: "POST",
       url: `/api/trips/${TRIP_ID}/members`,
       body: { email: "Cy@Example.com", role: "viewer" },
+    });
+  });
+
+  it("lists pending invitations and revokes one", async () => {
+    const { calls } = await stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    const pending = await screen.findByRole("listitem", {
+      name: "Invitation for dee@example.com",
+    });
+    expect(within(pending).getByText("Editor")).toBeInTheDocument();
+    await user.click(
+      within(pending).getByRole("button", {
+        name: "Revoke invitation for dee@example.com",
+      }),
+    );
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/api/trips/${TRIP_ID}/invites/i9`,
+      body: undefined,
     });
   });
 

@@ -270,7 +270,7 @@ async def test_viewer_gets_read_tools_only(make_actor, db_session, llm) -> None:
     await v.client.put(
         "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=v._headers()
     )
-    r = await a.post(f"/api/trips/{tid}/members", {"email": "v@example.com", "role": "viewer"})
+    r = await a.invite(tid, "v@example.com", "viewer")
     assert r.status_code in (200, 201), r.text
     vs = (await v.post(f"/api/trips/{tid}/chat-sessions", {})).json()["id"]
     llm.script = [reply("hi")]
@@ -390,7 +390,7 @@ async def test_failure_midway_rolls_back_every_op(  # type: ignore[no-untyped-de
 async def test_confirm_rechecks_role_and_ownership(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, tid, d1, d2, s1, sid, place, other = await _setup(make_actor, db_session)
     ed = await make_actor("ed@example.com")
-    await a.post(f"/api/trips/{tid}/members", {"email": "ed@example.com", "role": "editor"})
+    await a.invite(tid, "ed@example.com", "editor")
     mid, _ = await _propose_turn(a, llm, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
     # another member (even an editor) cannot answer the owner's proposal
     assert (await ed.post(f"/api/chat-messages/{mid}/confirm")).status_code == 404

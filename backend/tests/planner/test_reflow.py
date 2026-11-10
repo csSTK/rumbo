@@ -237,7 +237,7 @@ async def test_reflow_default_limit_is_50(settings) -> None:  # type: ignore[no-
 async def test_viewer_cannot_start_apply_or_discard(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, t, day, _ = await _setup(make_actor, db_session)
     v = await make_actor("v@example.com")
-    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    r = await a.invite(t, "v@example.com", "viewer")
     assert r.status_code in (200, 201), r.text
     assert (await _start(v, t, day["id"])).status_code == 403
     run = await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("New cafe")]))])

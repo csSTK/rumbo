@@ -182,7 +182,7 @@ async def test_collaborator_can_link_but_trip_does_not_share_document(make_actor
     a = await make_actor("a@example.com")
     b = await make_actor("b@example.com")
     trip = await _trip(a)
-    r = await a.post(f"/api/trips/{trip}/members", {"email": "b@example.com", "role": "viewer"})
+    r = await a.invite(trip, "b@example.com", "viewer")
     assert r.status_code in (200, 201), r.text
     doc = (await upload(a, trip_id=trip)).json()
     assert (await b.get(f"{URL}/{doc['id']}")).status_code == 404

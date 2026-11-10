@@ -191,9 +191,7 @@ async def test_viewer_uses_own_key_and_outsider_gets_404(make_actor, db_session,
     outsider = await make_actor("o@example.com")
     await _save_key(a)
     t = await _trip_with_two_issues(a, db_session)
-    assert (
-        await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
-    ).status_code == 201
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
     # the viewer has no key of their own: the owner's key is not used
     r = await viewer.post(f"/api/trips/{t}/feasibility/explain", {})
     assert r.status_code == 200 and r.json()["fallback_reason"] == "no_key"

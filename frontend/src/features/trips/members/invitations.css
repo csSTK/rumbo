@@ -1,0 +1,105 @@
+.invitations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.invitations__title {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+}
+
+.invitations__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitations__card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.invitations__who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.invitations__trip {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  color: var(--color-ink);
+}
+
+.invitations__meta {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+.invitations__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.invitations__button {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-9);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.invitations__button--quiet {
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.invitations__button:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.invitations__button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.invitations__button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.invitations__notice {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}

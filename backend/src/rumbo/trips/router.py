@@ -8,10 +8,12 @@ from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
-from rumbo.trips import service
+from rumbo.trips import invites, service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.invite_limit import enforce_invite_limits
 from rumbo.trips.schemas import (
+    InvitationOut,
+    InviteOut,
     InviteRequest,
     MemberOut,
     RoleUpdate,
@@ -69,9 +71,22 @@ async def invite_member(
     access: Owner,
     db: Db,
     settings: Annotated[Settings, Depends(get_settings)],
-) -> MemberOut:
+) -> InviteOut:
     enforce_invite_limits(request, settings, access.user.id, body.email)
-    return await service.invite_member(db, settings, access, body.email, body.role)
+    return await invites.invite_member(db, settings, access, body.email, body.role)
+
+
+@router.get("/{trip_id}/invites")
+async def list_trip_invites(trip_id: uuid.UUID, access: Owner, db: Db) -> list[InviteOut]:
+    return await invites.list_trip_invites(db, access.trip.id)
+
+
+@router.delete("/{trip_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_invite(
+    trip_id: uuid.UUID, invite_id: uuid.UUID, access: Owner, db: Db
+) -> Response:
+    await invites.revoke(db, access, invite_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/{trip_id}/members/{user_id}")
@@ -86,4 +101,29 @@ async def remove_member(
     trip_id: uuid.UUID, user_id: uuid.UUID, access: AnyMember, db: Db
 ) -> Response:
     await service.remove_member(db, access, user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+invitations_router = APIRouter(prefix="/invites", tags=["trips"])
+
+
+@invitations_router.get("")
+async def list_invitations(
+    user: Annotated[User, Depends(current_user)], db: Db
+) -> list[InvitationOut]:
+    return await invites.list_invitations(db, user)
+
+
+@invitations_router.post("/{invite_id}/accept")
+async def accept_invitation(
+    invite_id: uuid.UUID, user: Annotated[User, Depends(current_user)], db: Db
+) -> TripOut:
+    return await invites.accept(db, user, invite_id)
+
+
+@invitations_router.post("/{invite_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_invitation(
+    invite_id: uuid.UUID, user: Annotated[User, Depends(current_user)], db: Db
+) -> Response:
+    await invites.decline(db, user, invite_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

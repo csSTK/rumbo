@@ -17,7 +17,7 @@ async def _create(actor, **extra) -> dict:  # type: ignore[no-untyped-def]
 
 
 async def _invite(owner, trip_id: str, email: str, role: str):  # type: ignore[no-untyped-def]
-    return await owner.post(f"/api/trips/{trip_id}/members", {"email": email, "role": role})
+    return await owner.invite(trip_id, email, role)
 
 
 async def _user_id(db: AsyncSession, email: str) -> str:

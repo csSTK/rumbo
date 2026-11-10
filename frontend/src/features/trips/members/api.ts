@@ -25,15 +25,61 @@ export function membersQuery(tripId: string) {
   });
 }
 
+/** A pending invite as the owner sees it. No user fields: the server does not say whether the
+ * address has an account. */
+export interface TripInvite {
+  id: string;
+  email: string;
+  role: Role;
+  status: "pending" | "accepted" | "declined" | "revoked";
+  created_at: string;
+}
+
+/** A pending invite as the invitee sees it. */
+export interface Invitation {
+  id: string;
+  trip_id: string;
+  trip_title: string;
+  role: Role;
+  invited_by_name: string | null;
+  created_at: string;
+}
+
 export function inviteMember(
   tripId: string,
   email: string,
   role: Role,
-): Promise<Member> {
-  return apiFetch<Member>(`/trips/${tripId}/members`, {
+): Promise<TripInvite> {
+  return apiFetch<TripInvite>(`/trips/${tripId}/members`, {
     method: "POST",
     body: JSON.stringify({ email, role }),
   });
+}
+
+export function tripInvitesQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "invites"],
+    queryFn: () => apiFetch<TripInvite[]>(`/trips/${tripId}/invites`),
+  });
+}
+
+export function revokeInvite(tripId: string, inviteId: string): Promise<void> {
+  return apiFetch<void>(`/trips/${tripId}/invites/${inviteId}`, {
+    method: "DELETE",
+  });
+}
+
+export const invitationsQuery = queryOptions({
+  queryKey: ["invitations"],
+  queryFn: () => apiFetch<Invitation[]>("/invites"),
+});
+
+export function acceptInvitation(inviteId: string): Promise<unknown> {
+  return apiFetch<unknown>(`/invites/${inviteId}/accept`, { method: "POST" });
+}
+
+export function declineInvitation(inviteId: string): Promise<void> {
+  return apiFetch<void>(`/invites/${inviteId}/decline`, { method: "POST" });
 }
 
 export function changeRole(

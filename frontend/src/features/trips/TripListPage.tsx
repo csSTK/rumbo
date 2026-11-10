@@ -9,6 +9,7 @@ import {
   type Trip,
 } from "./api";
 import { useTrips } from "./hooks";
+import { InvitationsSection } from "./members/InvitationsSection";
 import "./trips.css";
 
 export function TripListPage() {
@@ -18,6 +19,7 @@ export function TripListPage() {
   return (
     <div className="trips">
       <HomePage />
+      <InvitationsSection />
       {isPending && <div aria-busy="true" />}
       {data && data.length === 0 && (
         <div className="trips__empty">

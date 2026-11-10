@@ -18,7 +18,7 @@ async def _trip(actor) -> str:  # type: ignore[no-untyped-def]
 
 
 async def _invite(owner, trip_id: str, email: str, role: str) -> None:  # type: ignore[no-untyped-def]
-    r = await owner.post(f"/api/trips/{trip_id}/members", {"email": email, "role": role})
+    r = await owner.invite(trip_id, email, role)
     assert r.status_code in (200, 201), r.text
 
 

@@ -74,7 +74,7 @@ async def test_viewer_can_read_feasibility(make_actor) -> None:  # type: ignore[
     a = await make_actor("a@example.com")
     viewer = await make_actor("v@example.com")
     t = await _trip(a)
-    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    r = await a.invite(t, "v@example.com", "viewer")
     assert r.status_code == 201
     assert (await viewer.get(f"/api/trips/{t}/feasibility")).status_code == 200
 

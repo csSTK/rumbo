@@ -164,7 +164,7 @@ async def test_viewer_may_ask_and_non_member_gets_404(
     make_actor, alice, source, db_session
 ) -> None:  # type: ignore[no-untyped-def]
     trip_id, leg_id = await _trip_with_leg(alice, db_session)
-    await alice.post(f"/api/trips/{trip_id}/members", {"email": "v@example.com", "role": "viewer"})
+    await alice.invite(trip_id, "v@example.com", "viewer")
     v = await make_actor("v@example.com")
     v.app.dependency_overrides[get_poi_source] = lambda: source
     assert (await v.get(_url(trip_id, leg_id))).status_code == 200

@@ -198,7 +198,7 @@ async def test_viewer_reads_legs_but_cannot_recompute(make_actor, db_session) ->
     a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
     viewer = await make_actor("v@example.com")
     _use(viewer, router)
-    r = await a.post(f"/api/trips/{t}/members", {"email": "v@example.com", "role": "viewer"})
+    r = await a.invite(t, "v@example.com", "viewer")
     assert r.status_code == 201
     router.calls.clear()
     assert len(await _legs(viewer, t)) == 2

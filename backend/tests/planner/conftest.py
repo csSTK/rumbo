@@ -52,7 +52,7 @@ async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeM
         await client.__aenter__()
         clients.append(client)
         await sign_in(client, mailer, email)
-        actor = Actor(client, email, app)
+        actor = Actor(client, email, app, db_session)
         jobs: list = []
 
         async def record(job) -> None:  # type: ignore[no-untyped-def]

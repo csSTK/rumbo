@@ -6,7 +6,7 @@ from tests.trips.test_itinerary import _day, _days, _place, _trip
 
 
 async def _invite(owner, t: str, email: str, role: str) -> None:  # type: ignore[no-untyped-def]
-    r = await owner.post(f"/api/trips/{t}/members", {"email": email, "role": role})
+    r = await owner.invite(t, email, role)
     assert r.status_code in (200, 201), r.text
 
 

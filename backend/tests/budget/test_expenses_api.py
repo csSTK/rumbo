@@ -35,7 +35,7 @@ async def _setup(make_actor, db: AsyncSession, **trip):  # type: ignore[no-untyp
     assert r.status_code == 201, r.text
     trip_id = r.json()["id"]
     for email, role in (("b@example.com", "editor"), ("c@example.com", "viewer")):
-        r = await a.post(f"/api/trips/{trip_id}/members", {"email": email, "role": role})
+        r = await a.invite(trip_id, email, role)
         assert r.status_code == 201, r.text
     ids = {}
     for key, email in (("a", "a@example.com"), ("b", "b@example.com"), ("c", "c@example.com")):
