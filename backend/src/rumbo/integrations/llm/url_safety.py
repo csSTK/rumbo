@@ -2,7 +2,8 @@
 
 The server calls a URL the user typed, so it must be https and must not point at
 private/loopback/link-local/... addresses unless the host admin set
-``RUMBO_AI_ALLOW_PRIVATE_URLS``. Two layers:
+``RUMBO_AI_ALLOW_PRIVATE_URLS``. With that flag, plain http is also accepted, but only
+when every resolved address is private/loopback (e.g. a local Ollama). Two layers:
 
 * ``validate_base_url`` runs when a config is saved (fast feedback for the user).
 * ``SafeAsyncTransport`` re-validates on **every** request and connects to the IP it
@@ -87,36 +88,63 @@ def _is_blocked(ip: IPAddress) -> bool:
     return ip.is_multicast or not ip.is_global
 
 
+def _is_link_local(ip: IPAddress) -> bool:
+    """Link-local (169.254/16, fe80::/10), also via IPv4-mapped, 6to4 and NAT64 forms."""
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return _is_link_local(ip.ipv4_mapped)
+        if ip.sixtofour is not None:
+            return _is_link_local(ip.sixtofour)
+        if ip in _NAT64:
+            return _is_link_local(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return ip.is_link_local
+
+
 async def _system_resolver(host: str, port: int) -> list[str]:
     loop = asyncio.get_running_loop()
     infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     return [str(info[4][0]) for info in infos]
 
 
-def _split_https_url(url: str) -> tuple[str, int]:
-    """Return (host, port) for a well-formed https URL, else raise UnsafeUrlError."""
+def _split_url(url: str, *, allow_private: bool) -> tuple[str, int, bool]:
+    """Return (host, port, plain_http) for a well-formed URL, else raise UnsafeUrlError.
+
+    https is always accepted. http only when ``allow_private`` is set; the caller must
+    then also require that every resolved address is private (see ``resolve_safe_ip``).
+    """
     try:
         parts = urlsplit(url.strip())
         host = parts.hostname
-        port = parts.port or 443
+        scheme = parts.scheme
+        port = parts.port or (80 if scheme == "http" else 443)
     except ValueError as exc:
         raise UnsafeUrlError("Invalid URL.") from exc
-    if parts.scheme != "https":
-        raise UnsafeUrlError("The URL must use https.")
+    if scheme == "http" and allow_private:
+        pass
+    elif scheme != "https":
+        raise UnsafeUrlError(
+            "The URL must use https (http is only allowed for private targets when enabled)."
+        )
     if not host or parts.username or parts.password:
         raise UnsafeUrlError("The URL must have a host and no credentials.")
     if "%" in host or any(c.isspace() for c in host):
         raise UnsafeUrlError("Invalid host.")
-    return host.rstrip("."), port
+    return host.rstrip("."), port, scheme == "http"
 
 
 async def resolve_safe_ip(
-    host: str, port: int, *, allow_private: bool, resolver: Resolver | None = None
+    host: str,
+    port: int,
+    *,
+    allow_private: bool,
+    resolver: Resolver | None = None,
+    require_private: bool = False,
 ) -> str:
     """Resolve ``host`` and return one IP to connect to; reject unsafe targets.
 
     Every resolved address must be allowed (an attacker-controlled name could mix
-    public and private records).
+    public and private records). With ``require_private`` (plain http) every address
+    must be private/loopback instead, so http never reaches a public host.
     """
     literal = _parse_ip(host)
     if literal is not None:
@@ -131,6 +159,12 @@ async def resolve_safe_ip(
             raise UnsafeUrlError("The host could not be resolved.")
     if not allow_private and any(_is_blocked(a) for a in addresses):
         raise UnsafeUrlError("The URL points to a private or reserved address.")
+    if require_private and not (
+        allow_private and all(_is_blocked(a) and not _is_link_local(a) for a in addresses)
+    ):
+        raise UnsafeUrlError(
+            "http is only allowed for private or loopback targets (not link-local)."
+        )
     return str(addresses[0])
 
 
@@ -142,9 +176,10 @@ async def validate_base_url(
     url: str, *, allow_private: bool | None = None, resolver: Resolver | None = None
 ) -> str:
     """Validate a provider base URL; return it normalized (no trailing slash)."""
-    host, port = _split_https_url(url)
+    allowed = _allow_private_default(allow_private)
+    host, port, plain_http = _split_url(url, allow_private=allowed)
     await resolve_safe_ip(
-        host, port, allow_private=_allow_private_default(allow_private), resolver=resolver
+        host, port, allow_private=allowed, resolver=resolver, require_private=plain_http
     )
     return url.strip().rstrip("/")
 
@@ -164,12 +199,14 @@ class SafeAsyncTransport(httpx.AsyncBaseTransport):
         self._inner = inner or httpx.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        host, port = _split_https_url(str(request.url))
+        allowed = _allow_private_default(self._allow_private)
+        host, port, plain_http = _split_url(str(request.url), allow_private=allowed)
         ip = await resolve_safe_ip(
             host,
             port,
-            allow_private=_allow_private_default(self._allow_private),
+            allow_private=allowed,
             resolver=self._resolver,
+            require_private=plain_http,
         )
         extensions = {**request.extensions, "sni_hostname": host}
         pinned = httpx.Request(

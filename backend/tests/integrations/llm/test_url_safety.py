@@ -127,9 +127,77 @@ async def test_allow_private_flag_permits_private_targets() -> None:
     assert await validate_base_url("https://127.0.0.1:11434", allow_private=True, resolver=r)
 
 
-async def test_allow_private_still_requires_https() -> None:
+async def test_http_to_private_targets_is_accepted_with_flag() -> None:
+    r = resolver_for({"ollama.lan": ["192.168.1.10"]})
+    assert await validate_base_url("http://127.0.0.1:11434", allow_private=True, resolver=r)
+    assert await validate_base_url(
+        "http://localhost:11434/",
+        allow_private=True,
+        resolver=resolver_for({"localhost": ["127.0.0.1"]}),
+    )
+    assert await validate_base_url("http://ollama.lan", allow_private=True, resolver=r)
+
+
+async def test_http_to_public_targets_is_rejected_even_with_flag() -> None:
     with pytest.raises(UnsafeUrlError):
-        await validate_base_url("http://127.0.0.1:11434", allow_private=True, resolver=PUBLIC)
+        await validate_base_url("http://api.example.com", allow_private=True, resolver=PUBLIC)
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url("http://93.184.216.34", allow_private=True, resolver=PUBLIC)
+    mixed = resolver_for({"mixed.example": ["93.184.216.34", "10.0.0.1"]})
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url("http://mixed.example", allow_private=True, resolver=mixed)
+
+
+LINK_LOCAL_HTTP = [
+    "http://169.254.169.254/latest/meta-data",
+    "http://[fe80::1]/",
+    "http://[::ffff:169.254.169.254]/",
+    "http://[64:ff9b::a9fe:a9fe]/",
+    "http://meta.example/",
+]
+LINK_LOCAL_RESOLVER = resolver_for({"meta.example": ["169.254.169.254"]})
+
+
+@pytest.mark.parametrize("url", LINK_LOCAL_HTTP)
+async def test_http_to_link_local_is_rejected_even_with_flag(url: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(url, allow_private=True, resolver=LINK_LOCAL_RESOLVER)
+
+
+@pytest.mark.parametrize("url", LINK_LOCAL_HTTP)
+async def test_transport_http_to_link_local_is_rejected_even_with_flag(url: str) -> None:
+    seen: list[httpx.Request] = []
+    transport = SafeAsyncTransport(
+        allow_private=True, resolver=LINK_LOCAL_RESOLVER, inner=recording_inner(seen)
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(UnsafeUrlError):
+            await client.get(url)
+    assert seen == []
+
+
+async def test_http_without_flag_is_rejected() -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url("http://127.0.0.1:11434", allow_private=False, resolver=PUBLIC)
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url("http://127.0.0.1:11434", resolver=PUBLIC)
+
+
+async def test_transport_http_private_only_with_flag_and_rechecks_dns() -> None:
+    seen: list[httpx.Request] = []
+    r = resolver_for({"ollama.lan": ["192.168.1.10"]})
+    transport = SafeAsyncTransport(allow_private=True, resolver=r, inner=recording_inner(seen))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert (await client.get("http://ollama.lan:11434/api")).status_code == 200
+    assert seen[0].url.host == "192.168.1.10"
+    assert seen[0].headers["host"] == "ollama.lan:11434"
+    # hostname flips to a public address between save and use: blocked
+    flip = resolver_for({"ollama.lan": ["93.184.216.34"]})
+    transport = SafeAsyncTransport(allow_private=True, resolver=flip, inner=recording_inner(seen))
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(UnsafeUrlError):
+            await client.get("http://ollama.lan:11434/api")
+    assert len(seen) == 1
 
 
 async def test_allow_private_defaults_to_settings(monkeypatch: pytest.MonkeyPatch) -> None:

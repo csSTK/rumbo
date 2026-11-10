@@ -130,7 +130,9 @@ async def _resolve_inputs(
         try:
             custom = await validate_base_url(body.base_url)
         except UnsafeUrlError:
-            raise _bad("base_url: must be a public https URL") from None
+            raise _bad(
+                "base_url: must be https to a public host (http only for private targets)"
+            ) from None
     stored = custom or DEFAULT_BASE_URLS[provider]
     return model, stored, custom
 
