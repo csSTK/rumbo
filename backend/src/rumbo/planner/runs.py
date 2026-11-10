@@ -106,7 +106,10 @@ async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
     return changed
 
 
-async def count_running_drafts(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> int:
+MAX_RUNNING_REFLOWS = 2  # per user and trip, separate from the draft cap
+
+
+async def count_running(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID, kind: str) -> int:
     return (
         await db.scalar(
             select(func.count())
@@ -114,7 +117,7 @@ async def count_running_drafts(db: AsyncSession, trip_id: uuid.UUID, user_id: uu
             .where(
                 PlannerRun.trip_id == trip_id,
                 PlannerRun.created_by_user_id == user_id,
-                PlannerRun.kind == "draft",
+                PlannerRun.kind == kind,
                 PlannerRun.status == "running",
             )
         )
@@ -122,22 +125,43 @@ async def count_running_drafts(db: AsyncSession, trip_id: uuid.UUID, user_id: uu
     )
 
 
-def _lock_key(trip_id: uuid.UUID, user_id: uuid.UUID) -> int:
-    digest = hashlib.blake2b(f"{trip_id}:{user_id}".encode(), digest_size=8).digest()
+async def count_running_drafts(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> int:
+    return await count_running(db, trip_id, user_id, "draft")
+
+
+def _lock_key(trip_id: uuid.UUID, user_id: uuid.UUID, kind: str = "draft") -> int:
+    # Drafts keep the original key; other kinds lock independently of them.
+    name = f"{trip_id}:{user_id}" if kind == "draft" else f"{trip_id}:{user_id}:{kind}"
+    digest = hashlib.blake2b(name.encode(), digest_size=8).digest()
     return int.from_bytes(digest, "big", signed=True)
+
+
+async def _create_limited(
+    db: AsyncSession, access: TripAccess, body: PlannerRunCreate, kind: str, max_running: int
+) -> PlannerRun:
+    """`create_run` unless the user already has `max_running` running `kind` runs on the trip
+    (409). A transaction-scoped advisory lock on (trip, user, kind) serializes count and insert;
+    it is released by the commit in `create_run` (or by the rollback on 409)."""
+    await db.execute(
+        select(func.pg_advisory_xact_lock(_lock_key(access.trip.id, access.user.id, kind)))
+    )
+    if await count_running(db, access.trip.id, access.user.id, kind) >= max_running:
+        await db.rollback()
+        what = "drafts are" if kind == "draft" else "reflows are"
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Two {what} already running for this trip. Wait for one to finish.",
+        )
+    return await create_run(db, access, body)
 
 
 async def create_limited_draft_run(
     db: AsyncSession, access: TripAccess, body: PlannerRunCreate, max_running: int
 ) -> PlannerRun:
-    """`create_run` unless the user already has `max_running` running drafts on the trip (409).
-    A transaction-scoped advisory lock on (trip, user) serializes count and insert; it is
-    released by the commit in `create_run` (or by the rollback on 409)."""
-    await db.execute(select(func.pg_advisory_xact_lock(_lock_key(access.trip.id, access.user.id))))
-    if await count_running_drafts(db, access.trip.id, access.user.id) >= max_running:
-        await db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Two drafts are already running for this trip. Wait for one to finish.",
-        )
-    return await create_run(db, access, body)
+    return await _create_limited(db, access, body, "draft", max_running)
+
+
+async def create_limited_reflow_run(
+    db: AsyncSession, access: TripAccess, body: PlannerRunCreate, max_running: int
+) -> PlannerRun:
+    return await _create_limited(db, access, body, "reflow", max_running)

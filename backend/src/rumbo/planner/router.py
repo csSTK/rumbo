@@ -144,7 +144,7 @@ async def create_run(
                 geocoder=geocoder,
                 router=routing,
             )
-            run = await runs.create_run(db, access, body)
+            run = await runs.create_limited_reflow_run(db, access, body, runs.MAX_RUNNING_REFLOWS)
         else:
             run = await runs.create_limited_draft_run(db, access, body, MAX_RUNNING_DRAFTS)
             trip = access.trip

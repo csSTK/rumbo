@@ -269,3 +269,25 @@ async def test_reflow_for_a_foreign_day_releases_its_reservation(
     r = await _start(a, t, str(uuid.uuid4()))
     assert r.status_code == 404
     assert (await db_session.scalars(select(AiUsage))).all() == []
+
+
+async def test_running_reflows_are_capped_and_409_releases_the_reservation(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, day, _ = await _setup(make_actor, db_session)
+    assert (await _start(a, t, day["id"])).status_code == 201
+    assert (await _start(a, t, day["id"])).status_code == 201
+    r = await _start(a, t, day["id"])
+    assert r.status_code == 409
+    runs_ = (await a.get(f"/api/trips/{t}/planner-runs")).json()
+    assert [x["status"] for x in runs_] == ["running", "running"]
+    used = await db_session.scalar(
+        select(func.count()).select_from(AiUsage).where(AiUsage.feature == "reflow")
+    )
+    assert used == 2  # the rejected request's reservation was released
+    # Drafts have their own cap: a running reflow does not block a draft.
+    assert (await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "x"})).status_code == 201
+    # Discarding a running reflow frees a slot.
+    rid = runs_[0]["id"]
+    assert (await a.post(f"/api/trips/{t}/planner-runs/{rid}/discard")).status_code == 200
+    assert (await _start(a, t, day["id"])).status_code == 201
