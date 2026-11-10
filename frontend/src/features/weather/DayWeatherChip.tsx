@@ -9,8 +9,9 @@ export function WeatherChip({ entry }: { entry: DayWeather }) {
   const max = entry.temp_max === null ? null : Math.round(entry.temp_max);
   const min = entry.temp_min === null ? null : Math.round(entry.temp_min);
   const temps = [max !== null ? `${max}°` : null, min !== null ? `${min}°` : null].filter(Boolean);
+  const place = entry.location_name ? ` in ${entry.location_name}` : "";
   const spoken = [
-    condition ? `${condition.label} in ${entry.location_name}` : `Forecast for ${entry.location_name}`,
+    condition ? `${condition.label}${place}` : entry.location_name ? `Forecast for ${entry.location_name}` : null,
     max !== null ? `high ${max} degrees` : null,
     min !== null ? `low ${min} degrees` : null,
   ].filter(Boolean);

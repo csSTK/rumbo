@@ -82,6 +82,23 @@ describe('DayWeatherChip', () => {
     expect(chipB).not.toHaveTextContent('°')
   })
 
+  it('leaves out the location from the label when the location is unknown', async () => {
+    stubApi({
+      'GET /api/trips/t1/weather': () =>
+        Response.json([
+          { ...W1, day_id: 'a', location_name: null },
+          { ...W1, day_id: 'b', weather_code: null, location_name: null },
+        ]),
+    })
+    const a = renderChip('a')
+    const chipA = await screen.findByLabelText(/^Rain, high 15 degrees, low 7 degrees$/)
+    expect(chipA.getAttribute('aria-label')).not.toMatch(/null/)
+    a.unmount()
+    renderChip('b')
+    const chipB = await screen.findByLabelText(/^high 15 degrees, low 7 degrees$/)
+    expect(chipB.getAttribute('aria-label')).not.toMatch(/null|Forecast/)
+  })
+
   it('renders nothing when every value is missing', async () => {
     const calls = stubApi({
       'GET /api/trips/t1/weather': () =>

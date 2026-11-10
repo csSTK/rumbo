@@ -12,7 +12,8 @@ export interface DayWeather {
   precipitation_mm: number | null;
   precipitation_probability: number | null;
   wind_gusts_kmh: number | null;
-  location_name: string;
+  /** Null when the place of the day is unknown. */
+  location_name: string | null;
 }
 
 /** Whether a forecast entry has anything the chip can show. */
