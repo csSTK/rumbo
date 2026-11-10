@@ -112,8 +112,10 @@ export function PlannerSheet({
   }, [markers, onPreview])
 
   // Announce a draft that finishes while the sheet is open (once per transition from running).
+  // Only drafts are announced: a reflow ("Fix this day") must not read as "Draft ready" or "Draft failed".
   useEffect(() => {
     for (const r of runs) {
+      if (r.kind !== 'draft') continue
       const before = seen.current.get(r.id)
       seen.current.set(r.id, r.status)
       if (before !== 'running') continue
