@@ -100,7 +100,7 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
 
   // add via place search
   await sheet.getByRole('searchbox', { name: 'Search places' }).fill('Por')
-  await sheet.getByRole('button', { name: 'Add Porto' }).click()
+  await sheet.getByRole('button', { name: 'Add Porto', exact: true }).click()
   await expect(rows).toHaveCount(3)
   await expect(page.getByRole('img', { name: 'Porto' })).toBeVisible()
 
@@ -148,7 +148,7 @@ test('stats follow the day and warnings update after an edit', async ({ page, ap
   await expect(sheet.getByRole('button', { name: /more than fits/ })).toHaveCount(0)
 
   await sheet.getByRole('searchbox', { name: 'Search places' }).fill('Por')
-  await sheet.getByRole('button', { name: 'Add Porto' }).click()
+  await sheet.getByRole('button', { name: 'Add Porto', exact: true }).click()
   const warning = sheet.getByRole('button', { name: /more than fits/ })
   await expect(warning).toBeVisible()
   await expect(stats).toContainText('1 h')
