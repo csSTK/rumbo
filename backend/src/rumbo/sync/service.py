@@ -10,9 +10,15 @@ guarantees that any row that is not committed yet has `updated_at >= cursor`, so
 (`updated_at >= cursor - OVERLAP`, a small overlap for clock jitter) returns it. Rows may repeat;
 clients apply rows idempotently by `(id, version)`. Cost: a transaction that stays open (idle in
 transaction) pins the cursor, so pulls resend rows until it ends. `pg_stat_activity` only shows
-other sessions of the same role (the app uses one): the protection only covers transactions
-visible to the app's database role. This session's own transaction is
-excluded. A sequence column would not help: sequence values are also handed out before commit.
+other sessions of the same role: the protection only covers transactions visible to the
+app's database role. Convention, documented and checked at runtime (a warning, not hard
+enforcement): every writer (API, worker, scripts) must connect as that one role.
+Migrations are fine (no concurrent writes while they run). `pull` checks for sessions of other
+roles in this database (they show up in pg_stat_activity with every column but the pid NULL)
+and logs a warning (at most every 10 minutes), so a
+violation is visible instead of silently falling back to the overlap. This session's own
+transaction is excluded. A sequence column would not help: sequence values are also handed out
+before commit.
 Pagination: a pull returns at most `limit` rows in total, merged over all tables in
 `(updated_at, id)` order. `next_page` (`<updated_at>|<id>` of the last row sent) goes back as
 `after`, together with the same `since` and `full_trips`: the page filter is an extra keyset
@@ -28,6 +34,8 @@ the existing services, in table order (trips, places, days, stops) so a batch ma
 and its children together. Results come back in request order.
 """
 
+import logging
+import time
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -53,7 +61,10 @@ from rumbo.sync.tables import TABLES, Ctx, SyncRejected, SyncTable
 from rumbo.trips.access import ROLE_RANK, get_trip_access
 from rumbo.trips.models import Trip, TripMember
 
+logger = logging.getLogger(__name__)
 OVERLAP = timedelta(seconds=2)
+_next_foreign_role_check = 0.0
+FOREIGN_ROLE_CHECK_INTERVAL = 600.0
 DEFAULT_PAGE_SIZE = 500
 MAX_PAGE_SIZE = 1000
 # Keys of a client row that the server always owns.
@@ -92,6 +103,34 @@ def parse_page(value: str) -> tuple[datetime, uuid.UUID]:
     return updated_at.astimezone(UTC), row_id
 
 
+async def _warn_on_foreign_roles(db: AsyncSession) -> None:
+    """Log if other database roles have sessions whose transactions the cursor cannot see.
+
+    Checked at most every FOREIGN_ROLE_CHECK_INTERVAL seconds per process, and warns once per
+    detection window. backend_type is hidden for other roles (verified), so background and
+    replication processes are excluded through their missing or superuser/replication role.
+    """
+    global _next_foreign_role_check
+    now = time.monotonic()
+    if now < _next_foreign_role_check:
+        return
+    _next_foreign_role_check = now + FOREIGN_ROLE_CHECK_INTERVAL
+    hidden = await db.scalar(
+        text(
+            "SELECT count(*) FROM pg_stat_activity a WHERE a.datname = current_database()"
+            " AND a.pid <> pg_backend_pid() AND a.state IS NULL AND a.usename IS NOT NULL"
+            " AND NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = a.usename"
+            " AND (r.rolsuper OR r.rolreplication))"
+        )
+    )
+    if hidden:
+        logger.warning(
+            "sync cursor: %s session(s) of another database role are open; their long "
+            "transactions are invisible to the pull cursor. All writers should use the app role.",
+            hidden,
+        )
+
+
 async def pull(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -113,6 +152,7 @@ async def pull(
     )
     if clock is None:
         raise RuntimeError("no database clock")
+    await _warn_on_foreign_roles(db)
     now = clock if oldest is None else min(clock, oldest)
     rows = await db.execute(
         select(TripMember.trip_id, TripMember.role)

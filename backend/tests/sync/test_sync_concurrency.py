@@ -158,3 +158,47 @@ async def test_concurrent_stop_creates_keep_positions_contiguous(committed: Any)
             await s.execute(delete(Trip).where(Trip.id == trip_id))
             await s.execute(delete(Place).where(Place.id == place_id))
             await s.commit()
+
+
+async def test_pull_warns_when_another_database_role_has_sessions_it_cannot_see(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The cursor only sees transactions of its own role; sessions of other roles are reported."""
+    from sqlalchemy.engine import make_url
+
+    admin = create_async_engine(database_url, poolclass=NullPool)
+    async with admin.begin() as c:
+        await c.execute(text("DROP ROLE IF EXISTS sync_app"))
+        await c.execute(text("DROP ROLE IF EXISTS sync_other"))
+        await c.execute(text("CREATE ROLE sync_app LOGIN PASSWORD 'x'"))
+        await c.execute(text("CREATE ROLE sync_other LOGIN PASSWORD 'x'"))
+        await c.execute(text("GRANT ALL ON ALL TABLES IN SCHEMA public TO sync_app"))
+    app_engine = create_async_engine(
+        make_url(database_url).set(username="sync_app", password="x"),  # noqa: S106
+        poolclass=NullPool,
+    )
+    other_engine = create_async_engine(
+        make_url(database_url).set(username="sync_other", password="x"),  # noqa: S106
+        poolclass=NullPool,
+    )
+    try:
+        service._next_foreign_role_check = 0.0
+        async with app_engine.connect() as app_conn:
+            db = AsyncSession(bind=app_conn)
+            with caplog.at_level("WARNING", logger="rumbo.sync.service"):
+                await service.pull(db, uuid.uuid4(), None, set())
+                assert "other database role" not in caplog.text
+                async with other_engine.connect() as other:
+                    await other.execute(text("SELECT 1"))
+                    service._next_foreign_role_check = 0.0
+                    await service.pull(db, uuid.uuid4(), None, set())
+                    assert "other database role" in caplog.text
+            await db.close()
+    finally:
+        await app_engine.dispose()
+        await other_engine.dispose()
+        async with admin.begin() as c:
+            await c.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM sync_app"))
+            await c.execute(text("DROP ROLE sync_app"))
+            await c.execute(text("DROP ROLE sync_other"))
+        await admin.dispose()
