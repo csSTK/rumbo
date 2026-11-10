@@ -43,3 +43,10 @@ test('settings: AI settings entry point opens /settings/ai', async ({ page, api 
   await expect(page).toHaveURL(/\/settings\/ai$/)
   await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
 })
+
+test('settings: the saved dark theme applies on load without opening Settings', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: { ...me, theme: 'dark' } })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})

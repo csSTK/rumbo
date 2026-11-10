@@ -166,7 +166,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/shared/api/apiFetch.ts: fetch wrapper for /api (adds X-CSRF-Token from the rumbo_csrf cookie on non-GET), ApiError with typed {code, message} shape; apiFetch.test.ts is its Vitest test; a 401 is reported via `unauthorized.ts`
 - frontend/src/shared/api/unauthorized.ts: `reportUnauthorized(path)` (called by apiFetch, sync push, documents, assistant stream, ticket fetch on a 401; /auth/* and /shared/* exempt) / `onUnauthorized(handler)` registry
 - frontend/src/shared/pwa/UpdatePrompt.tsx: glass toast offering Reload/Later when a new service worker is waiting; update-prompt.css, UpdatePrompt.test.tsx
-- frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, requestLink, fetchAuthConfig, devLogin, logout) and SessionUser type
+- frontend/src/features/auth/api.ts: auth API calls (meQuery for GET /auth/me, applies the user's saved theme when it resolves; api.test.ts covers it, requestLink, fetchAuthConfig, devLogin, logout) and SessionUser type
 - frontend/src/features/auth/guard.ts: router guards: requireSession (401 -> /login), redirectIfSignedIn; network failures let the offline app through
 - frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state, dev-only "Sign in instantly" button when /auth/config says so); login.css, LoginPage.test.tsx
 - frontend/src/features/auth/SignOutButton.tsx: sign-out pill (syncs first; confirm dialog when unsynced changes remain; POST /auth/logout, clears the whole query cache; role=alert error and stays signed in when logout fails); sign-out.css, SignOutButton.test.tsx

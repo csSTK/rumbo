@@ -2,7 +2,7 @@ export type Theme = 'system' | 'light' | 'dark'
 
 const STORAGE_KEY = 'rumbo.theme'
 
-function isTheme(value: unknown): value is Theme {
+export function isTheme(value: unknown): value is Theme {
   return value === 'system' || value === 'light' || value === 'dark'
 }
 

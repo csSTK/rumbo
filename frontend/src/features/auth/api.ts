@@ -1,16 +1,27 @@
 import { queryOptions } from '@tanstack/react-query'
 import { apiFetch } from '../../shared/api/apiFetch'
+import { applyTheme, isTheme, type Theme } from '../settings/theme'
 
 export interface SessionUser {
   id: string
   email: string
   display_name: string | null
+  home_currency?: string
+  locale?: string
+  theme?: Theme
 }
 
 /** The signed-in user; rejects with ApiError 401 when there is no session. */
 export const meQuery = queryOptions({
   queryKey: ['auth', 'me'],
-  queryFn: () => apiFetch<SessionUser>('/auth/me'),
+  queryFn: async ({ client }) => {
+    const first = client.getQueryData(['auth', 'me']) === undefined
+    const user = await apiFetch<SessionUser>('/auth/me')
+    // The saved theme follows the account to new devices; only the first load of a session applies it,
+    // so a later refetch can never revert a theme the user just picked.
+    if (first && isTheme(user.theme)) applyTheme(user.theme)
+    return user
+  },
   retry: false,
   staleTime: 60_000,
 })

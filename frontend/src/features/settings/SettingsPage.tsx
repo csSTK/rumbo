@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
+import { meQuery, type SessionUser } from '../auth/api'
 import { settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { applyTheme, type Theme } from './theme'
@@ -39,6 +40,7 @@ function SettingsForm({ user }: { user: UserSettings }) {
     onMutate: () => setSaved(false),
     onSuccess: (updated) => {
       client.setQueryData(settingsQuery.queryKey, updated)
+      client.setQueryData<SessionUser>(meQuery.queryKey, (me) => me && { ...me, theme: updated.theme })
       setSaved(true)
     },
   })
