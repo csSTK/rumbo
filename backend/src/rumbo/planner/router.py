@@ -14,7 +14,7 @@ from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding import Geocoder, get_geocoder
 from rumbo.integrations.routing import Router, get_router
 from rumbo.integrations.weather import WeatherSource, get_weather_source
-from rumbo.planner import apply, reflow, runs, service, wording
+from rumbo.planner import apply, fix, reflow, runs, service, wording
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
     DraftJob,
@@ -25,6 +25,7 @@ from rumbo.planner.draft import (
 from rumbo.planner.schemas import (
     DayScheduleOut,
     DayWeatherOut,
+    FixRequest,
     IssueOut,
     PlannerRunApply,
     PlannerRunCreate,
@@ -91,6 +92,27 @@ async def explain_feasibility(
 
 
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
+
+
+async def fix_ai(user: Annotated[User, Depends(current_user)], db: Db) -> AiAccess:
+    return await require_ai(user, db)  # 403 AI_KEY_REQUIRED
+
+
+@router.post("/feasibility/fix", status_code=201)
+async def fix_feasibility(
+    trip_id: uuid.UUID,
+    body: FixRequest,
+    access: Editor,
+    db: Db,
+    ai: Annotated[AiAccess, Depends(fix_ai)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PlannerRunOut:
+    """A suggested fix for one current warning as a `feasibility` run in `proposed` (moves or
+    removals of existing stops). Nothing changes until `POST /planner-runs/{id}/apply`. Editor
+    plus the caller's own key; 404 if the warning is gone, 429 at the daily limit, 502 when the
+    AI gave nothing valid (no run is stored then)."""
+    run = await fix.propose_fix(db, access, ai, body, settings)
+    return PlannerRunOut.model_validate(run)
 
 
 async def draft_ai(

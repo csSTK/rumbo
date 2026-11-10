@@ -134,6 +134,62 @@ class ReflowProposal(DraftProposal):
         return self
 
 
+FixOpName = Literal["move", "remove"]
+MAX_FIX_OPS = 5
+
+
+class FixOp(BaseModel):
+    """One change of a fix proposal on an EXISTING stop (ids set by the pipeline from the live
+    trip, never from model output). `move` needs a target day; `position` None = at the end."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    op: FixOpName
+    stop_id: uuid.UUID
+    stop_name: Annotated[str, StringConstraints(max_length=200)]
+    day_id: uuid.UUID | None = None
+    day_label: Annotated[str, StringConstraints(max_length=200)] | None = None
+    position: Annotated[int, Field(ge=0, le=1_000)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> "FixOp":
+        if self.op == "move" and self.day_id is None:
+            raise ValueError("a move needs a target day")
+        if self.op == "remove" and (self.day_id is not None or self.position is not None):
+            raise ValueError("a remove has no target")
+        return self
+
+
+class FeasibilityProposal(BaseModel):
+    """The `proposal` of a `feasibility` run: a few moves/removals of existing stops that fix
+    one issue. `base_days`/`base_stops` (id + version of every involved day and its live stops
+    when the run was made) let apply detect later edits (409)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(max_length=100)
+    message: Text
+    ops: Annotated[list[FixOp], Field(min_length=1, max_length=MAX_FIX_OPS)]
+    base_days: Annotated[list[ReflowStopVersion], Field(max_length=60)] = []
+    base_stops: Annotated[list[ReflowStopVersion], Field(max_length=1_000)] = []
+
+    @model_validator(mode="after")
+    def _unique_stops(self) -> "FeasibilityProposal":
+        if len({o.stop_id for o in self.ops}) != len(self.ops):
+            raise ValueError("a stop may appear in one op only")
+        return self
+
+
+class FixRequest(BaseModel):
+    """Which current issue to fix (matched against a fresh feasibility check)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: Code
+    day_id: uuid.UUID | None = None
+    stop_id: uuid.UUID | None = None
+
+
 class PlannerRunCreate(BaseModel):
     """`prompt` is required for every kind but `reflow` (optional instruction); `day_id` is
     required for, and only allowed on, `reflow`."""

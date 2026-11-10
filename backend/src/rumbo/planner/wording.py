@@ -1,13 +1,15 @@
 """AI wording for feasibility issues (docs/AI_FLOW.md section 2).
 
 The checks stay deterministic code; the model only rephrases the issues the code found into a
-short message and may add a suggested fix as TEXT. It never adds issues or facts, and the
-suggestion is advice only: it is not stored as a proposal and nothing applies it. Without AI
-(no valid key, daily limit, provider or output error) the caller shows the plain messages.
+short message and may add a suggested fix as TEXT (advice only). It never adds issues or facts:
+a wording with a number that is absent from the plain message is dropped. Applicable fixes are a
+separate, user-confirmed flow (`fix.py`). Without AI (no valid key, daily limit, provider or
+output error) the caller shows the plain messages.
 """
 
 import json
 import logging
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -115,7 +117,20 @@ def map_wording(count: int, parsed: LlmWordings) -> dict[int, LlmWording]:
     return out
 
 
-async def _ask(client: MeteredClient, request: LlmRequest) -> LlmWordings:
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", ".") for n in _NUMBER.findall(text)}
+
+
+def numbers_subset(plain: str, wording: str) -> bool:
+    """True when every number in `wording` also appears in `plain` (the model may rephrase but
+    never invent a number). Decimal commas and points are treated alike."""
+    return _numbers(wording) <= _numbers(plain)
+
+
+async def ask[T: BaseModel](client: MeteredClient, request: LlmRequest, schema: type[T]) -> T:
     response = None
     async for event in client.stream(request):
         if isinstance(event, Completed):
@@ -126,10 +141,10 @@ async def _ask(client: MeteredClient, request: LlmRequest) -> LlmWordings:
         raise LlmRefusalError("The model refused the request.")
     if response.stop_reason == "max_tokens":
         raise LlmTruncatedError("The output hit max_tokens before it was complete.")
-    if isinstance(response.parsed, LlmWordings):
+    if isinstance(response.parsed, schema):
         return response.parsed
     try:
-        return LlmWordings.model_validate_json(response.text)
+        return schema.model_validate_json(response.text)
     except ValidationError:
         raise LlmOutputError("The model output did not match the expected schema.") from None
 
@@ -156,9 +171,9 @@ async def explain(
     try:
         async with metered_client(db, access, "feasibility_text", settings) as client:
             try:
-                parsed = await _ask(client, request)
+                parsed = await ask(client, request, LlmWordings)
             except LlmOutputError:
-                parsed = await _ask(client, request)  # invalid output is retried once
+                parsed = await ask(client, request, LlmWordings)  # invalid output is retried once
     except AiDailyLimitReached:
         return Explained(ai=False, fallback_reason="limit", issues=plain(issues))
     except LlmError:
@@ -171,6 +186,8 @@ async def explain(
         return Explained(ai=False, fallback_reason="error", issues=plain(issues))
     out = plain(issues)
     for n, w in words.items():
+        if not numbers_subset(out[n].message, w.message):
+            continue  # invented number: the issue keeps its plain text
         out[n].ai_message = w.message
         out[n].suggestion = w.suggestion
     return Explained(ai=True, issues=out)

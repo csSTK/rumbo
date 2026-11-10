@@ -198,3 +198,35 @@ async def test_viewer_uses_own_key_and_outsider_gets_404(make_actor, db_session,
     assert len(r.json()["issues"]) == 2 and llm.requests == []
     assert (await outsider.post(f"/api/trips/{t}/feasibility/explain", {})).status_code == 404
     assert uuid.UUID(t)
+
+
+async def test_wording_with_numbers_absent_from_plain_message_is_dropped(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save_key(a)
+    t = await _trip_with_two_issues(a, db_session)
+    plain = await _plain(a, t)
+    keep = " ".join(plain[1]["message"].split())
+    llm.script = [
+        _ok(
+            [
+                {"index": 0, "message": "That is a 9 hour day.", "suggestion": None},
+                {"index": 1, "message": f"Friendly: {keep}", "suggestion": "Try day 3."},
+            ]
+        )
+    ]
+    body = (await a.post(f"/api/trips/{t}/feasibility/explain", {})).json()
+    assert body["ai"] is True
+    assert body["issues"][0]["ai_message"] is None and body["issues"][0]["suggestion"] is None
+    assert body["issues"][1]["ai_message"] == f"Friendly: {keep}"
+
+
+def test_numbers_guard_unit() -> None:
+    from rumbo.planner.wording import numbers_subset
+
+    assert numbers_subset("Day 1 has 7 h of driving.", "A long day: 7 h driving on day 1")
+    assert not numbers_subset("Day 1 has 7 h of driving.", "That is 9 h")
+    assert numbers_subset("2,5 h", "2.5 hours")
+    assert numbers_subset("no digits", "still none")
+    assert not numbers_subset("no digits", "now 3")

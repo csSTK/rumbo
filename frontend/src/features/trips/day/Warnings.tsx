@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Issue, IssueCode } from "../api";
 import { matchExplained, useExplained } from "./explain";
+import { FixSuggestion } from "./FixSuggestion";
 import { ErrorIcon, WarningIcon } from "./icons";
 
 const FIX: Record<IssueCode, string> = {
@@ -19,10 +20,13 @@ export function Warnings({
   issues,
   action,
   tripId,
+  role,
 }: {
   issues: Issue[];
   /** With a trip, the opened warning also shows AI wording when the user has a valid key and is online. */
   tripId?: string;
+  /** Viewers get no "Suggest a fix" (it needs the editor role); omitted = offered, the server decides. */
+  role?: "owner" | "editor" | "viewer";
   /** Extra controls for an opened warning (e.g. "Suggest chargers"). */
   action?: (issue: Issue) => ReactNode;
 }) {
@@ -66,6 +70,9 @@ export function Warnings({
             </p>
           )}
           <p className="warnings__fix">Suggested fix: {FIX[issues[open].code] ?? "Review this part of the plan."}</p>
+          {tripId && role !== "viewer" && issues[open].code !== "weather" && (
+            <FixSuggestion key={keys[open]} tripId={tripId} issue={issues[open]} />
+          )}
           {action?.(issues[open])}
         </section>
       )}

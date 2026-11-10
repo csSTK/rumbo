@@ -50,6 +50,23 @@ export interface PlannerRun {
   updated_at: string
 }
 
+/** One change of a feasibility fix proposal (an existing stop; `day_label` is where a move goes). */
+export interface FixOp {
+  op: 'move' | 'remove'
+  stop_id: string
+  stop_name: string
+  day_id: string | null
+  day_label: string | null
+  position: number | null
+}
+
+/** The proposal of a `feasibility` run (kind-specific; ProposalView only handles drafts/reflows). */
+export interface FixProposal {
+  code: string
+  message: string
+  ops: FixOp[]
+}
+
 export const createDraft = (tripId: string, prompt: string) =>
   apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs`, {
     method: 'POST',
@@ -81,10 +98,17 @@ export const runsQuery = (tripId: string) =>
   })
 
 /** Runs that still need the user's attention (in progress or waiting for a decision). */
-export const isOpenRun = (r: PlannerRun) => r.status === 'running' || r.status === 'proposed' || r.status === 'failed'
+export const isOpenRun = (r: PlannerRun) => r.kind !== 'feasibility' && (r.status === 'running' || r.status === 'proposed' || r.status === 'failed')
 
 export const createReflow = (tripId: string, dayId: string) =>
   apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs`, {
     method: 'POST',
     body: JSON.stringify({ kind: 'reflow', day_id: dayId }),
+  })
+
+/** Asks for a suggested fix of one current warning; the result is a `proposed` run, nothing is written. */
+export const suggestFix = (tripId: string, issue: { code: string; day_id: string | null; stop_id: string | null }) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/feasibility/fix`, {
+    method: 'POST',
+    body: JSON.stringify({ code: issue.code, day_id: issue.day_id, stop_id: issue.stop_id }),
   })

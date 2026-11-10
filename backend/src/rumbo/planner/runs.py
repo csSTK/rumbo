@@ -6,12 +6,17 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException, status
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner.models import PlannerRun
-from rumbo.planner.schemas import DraftProposal, PlannerRunCreate, ReflowProposal
+from rumbo.planner.schemas import (
+    DraftProposal,
+    FeasibilityProposal,
+    PlannerRunCreate,
+    ReflowProposal,
+)
 from rumbo.trips.access import TripAccess
 
 
@@ -40,6 +45,33 @@ async def create_run(db: AsyncSession, access: TripAccess, body: PlannerRunCreat
     return run
 
 
+async def create_proposed_run(
+    db: AsyncSession,
+    access: TripAccess,
+    kind: str,
+    prompt: str,
+    proposal: Any,
+    model: str | None,
+) -> PlannerRun:
+    """Stores a run that is already `proposed` (synchronous flows such as feasibility fixes).
+    Raises `InvalidProposal` before anything is written."""
+    stored = validate_proposal(kind, proposal)
+    run = PlannerRun(
+        trip_id=access.trip.id,
+        created_by_user_id=access.user.id,
+        kind=kind,
+        status="proposed",
+        prompt=prompt,
+        proposal=stored,
+        model=model,
+        applied_days=[],
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    return run
+
+
 async def list_runs(db: AsyncSession, trip_id: uuid.UUID) -> list[PlannerRun]:
     rows = await db.scalars(
         select(PlannerRun)
@@ -59,12 +91,14 @@ async def get_run(db: AsyncSession, trip_id: uuid.UUID, run_id: uuid.UUID) -> Pl
 
 
 def validate_proposal(kind: str, proposal: Any) -> dict[str, Any]:
-    """The JSON to store. `draft` and `reflow` have a proposal schema so far."""
-    schema: type[DraftProposal]
+    """The JSON to store: the schema of the run's kind (draft, reflow, feasibility fix)."""
+    schema: type[BaseModel]
     if kind == "draft":
         schema = DraftProposal
     elif kind == "reflow":
         schema = ReflowProposal
+    elif kind == "feasibility":
+        schema = FeasibilityProposal
     else:
         raise InvalidProposal(f"No proposal schema for kind {kind!r} yet")
     try:
@@ -107,6 +141,7 @@ async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
     return changed
 
 
+# `feasibility` fix runs are created already `proposed` (fix.py), so none is ever `running`.
 PIPELINE_KINDS = ("draft", "reflow")
 
 
