@@ -1,7 +1,7 @@
 """budget tables: expenses, expense_shares, settlements
 
-Revision ID: 0006
-Revises: 0005
+Revision ID: 0014
+Revises: 0013
 Create Date: 2026-11-09
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0006"
-down_revision: str | None = "0005"
+revision: str = "0014"
+down_revision: str | None = "0013"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -59,6 +59,12 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["day_id"], ["days.id"], name="fk_expenses_day_id_days", ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(
+            ["booking_id"],
+            ["bookings.id"],
+            name="fk_expenses_booking_id_bookings",
+            ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
             ["trip_id", "paid_by_user_id"],

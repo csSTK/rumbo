@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.bookings.models import Booking
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
 from rumbo.trips.models import Day, Trip, TripMember
 
@@ -56,7 +57,10 @@ async def test_expense_defaults_and_roundtrip(db_session: AsyncSession) -> None:
     db_session.add(day)
     await db_session.flush()
     client_id = uuid.uuid4()
-    booking_id = uuid.uuid4()  # no FK yet: bookings table arrives with the bookings epic
+    booking = Booking(trip_id=trip.id, type="other")
+    db_session.add(booking)
+    await db_session.flush()
+    booking_id = booking.id
     exp = _expense(
         trip, a, id=client_id, day_id=day.id, booking_id=booking_id, note="Dinner", fx_rate="0.92"
     )
@@ -65,6 +69,9 @@ async def test_expense_defaults_and_roundtrip(db_session: AsyncSession) -> None:
     assert exp.id == client_id
     assert exp.version == 1 and exp.deleted_at is None
     assert exp.booking_id == booking_id
+    await db_session.execute(delete(Booking).where(Booking.id == booking_id))
+    await db_session.refresh(exp)
+    assert exp.booking_id is None  # ON DELETE SET NULL
 
 
 async def test_expense_none_split_method_and_no_day(db_session: AsyncSession) -> None:

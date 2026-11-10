@@ -77,8 +77,9 @@ class Expense(SyncMixin, Base):
     day_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("days.id", ondelete="SET NULL"), default=None, index=True
     )
-    # No FK yet: the bookings table does not exist. The bookings epic adds the FK.
-    booking_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="SET NULL"), default=None
+    )
     paid_by_user_id: Mapped[uuid.UUID]
     category: Mapped[str] = mapped_column(String(20))
     amount_minor: Mapped[int]
