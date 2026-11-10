@@ -15,6 +15,7 @@ import { useVoteTray } from "../../polls/useVoteTray";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
 import { POI_STOP_KIND } from "../../pois/api";
+import { chargerTarget } from "./chargerTarget";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -99,9 +100,10 @@ export function DaySheet({
         tripId={tripId}
         legId={leg.id}
         onMarkers={onChargerMarkers}
-        onPick={(charger) =>
-          void edits.addAt(from.day_id, charger, POI_STOP_KIND.charging, from.position + 1)
-        }
+        onPick={(charger) => {
+          const target = chargerTarget(issue, from);
+          void edits.addAt(target.dayId, charger, POI_STOP_KIND.charging, target.position);
+        }}
       />
     );
   }
