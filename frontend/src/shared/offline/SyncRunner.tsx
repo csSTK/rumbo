@@ -8,7 +8,7 @@ import { db } from './db'
 import { syncEngine } from './instance'
 import { whenWiped, wipeLocalData } from './wipe'
 
-const USER_KEY = 'userId'
+export const USER_KEY = 'userId'
 
 /**
  * Runs the sync engine for the signed-in user. The local database belongs to one user: it is

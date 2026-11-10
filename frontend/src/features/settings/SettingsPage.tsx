@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { meQuery, type SessionUser } from '../auth/api'
-import { settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
+import { rememberSettings, settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -34,12 +35,14 @@ function SettingsForm({ user }: { user: UserSettings }) {
   const [name, setName] = useState(user.display_name ?? '')
   const [currency, setCurrency] = useState(user.home_currency)
   const [saved, setSaved] = useState(false)
+  const online = useOnlineStatus()
 
   const save = useMutation({
     mutationFn: (patch: SettingsPatch) => updateSettings(patch),
     onMutate: () => setSaved(false),
     onSuccess: (updated) => {
       client.setQueryData(settingsQuery.queryKey, updated)
+      void rememberSettings(updated)
       client.setQueryData<SessionUser>(meQuery.queryKey, (me) => me && { ...me, theme: updated.theme })
       setSaved(true)
     },
@@ -56,12 +59,19 @@ function SettingsForm({ user }: { user: UserSettings }) {
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!online) return
     save.mutate({ display_name: name.trim(), home_currency: currency.trim().toUpperCase() })
   }
 
   return (
     <section className="settings">
       <h1 className="settings__title">Settings</h1>
+
+      {!online && (
+        <p role="status" className="settings__text">
+          You&apos;re offline. Settings can be changed again when you&apos;re back online.
+        </p>
+      )}
 
       <form className="settings__card" onSubmit={onSubmit}>
         <h2 className="settings__heading">Profile</h2>
@@ -91,7 +101,7 @@ function SettingsForm({ user }: { user: UserSettings }) {
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
         />
-        <button type="submit" className="settings__button" disabled={save.isPending}>
+        <button type="submit" className="settings__button" disabled={save.isPending || !online}>
           Save
         </button>
         {saved && (
@@ -110,6 +120,7 @@ function SettingsForm({ user }: { user: UserSettings }) {
           id="settings-language"
           className="settings__input"
           value={user.locale}
+          disabled={!online}
           onChange={(e) => save.mutate({ locale: e.target.value as 'de' | 'en' })}
         >
           <option value="en">English</option>
@@ -125,6 +136,7 @@ function SettingsForm({ user }: { user: UserSettings }) {
                 className="settings__radio"
                 value={t.value}
                 checked={theme === t.value}
+                disabled={!online}
                 onChange={() => chooseTheme(t.value)}
               />
               <span className="settings__segment-label">{t.label}</span>

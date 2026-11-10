@@ -175,8 +175,8 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/common/money.py: ISO 4217 minor-unit helpers `currency_exponent`, `format_minor` (EXPONENTS table must match frontend shared/money.ts); used by planner/feasibility.py `check_budget`; tests in backend/tests/test_money.py
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
 - frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header
-- frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, link to AI settings); settings.css, SettingsPage.test.tsx
-- frontend/src/features/settings/api.ts: settingsQuery (GET /me) and updateSettings (PATCH /me)
+- frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, link to AI settings; offline it shows the cached settings and disables saving and the theme radios with a hint); settings.css, SettingsPage.test.tsx
+- frontend/src/features/settings/api.ts: settingsQuery (GET /me, last response kept with its user id in Dexie `meta` 'settings' as the offline copy, used only on a network failure for the same session user), rememberSettings and updateSettings (PATCH /me)
 - frontend/src/features/settings/theme.ts: applyTheme (data-theme on html, remembered in localStorage) and initTheme (called in main.tsx); theme.test.ts
 - frontend/e2e/settings.spec.ts: settings theme switch and persistence, CSRF on PATCH, AI settings link opens /settings/ai
 - frontend/src/features/settings/ai/: AI settings page at /settings/ai (`AiSettingsPage.tsx`: per-provider cards with status, key hint, write-only key field, model/base URL, save with check, remove key, active provider, 30-day usage; saving, removing and switching are disabled offline; `api.ts`, `ai-settings.css`, `AiSettingsPage.test.tsx`)

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
 import { SettingsPage } from './SettingsPage'
 
 const me = {
@@ -14,7 +15,8 @@ const me = {
   theme: 'system',
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await db.meta.clear()
   vi.unstubAllGlobals()
   document.documentElement.removeAttribute('data-theme')
   localStorage.clear()
@@ -36,7 +38,7 @@ function patches(fn: ReturnType<typeof stubApi>) {
     .map(([, init]) => JSON.parse(init!.body as string))
 }
 
-function renderPage() {
+function renderPage(sessionUserId: string | null = 'u1') {
   const root = createRootRoute()
   const page = createRoute({ getParentRoute: () => root, path: '/', component: SettingsPage })
   const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
@@ -44,8 +46,10 @@ function renderPage() {
     routeTree: root.addChildren([page, ai]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (sessionUserId) client.setQueryData(['auth', 'me'], { id: sessionUserId, email: 'x@example.com' })
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
@@ -116,5 +120,77 @@ describe('SettingsPage', () => {
     stubApi()
     renderPage()
     expect(await screen.findByRole('link', { name: 'Documents' })).toHaveAttribute('href', '/documents')
+  })
+
+  describe('offline', () => {
+    function setOnline(value: boolean) {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
+    }
+    afterEach(() => vi.restoreAllMocks())
+
+    it('shows the last loaded settings offline and disables saving with a hint', async () => {
+      stubApi()
+      renderPage()
+      expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
+      await waitFor(async () => expect(await db.getMeta('settings')).toBeTruthy())
+      document.body.innerHTML = ''
+
+      const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.reject(new TypeError('Failed to fetch')))
+      vi.stubGlobal('fetch', fn)
+      setOnline(false)
+      renderPage()
+      expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
+      act(() => void window.dispatchEvent(new Event('offline')))
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+      expect(screen.getByLabelText('Language')).toBeDisabled()
+      expect(screen.getByText(/offline.*back online/i)).toBeInTheDocument()
+      expect(fn.mock.calls.filter(([, i]) => i?.method === 'PATCH')).toHaveLength(0)
+    })
+
+    it('does not show the cached copy when the server rejects the session', async () => {
+      await db.setMeta('settings', { userId: 'u1', settings: me })
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'unauthorized', message: 'no' }, { status: 401 }))))
+      renderPage()
+      expect(await screen.findByText('Could not load your settings.')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+      expect(await db.getMeta('settings')).toBeUndefined()
+    })
+
+    it('does not show another user\'s cached copy offline', async () => {
+      await db.setMeta('settings', { userId: 'userA', settings: me })
+      vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+      setOnline(false)
+      renderPage('userB')
+      expect(await screen.findByText('Could not load your settings.')).toBeInTheDocument()
+      expect(screen.queryByDisplayValue('Ada')).not.toBeInTheDocument()
+    })
+
+    it('shows the cached copy after an offline reload using the persisted user id', async () => {
+      await db.setMeta('userId', 'u1')
+      await db.setMeta('settings', { userId: 'u1', settings: me })
+      vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+      setOnline(false)
+      renderPage(null)
+      expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
+    })
+
+    it('does not show a copy of another user than the persisted one', async () => {
+      await db.setMeta('userId', 'u2')
+      await db.setMeta('settings', { userId: 'u1', settings: me })
+      vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+      setOnline(false)
+      renderPage(null)
+      expect(await screen.findByText('Could not load your settings.')).toBeInTheDocument()
+    })
+
+    it('disables the theme radios offline', async () => {
+      stubApi()
+      renderPage()
+      await screen.findByLabelText('Name')
+      setOnline(false)
+      act(() => void window.dispatchEvent(new Event('offline')))
+      expect(screen.getByLabelText('Dark')).toBeDisabled()
+      expect(screen.getByText(/back online/i)).toBeInTheDocument()
+    })
   })
 })
