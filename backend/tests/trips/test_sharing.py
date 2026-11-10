@@ -185,8 +185,9 @@ async def test_shared_endpoint_is_rate_limited_per_ip(make_actor, db_session) ->
     token = await _share(owner, t)
     owner.app.state.share_limiter = RateLimiter(3, 60)
     anon = _anon(owner)
-    codes = [(await anon.get(f"/api/shared/{token}")).status_code for _ in range(5)]
-    assert codes == [200, 200, 200, 429, 429]
+    responses = [await anon.get(f"/api/shared/{token}") for _ in range(5)]
+    assert [r.status_code for r in responses] == [200, 200, 200, 429, 429]
+    assert responses[3].headers["Retry-After"] == "60"
     # Unknown tokens count too, so tokens cannot be guessed at speed.
     other = AsyncClient(
         transport=ASGITransport(app=owner.app, client=("198.51.100.99", 1)),

@@ -34,7 +34,11 @@ def _rate_limit(request: Request, settings: Annotated[Settings, Depends(get_sett
         state.share_limiter = RateLimiter(settings.share_rate_limit, _RATE_WINDOW_SECONDS)
     ip = client_ip(request, settings)
     if not state.share_limiter.allow(ip):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests")
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many requests",
+            headers={"Retry-After": str(int(_RATE_WINDOW_SECONDS))},
+        )
 
 
 @router.get("")
