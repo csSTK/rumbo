@@ -22,6 +22,15 @@ export function SyncRunner() {
     () => client.getQueryData<SessionUser>(meQuery.queryKey)?.id,
   )
   const previous = useRef<string | undefined>(undefined)
+  // Every stop/wipe/start step joins this chain, so a slow sign-out wipe can never run after (or
+  // during) the next sign-in. Extend the sign-out wipe by adding steps to the sign-out `enqueue` callback in the effect below.
+  const chain = useRef<Promise<void>>(Promise.resolve())
+  const enqueue = (step: () => Promise<void>) => {
+    chain.current = chain.current.then(step).catch(() => {
+      // Keep the chain running, but make a failed stop/wipe visible (no user data in the message).
+      console.error('Offline sync step failed')
+    })
+  }
 
   // The server says there is no session (401 from /auth/me, e.g. the first look after an offline
   // cold start with an expired session): treat it like sign-out, even without a previous user ref.
@@ -44,7 +53,12 @@ export function SyncRunner() {
     let cancelled = false
     if (userId === undefined) {
       if (previous.current !== undefined) {
-        void wipeLocalData().then(() => client.clear())
+        enqueue(async () => {
+          await wipeLocalData()
+          // A new sign-in may have queued up meanwhile; its session query must survive.
+          if (previous.current === undefined) client.clear()
+          else client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
+        })
       }
       previous.current = undefined
       return
@@ -53,7 +67,7 @@ export function SyncRunner() {
     // only a user change within this session leaves stale queries behind.
     const switched = previous.current !== undefined && previous.current !== userId
     previous.current = userId
-    void (async () => {
+    enqueue(async () => {
       await whenWiped() // a pending 401 wipe must finish before this user's data is checked or written
       if (cancelled) return
       await Promise.all([syncEngine.stop(), stopAttachmentSync()]) // a run for the previous user must not write after the wipe
@@ -70,7 +84,7 @@ export function SyncRunner() {
         syncEngine.start()
         startAttachmentSync()
       }
-    })()
+    })
     return () => {
       cancelled = true
     }

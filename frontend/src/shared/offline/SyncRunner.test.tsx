@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { meQuery } from '../../features/auth/api'
 import { ApiError } from '../api/apiFetch'
 import { db } from './db'
+import { syncEngine } from './instance'
 import { SyncRunner } from './SyncRunner'
 import { whenWiped } from './wipe'
 
@@ -243,5 +244,53 @@ describe('SyncRunner', () => {
     await vi.waitFor(() => expect(calls).toContain('start'))
     expect(calls.lastIndexOf('start')).toBeGreaterThan(calls.lastIndexOf('stop'))
     expect(await db.getMeta('userId')).toBe('new')
+  })
+
+  it('a slow sign-out wipe cannot erase the next user who signs in right after', async () => {
+    await seed('u1')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    client.setQueryData(['trips'], [{ id: 'u1-trip' }])
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.mocked(syncEngine.stop).mockImplementationOnce(async () => {
+      calls.push('stop')
+      await gate
+    })
+    await act(async () => {
+      client.removeQueries({ queryKey: meQuery.queryKey })
+    })
+    await act(async () => {
+      client.setQueryData(meQuery.queryKey, user('u2'))
+    })
+    await act(async () => {
+      release()
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await vi.waitFor(() => expect(calls.filter((c) => c === 'start')).toHaveLength(2))
+    expect(await db.getMeta('userId')).toBe('u2')
+    expect(client.getQueryData(['trips'])).toBeUndefined()
+    expect(client.getQueryData(meQuery.queryKey)).toMatchObject({ id: 'u2' })
+  })
+
+  it('logs a failing step and still runs the next one', async () => {
+    await seed('u1')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    clearTiles.mockRejectedValueOnce(new Error('boom'))
+    await act(async () => {
+      client.removeQueries({ queryKey: meQuery.queryKey })
+    })
+    await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('Offline sync step failed'))
+    await act(async () => {
+      client.setQueryData(meQuery.queryKey, user('u2'))
+    })
+    await vi.waitFor(() => expect(calls.filter((c) => c === 'start')).toHaveLength(2))
+    errors.mockRestore()
   })
 })
