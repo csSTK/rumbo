@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Day, Leg } from '../api'
-import { formatDistance, formatDuration, legsForDay, summarize } from './stats'
+import { formatBudget, formatDistance, formatDuration, legsForDay, summarize } from './stats'
 
 const stop = (id: string) => ({ id }) as Day['stops'][number]
 const day = (id: string, ids: string[]) => ({ id, stops: ids.map(stop) }) as Day
@@ -53,5 +53,14 @@ describe('summarize', () => {
 
   it('is not applicable when every leg is not_applicable', () => {
     expect(summarize([leg('a', 'b', { status: 'not_applicable' })]).applicable).toBe(false)
+  })
+})
+
+describe('formatBudget exponents', () => {
+  it('shows EUR with two decimals', () => {
+    expect(formatBudget(6000, 'EUR', 3)).toBe('€180.00 / 3 days')
+  })
+  it('treats JPY minor units as whole yen', () => {
+    expect(formatBudget(5000, 'JPY', 2)).toBe('¥10,000 / 2 days')
   })
 })

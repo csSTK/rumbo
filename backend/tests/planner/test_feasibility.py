@@ -1,6 +1,8 @@
 import uuid
 from datetime import date, time
 
+import pytest
+
 from rumbo.planner import feasibility as f
 
 D0, D1, D2 = (uuid.uuid4() for _ in range(3))
@@ -179,3 +181,22 @@ def test_run_all_orders_by_day() -> None:
     stops = [stop(0, D1, 0, place_resolved=False), stop(1, D0, 0, kind="sight")]
     out = f.run_checks(trip(), days(D0, D1), stops, [])
     assert codes(out) == ["no_overnight", "unresolved_place"]
+
+
+@pytest.mark.parametrize(
+    ("currency", "hint", "budget", "total_text", "budget_text"),
+    [
+        ("EUR", 6000, 5000, "60.00 EUR", "50.00 EUR"),
+        ("JPY", 6000, 5000, "6000 JPY", "5000 JPY"),
+        ("VND", 600000, 500000, "600000 VND", "500000 VND"),
+        ("KWD", 6000, 5000, "6.000 KWD", "5.000 KWD"),
+    ],
+)
+def test_budget_message_uses_currency_exponent(
+    currency: str, hint: int, budget: int, total_text: str, budget_text: str
+) -> None:
+    stops = [stop(0, D0, 0, price_hint_minor=hint, price_hint_currency=currency)]
+    t = trip(daily_budget_minor=budget, daily_budget_currency=currency)
+    (issue,) = f.check_budget(t, days(D0), stops)
+    assert f"planned at {total_text}," in issue.message
+    assert f"budget of {budget_text}." in issue.message

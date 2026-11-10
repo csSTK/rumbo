@@ -167,6 +167,24 @@ describe("create trip", () => {
     );
   });
 
+  it("stores a JPY budget without decimals", async () => {
+    const { posts } = await stubApi([]);
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "New trip" }));
+    const dialog = await screen.findByRole("dialog", { name: "New trip" });
+    await user.type(within(dialog).getByLabelText("Title"), "Kyoto");
+    await user.type(within(dialog).getByLabelText("Daily budget"), "5000");
+    await user.clear(within(dialog).getByLabelText("Currency"));
+    await user.type(within(dialog).getByLabelText("Currency"), "jpy");
+    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
+    const sent = await posts();
+    expect(sent[0]).toMatchObject({
+      daily_budget_minor: 5000,
+      daily_budget_currency: "JPY",
+    });
+  });
+
   it("requires a title and sends nothing when empty", async () => {
     const { posts } = await stubApi([]);
     const user = userEvent.setup();

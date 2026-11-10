@@ -1,3 +1,4 @@
+import { fromMinor } from "../../../shared/money";
 import type { Day, Leg } from "../api";
 
 /** The legs shown for a day (every leg arriving at one of its stops), or for the whole trip when `day` is null. */
@@ -87,7 +88,7 @@ export function formatDistance(meters: number): string {
 
 /** "€60.00 / day" for one day, "€180.00 / 3 days" for the whole trip. */
 export function formatBudget(minor: number, currency: string, days: number | null): string {
-  const amount = (minor * (days ?? 1)) / 100;
+  const amount = fromMinor(minor, currency) * (days ?? 1);
   let money: string;
   try {
     money = new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);

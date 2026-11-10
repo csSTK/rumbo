@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { toMinor } from "../../shared/money";
 import { db } from "../../shared/offline/db";
 import {
   STYLE_LABEL,
@@ -53,7 +54,7 @@ export function CreateTripSheet({ onClose }: { onClose: () => void }) {
         return setProblem("Enter a valid daily budget.");
       if (!/^[A-Za-z]{3}$/.test(currency.trim()))
         return setProblem("Use a 3-letter currency code.");
-      minor = Math.round(amount * 100);
+      minor = toMinor(amount, currency);
     }
     setProblem(null);
     create({

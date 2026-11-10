@@ -1,3 +1,4 @@
+import { fromMinor } from "../../shared/money";
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
 
@@ -109,9 +110,9 @@ export function formatDailyBudget(
 ): string | null {
   if (minor === null || !currency) return null;
   try {
-    return `${new Intl.NumberFormat("en", { style: "currency", currency }).format(minor / 100)} / day`;
+    return `${new Intl.NumberFormat("en", { style: "currency", currency }).format(fromMinor(minor, currency))} / day`;
   } catch {
-    return `${minor / 100} ${currency} / day`;
+    return `${fromMinor(minor, currency)} ${currency} / day`;
   }
 }
 

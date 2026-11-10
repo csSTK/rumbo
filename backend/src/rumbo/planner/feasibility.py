@@ -29,6 +29,7 @@ from typing import Literal
 
 from opening_hours import OpeningHours, ParserError  # type: ignore[attr-defined]
 
+from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
 
 Severity = Literal["error", "warning"]
@@ -266,8 +267,9 @@ def check_budget(
         Issue(
             "warning",
             "budget",
-            f"Day {_day_no(day)} is planned at {total / 100:.2f} {currency}, over the daily "
-            f"budget of {trip.daily_budget_minor / 100:.2f} {currency}.",
+            f"Day {_day_no(day)} is planned at {format_minor(total, currency)} {currency}, "
+            f"over the daily budget of "
+            f"{format_minor(trip.daily_budget_minor, currency)} {currency}.",
             day_id=day.id,
         )
         for day in days

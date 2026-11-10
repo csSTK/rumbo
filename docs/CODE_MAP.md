@@ -171,6 +171,8 @@ One line per file or folder: `path: what it is`.
 - frontend/src/features/auth/LoginPage.tsx: sign-in screen (email form, "Check your mail" state, expired/invalid link state, dev-only "Sign in instantly" button when /auth/config says so); login.css, LoginPage.test.tsx
 - frontend/src/features/auth/SignOutButton.tsx: sign-out pill (syncs first; confirm dialog when unsynced changes remain; POST /auth/logout, clears the whole query cache; role=alert error and stays signed in when logout fails); sign-out.css, SignOutButton.test.tsx
 - frontend/src/shared/api/queryClient.ts: shared QueryClient (used by App and the router guards)
+- frontend/src/shared/money.ts: ISO 4217 minor-unit helpers `currencyExponent` (full ISO 4217 table: 0, 3 and 4 decimals, else 2), `toMinor`, `fromMinor`; money.test.ts; used by CreateTripSheet, trips/api.ts `formatDailyBudget` and day/stats.ts `formatBudget`
+- backend/src/rumbo/common/money.py: ISO 4217 minor-unit helpers `currency_exponent`, `format_minor` (EXPONENTS table must match frontend shared/money.ts); used by planner/feasibility.py `check_budget`; tests in backend/tests/test_money.py
 - frontend/src/app/router.test.tsx: guard behavior (redirects, signed-in, offline) via createAppRouter with memory history
 - frontend/e2e/auth.spec.ts: sign-in flow with mocked API: guard redirect, check-your-mail, verified user, expired link, request error, sign-out with CSRF header
 - frontend/src/features/settings/SettingsPage.tsx: settings screen (name, home currency, language, system/light/dark theme applied immediately, link to AI settings); settings.css, SettingsPage.test.tsx
