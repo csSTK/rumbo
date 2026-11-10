@@ -9,6 +9,7 @@ provider's wire format, so the suite itself stays provider-neutral.
 from __future__ import annotations
 
 import abc
+import traceback
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +22,7 @@ from rumbo.integrations.llm.types import (
     Completed,
     LlmAuthError,
     LlmConnectionError,
+    LlmError,
     LlmOutputError,
     LlmProviderError,
     LlmQuotaError,
@@ -188,6 +190,28 @@ class LlmClientContract:
             await client.complete(_request())
         assert harness.secret not in str(info.value)
         assert harness.secret not in repr(info.value)
+
+    @pytest.mark.parametrize("kind", ["auth", "rate", "quota", "server", "network"])
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_mapped_errors_carry_no_sdk_context(
+        self, harness: AdapterHarness, kind: str, streaming: bool
+    ) -> None:
+        def boom(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("down", request=request)
+
+        client = harness.client(boom if kind == "network" else lambda _r: harness.error(kind))
+        with pytest.raises(LlmError) as info:
+            if streaming:
+                _ = [e async for e in client.stream(_request())]
+            else:
+                await client.complete(_request())
+        err = info.value
+        # The SDK error (and its request with the key header) must not stay reachable.
+        assert err.__cause__ is None
+        assert err.__context__ is None
+        rendered = "".join(traceback.format_exception(err))
+        assert harness.secret not in rendered
+        assert harness.secret not in repr(err)
 
     async def test_auth_error_is_distinct_from_rate_limit(self, harness: AdapterHarness) -> None:
         client = harness.client(lambda _r: harness.error("auth"))

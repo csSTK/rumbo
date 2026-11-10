@@ -88,8 +88,12 @@ class OpenAICompatibleClient(LlmClient):
         try:
             completion = await self._sdk.chat.completions.create(**self._params(request))
         except (openai.OpenAIError, httpx.HTTPError) as exc:
-            raise _map_error(exc) from None
-        return finalize_response(_to_response(completion, self.model), request)
+            error = _map_error(exc)
+        else:
+            return finalize_response(_to_response(completion, self.model), request)
+        # Raised outside the except block so the SDK error (its request carries the API key
+        # header) is neither __cause__ nor __context__ of the mapped error.
+        raise error
 
     def stream(self, request: LlmRequest) -> LlmStream:
         return self._stream(request)
@@ -99,6 +103,7 @@ class OpenAICompatibleClient(LlmClient):
         calls: dict[int, dict[str, str]] = {}
         finish: str | None = None
         refusal = False
+        error: LlmError | None = None
         usage: Any = None
         model = self.model
         try:
@@ -126,7 +131,11 @@ class OpenAICompatibleClient(LlmClient):
                             slot["args"] += tc.function.arguments or ""
                     finish = choice.finish_reason or finish
         except (openai.OpenAIError, httpx.HTTPError) as exc:
-            raise _map_error(exc) from None
+            error = _map_error(exc)
+        if error is not None:
+            # Raised outside the except block: the SDK error (request with the API key header)
+            # must not be __context__.
+            raise error
         content: list[ContentPart] = []
         if text:
             content.append(TextPart(text="".join(text)))

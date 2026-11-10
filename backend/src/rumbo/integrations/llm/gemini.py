@@ -92,8 +92,12 @@ class GeminiClient(LlmClient):
                 model=self.model, contents=contents, config=config
             )
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
-            raise _map_error(exc) from None
-        return finalize_response(_to_response(result, self.model), request)
+            error = _map_error(exc)
+        else:
+            return finalize_response(_to_response(result, self.model), request)
+        # Raised outside the except block so the SDK error (its request carries the API key
+        # header) is neither __cause__ nor __context__ of the mapped error.
+        raise error
 
     def stream(self, request: LlmRequest) -> LlmStream:
         return self._stream(request)
@@ -101,6 +105,7 @@ class GeminiClient(LlmClient):
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
         contents, config = _params(request)
         acc = _Accumulator(self.model)
+        error: LlmError | None = None
         try:
             chunks = await self._sdk.aio.models.generate_content_stream(
                 model=self.model, contents=contents, config=config
@@ -110,7 +115,11 @@ class GeminiClient(LlmClient):
                 if delta:
                     yield TextDelta(text=delta)
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
-            raise _map_error(exc) from None
+            error = _map_error(exc)
+        if error is not None:
+            # Raised outside the except block so the SDK error (its request carries the API key
+            # header) is neither __cause__ nor __context__ of the mapped error.
+            raise error
         yield Completed(response=finalize_response(acc.response(), request))
 
     async def check_connection(self) -> None:

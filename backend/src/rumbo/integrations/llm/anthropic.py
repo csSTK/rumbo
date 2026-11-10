@@ -87,13 +87,18 @@ class AnthropicClient(LlmClient):
         try:
             message = await self._sdk.beta.messages.create(**self._params(request))
         except anthropic.AnthropicError as exc:
-            raise _map_error(exc) from None
-        return finalize_response(_to_response(message), request)
+            error = _map_error(exc)
+        else:
+            return finalize_response(_to_response(message), request)
+        # Raised outside the except block so the SDK error (its request carries the API key
+        # header) is neither __cause__ nor __context__ of the mapped error.
+        raise error
 
     def stream(self, request: LlmRequest) -> LlmStream:
         return self._stream(request)
 
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        error: LlmError | None = None
         try:
             async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
                 async for event in stream:
@@ -101,7 +106,11 @@ class AnthropicClient(LlmClient):
                         yield TextDelta(text=event.text)
                 message = await stream.get_final_message()
         except anthropic.AnthropicError as exc:
-            raise _map_error(exc) from None
+            error = _map_error(exc)
+        if error is not None:
+            # Raised outside the except block so the SDK error (its request carries the API key
+            # header) is neither __cause__ nor __context__ of the mapped error.
+            raise error
         yield Completed(response=finalize_response(_to_response(message), request))
 
     async def check_connection(self) -> None:
