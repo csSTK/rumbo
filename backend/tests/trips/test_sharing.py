@@ -394,3 +394,27 @@ async def test_share_link_status_is_owner_only(make_actor, db_session) -> None: 
     assert (await editor.get(f"/api/trips/{t}/share-link")).status_code == 403
     assert (await stranger.get(f"/api/trips/{t}/share-link")).status_code == 404
     assert (await _anon(owner).get(f"/api/trips/{t}/share-link")).status_code == 401
+
+
+async def test_copy_returns_201_body_when_storing_legs_fails(
+    make_actor, db_session, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy.exc import OperationalError
+
+    from rumbo.trips import legs as legs_module
+
+    owner, t, days, stops = await _setup(make_actor, db_session)
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+
+    real_lock = legs_module._lock_trip
+
+    async def boom(db, trip_id):  # type: ignore[no-untyped-def]
+        await real_lock(db, trip_id)  # the transaction is open when the store then fails
+        raise OperationalError("SELECT", {}, Exception("connection lost"))
+
+    monkeypatch.setattr(legs_module, "_lock_trip", boom)
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    assert r.json()["title"] == "Portugal" and r.json()["role"] == "owner"

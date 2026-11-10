@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.routing import (
@@ -161,29 +162,40 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
             _remember_unroutable(pair)
     if not results:
         return
-    await _lock_trip(db, trip.id)
-    current = {p.key: p for p in await consecutive_pairs(db, trip.id)}
-    existing = await _live_legs(db, trip.id)
-    now = datetime.now(UTC)
-    for pair, routed in results:
-        fresh = current.get(pair.key)
-        # Skip pairs that vanished, were filled meanwhile or whose places moved while routing.
-        if fresh is None or pair.key in existing or fresh != pair:
-            continue
-        db.add(
-            RouteLeg(
-                trip_id=trip.id,
-                from_stop_id=pair.from_id,
-                to_stop_id=pair.to_id,
-                mode="drive",
-                distance_m=routed.distance_m,
-                duration_s=routed.duration_s,
-                geometry=routed.geometry,
-                toll_countries=countries_needing_tolls(routed.countries),
-                computed_at=now,
-            )
-        )
-    await db.commit()
+    try:
+        # A SAVEPOINT, so a failure rolls back only the store and does not expire the caller's
+        # ORM objects (they are serialized after compute).
+        async with db.begin_nested():
+            await _lock_trip(db, trip.id)
+            current = {p.key: p for p in await consecutive_pairs(db, trip.id)}
+            existing = await _live_legs(db, trip.id)
+            now = datetime.now(UTC)
+            for pair, routed in results:
+                fresh = current.get(pair.key)
+                # Skip pairs that vanished, were filled meanwhile or whose places moved.
+                if fresh is None or pair.key in existing or fresh != pair:
+                    continue
+                db.add(
+                    RouteLeg(
+                        trip_id=trip.id,
+                        from_stop_id=pair.from_id,
+                        to_stop_id=pair.to_id,
+                        mode="drive",
+                        distance_m=routed.distance_m,
+                        duration_s=routed.duration_s,
+                        geometry=routed.geometry,
+                        toll_countries=countries_needing_tolls(routed.countries),
+                        computed_at=now,
+                    )
+                )
+    except SQLAlchemyError:
+        # The write is already committed; a storing failure only leaves the legs uncomputed.
+        logger.warning("Storing computed legs failed", exc_info=True)
+    try:
+        await db.commit()  # ends the transaction and the lock; expire_on_commit is off
+    except SQLAlchemyError:
+        logger.warning("Committing computed legs failed", exc_info=True)
+        await db.rollback()
 
 
 def _profile(trip: Trip) -> Profile | None:

@@ -308,3 +308,26 @@ async def test_recompute_is_rate_limited_per_trip(make_actor, db_session) -> Non
     assert int(r.headers["Retry-After"]) > 0
     # Another trip is unaffected.
     assert (await a.post(f"/api/trips/{other}/legs/recompute")).status_code == 200
+
+
+async def test_storing_failure_after_commit_does_not_fail_the_write(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    from rumbo.trips import legs as legs_module
+
+    real_lock = legs_module._lock_trip
+
+    async def boom(db, trip_id):  # type: ignore[no-untyped-def]
+        await real_lock(db, trip_id)  # the transaction is open when the store then fails
+        raise OperationalError("SELECT", {}, Exception("connection lost"))
+
+    with monkeypatch.context() as m:
+        m.setattr(legs_module, "_lock_trip", boom)
+        a, t, d, place, stops, router = await _setup(
+            make_actor, db_session, vehicle_profile="camper"
+        )
+    # The stop writes returned 201 inside _setup; the legs were never stored.
+    legs = await _legs(a, t)
+    assert [leg["status"] for leg in legs] == ["uncomputed", "uncomputed"]
