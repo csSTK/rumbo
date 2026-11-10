@@ -11,8 +11,10 @@ from rumbo.bookings import service
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate
 from rumbo.common.db import get_session
 from rumbo.common.storage import FileStorage
+from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
-from rumbo.trips.access import TripAccess, require_trip_role
+from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
+from rumbo.trips.models import TripMember
 
 router = APIRouter(prefix="/trips/{trip_id}/bookings", tags=["bookings"])
 
@@ -95,9 +97,12 @@ async def upload_attachment(
     # Membership, role and the booking are checked before any of the body is read, and the body
     # is counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
     await service.get_booking(db, access.trip.id, booking_id)
+    # Release the pooled connection: the body may take a while to arrive from a slow client.
+    # The session starts a fresh short transaction when the file is stored.
+    await db.commit()
     max_body = settings.document_max_bytes + _MULTIPART_SLACK
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > max_body:
+    declared = declared_length(request)
+    if declared is not None and declared > max_body:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
@@ -121,6 +126,17 @@ async def upload_attachment(
         if not isinstance(file, UploadFile):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
         data = await _read_limited(file, settings.document_max_bytes)
+        # Second short transaction: membership and role may have changed while the body streamed
+        # (set_attachment re-checks that the booking still exists, under a row lock).
+        # The Editor dependency left these rows in the identity map (expire_on_commit=False), so
+        # expire them to make the re-check read the database again.
+        user = access.user
+        trip_id = access.trip.id
+        member = await db.get(TripMember, (trip_id, user.id))
+        if member is not None:
+            db.expire(member)
+        db.expire(access.trip)
+        access = await get_trip_access(db, user, trip_id, "editor")
         return await service.set_attachment(
             db,
             storage,
