@@ -20,6 +20,7 @@ profiles and a car route would mislead.
 """
 
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -43,6 +44,39 @@ from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 logger = logging.getLogger(__name__)
 
 PairKey = tuple[uuid.UUID, uuid.UUID]
+
+# Quota protection for the recompute endpoint: at most this many ORS calls per request (the rest
+# stays `uncomputed`, the client calls again), and pairs ORS reported as unroutable are not
+# retried for the cooldown. The cooldown is per process and in memory (a restart or another
+# worker may retry once more); it needs no schema. The key includes the coordinates, so moving a
+# place makes the pair eligible again.
+MAX_RECOMPUTE_PER_CALL = 10
+UNROUTABLE_COOLDOWN_S = 3600.0
+_MAX_COOLDOWN_ENTRIES = 5000
+_unroutable_until: dict[tuple[PairKey, LonLat, LonLat], float] = {}
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _cooldown_key(pair: "Pair") -> tuple[PairKey, LonLat, LonLat]:
+    return (pair.key, pair.origin, pair.destination)
+
+
+def _remember_unroutable(pair: "Pair") -> None:
+    now = _now()
+    if len(_unroutable_until) >= _MAX_COOLDOWN_ENTRIES:
+        for key in [k for k, until in _unroutable_until.items() if until <= now]:
+            del _unroutable_until[key]
+        if len(_unroutable_until) >= _MAX_COOLDOWN_ENTRIES:
+            _unroutable_until.clear()
+    _unroutable_until[_cooldown_key(pair)] = now + UNROUTABLE_COOLDOWN_S
+
+
+def _cooling_down(pair: "Pair") -> bool:
+    until = _unroutable_until.get(_cooldown_key(pair))
+    return until is not None and until > _now()
 
 
 @dataclass(frozen=True)
@@ -123,6 +157,8 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
             continue
         if isinstance(routed, RoutedLeg):
             results.append((pair, routed))
+        else:
+            _remember_unroutable(pair)
     if not results:
         return
     await _lock_trip(db, trip.id)
@@ -182,8 +218,13 @@ async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
 
 
 async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> list[LegOut]:
-    """Retry every consecutive pair that has no leg yet (e.g. after a routing outage)."""
+    """Retry consecutive pairs that have no leg yet (e.g. after a routing outage).
+
+    At most `MAX_RECOMPUTE_PER_CALL` pairs are routed per call and pairs in the unroutable
+    cooldown are skipped; whatever is left shows as `uncomputed` in the response.
+    """
     pairs = await consecutive_pairs(db, trip.id)
     existing = await _live_legs(db, trip.id)
-    await compute(db, trip, router, [p for p in pairs if p.key not in existing])
+    todo = [p for p in pairs if p.key not in existing and not _cooling_down(p)]
+    await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
     return await list_legs(db, trip)

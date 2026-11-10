@@ -251,3 +251,60 @@ async def test_stored_leg_lists_only_countries_with_tolls(make_actor, db_session
         await _stop(a, t, d["id"], place)
         legs = await _legs(a, t)
         assert legs[-1]["toll_countries"] == expected, countries
+
+
+async def test_recompute_is_capped_per_call_and_reports_rest_as_uncomputed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    monkeypatch.setattr(legs_module, "MAX_RECOMPUTE_PER_CALL", 2)
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.error = RoutingError("x")
+    for _ in range(4):
+        await _stop(a, t, d["id"], place)
+    router.error = None
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 200
+    assert len(router.calls) == 2
+    assert [leg["status"] for leg in r.json()].count("uncomputed") == 2
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert len(router.calls) == 4
+    assert all(leg["status"] == "computed" for leg in r.json())
+
+
+async def test_unroutable_pairs_are_not_retried_during_cooldown(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    legs_module._unroutable_until.clear()
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.unroutable = True
+    await _stop(a, t, d["id"], place)  # write-time attempt, remembered as unroutable
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert [leg["status"] for leg in r.json()] == ["uncomputed"]
+    assert router.calls == []
+    # After the cooldown the pair is tried again.
+    monkeypatch.setattr(legs_module, "_now", lambda: legs_module.time.monotonic() + 10**6)
+    router.unroutable = False
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert len(router.calls) == 1
+    assert [leg["status"] for leg in r.json()] == ["computed"]
+
+
+async def test_recompute_is_rate_limited_per_trip(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.itinerary_router import RECOMPUTE_RATE_LIMIT
+
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=2, vehicle_profile="car")
+    other = await _trip(a, vehicle_profile="car")
+    for _ in range(RECOMPUTE_RATE_LIMIT):
+        assert (await a.post(f"/api/trips/{t}/legs/recompute")).status_code == 200
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 429
+    assert r.json()["code"] == "rate_limited"
+    assert int(r.headers["Retry-After"]) > 0
+    # Another trip is unaffected.
+    assert (await a.post(f"/api/trips/{other}/legs/recompute")).status_code == 200

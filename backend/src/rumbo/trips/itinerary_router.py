@@ -1,10 +1,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.db import get_session
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import itinerary_service as service
 from rumbo.trips import legs
@@ -25,6 +27,10 @@ Db = Annotated[AsyncSession, Depends(get_session)]
 AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
 Route = Annotated[Router, Depends(get_router)]
+
+# Recompute spends routing quota: a few calls per minute per trip (in-memory, app.state).
+RECOMPUTE_RATE_LIMIT = 6
+_RECOMPUTE_WINDOW_SECONDS = 60
 
 
 @router.get("/days")
@@ -81,9 +87,21 @@ async def list_legs(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[LegOu
     return await legs.list_legs(db, access.trip)
 
 
-@router.post("/legs/recompute")
+@router.post("/legs/recompute", response_model=list[LegOut])
 async def recompute_legs(
-    trip_id: uuid.UUID, access: Editor, db: Db, routing: Route
-) -> list[LegOut]:
-    """Retry legs that could not be computed (routing outage, quota). Idempotent."""
+    request: Request, trip_id: uuid.UUID, access: Editor, db: Db, routing: Route
+) -> list[LegOut] | JSONResponse:
+    """Retry legs that could not be computed (routing outage, quota). Idempotent.
+
+    Limited per trip (429 `rate_limited` with Retry-After) and capped per call (see legs.py).
+    """
+    state = request.app.state
+    if not hasattr(state, "recompute_limiter"):
+        state.recompute_limiter = RateLimiter(RECOMPUTE_RATE_LIMIT, _RECOMPUTE_WINDOW_SECONDS)
+    if not state.recompute_limiter.allow(str(access.trip.id)):
+        return JSONResponse(
+            {"code": "rate_limited", "message": "Too many leg recomputes, try again shortly"},
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(_RECOMPUTE_WINDOW_SECONDS)},
+        )
     return await legs.recompute_missing(db, access.trip, routing)
