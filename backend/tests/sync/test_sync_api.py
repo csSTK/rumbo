@@ -288,6 +288,36 @@ async def test_places_are_create_only(make_actor) -> None:  # type: ignore[no-un
     assert clash["status"] == "rejected" and clash["row"] is None
 
 
+async def test_place_creates_are_capped_per_request(make_actor, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr("rumbo.sync.tables.PLACES_PER_REQUEST", 3)
+    a = await make_actor("cap@example.com")
+    r = await push(a, *(place_change(_id()) for _ in range(5)))
+    results = r.json()["results"]
+    assert [x["status"] for x in results] == ["applied"] * 3 + ["rejected"] * 2
+    assert {x["code"] for x in results[3:]} == {"place_limit"}
+    # The rest of the batch is still processed, and a later request starts a fresh count.
+    again = await push(a, place_change(_id()))
+    assert again.json()["results"][0]["status"] == "applied"
+
+
+async def test_place_creates_have_a_rolling_per_user_quota(make_actor, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.common.ratelimit import RateLimiter
+
+    monkeypatch.setattr("rumbo.sync.tables._place_quota", RateLimiter(2, 86400))
+    a = await make_actor("quota-a@example.com")
+    b = await make_actor("quota-b@example.com")
+    first, retry = _id(), None
+    assert (await push(a, place_change(first))).json()["results"][0]["status"] == "applied"
+    assert (await push(a, place_change(_id()))).json()["results"][0]["status"] == "applied"
+    over = (await push(a, place_change(_id()))).json()["results"][0]
+    assert over["status"] == "rejected" and over["code"] == "place_quota"
+    # An idempotent retry of an existing place is not a new create.
+    retry = (await push(a, place_change(first))).json()["results"][0]
+    assert retry["status"] == "applied"
+    # Other users have their own budget.
+    assert (await push(b, place_change(_id()))).json()["results"][0]["status"] == "applied"
+
+
 async def test_user_only_sees_rows_of_their_own_trips(make_actor) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     b = await make_actor("b@example.com")

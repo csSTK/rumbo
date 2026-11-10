@@ -22,6 +22,7 @@ and its children together. Results come back in request order.
 """
 
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -107,13 +108,14 @@ async def push(db: AsyncSession, user: User, routing: Router, body: SyncPush) ->
     user_id = user.id
     order = list(TABLES)
     results: dict[int, ChangeResult] = {}
+    counts: Counter[str] = Counter()
     indexed = sorted(enumerate(body.changes), key=lambda p: (order.index(p[1].table), p[0]))
     for index, change in indexed:
         # A rollback expires loaded objects, so re-read the user for every change.
         current = await db.get(User, user_id)
         if current is None:
             raise RuntimeError("user vanished during sync")
-        ctx = Ctx(db=db, user=current, routing=routing)
+        ctx = Ctx(db=db, user=current, routing=routing, counts=counts)
         try:
             results[index] = await _apply(ctx, change)
             # End the transaction (also after no-ops) so none spans several changes or holds locks.

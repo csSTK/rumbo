@@ -8,8 +8,9 @@ that operation. A new synced table is one entry here, its row schema and its nam
 """
 
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -28,6 +29,7 @@ from rumbo.budget.fx import get_rate_source
 from rumbo.budget.models import Expense, Settlement
 from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate, SettlementCreate
 from rumbo.budget.splits import SplitError, allocate
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
     AnyRow,
@@ -62,6 +64,8 @@ class Ctx:
     db: AsyncSession
     user: User
     routing: Router
+    # Shared by all changes of one push request (a Ctx is built per change): per-request caps.
+    counts: Counter[str] = field(default_factory=Counter)
 
 
 Data = dict[str, Any]
@@ -249,8 +253,22 @@ def _place_row(place: Place) -> PlaceRow:
     )
 
 
+# Places are a shared table with no creator column, so the quota counts creates by the pushing
+# user in memory (per process: enough for the single-instance deploy, resets on restart; a
+# per-row count would need a migration). Idempotent retries never reach `_create_place`.
+PLACES_PER_REQUEST = 50
+PLACES_PER_DAY = 200
+_DAY_SECONDS = 24 * 60 * 60
+_place_quota = RateLimiter(PLACES_PER_DAY, _DAY_SECONDS)
+
+
 async def _create_place(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     body = PlaceCreate(**data)
+    if ctx.counts["places"] >= PLACES_PER_REQUEST:
+        raise SyncRejected(429, "place_limit", "Too many places created in one sync")
+    if not _place_quota.allow(str(ctx.user.id)):
+        raise SyncRejected(429, "place_quota", "Daily limit for creating places reached")
+    ctx.counts["places"] += 1
     values = body.model_dump(exclude={"longitude", "latitude"})
     ctx.db.add(Place(id=id, location=(body.longitude, body.latitude), **values))
     try:
