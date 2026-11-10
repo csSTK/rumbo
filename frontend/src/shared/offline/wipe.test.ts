@@ -1,0 +1,35 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from './db'
+import { wipeLocalData } from './wipe'
+
+const clearTiles = vi.fn(async () => undefined)
+vi.mock('../../features/map/offlineTiles', () => ({ clearOfflineTiles: () => clearTiles() }))
+vi.mock('./instance', () => ({ syncEngine: { start: vi.fn(), stop: vi.fn(async () => undefined) } }))
+
+beforeEach(async () => {
+  clearTiles.mockClear()
+  await db.clearAll()
+})
+
+describe('wipeLocalData', () => {
+  it('removes offline document and ticket copies, the user marker and the map tiles', async () => {
+    await db.setMeta('userId', 'u1')
+    await db.document_files.put({ id: 'passport', data: new ArrayBuffer(8) } as never)
+    await db.attachment_files.put({ booking_id: 'b', data: new ArrayBuffer(3) })
+    await wipeLocalData()
+    expect(await db.document_files.count()).toBe(0)
+    expect(await db.attachment_files.count()).toBe(0)
+    expect(await db.getMeta('userId')).toBeUndefined()
+    expect(clearTiles).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves no Dexie table out of the wipe', async () => {
+    for (const table of db.tables) {
+      if (table.name === 'meta') await db.setMeta('k', 1)
+      else if (table.name === 'document_files') await db.document_files.put({ id: 'd', data: new ArrayBuffer(1) } as never)
+    }
+    await wipeLocalData()
+    const counts = await Promise.all(db.tables.map((t) => t.count()))
+    expect(counts.every((c) => c === 0)).toBe(true)
+  })
+})
