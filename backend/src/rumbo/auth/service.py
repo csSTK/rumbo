@@ -44,6 +44,7 @@ async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -
     """
     user = await get_or_create_user(db, email)
     user_id = user.id
+    locale = user.locale
     token = secrets.token_urlsafe(32)
     db.add(
         MagicLinkToken(
@@ -55,7 +56,7 @@ async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -
     await db.commit()
 
     url = f"{settings.public_app_url.rstrip('/')}/api/auth/verify?token={quote(token)}"
-    mail = render_magic_link(url)
+    mail = render_magic_link(url, locale)
     try:
         await get_mailer().send(to=email, subject=mail.subject, text=mail.text, html=mail.html)
     except MailError:
