@@ -1,6 +1,6 @@
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { tollBadgeText, type TollInfo } from "../../tolls/api";
-import { type DayWeather } from "../../weather/api";
+import { type DayWeather, hasWeatherData } from "../../weather/api";
 import { WeatherChip } from "../../weather/DayWeatherChip";
 import { ClockIcon, RouteIcon } from "./icons";
 import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
@@ -27,7 +27,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
   const showDrive = summary.applicable && summary.count > 0;
   const tollText = tollBadgeText(summary.tollCountries, tolls);
   const known = summary.count - summary.unknown > 0;
-  if (!showDrive && !budget && !weather && summary.applicable) return null;
+  if (!showDrive && !budget && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
   return (
     <div className="day-stats" role="group" aria-label={`${scope} stats`}>
       {showDrive && known && (
@@ -61,7 +61,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
       {tollText && (
         <span className="day-stats__chip day-stats__chip--muted">{tollText}</span>
       )}
-      {weather && <WeatherChip entry={weather} />}
+      {weather && hasWeatherData(weather) && <WeatherChip entry={weather} />}
       {budget && (
         <span className="day-stats__chip">{formatBudget(budget.minor, budget.currency, dayCount)}</span>
       )}

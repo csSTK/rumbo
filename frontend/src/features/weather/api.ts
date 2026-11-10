@@ -6,19 +6,23 @@ export interface DayWeather {
   day_id: string;
   date: string;
   /** WMO weather interpretation code. */
-  weather_code: number;
-  temp_max: number;
-  temp_min: number;
-  precipitation_mm: number;
+  weather_code: number | null;
+  temp_max: number | null;
+  temp_min: number | null;
+  precipitation_mm: number | null;
   precipitation_probability: number | null;
-  wind_gusts_kmh: number;
+  wind_gusts_kmh: number | null;
   location_name: string;
 }
 
+/** Whether a forecast entry has anything the chip can show. */
+export const hasWeatherData = (w: DayWeather) => w.weather_code !== null || w.temp_max !== null || w.temp_min !== null;
+
 export type WeatherKind = "clear" | "partly" | "cloudy" | "fog" | "drizzle" | "rain" | "snow" | "showers" | "thunder";
 
-/** WMO code -> kind and a plain label. Unknown codes read as cloudy. */
-export function weatherKind(code: number): { kind: WeatherKind; label: string } {
+/** WMO code -> kind and a plain label. Unknown codes read as cloudy; a missing code gives null. */
+export function weatherKind(code: number | null): { kind: WeatherKind; label: string } | null {
+  if (code === null) return null;
   if (code === 0) return { kind: "clear", label: "Clear" };
   if (code <= 2) return { kind: "partly", label: "Partly cloudy" };
   if (code === 3) return { kind: "cloudy", label: "Overcast" };

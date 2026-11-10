@@ -61,4 +61,35 @@ describe('DayWeatherChip', () => {
     renderChip('d1')
     expect(await screen.findByLabelText(/Rain/)).toBeInTheDocument()
   })
+
+  it('shows only the parts that exist when values are missing', async () => {
+    stubApi({
+      'GET /api/trips/t1/weather': () =>
+        Response.json([
+          { ...W1, day_id: 'a', weather_code: null, temp_max: 10.2, temp_min: null },
+          { ...W1, day_id: 'b', weather_code: 0, temp_max: null, temp_min: null },
+          { ...W1, day_id: 'c', weather_code: null, temp_max: null, temp_min: null },
+        ]),
+    })
+    const a = renderChip('a')
+    const chipA = await screen.findByLabelText(/high 10 degrees/)
+    expect(chipA).toHaveTextContent('10°')
+    expect(chipA).not.toHaveTextContent('0° / 0°')
+    expect(chipA.getAttribute('aria-label')).not.toMatch(/Partly cloudy|low/)
+    a.unmount()
+    renderChip('b')
+    const chipB = await screen.findByLabelText(/^Clear in Porto$/)
+    expect(chipB).not.toHaveTextContent('°')
+  })
+
+  it('renders nothing when every value is missing', async () => {
+    const calls = stubApi({
+      'GET /api/trips/t1/weather': () =>
+        Response.json([{ ...W1, weather_code: null, temp_max: null, temp_min: null }]),
+    })
+    const { container } = renderChip('d1')
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(container).toBeEmptyDOMElement()
+  })
 })

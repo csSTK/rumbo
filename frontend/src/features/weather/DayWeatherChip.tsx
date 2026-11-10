@@ -1,20 +1,23 @@
-import { type DayWeather, useDayWeather, weatherKind } from "./api";
+import { type DayWeather, hasWeatherData, useDayWeather, weatherKind } from "./api";
 import { WeatherIcon } from "./icons";
 import "./weather.css";
 
-/** The chip itself: condition icon and max/min, named for screen readers. */
+/** The chip itself: condition icon and max/min, only the parts that exist; named for screen readers. */
 export function WeatherChip({ entry }: { entry: DayWeather }) {
-  const { kind, label } = weatherKind(entry.weather_code);
-  const max = Math.round(entry.temp_max);
-  const min = Math.round(entry.temp_min);
+  if (!hasWeatherData(entry)) return null;
+  const condition = weatherKind(entry.weather_code);
+  const max = entry.temp_max === null ? null : Math.round(entry.temp_max);
+  const min = entry.temp_min === null ? null : Math.round(entry.temp_min);
+  const temps = [max !== null ? `${max}°` : null, min !== null ? `${min}°` : null].filter(Boolean);
+  const spoken = [
+    condition ? `${condition.label} in ${entry.location_name}` : `Forecast for ${entry.location_name}`,
+    max !== null ? `high ${max} degrees` : null,
+    min !== null ? `low ${min} degrees` : null,
+  ].filter(Boolean);
   return (
-    <span
-      className="day-stats__chip weather-chip"
-      role="group"
-      aria-label={`${label} in ${entry.location_name}, high ${max} degrees, low ${min} degrees`}
-    >
-      <WeatherIcon kind={kind} />
-      {max}° / {min}°
+    <span className="day-stats__chip weather-chip" role="group" aria-label={spoken.join(", ")}>
+      {condition && <WeatherIcon kind={condition.kind} />}
+      {temps.join(" / ")}
     </span>
   );
 }
@@ -22,5 +25,5 @@ export function WeatherChip({ entry }: { entry: DayWeather }) {
 /** Forecast chip for one day; renders nothing for days without data. */
 export function DayWeatherChip({ tripId, dayId }: { tripId: string; dayId: string }) {
   const entry = useDayWeather(tripId, dayId);
-  return entry ? <WeatherChip entry={entry} /> : null;
+  return entry && hasWeatherData(entry) ? <WeatherChip entry={entry} /> : null;
 }
