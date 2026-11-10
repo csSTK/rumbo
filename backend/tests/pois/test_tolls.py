@@ -54,3 +54,30 @@ def test_toll_info_links_are_https_urls_with_a_host() -> None:
         parsed = urlparse(info.info_url)
         assert parsed.scheme == "https", code
         assert parsed.netloc, code
+
+
+def test_north_macedonia_and_bosnia_are_distance_tolled() -> None:
+    assert COUNTRY_TOLLS["MK"].toll_type is TollType.DISTANCE
+    assert COUNTRY_TOLLS["BA"].toll_type is TollType.DISTANCE
+
+
+def test_moldova_is_a_vignette_country() -> None:
+    assert COUNTRY_TOLLS["MD"].toll_type is TollType.VIGNETTE
+
+
+def test_belarus_is_distance_tolled_for_foreign_vehicles() -> None:
+    assert COUNTRY_TOLLS["BY"].toll_type is TollType.DISTANCE
+
+
+def test_andorra_and_kosovo_have_no_toll() -> None:
+    assert COUNTRY_TOLLS["AD"].toll_type is TollType.NONE
+    assert COUNTRY_TOLLS["XK"].toll_type is TollType.NONE
+
+
+def test_filter_includes_newly_tolled_countries() -> None:
+    assert countries_needing_tolls(["XK", "AD", "BY", "MD", "MK", "BA"]) == [
+        "BA",
+        "BY",
+        "MD",
+        "MK",
+    ]

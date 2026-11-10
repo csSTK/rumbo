@@ -37,6 +37,7 @@ _UNROUTABLE_CODES = {2009, 2010}
 # "Netherlands - Belgium") and unknown ids are dropped, so they never produce a country.
 ORS_COUNTRY_IDS: dict[int, str] = {
     2: "AL",  # Albania
+    4: "AD",  # Andorra
     11: "AT",  # Austria
     16: "BY",  # Belarus
     17: "BE",  # Belgium
@@ -55,6 +56,7 @@ ORS_COUNTRY_IDS: dict[int, str] = {
     89: "IS",  # Iceland
     94: "IE",  # Ireland
     97: "IT",  # Italy
+    106: "XK",  # Kosovo
     110: "LV",  # Latvia
     115: "LI",  # Liechtenstein
     116: "LT",  # Lithuania

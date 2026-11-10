@@ -215,3 +215,11 @@ async def test_missing_countryinfo_gives_no_countries() -> None:
 async def test_malformed_countryinfo_raises_routing_error(info: object) -> None:
     with pytest.raises(RoutingError):
         await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")
+
+
+async def test_andorra_and_kosovo_ids_map_to_iso_codes() -> None:
+    # ORS ids: 4 Andorra, 106 Kosovo.
+    info = {"values": [[0, 1, 4], [1, 2, 106]], "summary": []}
+    leg = await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.countries == ("AD", "XK")
