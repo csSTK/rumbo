@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess, require_ai
@@ -70,29 +71,57 @@ async def send_message(
 ) -> StreamingResponse:
     """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`."""
     session = await service.get_own_session(db, user, session_id)
-    access = await get_trip_access(db, user, session.trip_id)  # current membership and role
-    context = await chat.build_context(db, access, body.view)
-    # Before the stream starts, so a reached limit is a plain 429.
-    # Not atomic with the later usage row; rumbo-11y.37 moves this to ai_service.reserve_usage.
-    await ai_service.check_daily_limit(db, user.id, "chat", settings)
+    # One in-flight turn per session (409). Freed when the stream ends, fails or is dropped.
+    service.begin_turn(session.id)
+    reservation: uuid.UUID | None = None
+    started = False
+
+    def finish() -> None:
+        service.end_turn(session.id)
+
+    try:
+        access = await get_trip_access(db, user, session.trip_id)  # current membership and role
+        context = await chat.build_context(db, access, body.view)
+        # Atomic limit check + reservation before the stream starts, so a reached limit is a
+        # plain 429. Settled by metered_client when the stream ends.
+        reservation = await ai_service.reserve_usage(
+            db, ai.user_id, "chat", ai.provider, ai.model, settings
+        )
+    except BaseException:
+        finish()
+        raise
 
     async def events() -> AsyncIterator[str]:
-        async with metered_client(db, ai, "chat", settings, check_limit=False) as client:
-            async for chunk in chat.event_stream(
-                db=db,
-                session=session,
-                access=access,
-                client=client,
-                geocoder=geocoder,
-                user_text=body.text,
-                context=context,
-            ):
-                yield chunk
+        nonlocal started
+        started = True
+        try:
+            async with metered_client(
+                db, ai, "chat", settings, check_limit=False, reservation=reservation
+            ) as client:
+                async for chunk in chat.event_stream(
+                    db=db,
+                    session=session,
+                    access=access,
+                    client=client,
+                    geocoder=geocoder,
+                    user_text=body.text,
+                    context=context,
+                ):
+                    yield chunk
+        finally:
+            finish()
+
+    async def cleanup() -> None:
+        # Fallback when the response ended without the stream ever starting (client gone).
+        finish()
+        if not started and reservation is not None:
+            await ai_service.release_usage(db, reservation)
 
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        background=BackgroundTask(cleanup),
     )
 
 

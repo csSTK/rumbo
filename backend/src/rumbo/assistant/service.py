@@ -30,6 +30,26 @@ class AppendOnlyViolation(Exception):
     """Something other than `proposal_status` was changed on a stored message."""
 
 
+# Sessions with a chat turn in flight in this process. A turn spans a whole stream (several
+# commits), so a row lock cannot cover it; a second concurrent turn would interleave messages
+# and could break tool_use/tool_result pairing. One API process is assumed (compose default).
+_turns_in_flight: set[uuid.UUID] = set()
+
+
+def begin_turn(session_id: uuid.UUID) -> None:
+    """Mark a turn in flight for the session, or 409 when one already is."""
+    if session_id in _turns_in_flight:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A reply is still being written in this chat. Please wait."
+        )
+    _turns_in_flight.add(session_id)
+
+
+def end_turn(session_id: uuid.UUID) -> None:
+    """Free the session's slot (idempotent)."""
+    _turns_in_flight.discard(session_id)
+
+
 def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "Chat session not found")
 
