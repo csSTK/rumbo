@@ -382,6 +382,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   }
 
   function syncNow(): Promise<SyncOutcome> {
+    // Offline nothing can reach the server: skip the run and schedule no backoff. The `online` event starts it.
+    if (!navigator.onLine) return Promise.resolve('retry')
     if (running) {
       again = true
       return running

@@ -823,3 +823,53 @@ describe('offline tiles of trips that leave the device', () => {
     expect(deleteTripTiles).not.toHaveBeenCalled()
   })
 })
+
+describe('navigator offline', () => {
+  let online: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  })
+  afterEach(() => {
+    online.mockRestore()
+  })
+
+  it('skips sync runs while navigator is offline and keeps the outbox', async () => {
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    await expect(engine.syncNow()).resolves.toBe('retry')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('does not start a run or a backoff timer on start or on an outbox write while offline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    engine.start()
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('runs and drains the outbox when the online event fires', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    engine.start()
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+    expect(fetchMock).not.toHaveBeenCalled()
+    online.mockReturnValue(true)
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: tripRow({ title: 'x', version: 2 }),
+          })),
+        }),
+    })
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
+  })
+})
