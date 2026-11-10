@@ -78,9 +78,9 @@ export function DaySheet({
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
-  const schedule = useQuery({ ...scheduleQuery(tripId, selected?.id ?? ""), enabled: online && selected !== null });
+  const schedule = useQuery({ ...scheduleQuery(tripId, selected?.id ?? ""), enabled: selected !== null });
   const etas = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
-  const etaOutdated = !online || (pending ?? 0) > 0;
+  const etaOutdated = !online || (pending ?? 0) > 0 || schedule.data?.fromCache === true;
 
   const summary = summarize(legsForDay(days, selected, legs));
   const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;

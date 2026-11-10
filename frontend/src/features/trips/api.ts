@@ -1,6 +1,7 @@
 import { fromMinor } from "../../shared/money";
 import { queryOptions } from "@tanstack/react-query";
-import { apiFetch } from "../../shared/api/apiFetch";
+import { ApiError, apiFetch } from "../../shared/api/apiFetch";
+import { db } from "../../shared/offline/db";
 
 export type TravelStyle = "road_trip" | "backpacking";
 export type VehicleProfile = "car" | "camper" | "ev" | "motorbike";
@@ -221,12 +222,42 @@ export interface DaySchedule {
   issues: Issue[]
 }
 
-/** Server-computed arrival/departure per stop. Cached, so offline the last result stays visible. */
+const scheduleMetaKey = (tripId: string, dayId: string) => `schedule:${tripId}:${dayId}`
+
+/** A schedule as the query returns it; `fromCache` is set when it is the stored copy, not a fresh answer. */
+export type CachedDaySchedule = DaySchedule & { fromCache?: boolean }
+
+/**
+ * Server-computed arrival/departure per stop. Every successful fetch is kept (best effort) in the
+ * Dexie `meta` table, which sign-out wipes. When the request fails because the network is
+ * unreachable, the stored copy answers (flagged `fromCache`), also after a reload. A server answer
+ * (ApiError) is never replaced by stale data; 403/404 also drop the stored copy.
+ */
 export const scheduleQuery = (tripId: string, dayId: string) =>
   queryOptions({
     queryKey: ['schedule', tripId, dayId],
-    queryFn: () => apiFetch<DaySchedule>(`/trips/${tripId}/days/${dayId}/schedule`),
+    queryFn: async (): Promise<CachedDaySchedule> => {
+      const key = scheduleMetaKey(tripId, dayId)
+      try {
+        const data = await apiFetch<DaySchedule>(`/trips/${tripId}/days/${dayId}/schedule`)
+        try {
+          await db.setMeta(key, data)
+        } catch {
+          // storage unavailable (quota, private mode): the fresh answer still counts
+        }
+        return data
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 403 || error.status === 404) await db.meta.delete(key).catch(() => undefined)
+          throw error
+        }
+        const stored = await db.getMeta<DaySchedule>(key).catch(() => undefined)
+        if (stored) return { ...stored, fromCache: true }
+        throw error
+      }
+    },
     gcTime: Infinity,
+    networkMode: 'always',
   })
 
 /** Query key prefix of every day's schedule of a trip, to refetch them after edits synced. */

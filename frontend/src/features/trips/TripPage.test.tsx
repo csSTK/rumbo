@@ -132,6 +132,8 @@ interface Routing {
   issues: unknown[]
   /** Answer of GET /days/d1/schedule (404 when unset). */
   schedule?: unknown
+  /** The schedule request fails like an unreachable network. */
+  scheduleUnreachable?: boolean
   /** Answer of GET /tolls; unset: the 404 default. */
   tolls?: unknown
   /** Answer of GET /weather; unset: the 404 default (no forecast). */
@@ -163,6 +165,7 @@ async function setup(
     vi.fn((url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
+      if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.scheduleUnreachable) return Promise.reject(new TypeError('offline'))
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
       if (url === `/api/trips/${TRIP_ID}/days/d1/hints` && routing.hints) return json(routing.hints)
       if (url === `/api/trips/${TRIP_ID}/weather` && routing.weather) return json(routing.weather)
@@ -832,6 +835,15 @@ describe('TripPage ETAs', () => {
     expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
     setOnline(false)
     expect(screen.getByText('Arrives ~10:30')).toBeInTheDocument()
+    expect(screen.getByText(/Times may be outdated/)).toBeInTheDocument()
+  })
+
+  it('marks ETAs served from the stored copy as outdated while the browser says online', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], scheduleUnreachable: true })
+    await db.setMeta(`schedule:${TRIP_ID}:d1`, scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]))
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
     expect(screen.getByText(/Times may be outdated/)).toBeInTheDocument()
   })
 
