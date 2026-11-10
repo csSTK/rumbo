@@ -3,6 +3,7 @@ import {
   TILEJSON_URL,
   abortTileDownloads,
   clearOfflineTiles,
+  corridorFingerprint,
   deleteTripTiles,
   downloadTripTiles,
   readTripTiles,
@@ -236,5 +237,34 @@ describe('abortTileDownloads', () => {
 
   it('resolves when nothing is downloading', async () => {
     await expect(abortTileDownloads()).resolves.toBeUndefined()
+  })
+})
+
+describe('corridorFingerprint', () => {
+  it('is stable for the same corridor and differs when the corridor changes', () => {
+    const a = corridorFingerprint(planCorridor([line], []))
+    expect(corridorFingerprint(planCorridor([line], []))).toBe(a)
+    expect(corridorFingerprint(planCorridor([line], [[2.35, 48.85]]))).not.toBe(a)
+  })
+
+  it('is stored with the trip when a download finishes', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    expect((await readTripTiles('t1'))?.fingerprint).toBe(corridorFingerprint(plan))
+  })
+
+  it('an update to a new corridor reuses cached tiles, fetches only new ones and drops unused ones', async () => {
+    const oldPlan = planCorridor([line], [])
+    await downloadTripTiles('t1', oldPlan, { fetchFn: fakeFetch() })
+    const oldUrls = (await readTripTiles('t1'))!.urls
+    const newPlan = planCorridor([line], [[-8.6, 41.15]])
+    const fetchFn = fakeFetch()
+    await downloadTripTiles('t1', newPlan, { fetchFn })
+    const info = (await readTripTiles('t1'))!
+    expect(info.complete).toBe(true)
+    expect(info.fingerprint).toBe(corridorFingerprint(newPlan))
+    const fetched = fetchFn.mock.calls.map((c) => String(c[0])).filter((u) => u !== TILEJSON_URL)
+    expect(fetched.length).toBe(info.urls.filter((u) => !oldUrls.includes(u)).length)
+    expect(fetched.length).toBeGreaterThan(0)
   })
 })

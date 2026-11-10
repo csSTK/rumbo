@@ -227,6 +227,7 @@ export function TripPage({
               tripId={tripId}
               routes={tripRoutes}
               points={tripPoints}
+              ready={dayList !== undefined && syncedLegs !== undefined}
             />
           </>
         )}

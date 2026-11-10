@@ -19,7 +19,24 @@ export interface TripTiles {
   sizes: Record<string, number>
   bytes: number
   complete: boolean
+  /** Fingerprint of the corridor this record was downloaded for; absent on older records. */
+  fingerprint?: string
   updatedAt: number
+}
+
+/**
+ * Short fingerprint of the corridor's tile set (FNV-1a over the sorted tile keys). The corridor
+ * is derived from stop coordinates and route geometries, so it changes exactly when a stop or
+ * route change moves the tiles the trip needs. Compared with the stored one it detects an
+ * outdated offline map from local data alone.
+ */
+export function corridorFingerprint(plan: CorridorPlan): string {
+  let h = 0x811c9dc5
+  const keys = plan.tiles.map((t) => `${t.z}/${t.x}/${t.y}`).sort()
+  for (const ch of keys.join(';')) {
+    h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0
+  }
+  return `${keys.length}:${h.toString(16)}`
 }
 
 class TileIndexDb extends Dexie {
@@ -141,6 +158,7 @@ async function runDownload(
     const kept = await urlsOfOtherTrips(tripId)
     await Promise.all(stale.filter((u) => !kept.has(u)).map((u) => cache.delete(u)))
   }
+  const fingerprint = corridorFingerprint(plan)
   let done = 0
   const total = urls.length
   const save = (complete: boolean) =>
@@ -150,6 +168,7 @@ async function runDownload(
       sizes: { ...sizes },
       bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
       complete,
+      fingerprint,
       updatedAt: Date.now(),
     })
   await save(false)

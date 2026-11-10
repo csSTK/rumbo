@@ -4,6 +4,7 @@ import { attachmentBytes, attachmentCount, markTripOffline, unmarkTripOffline } 
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import {
+  corridorFingerprint,
   deleteTripTiles,
   downloadTripTiles,
   readTripTiles,
@@ -25,6 +26,11 @@ interface Props {
   routes: RouteLine[]
   /** Stop positions, [lon, lat]. */
   points: LngLat[]
+  /**
+   * True once routes and points are fully loaded from local data. Until then the corridor may be
+   * partial, so no outdated hint, estimate or download is offered. Defaults to false.
+   */
+  ready?: boolean
 }
 
 type Phase =
@@ -34,7 +40,7 @@ type Phase =
   | { kind: 'ticketsFailed' }
 
 /** "Make available offline": downloads the map tiles around this trip's routes and stops, and keeps its booking tickets on the device. */
-export function OfflineMapControl({ tripId, routes, points }: Props) {
+export function OfflineMapControl({ tripId, routes, points, ready: inputsReady = false }: Props) {
   const online = useOnlineStatus()
   const stored = useLive(
     async () => ({
@@ -50,6 +56,9 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
   const abort = useRef<AbortController | null>(null)
   const plan = useMemo(() => planCorridor(routes.map((r) => r.coordinates), points), [routes, points])
   const info = stored?.trip
+  // Local data only: the corridor of the current stops/routes against the one that was downloaded.
+  const outdated =
+    inputsReady && info?.complete === true && info.fingerprint !== undefined && info.fingerprint !== corridorFingerprint(plan)
 
   useEffect(() => () => abort.current?.abort(), [])
   // A map downloaded before tickets were kept: mark the trip so its tickets are stored too.
@@ -107,10 +116,12 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
   const ready = info?.complete === true
   const tooLarge = plan.overCap
   const empty = plan.count === 0
-  const blocked = !online || tooLarge || empty || downloading
+  const blocked = !inputsReady || !online || tooLarge || empty || downloading
   const hint = !online
     ? 'Connect to the internet to download the map.'
-    : empty
+    : !inputsReady
+      ? null
+      : empty
       ? 'Add a stop to make this trip’s map available offline.'
       : tooLarge
         ? `This trip’s area is too large to store (${plan.count.toLocaleString('en')} tiles, limit ${MAX_TILES.toLocaleString('en')}). Shorten the route or split it into trips.`
@@ -141,10 +152,15 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
           </span>
         </div>
       )}
-      {!ready && !downloading && !hint && (
+      {!ready && !downloading && !hint && inputsReady && (
         <p className="offline-map__status">
           <span className="offline-map__figure">{plan.count.toLocaleString('en')} tiles</span>, about{' '}
           <span className="offline-map__figure">{formatBytes(plan.estimatedBytes)}</span>
+        </p>
+      )}
+      {ready && outdated && !downloading && (
+        <p className="offline-map__outdated" role="status">
+          Offline map outdated · stops or routes changed since it was downloaded.
         </p>
       )}
       {phase.kind === 'failed' && (
@@ -162,6 +178,11 @@ export function OfflineMapControl({ tripId, routes, points }: Props) {
         {!ready && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {info && !info.complete && !downloading ? 'Resume download' : 'Make available offline'}
+          </button>
+        )}
+        {ready && outdated && !downloading && (
+          <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
+            Update offline map
           </button>
         )}
         {downloading && (

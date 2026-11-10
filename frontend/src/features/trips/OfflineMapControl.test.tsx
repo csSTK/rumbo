@@ -70,7 +70,7 @@ function setOnline(value: boolean) {
 describe('OfflineMapControl', () => {
   it('shows the estimate, downloads with progress, then shows the stored size', async () => {
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     expect(await screen.findByText(/tiles/i)).toBeInTheDocument()
     const button = screen.getByRole('button', { name: 'Make available offline' })
     expect(button).toBeEnabled()
@@ -84,7 +84,7 @@ describe('OfflineMapControl', () => {
   it('shows progress while downloading', async () => {
     gate = new Promise<void>((r) => (releaseTiles = r))
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     const bar = await screen.findByRole('progressbar', { name: /Downloading/ }, SLOW)
     expect(bar).toHaveAttribute('max')
@@ -94,7 +94,7 @@ describe('OfflineMapControl', () => {
 
   it('removes the downloaded tiles', async () => {
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     await user.click(await screen.findByRole('button', { name: 'Remove offline map' }, SLOW))
     expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeInTheDocument()
@@ -103,7 +103,7 @@ describe('OfflineMapControl', () => {
 
   it('disables the download offline and says why', async () => {
     setOnline(false)
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeDisabled()
     expect(screen.getByText(/Connect to the internet/)).toBeInTheDocument()
     setOnline(true)
@@ -112,20 +112,20 @@ describe('OfflineMapControl', () => {
 
   it('explains a corridor that is too large and offers no download', async () => {
     const huge = { id: 'h', coordinates: [[-9, 37], [24, 60]] as [number, number][], computed: false }
-    render(<OfflineMapControl tripId="t1" routes={[huge]} points={[]} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[huge]} points={[]} />)
     expect(await screen.findByText(/too large/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
   })
 
   it('offers nothing to download for a trip without places', async () => {
-    render(<OfflineMapControl tripId="t1" routes={[]} points={[]} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[]} points={[]} />)
     expect(await screen.findByText(/Add a stop/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
   })
 
   it('shows the device storage', async () => {
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     await screen.findByText(/Available offline/, {}, SLOW) // let the download finish before the test ends
     expect(await screen.findByText(/Device storage/)).toHaveTextContent(/5\.0 MB.*100 MB/)
@@ -141,7 +141,7 @@ describe('OfflineMapControl', () => {
       }),
     )
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/failed/i)
     // The stored progress arrives through a live query, a moment after the alert.
@@ -151,7 +151,7 @@ describe('OfflineMapControl', () => {
   it('cancels a running download and keeps the progress for resuming', async () => {
     gate = new Promise<void>((r) => (releaseTiles = r))
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     await user.click(await screen.findByRole('button', { name: 'Cancel' }, SLOW))
     expect(await screen.findByRole('button', { name: 'Resume download' }, SLOW)).toBeEnabled()
@@ -162,7 +162,7 @@ describe('OfflineMapControl', () => {
   it('resumes and completes after a cancel', async () => {
     gate = new Promise<void>((r) => (releaseTiles = r))
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     await user.click(await screen.findByRole('button', { name: 'Cancel' }, SLOW))
     await screen.findByRole('button', { name: 'Resume download' }, SLOW)
@@ -173,7 +173,7 @@ describe('OfflineMapControl', () => {
 
   it('announces completion politely', async () => {
     const user = userEvent.setup()
-    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
     const status = await screen.findByText(/Available offline/, {}, SLOW)
     expect(status).toHaveAttribute('aria-live', 'polite')
@@ -189,7 +189,7 @@ describe('OfflineMapControl', () => {
     it('downloads the tickets with the map and counts them in the stored size', async () => {
       await seedTicket()
       const user = userEvent.setup()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
       expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
       expect(await readAttachment('b1')).toBeDefined()
@@ -200,7 +200,7 @@ describe('OfflineMapControl', () => {
     it('removes the tickets with the offline map', async () => {
       await seedTicket()
       const user = userEvent.setup()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
       await user.click(await screen.findByRole('button', { name: 'Remove offline map' }, SLOW))
       await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
@@ -211,7 +211,7 @@ describe('OfflineMapControl', () => {
     it('does not re-mark a trip while its tiles are still being removed', async () => {
       await seedTicket()
       const user = userEvent.setup()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
       await screen.findByText(/1 ticket/, {}, SLOW)
       // Tile deletion is slow; the trip must not be re-marked (tickets re-downloaded) meanwhile.
@@ -238,7 +238,7 @@ describe('OfflineMapControl', () => {
         }),
       )
       const user = userEvent.setup()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
       expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/failed/i)
       await waitFor(async () => expect(await readAttachment('b1')).toBeDefined())
@@ -249,7 +249,7 @@ describe('OfflineMapControl', () => {
       await seedTicket()
       vi.stubGlobal('caches', undefined)
       const user = userEvent.setup()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
       expect(await screen.findByText(/1 ticket/, {}, SLOW)).toBeInTheDocument()
       expect(await readAttachment('b1')).toBeDefined()
@@ -260,16 +260,76 @@ describe('OfflineMapControl', () => {
     it('marks a trip whose map was downloaded earlier', async () => {
       await seedTicket()
       const user = userEvent.setup()
-      const { unmount } = render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      const { unmount } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
       await screen.findByText(/Available offline/, {}, SLOW)
       unmount()
       await db.offline_trips.clear()
       await db.attachments.clear()
       await db.attachment_files.clear()
-      render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
       await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
       expect(await db.offline_trips.get('t1')).toBeDefined()
     })
+  })
+
+  it('shows no outdated hint while the trip is unchanged', async () => {
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW)
+    expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update offline map' })).not.toBeInTheDocument()
+  })
+
+  it('shows an outdated hint and an Update button after stops change, and updating clears it', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW)
+    const moved: [number, number][] = [...points, [2.35, 48.85]]
+    rerender(<OfflineMapControl ready tripId="t1" routes={[route]} points={moved} />)
+    expect(await screen.findByText(/Offline map outdated/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Update offline map' }))
+    await waitFor(() => expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument(), SLOW)
+    expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update offline map' })).not.toBeInTheDocument()
+  })
+
+  it('shows the outdated hint after a route changes', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW)
+    const longer = { ...route, coordinates: [...route.coordinates, [-8.0, 39.5]] as [number, number][] }
+    rerender(<OfflineMapControl ready tripId="t1" routes={[longer]} points={points} />)
+    expect(await screen.findByText(/Offline map outdated/i)).toBeInTheDocument()
+  })
+
+  it('disables Update offline', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW)
+    setOnline(false)
+    rerender(<OfflineMapControl ready tripId="t1" routes={[route]} points={[...points, [2.35, 48.85]]} />)
+    expect(await screen.findByRole('button', { name: 'Update offline map' })).toBeDisabled()
+  })
+
+  it('shows no hint while inputs are not ready, and none once the full inputs match the download', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByText(/Available offline/, {}, SLOW)
+    rerender(<OfflineMapControl ready={false} tripId="t1" routes={[]} points={points} />)
+    expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update offline map' })).not.toBeInTheDocument()
+    rerender(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument()
+  })
+
+  it('offers no download while the inputs are not ready', async () => {
+    render(<OfflineMapControl tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByRole('button', { name: 'Make available offline' })).toBeDisabled()
   })
 })
