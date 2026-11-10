@@ -6,6 +6,7 @@ from rumbo.jobs.inbound_email_poll import JOB as INBOUND_EMAIL_POLL
 from rumbo.jobs.inbound_mail_purge import JOB as INBOUND_MAIL_PURGE
 from rumbo.jobs.place_cleanup import JOB as PLACE_CLEANUP
 from rumbo.jobs.runner import Job
+from rumbo.jobs.stale_planner_runs import JOB as STALE_PLANNER_RUNS
 
 # Add new jobs here; the worker schedules everything in this list.
 JOBS: list[Job] = [
@@ -16,4 +17,5 @@ JOBS: list[Job] = [
     BOOKING_EXTRACTION,
     INBOUND_MAIL_PURGE,
     PLACE_CLEANUP,
+    STALE_PLANNER_RUNS,
 ]

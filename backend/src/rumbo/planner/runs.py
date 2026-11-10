@@ -2,6 +2,7 @@
 
 import hashlib
 import uuid
+from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -104,6 +105,27 @@ async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
     changed = result.first() is not None
     await db.commit()
     return changed
+
+
+PIPELINE_KINDS = ("draft", "reflow")
+
+
+async def fail_stale_runs(db: AsyncSession, older_than: datetime, error: str) -> int:
+    """Recovery after a restart: running draft/reflow runs created before `older_than` become
+    failed (their background task is gone). Conditional on `running` like `set_failed`, so a run
+    that finished meanwhile is not overwritten. Does not commit; the caller owns the transaction.
+    Returns the number of runs failed."""
+    result = await db.execute(
+        update(PlannerRun)
+        .where(
+            PlannerRun.status == "running",
+            PlannerRun.kind.in_(PIPELINE_KINDS),
+            PlannerRun.created_at < older_than,
+        )
+        .values(status="failed", error=error[:2_000])
+        .returning(PlannerRun.id)
+    )
+    return len(result.all())
 
 
 MAX_RUNNING_REFLOWS = 2  # per user and trip, separate from the draft cap
