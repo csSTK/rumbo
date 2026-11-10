@@ -44,11 +44,16 @@ async def send_document_reminders(session: AsyncSession, now: datetime) -> int:
         crossed = {t for t in REMINDER_DAYS if days_left <= t}
         if not crossed - set(doc.reminders_sent):
             continue
-        mail = render_document_expiry(doc.kind, expires_on, days_left, user.locale)
         try:
+            mail = render_document_expiry(doc.kind, expires_on, days_left, user.locale)
             await mailer.send(to=user.email, subject=mail.subject, text=mail.text, html=mail.html)
         except MailError:
             logger.warning("document reminder mail failed; retrying next run")
+            continue
+        except Exception:
+            # One bad document must not abort the run: run_job would roll back the marks of
+            # mails already sent and they would go out again next run.
+            logger.exception("document reminder failed unexpectedly; retrying next run")
             continue
         doc.reminders_sent = sorted(crossed | set(doc.reminders_sent), reverse=True)
         sent_count += 1

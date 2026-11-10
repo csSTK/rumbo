@@ -173,3 +173,30 @@ async def test_failure_of_one_document_does_not_block_others(
 
     mailer.send = flaky  # type: ignore[method-assign]
     assert await send_document_reminders(db_session, NOW) == 1
+
+
+async def test_unexpected_error_on_second_document_keeps_first_mark(
+    db_session: AsyncSession, mailer: FakeMailer
+) -> None:
+    first = await _doc(db_session, TODAY + 7 * DAY)
+    second = await _doc(db_session, TODAY + 7 * DAY)
+    original = mailer.send
+    calls = 0
+
+    async def crashing(**kwargs: str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("unexpected")
+        await original(**kwargs)
+
+    mailer.send = crashing  # type: ignore[method-assign]
+    sent_count = await send_document_reminders(db_session, NOW)
+    assert sent_count == 1
+    marked = [d for d in (first, second) if d.reminders_sent]
+    assert len(marked) == 1
+    assert len(mailer.sent) == 1
+    # The next run must not re-send the already marked document.
+    mailer.send = original  # type: ignore[method-assign]
+    assert await send_document_reminders(db_session, NOW) == 1
+    assert len(mailer.sent) == 2
