@@ -102,18 +102,35 @@ async def read_booking(db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UU
     return BookingOut.from_model(await get_booking(db, trip_id, booking_id))
 
 
-async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCreate) -> BookingOut:
+async def add_booking(
+    db: AsyncSession,
+    access: TripAccess,
+    body: BookingCreate,
+    *,
+    source: str = "manual",
+    inbound_email_id: uuid.UUID | None = None,
+) -> Booking:
+    """Validate and add the booking to the session (flushed, not committed), so a caller can
+    commit it together with its own changes. `source` and the email link are server-owned."""
     trip_id = access.trip.id
     await _check_refs(db, trip_id, body.stop_id, (body.start_place_id, body.end_place_id))
     values = body.model_dump(exclude={"id", "details"})
     details = _validated_details(body.type, body.details)
     if body.id is not None and await db.get(Booking, body.id) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "A booking with this id already exists")
-    booking = Booking(trip_id=trip_id, details=details, **values)
+    booking = Booking(
+        trip_id=trip_id, details=details, source=source, inbound_email_id=inbound_email_id, **values
+    )
     if body.id is not None:
         booking.id = body.id
     db.add(booking)
+    await db.flush()
+    return booking
+
+
+async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCreate) -> BookingOut:
     try:
+        booking = await add_booking(db, access, body)
         await db.commit()
     except IntegrityError:
         await db.rollback()

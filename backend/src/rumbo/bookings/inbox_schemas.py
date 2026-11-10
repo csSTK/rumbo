@@ -1,0 +1,45 @@
+"""Wire types of the import review API."""
+
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from rumbo.bookings.extraction_schemas import ExtractedBooking
+from rumbo.bookings.schemas import BookingCreate
+
+InboxStatus = Literal["pending", "parsed", "needs_review", "failed", "ignored"]
+
+
+class DraftOut(ExtractedBooking):
+    """A proposed booking plus its review state. `index` addresses it in the confirm/dismiss
+    calls."""
+
+    index: int
+    confirmed_booking_id: uuid.UUID | None = None
+    dismissed: bool = False
+
+
+class InboundEmailOut(BaseModel):
+    """Metadata and drafts only: neither the raw mail nor its storage key leaves the server."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    received_at: datetime
+    subject: str
+    sender: str
+    status: InboxStatus
+    error: str | None
+    drafts: list[DraftOut]
+    raw_available: bool
+
+
+class ConfirmDraftIn(BaseModel):
+    """The (possibly edited) booking the user confirms and the trip it goes into."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trip_id: uuid.UUID
+    booking: BookingCreate

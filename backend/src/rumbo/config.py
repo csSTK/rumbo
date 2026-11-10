@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     imap_folder: str = Field(default="INBOX", min_length=1, validation_alias="IMAP_FOLDER")
     # Mails larger than this are dropped unread (checked via RFC822.SIZE before any download).
     imap_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0, validation_alias="IMAP_MAX_BYTES")
+    # Raw booking mails are deleted from storage after this many days (the review rows stay).
+    inbound_mail_retention_days: int = Field(
+        default=30, gt=0, validation_alias="INBOUND_MAIL_RETENTION_DAYS"
+    )
 
     # MapTiler key for place search (server-side only; never sent to the client).
     maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")

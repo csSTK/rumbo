@@ -107,3 +107,30 @@ def test_extraction_state_migration_upgrades_and_downgrades(database_url: str) -
     assert "inbound_emails" in _tables(url)
     command.upgrade(config, "head")
     assert set(_extraction_state(url)) == {"extraction_attempts", "next_attempt_at"}
+
+
+def _raw_key_nullable(url: str) -> bool:
+    rows = asyncio.run(
+        _run(
+            url,
+            "SELECT is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'inbound_emails' AND column_name = 'raw_object_key'",
+        )
+    )
+    return str(rows[0]) == "YES"
+
+
+def test_raw_key_nullable_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    assert _raw_key_nullable(url) is True
+    command.downgrade(config, "0018")
+    assert _raw_key_nullable(url) is False
+    command.upgrade(config, "head")
+    assert _raw_key_nullable(url) is True

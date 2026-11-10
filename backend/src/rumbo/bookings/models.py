@@ -103,8 +103,9 @@ class InboundEmail(IdTimestampMixin, Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     subject: Mapped[str] = mapped_column(Text, default="", server_default="")
     sender: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # Object-storage key of the raw mail (deleted after 30 days), never the mail itself.
-    raw_object_key: Mapped[str] = mapped_column(Text)
+    # Object-storage key of the raw mail, never the mail itself. Cleared (null) when the purge
+    # job deleted the blob after the retention window; the row and its drafts stay.
+    raw_object_key: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     extracted: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)

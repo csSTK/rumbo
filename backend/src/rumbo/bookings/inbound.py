@@ -24,11 +24,18 @@ from rumbo.auth.models import User
 from rumbo.bookings.models import InboundEmail
 from rumbo.common.crypto import get_cipher
 from rumbo.common.storage import FileStorage
+from rumbo.config import Settings
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _RECIPIENT_HEADERS = ("To", "Delivered-To", "X-Original-To", "Envelope-To", "Cc")
 _MAX_FIELD = 500
 _MAX_MESSAGE_ID = 200
+
+
+def inbound_storage(settings: Settings) -> FileStorage:
+    """Raw mails live in their own subdirectory of the storage root, so the purge can sweep
+    orphaned blobs there without ever touching attachments or documents."""
+    return FileStorage(settings.storage_dir / "inbound_mail")
 
 
 class IngestOutcome(StrEnum):

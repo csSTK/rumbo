@@ -18,7 +18,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.bookings.inbound import IngestOutcome, ingest_raw_email
+from rumbo.bookings.inbound import IngestOutcome, inbound_storage, ingest_raw_email
 from rumbo.common.db import get_sessionmaker
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings, get_settings
@@ -32,7 +32,7 @@ MAX_PER_RUN = 50
 
 
 def get_storage(settings: Settings) -> FileStorage:
-    return FileStorage(settings.storage_dir)
+    return inbound_storage(settings)
 
 
 async def poll_inbound_email(_session: AsyncSession, now: datetime) -> int:

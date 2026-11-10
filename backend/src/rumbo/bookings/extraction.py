@@ -555,7 +555,7 @@ class _Defer(Exception):
 class _Snapshot:
     id: uuid.UUID
     user_id: uuid.UUID
-    raw_object_key: str
+    raw_object_key: str | None
     received_at: datetime
     subject: str
     sender: str
@@ -563,6 +563,8 @@ class _Snapshot:
 
 
 async def _read_mail(storage: FileStorage, snap: _Snapshot, settings: Settings) -> ParsedMail:
+    if snap.raw_object_key is None:  # purged after the retention window
+        raise _Fail("mail_unreadable")
     try:
         blob = await storage.get(snap.raw_object_key)
         raw = get_cipher().decrypt_bytes(blob, mail_context(snap.id, snap.raw_object_key))

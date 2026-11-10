@@ -3,6 +3,7 @@ from rumbo.jobs.booking_extraction import JOB as BOOKING_EXTRACTION
 from rumbo.jobs.chat_cleanup import JOB as CHAT_CLEANUP
 from rumbo.jobs.document_reminders import JOB as DOCUMENT_REMINDERS
 from rumbo.jobs.inbound_email_poll import JOB as INBOUND_EMAIL_POLL
+from rumbo.jobs.inbound_mail_purge import JOB as INBOUND_MAIL_PURGE
 from rumbo.jobs.runner import Job
 
 # Add new jobs here; the worker schedules everything in this list.
@@ -12,4 +13,5 @@ JOBS: list[Job] = [
     DOCUMENT_REMINDERS,
     INBOUND_EMAIL_POLL,
     BOOKING_EXTRACTION,
+    INBOUND_MAIL_PURGE,
 ]

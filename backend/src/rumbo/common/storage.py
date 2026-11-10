@@ -47,3 +47,23 @@ class FileStorage:
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._path(key).unlink, missing_ok=True)
+
+    async def list_blobs(self) -> list[tuple[str, float]]:
+        """`(key, modified time as epoch seconds)` of every stored blob. Files that are not
+        blob keys (temp files, strays) are skipped."""
+        return await asyncio.to_thread(self._list)
+
+    def _list(self) -> list[tuple[str, float]]:
+        found: list[tuple[str, float]] = []
+        if not self._root.is_dir():
+            return found
+        for shard in self._root.iterdir():
+            if not shard.is_dir():
+                continue
+            for path in shard.iterdir():
+                if _KEY_RE.fullmatch(path.name) and path.parent.name == path.name[:2]:
+                    try:
+                        found.append((path.name, path.stat().st_mtime))
+                    except FileNotFoundError:
+                        continue
+        return found
