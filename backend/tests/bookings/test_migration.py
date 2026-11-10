@@ -20,7 +20,7 @@ def test_bookings_migration_upgrades_and_downgrades(database_url: str) -> None:
     command.upgrade(config, "head")
     assert "bookings" in _tables(url)
 
-    command.downgrade(config, "0005")
+    command.downgrade(config, "0012")
     assert "bookings" not in _tables(url)
     assert "route_legs" in _tables(url)
 

@@ -1,7 +1,7 @@
 """bookings table
 
-Revision ID: 0006
-Revises: 0005
+Revision ID: 0013
+Revises: 0012
 Create Date: 2026-11-09
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision: str = "0006"
-down_revision: str | None = "0005"
+revision: str = "0013"
+down_revision: str | None = "0012"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
