@@ -535,6 +535,19 @@ describe('day sheet', () => {
     expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(false)
   })
 
+  it('hints that warnings may be out of date while offline with pending edits', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
+    setOnline(false)
+    renderPage()
+    await screen.findByRole('region', { name: 'Day plan' })
+    expect(screen.queryByText(/Warnings may be out of date/)).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
+    expect(await screen.findByText(/Warnings may be out of date/)).toBeInTheDocument()
+    await db.outbox.clear() // the sync confirmed the edit
+    await waitFor(() => expect(screen.queryByText(/Warnings may be out of date/)).not.toBeInTheDocument())
+  })
+
   it('is read-only for viewers', async () => {
     await setup([twoStopDay()], 'viewer')
     renderPage()

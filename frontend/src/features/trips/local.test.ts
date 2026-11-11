@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
 import {
+  ForbiddenError,
   readDays,
   readLegs,
   readTrip,
@@ -225,6 +226,7 @@ describe('trip and day edits', () => {
   })
 
   it('deletes a trip as a tombstone that hides it and queues the delete', async () => {
+    await db.memberships.put({ trip_id: T, role: 'owner' })
     await writeDeleteTrip(db, T)
     expect((await readTrip(db, T)).trip).toBeNull()
     expect((await readTrips(db)).trips).toEqual([])
@@ -251,5 +253,45 @@ describe('trip and day edits', () => {
     const id = await writeAddStop(db, 'd1', { id: 'p-s1', name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: null } as never)
     await writeDeleteDay(db, 'd1')
     expect(await db.outbox.get(`stops:${id}`)).toBeUndefined()
+  })
+})
+
+describe('role guard', () => {
+  async function asViewer() {
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+  }
+
+  it('refuses every write for a viewer and queues nothing', async () => {
+    await asViewer()
+    const place = { id: 'p-s1', name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: null }
+    const writes = [
+      () => writeCreateDay(db, T),
+      () => writeAddStop(db, 'd1', place as never),
+      () => writePatchStop(db, 's1', { notes: 'x' }),
+      () => writeDeleteStop(db, 's1'),
+      () => writeMoveDay(db, 'd1', 1),
+      () => writeDeleteDay(db, 'd1'),
+      () => writePatchTrip(db, T, { title: 'x' }),
+    ]
+    for (const write of writes) await expect(write()).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('refuses writes without a stored membership (treated as viewer)', async () => {
+    await db.memberships.delete(T)
+    await expect(writeCreateDay(db, T)).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  it('lets only an owner delete the trip', async () => {
+    await expect(writeDeleteTrip(db, T)).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await db.outbox.count()).toBe(0)
+    await db.memberships.put({ trip_id: T, role: 'owner' })
+    await writeDeleteTrip(db, T)
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('allows editors to write', async () => {
+    await writePatchStop(db, 's1', { notes: 'x' })
+    expect(await db.outbox.count()).toBe(1)
   })
 })

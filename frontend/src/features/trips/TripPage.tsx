@@ -232,6 +232,11 @@ export function TripPage({
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {!online && pending !== undefined && pending > 0 && (
+              <p className="trip-page__hint">
+                Warnings may be out of date until your edits sync.
+              </p>
+            )}
             {data.role !== "viewer" && (
               <div className="trip-page__tools">
                 <button
@@ -270,7 +275,7 @@ export function TripPage({
           onCancel={() => setDeleteOpen(false)}
           onConfirm={() => {
             setDeleteOpen(false);
-            void writeDeleteTrip(db, tripId).then(() => navigate({ to: "/" }));
+            void writeDeleteTrip(db, tripId).then(() => navigate({ to: "/" }), () => undefined);
           }}
         />
       )}

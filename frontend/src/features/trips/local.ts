@@ -43,6 +43,31 @@ async function roleOf(db: RumboDb, tripId: string): Promise<Trip["role"]> {
   return (await db.memberships.get(tripId))?.role ?? "viewer";
 }
 
+/** A local write was refused because the stored role may not make it (the server would refuse it too). */
+export class ForbiddenError extends Error {
+  constructor(message = "You do not have permission to change this trip.") {
+    super(message);
+    this.name = "ForbiddenError";
+  }
+}
+
+/** Throws unless the role stored for the trip (as last synced) may write; `owner` narrows it to owners. */
+async function requireRole(db: RumboDb, tripId: string | undefined, needed: "editor" | "owner" = "editor") {
+  if (tripId === undefined) return; // nothing to attach the write to; the callers no-op or the server decides
+  const role = await roleOf(db, tripId);
+  if (role === "owner" || (needed === "editor" && role === "editor")) return;
+  throw new ForbiddenError();
+}
+
+async function tripOfDay(db: RumboDb, dayId: string): Promise<string | undefined> {
+  return (await db.days.get(dayId))?.trip_id as string | undefined;
+}
+
+async function tripOfStop(db: RumboDb, stopId: string): Promise<string | undefined> {
+  const dayId = (await db.stops.get(stopId))?.day_id as string | undefined;
+  return dayId === undefined ? undefined : tripOfDay(db, dayId);
+}
+
 /** The server's list order: start date (undated last), newest first within it. */
 function byStartThenNewest(a: Trip, b: Trip): number {
   if (a.start_date !== b.start_date) {
@@ -154,6 +179,7 @@ async function liveStops(db: RumboDb, dayId: string): Promise<SyncedRow[]> {
 
 /** Appends a day; returns its id. */
 export async function writeCreateDay(db: RumboDb, tripId: string): Promise<string> {
+  await requireRole(db, tripId);
   const id = crypto.randomUUID();
   const position = (await liveDays(db, tripId)).length;
   await enqueueChange(db, "days", id, {
@@ -176,6 +202,7 @@ export async function writeAddStop(
   place: PlaceResult,
   kind: StopKind = "other",
 ): Promise<string> {
+  await requireRole(db, await tripOfDay(db, dayId));
   const id = crypto.randomUUID();
   const position = (await liveStops(db, dayId)).length;
   if (!(await db.places.get(place.id))) {
@@ -208,6 +235,7 @@ export async function writeAddStop(
 
 /** Writes fields of a stop; `position` reorders within the day (neighbours shift like on the server). */
 export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPatch): Promise<void> {
+  await requireRole(db, await tripOfStop(db, stopId));
   const stop = await db.stops.get(stopId);
   if (!stop || !live(stop)) return;
   const { position, ...fields } = patch;
@@ -227,6 +255,7 @@ export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPat
 
 /** Removes a stop (tombstone), closes the gap and clears the day's overnight stop if it was this one. */
 export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void> {
+  await requireRole(db, await tripOfStop(db, stopId));
   const stop = await db.stops.get(stopId);
   if (!stop) return;
   const dayId = stop.day_id as string;
@@ -241,6 +270,7 @@ export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void
 
 /** Writes the changed trip fields (only those; the server bumps legs when the vehicle changes). */
 export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPatch): Promise<void> {
+  await requireRole(db, tripId);
   const trip = await db.trips.get(tripId);
   if (!trip || !live(trip)) return;
   await enqueueChange(db, "trips", tripId, { ...patch });
@@ -248,11 +278,13 @@ export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPat
 
 /** Deletes a trip (tombstone; the server only accepts it from an owner). Days and stops hide with it. */
 export async function writeDeleteTrip(db: RumboDb, tripId: string): Promise<void> {
+  await requireRole(db, tripId, "owner");
   await enqueueChange(db, "trips", tripId, {}, { deleted: true });
 }
 
 /** Moves a day to `position`; only the moved day is queued, the server renumbers the others. */
 export async function writeMoveDay(db: RumboDb, dayId: string, position: number): Promise<void> {
+  await requireRole(db, await tripOfDay(db, dayId));
   const day = await db.days.get(dayId);
   if (!day || !live(day)) return;
   const order = (await liveDays(db, day.trip_id as string))
@@ -268,6 +300,7 @@ export async function writeMoveDay(db: RumboDb, dayId: string, position: number)
 
 /** Deletes a day (tombstone) and closes the position gap. Its stops hide with it. */
 export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> {
+  await requireRole(db, await tripOfDay(db, dayId));
   const day = await db.days.get(dayId);
   if (!day) return;
   // Stops the server never saw must not be pushed into a day that is gone.

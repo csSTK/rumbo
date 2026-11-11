@@ -233,6 +233,13 @@
   color: var(--color-ink-muted);
 }
 
+.trip-page__hint {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
 @keyframes trip-page-in {
   from {
     opacity: 0;
