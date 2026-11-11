@@ -2,6 +2,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberReturnTo } from '../features/sharing/returnTo'
 import { createAppRouter } from './router'
@@ -12,6 +13,17 @@ vi.mock('../shared/offline/wipe', () => {
     holdWipe: (p: Promise<void> | null) => void (pending = p),
     whenWiped: () => pending ?? Promise.resolve(),
     wipeLocalData: vi.fn(),
+  }
+})
+
+const crash = vi.hoisted(() => ({ on: false }))
+vi.mock('../features/sharing/SharedTripPage', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../features/sharing/SharedTripPage')>()
+  return {
+    SharedTripPage: (props: Parameters<typeof original.SharedTripPage>[0]) => {
+      if (crash.on) throw new Error('secret internal detail')
+      return original.SharedTripPage(props)
+    },
   }
 })
 
@@ -184,5 +196,37 @@ describe('shared trip route', () => {
     expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/shared/tok')
     localStorage.clear()
+  })
+})
+
+describe('not found and route errors', () => {
+  it('shows a styled not-found page with a way home for an unknown path', async () => {
+    mockMe(Response.json({ id: 'u1', email: 'a@b.c' }))
+    renderAt('/no/such/page')
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to your trips' })).toHaveAttribute('href', '/')
+  })
+
+  it('shows the not-found page without a session too', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/no/such/page')
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/no/such/page')
+  })
+
+  it('shows an error page without the stack trace and logs the error', async () => {
+    mockMe(Response.json({ id: 'u1', email: 'a@b.c' }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    crash.on = true
+    renderAt('/shared/abc')
+    expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument()
+    expect(screen.queryByText(/secret internal detail/)).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to your trips' })).toHaveAttribute('href', '/')
+    expect(log).toHaveBeenCalled()
+    // Try again re-renders the route.
+    crash.on = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).toBeNull()
+    log.mockRestore()
   })
 })

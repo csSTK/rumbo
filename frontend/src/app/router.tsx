@@ -26,6 +26,7 @@ import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
 import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
+import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
 function TripListRoute() {
@@ -230,6 +231,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   return createRouter({
     routeTree: rootRoute.addChildren([homeRoute, tripRoute, todayRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: RouteError,
   })
 }
 
