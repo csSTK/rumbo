@@ -16,7 +16,8 @@ SHARE_LINK_CONSTRAINTS = (
     "uq_trip_share_links_token_hash u -"
 )
 SHARE_LINK_INDEXES = (
-    "ix_trip_share_links_trip_id, pk_trip_share_links, uq_trip_share_links_token_hash"
+    "ix_trip_share_links_trip_id, pk_trip_share_links, "
+    "uq_trip_share_links_one_active, uq_trip_share_links_token_hash"
 )
 
 

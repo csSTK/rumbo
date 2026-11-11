@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import delete, select
@@ -73,3 +74,26 @@ async def test_creator_deletion_keeps_link_unattributed(db_session: AsyncSession
     await db_session.execute(delete(User).where(User.id == user.id))
     await db_session.refresh(link)
     assert link.created_by_user_id is None
+
+
+async def test_only_one_active_link_per_trip(db_session: AsyncSession) -> None:
+    trip = await _trip(db_session)
+    db_session.add(TripShareLink(trip_id=trip.id, token_hash=uuid.uuid4().hex * 2))
+    await db_session.flush()
+    db_session.add(TripShareLink(trip_id=trip.id, token_hash=uuid.uuid4().hex * 2))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_revoked_links_do_not_block_a_new_active_link(db_session: AsyncSession) -> None:
+    trip = await _trip(db_session)
+    db_session.add(
+        TripShareLink(
+            trip_id=trip.id,
+            token_hash=uuid.uuid4().hex * 2,
+            revoked_at=datetime.now(UTC),
+        )
+    )
+    await db_session.flush()
+    db_session.add(TripShareLink(trip_id=trip.id, token_hash=uuid.uuid4().hex * 2))
+    await db_session.flush()

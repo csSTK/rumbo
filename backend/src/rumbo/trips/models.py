@@ -271,7 +271,16 @@ class TripShareLink(IdTimestampMixin, Base):
     """Read-only public link to a trip. Only the SHA-256 of the token is stored."""
 
     __tablename__ = "trip_share_links"
-    __table_args__ = (UniqueConstraint("token_hash", name="uq_trip_share_links_token_hash"),)
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_trip_share_links_token_hash"),
+        # At most one active (not revoked) link per trip; the service also locks the trip row.
+        Index(
+            "uq_trip_share_links_one_active",
+            "trip_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+    )
 
     trip_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("trips.id", ondelete="CASCADE", name="fk_trip_share_links_trip_id_trips"),
