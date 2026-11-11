@@ -13,6 +13,9 @@ from rumbo.config import Settings, get_settings
 
 SESSION_COOKIE = "rumbo_session"
 CSRF_COOKIE = "rumbo_csrf"
+# With secure cookies the CSRF cookie uses the __Host- prefix: the browser then only accepts it
+# with Secure, Path=/ and no Domain, so a sibling subdomain cannot plant a second one.
+CSRF_COOKIE_HOST = "__Host-rumbo_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 SESSION_TTL = timedelta(days=30)
 # The session is only extended (DB write + new cookie) if last used longer ago than this.
@@ -22,6 +25,10 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def csrf_cookie_name(settings: Settings) -> str:
+    return CSRF_COOKIE_HOST if settings.cookie_secure else CSRF_COOKIE
 
 
 def csrf_token_for(settings: Settings, session_token: str) -> str:
@@ -38,7 +45,7 @@ def csrf_token_for(settings: Settings, session_token: str) -> str:
 def set_csrf_cookie(response: Response, settings: Settings, session_token: str) -> None:
     # Readable by the frontend so it can echo the value in the X-CSRF-Token header.
     response.set_cookie(
-        CSRF_COOKIE,
+        csrf_cookie_name(settings),
         csrf_token_for(settings, session_token),
         max_age=int(SESSION_TTL.total_seconds()),
         httponly=False,
@@ -62,9 +69,12 @@ def set_session_cookies(response: Response, settings: Settings, session_token: s
     set_csrf_cookie(response, settings, session_token)
 
 
-def clear_session_cookies(response: Response) -> None:
+def clear_session_cookies(response: Response, settings: Settings) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
-    response.delete_cookie(CSRF_COOKIE, path="/")
+    # __Host- cookies can only be deleted with Secure set.
+    response.delete_cookie(
+        csrf_cookie_name(settings), path="/", secure=settings.cookie_secure, samesite="lax"
+    )
 
 
 def _unauthorized() -> HTTPException:
@@ -91,7 +101,7 @@ async def current_session(
     expected_csrf = csrf_token_for(settings, token)
     if request.method not in _SAFE_METHODS:
         # Double submit, but the value must also be the one derived from this session.
-        cookie = request.cookies.get(CSRF_COOKIE, "")
+        cookie = request.cookies.get(csrf_cookie_name(settings), "")
         header = request.headers.get(CSRF_HEADER, "")
         if (
             not header
@@ -99,7 +109,7 @@ async def current_session(
             or not hmac.compare_digest(header.encode(), expected_csrf.encode())
         ):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid CSRF token")
-    elif request.cookies.get(CSRF_COOKIE) != expected_csrf:
+    elif request.cookies.get(csrf_cookie_name(settings)) != expected_csrf:
         # Sessions from before the binding (random cookie) or an injected cookie: re-issue it.
         set_csrf_cookie(response, settings, token)
 

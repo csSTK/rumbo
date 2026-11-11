@@ -94,7 +94,7 @@ export async function apiErrorFromResponse(
 
 /**
  * Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx.
- * Non-GET requests carry the CSRF token from the rumbo_csrf cookie in X-CSRF-Token.
+ * Non-GET requests carry the CSRF token from the rumbo_csrf (or __Host-rumbo_csrf) cookie in X-CSRF-Token.
  */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {

@@ -7,7 +7,7 @@ from tests.auth.conftest import FakeMailer, sign_in
 
 
 async def _csrf_headers(client: AsyncClient) -> dict[str, str]:
-    return {"X-CSRF-Token": client.cookies["rumbo_csrf"]}
+    return {"X-CSRF-Token": client.cookies["__Host-rumbo_csrf"]}
 
 
 async def test_get_me_requires_session(auth_client: AsyncClient) -> None:

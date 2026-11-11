@@ -122,8 +122,9 @@ async def update_me(
 async def logout(
     session: Annotated[Session, Depends(current_session)],
     db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
     await service.delete_session(db, session)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    clear_session_cookies(response)
+    clear_session_cookies(response, settings)
     return response

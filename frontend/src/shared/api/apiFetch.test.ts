@@ -99,6 +99,14 @@ describe('apiFetch CSRF', () => {
     expect(sentHeaders(fn).get('X-CSRF-Token')).toBe('tok en1')
   })
 
+  it('sends X-CSRF-Token from the __Host- prefixed cookie', async () => {
+    const spy = vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-rumbo_csrf=host-tok')
+    const fn = mockFetch(new Response(null, { status: 204 }))
+    await apiFetch('/auth/logout', { method: 'POST' })
+    expect(sentHeaders(fn).get('X-CSRF-Token')).toBe('host-tok')
+    spy.mockRestore()
+  })
+
   it('does not send the CSRF header on GET requests', async () => {
     document.cookie = 'rumbo_csrf=abc'
     const fn = mockFetch(Response.json({}))

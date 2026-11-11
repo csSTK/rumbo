@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
-from rumbo.common.auth import CSRF_COOKIE, CSRF_HEADER
+from rumbo.common.auth import CSRF_COOKIE, CSRF_COOKIE_HOST, CSRF_HEADER
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.main import create_app
@@ -49,7 +49,11 @@ class Actor:
         self.db = db
 
     def _headers(self) -> dict[str, str]:
-        return {CSRF_HEADER: self.client.cookies.get(CSRF_COOKIE) or ""}
+        return {
+            CSRF_HEADER: self.client.cookies.get(CSRF_COOKIE_HOST)
+            or self.client.cookies.get(CSRF_COOKIE)
+            or ""
+        }
 
     async def get(self, url: str):  # type: ignore[no-untyped-def]
         return await self.client.get(url)

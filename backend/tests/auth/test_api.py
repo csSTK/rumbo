@@ -83,8 +83,12 @@ async def test_verify_sets_session_cookies_and_redirects(
     assert "Secure" in session_cookie
     assert "samesite=lax" in session_cookie.lower()
     assert "Max-Age=2592000" in session_cookie
-    csrf_cookie = next(c for c in cookies if c.startswith("rumbo_csrf="))
+    csrf_cookie = next(c for c in cookies if c.startswith("__Host-rumbo_csrf="))
     assert "HttpOnly" not in csrf_cookie
+    assert "Secure" in csrf_cookie
+    assert "Path=/" in csrf_cookie
+    assert "domain" not in csrf_cookie.lower()
+    assert not any(c.startswith("rumbo_csrf=") for c in cookies)
     sessions = (await db_session.scalars(select(Session))).all()
     assert len(sessions) == 1
     raw = auth_client.cookies.get("rumbo_session")
@@ -197,7 +201,7 @@ async def test_logout_deletes_session_and_clears_cookies(
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
     await sign_in(auth_client, mailer)
-    csrf = auth_client.cookies["rumbo_csrf"]
+    csrf = auth_client.cookies["__Host-rumbo_csrf"]
     r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 204
     assert (await db_session.scalars(select(Session))).all() == []
@@ -206,9 +210,9 @@ async def test_logout_deletes_session_and_clears_cookies(
 
 def _set_csrf(client: AsyncClient, value: str) -> None:
     for cookie in list(client.cookies.jar):
-        if cookie.name == "rumbo_csrf":
+        if cookie.name == "__Host-rumbo_csrf":
             client.cookies.jar.clear(cookie.domain, cookie.path, cookie.name)
-    client.cookies.set("rumbo_csrf", value)
+    client.cookies.set("__Host-rumbo_csrf", value)
 
 
 async def test_foreign_csrf_token_is_rejected_even_when_cookie_matches(
@@ -226,7 +230,7 @@ async def test_csrf_token_of_another_session_is_rejected(
     auth_client: AsyncClient, mailer: FakeMailer
 ) -> None:
     await sign_in(auth_client, mailer, "a@example.com")
-    other_csrf = auth_client.cookies["rumbo_csrf"]
+    other_csrf = auth_client.cookies["__Host-rumbo_csrf"]
     auth_client.cookies.clear()
     await sign_in(auth_client, mailer, "b@example.com")
     _set_csrf(auth_client, other_csrf)
@@ -239,11 +243,32 @@ async def test_stale_csrf_cookie_is_reissued_on_safe_request(
 ) -> None:
     """Sessions from before the binding keep working: GET /me re-issues the bound cookie."""
     await sign_in(auth_client, mailer)
-    good = auth_client.cookies["rumbo_csrf"]
+    good = auth_client.cookies["__Host-rumbo_csrf"]
     _set_csrf(auth_client, "old-random-token")
     r = await auth_client.get("/api/auth/me")
     assert r.status_code == 200
-    assert f"rumbo_csrf={good}" in r.headers.get_list("set-cookie")[0]
+    assert f"__Host-rumbo_csrf={good}" in r.headers.get_list("set-cookie")[0]
     _set_csrf(auth_client, good)  # the jar would otherwise hold both domain variants
     r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": good})
     assert r.status_code == 204
+
+
+async def test_secure_mode_ignores_plain_named_csrf_cookie(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    """A planted plain-named cookie must not satisfy the check once __Host- is in force."""
+    await sign_in(auth_client, mailer)
+    good = auth_client.cookies["__Host-rumbo_csrf"]
+    _set_csrf(auth_client, "attacker-value")
+    auth_client.cookies.set("rumbo_csrf", good)
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": good})
+    assert r.status_code == 403
+
+
+async def test_logout_clears_host_prefixed_csrf_cookie(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    csrf = auth_client.cookies["__Host-rumbo_csrf"]
+    r = await auth_client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert any(c.startswith("__Host-rumbo_csrf=") for c in r.headers.get_list("set-cookie"))

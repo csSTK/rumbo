@@ -64,6 +64,8 @@ async def test_dev_login_creates_user_sets_cookies_and_me_works(
     assert r.status_code == 204
     assert dev_client.cookies.get(SESSION_COOKIE)
     assert dev_client.cookies.get(CSRF_COOKIE)
+    assert CSRF_COOKIE == "rumbo_csrf"
+    assert not dev_client.cookies.get("__Host-rumbo_csrf")
     me = await dev_client.get("/api/auth/me")
     assert me.status_code == 200
     assert me.json()["email"] == "new@example.com"
