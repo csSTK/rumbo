@@ -186,14 +186,14 @@ async def create_day(
     await _lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     days = await _live_days(db, trip_id)
+    if body.id is not None and await db.get(Day, body.id) is not None:
+        raise _conflict("A day with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
     day = Day(trip_id=trip_id, position=0, **values)
     order = list(days)
     _insert_at(order, day, body.position)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
     day.position = order.index(day)
-    if body.id is not None and await db.get(Day, body.id) is not None:
-        raise _conflict("A day with this id already exists")
     db.add(day)
     try:
         await db.flush()
@@ -263,14 +263,14 @@ async def create_stop(
     day = await _get_day(db, trip_id, day_id)
     await _require_place(db, body.place_id)
     stops = await _live_stops(db, day.id)
+    if body.id is not None and await db.get(Stop, body.id) is not None:
+        raise _conflict("A stop with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stop = Stop(day_id=day.id, position=0, **values)
     order = list(stops)
     _insert_at(order, stop, body.position)
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
     stop.position = order.index(stop)
-    if body.id is not None and await db.get(Stop, body.id) is not None:
-        raise _conflict("A stop with this id already exists")
     db.add(stop)
     try:
         await db.flush()

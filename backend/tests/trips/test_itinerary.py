@@ -1,10 +1,16 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.trips.models import Day, Place, Stop
+from rumbo.auth.models import User
+from rumbo.trips import itinerary_service
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import DayCreate, StopCreate
+from rumbo.trips.models import Day, Place, Stop, Trip
 
 NEW = {"title": "Portugal", "travel_style": "road_trip"}
 
@@ -353,3 +359,92 @@ async def test_soft_deleted_place_is_rejected(make_actor, db_session) -> None:  
     r = await a.patch(f"/api/trips/{t}/stops/{s['id']}", {"place_id": gone})
     assert r.status_code == 422, r.text
     assert len(_order((await _days(a, t))[0]["stops"])) == 1
+
+
+async def test_duplicate_day_id_conflicts_before_resequencing(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    ids = [(await _day(a, t))["id"] for _ in range(3)]
+    r = await a.post(f"/api/trips/{t}/days", {"id": ids[1], "position": 0})
+    assert r.status_code == 409
+    days = await _days(a, t)
+    assert _order(days) == ids and _contiguous(days)
+
+
+async def test_duplicate_stop_id_conflicts_before_resequencing(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    p = await _place(db_session)
+    d = (await _day(a, t))["id"]
+    ids = [(await _stop(a, t, d, p))["id"] for _ in range(3)]
+    r = await a.post(f"/api/trips/{t}/days/{d}/stops", {"place_id": p, "id": ids[1], "position": 0})
+    assert r.status_code == 409
+    stops = (await _days(a, t))[0]["stops"]
+    assert _order(stops) == ids and _contiguous(stops)
+
+
+async def test_service_duplicate_day_id_keeps_positions_in_session(
+    db_session: AsyncSession,
+) -> None:
+    user = User(email="svc@example.com")
+    db_session.add(user)
+    trip = Trip(title="Iberia", travel_style="road_trip")
+    db_session.add(trip)
+    await db_session.flush()
+    access = TripAccess(trip=trip, user=user, role="owner")
+    days = [Day(trip_id=trip.id, position=i) for i in range(3)]
+    db_session.add_all(days)
+    await db_session.flush()
+    ids = [d.id for d in days]
+    # No router is needed: the 409 is raised before any leg is routed.
+    with pytest.raises(HTTPException) as exc:
+        await itinerary_service.create_day(
+            db_session,
+            access,
+            None,
+            DayCreate(id=ids[1], position=0),  # type: ignore[arg-type]
+        )
+    assert exc.value.status_code == 409
+    rows = list(
+        await db_session.scalars(select(Day).where(Day.trip_id == trip.id).order_by(Day.position))
+    )
+    assert [d.id for d in rows] == ids
+    assert [d.position for d in rows] == [0, 1, 2]
+
+
+async def test_service_duplicate_stop_id_keeps_positions_in_session(
+    db_session: AsyncSession,
+) -> None:
+    user = User(email="svc@example.com")
+    db_session.add(user)
+    trip = Trip(title="Iberia", travel_style="road_trip")
+    db_session.add(trip)
+    await db_session.flush()
+    access = TripAccess(trip=trip, user=user, role="owner")
+    day = Day(trip_id=trip.id, position=0)
+    db_session.add(day)
+    await db_session.flush()
+    place = Place(
+        name="Cabo da Roca", location=(-9.5, 38.78), country_code="PT", timezone="Europe/Lisbon"
+    )
+    db_session.add(place)
+    await db_session.flush()
+    stops = [Stop(day_id=day.id, position=i, place_id=place.id, kind="sight") for i in range(3)]
+    db_session.add_all(stops)
+    await db_session.flush()
+    ids = [s.id for s in stops]
+    body = StopCreate(id=ids[1], place_id=place.id, position=0)
+    with pytest.raises(HTTPException) as exc:
+        await itinerary_service.create_stop(
+            db_session,
+            access,
+            None,
+            day.id,
+            body,  # type: ignore[arg-type]
+        )
+    assert exc.value.status_code == 409
+    rows = list(
+        await db_session.scalars(select(Stop).where(Stop.day_id == day.id).order_by(Stop.position))
+    )
+    assert [s.id for s in rows] == ids
+    assert [s.position for s in rows] == [0, 1, 2]
