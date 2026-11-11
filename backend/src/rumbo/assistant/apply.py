@@ -21,9 +21,10 @@ from rumbo.assistant import service
 from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.tools.proposals import AddStop, MoveStop, Op, RemoveStop, RenameDay
 from rumbo.auth.models import User
-from rumbo.integrations.routing import Router, RoutingNotConfiguredError
+from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess, get_trip_access
+from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayUpdate, StopCreate, StopUpdate
 from rumbo.trips.models import Place
 
@@ -105,30 +106,9 @@ async def _validate(
                     raise StaleProposal
 
 
-class _AtomicSession:
-    """Session proxy for the itinerary services: their `commit()` only flushes, so several
-    service calls form ONE transaction that `apply` commits (or rolls back) at the end."""
-
-    def __init__(self, db: AsyncSession) -> None:
-        self._db = db
-
-    async def commit(self) -> None:
-        await self._db.flush()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._db, name)
-
-
-class _DeferRouting:
-    """Leg routing runs after the commit, not inside the transaction."""
-
-    async def route(self, *args: Any, **kwargs: Any) -> Any:
-        raise RoutingNotConfiguredError("deferred")
-
-
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    routing = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    routing = cast(Router, DeferRouting())
     for op in ops:
         match op:
             case AddStop():

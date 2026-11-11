@@ -12,43 +12,23 @@ after the commit.
 
 import logging
 import uuid
-from typing import Any, cast
+from typing import cast
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.integrations.routing import Router, RoutingNotConfiguredError
+from rumbo.integrations.routing import Router
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
 from rumbo.planner.schemas import DraftProposal, FeasibilityProposal, ReflowProposal
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
+from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayCreate, StopCreate, StopUpdate
 from rumbo.trips.models import Day, Stop, Trip
 
 logger = logging.getLogger(__name__)
-
-
-class _AtomicSession:
-    """Session proxy for the itinerary services: their `commit()` only flushes, so several
-    service calls form ONE transaction that `apply_run` commits (or rolls back)."""
-
-    def __init__(self, db: AsyncSession) -> None:
-        self._db = db
-
-    async def commit(self) -> None:
-        await self._db.flush()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._db, name)
-
-
-class _DeferRouting:
-    """Leg routing runs after the commit, not inside the transaction."""
-
-    async def route(self, *args: Any, **kwargs: Any) -> Any:
-        raise RoutingNotConfiguredError("deferred")
 
 
 def _conflict(message: str) -> HTTPException:
@@ -116,8 +96,8 @@ async def apply_run(
                 f"Day {i + 1} has {n} unresolved stop(s) without a place and cannot be applied."
             )
 
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    deferred = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         for i in wanted:
@@ -201,8 +181,8 @@ async def _apply_reflow(
         await db.rollback()
         raise _conflict("The day changed since this run started. Run it again.")
 
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    deferred = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     # User data of the kept stops comes from the live rows (found by the pipeline-set
     # `kept_stop_id`), never from LLM output; each live stop is claimed once.
@@ -290,8 +270,8 @@ async def _apply_feasibility(
         await db.rollback()
         raise _conflict("The trip changed since this fix was suggested. Ask for a new one.")
 
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    deferred = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         for op in proposal.ops:

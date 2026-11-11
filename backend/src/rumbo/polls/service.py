@@ -17,37 +17,17 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.integrations.routing import Router, RoutingNotConfiguredError
+from rumbo.integrations.routing import Router
 from rumbo.polls.models import Poll, PollOption, PollVote
 from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
+from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import PlaceBrief, StopCreate
 from rumbo.trips.models import Day, Place
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
-
-
-class _AtomicSession:
-    """Session proxy for the itinerary services: their `commit()` only flushes, so the stop and
-    the poll status form ONE transaction that `close_poll` commits (or rolls back)."""
-
-    def __init__(self, db: AsyncSession) -> None:
-        self._db = db
-
-    async def commit(self) -> None:
-        await self._db.flush()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._db, name)
-
-
-class _DeferRouting:
-    """Leg routing runs after the commit, not inside the transaction."""
-
-    async def route(self, *args: Any, **kwargs: Any) -> Any:
-        raise RoutingNotConfiguredError("deferred")
 
 
 def _not_found() -> HTTPException:
@@ -291,8 +271,8 @@ async def close_poll(
         await db.rollback()
         raise
 
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    deferred = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         await itinerary_service.create_stop(

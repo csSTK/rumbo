@@ -21,9 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth.models import User
 from rumbo.common.auth import hash_token
 from rumbo.integrations.routing import Router
-from rumbo.planner.apply import _AtomicSession, _DeferRouting
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
+from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember, TripShareLink
 from rumbo.trips.schemas import TripOut
@@ -207,8 +207,8 @@ async def copy_trip(
         max_drive_minutes_per_day=source.max_drive_minutes_per_day,
         ev_range_km=source.ev_range_km,
     )
-    atomic = cast(AsyncSession, _AtomicSession(db))
-    deferred = cast(Router, _DeferRouting())
+    atomic = cast(AsyncSession, AtomicSession(db))
+    deferred = cast(Router, DeferRouting())
     try:
         db.add(trip)
         await db.flush()
