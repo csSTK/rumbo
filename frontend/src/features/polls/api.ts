@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
-import { apiFetch } from '../../shared/api/apiFetch'
+import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { db } from '../../shared/offline/db'
 
 export interface PollOption {
   id: string
@@ -27,13 +28,39 @@ const REFRESH_MS = 8000
 
 export const pollsKey = (tripId: string) => ['polls', tripId] as const
 
-/** Polls every few seconds only while the day has an open poll. */
+const metaKey = (tripId: string) => `polls:${tripId}`
+
+/**
+ * Polls every few seconds only while the day has an open poll (and the device is online). Every
+ * successful fetch is kept in the Dexie `meta` table; when the request fails without a server answer (offline) the last
+ * stored copy answers, so a reload offline still shows the polls read-only.
+ */
 export const pollsQuery = (tripId: string, dayId?: string) =>
   queryOptions({
     queryKey: pollsKey(tripId),
-    queryFn: () => apiFetch<Poll[]>(`/trips/${tripId}/polls`),
+    queryFn: async (): Promise<Poll[]> => {
+      try {
+        const polls = await apiFetch<Poll[]>(`/trips/${tripId}/polls`)
+        try {
+          await db.setMeta(metaKey(tripId), polls)
+        } catch {
+          // storage unavailable (quota, private mode): the fresh answer still counts
+        }
+        return polls
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 401 || error.status === 403 || error.status === 404)
+            await db.meta.delete(metaKey(tripId)).catch(() => undefined)
+          throw error
+        }
+        const stored = await db.getMeta<Poll[]>(metaKey(tripId)).catch(() => undefined)
+        if (stored) return stored
+        throw error
+      }
+    },
+    networkMode: 'always',
     refetchInterval: (query) =>
-      query.state.data?.some((p) => p.status === 'open' && (dayId === undefined || p.day_id === dayId))
+      navigator.onLine && query.state.data?.some((p) => p.status === 'open' && (dayId === undefined || p.day_id === dayId))
         ? REFRESH_MS
         : false,
   })

@@ -19,10 +19,10 @@ interface Props {
   onMarkers: (markers: MapMarker[]) => void
 }
 
-/** Votes of the selected day, or of the trip without a day (and, for a day, the tray that starts a new one). Online only; offline shows the last counts read-only. */
+/** Votes of the selected day, or of the trip without a day (and, for a day, the tray that starts a new one). Offline shows the last stored counts read-only. */
 export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers }: Props) {
   const online = useOnlineStatus()
-  const result = useQuery({ ...pollsQuery(tripId, dayId ?? undefined), enabled: online })
+  const result = useQuery(pollsQuery(tripId, dayId ?? undefined))
   const polls = (result.data ?? []).filter((p) => p.day_id === dayId)
 
   const open = polls.filter((p) => p.status === 'open')
