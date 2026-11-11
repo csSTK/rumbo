@@ -29,11 +29,16 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")  # deprecated
+_SIIT = ipaddress.ip_network("::ffff:0:0:0/96")
 _ALWAYS_BLOCKED_V6 = (
-    ipaddress.ip_network("::/96"),  # IPv4-compatible (deprecated)
-    ipaddress.ip_network("::ffff:0:0:0/96"),  # SIIT
+    _IPV4_COMPATIBLE,
+    _SIIT,
     ipaddress.ip_network("fec0::/10"),  # site-local (deprecated)
 )
+# Cloud metadata endpoints that sit inside otherwise-allowed private space (CGNAT, which
+# the flag admits for Tailscale). Alibaba Cloud serves its metadata over plain http here.
+_HTTP_FORBIDDEN_V4 = frozenset({ipaddress.IPv4Address("100.100.100.200")})
 _NUMERIC_PART = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$", re.IGNORECASE)
 
 
@@ -75,6 +80,17 @@ def _parse_ip(host: str) -> IPAddress | None:
     return _parse_legacy_ipv4(host)
 
 
+def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """The IPv4 address carried by a v6 literal: mapped, 6to4, NAT64, IPv4-compatible, SIIT."""
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    if ip in _NAT64 or ip in _IPV4_COMPATIBLE or ip in _SIIT:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 def _is_blocked(ip: IPAddress) -> bool:
     if isinstance(ip, ipaddress.IPv6Address):
         if ip.ipv4_mapped is not None:
@@ -88,16 +104,17 @@ def _is_blocked(ip: IPAddress) -> bool:
     return ip.is_multicast or not ip.is_global
 
 
-def _is_link_local(ip: IPAddress) -> bool:
-    """Link-local (169.254/16, fe80::/10), also via IPv4-mapped, 6to4 and NAT64 forms."""
+def _is_http_forbidden(ip: IPAddress) -> bool:
+    """Targets that plain http never reaches, even with the flag.
+
+    Link-local (169.254/16, fe80::/10) and the explicit cloud metadata addresses, also
+    when wrapped in IPv4-mapped, 6to4, NAT64, IPv4-compatible or SIIT form.
+    """
     if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return _is_link_local(ip.ipv4_mapped)
-        if ip.sixtofour is not None:
-            return _is_link_local(ip.sixtofour)
-        if ip in _NAT64:
-            return _is_link_local(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
-    return ip.is_link_local
+        embedded = _embedded_ipv4(ip)
+        if embedded is not None:
+            return _is_http_forbidden(embedded)
+    return ip.is_link_local or ip in _HTTP_FORBIDDEN_V4
 
 
 async def _system_resolver(host: str, port: int) -> list[str]:
@@ -160,7 +177,7 @@ async def resolve_safe_ip(
     if not allow_private and any(_is_blocked(a) for a in addresses):
         raise UnsafeUrlError("The URL points to a private or reserved address.")
     if require_private and not (
-        allow_private and all(_is_blocked(a) and not _is_link_local(a) for a in addresses)
+        allow_private and all(_is_blocked(a) and not _is_http_forbidden(a) for a in addresses)
     ):
         raise UnsafeUrlError(
             "http is only allowed for private or loopback targets (not link-local)."

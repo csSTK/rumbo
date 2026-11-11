@@ -308,3 +308,67 @@ async def test_transport_pins_hostname_resolving_to_public_ipv6() -> None:
     assert seen[0].url.port == 8443
     assert seen[0].headers["host"] == "v6.example:8443"
     assert seen[0].extensions["sni_hostname"] == "v6.example"
+
+
+# --- http metadata endpoints and legacy IPv6 forms of link-local (j9p.34) ------
+
+# Alibaba Cloud metadata sits in CGNAT space (100.64/10) and is plain http, so the
+# CGNAT allowance for Tailscale must not reach it.
+METADATA_HTTP = [
+    "http://100.100.100.200/latest/meta-data",
+    "http://[::ffff:100.100.100.200]/",
+    "http://[::ffff:0:100.100.100.200]/",
+    "http://[64:ff9b::6464:64c8]/",  # NAT64 form of 100.100.100.200
+    "http://metadata.example/",
+    # deprecated IPv4-compatible ::/96 and SIIT ::ffff:0:0:0/96 forms of 169.254/16
+    "http://[::a9fe:a9fe]/",
+    "http://[::ffff:0:a9fe:a9fe]/",
+    "http://[::ffff:0:169.254.169.254]/",
+    "http://[::169.254.169.254]/",
+]
+METADATA_RESOLVER = resolver_for(
+    {
+        "metadata.example": ["100.100.100.200"],
+    }
+)
+
+
+@pytest.mark.parametrize("url", METADATA_HTTP)
+async def test_http_to_metadata_endpoints_is_rejected_even_with_flag(url: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(url, allow_private=True, resolver=METADATA_RESOLVER)
+
+
+@pytest.mark.parametrize("url", METADATA_HTTP)
+async def test_transport_http_to_metadata_endpoints_is_rejected_even_with_flag(
+    url: str,
+) -> None:
+    seen: list[httpx.Request] = []
+    transport = SafeAsyncTransport(
+        allow_private=True, resolver=METADATA_RESOLVER, inner=recording_inner(seen)
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(UnsafeUrlError):
+            await client.get(url)
+    assert seen == []
+
+
+async def test_http_to_cgnat_tailscale_address_is_accepted_with_flag() -> None:
+    # Documented allowance: CGNAT (100.64.0.0/10) counts as private for http with the flag.
+    assert await validate_base_url(
+        "http://100.64.0.7:11434", allow_private=True, resolver=resolver_for({})
+    )
+    assert await validate_base_url(
+        "http://[::ffff:100.64.0.7]:11434", allow_private=True, resolver=resolver_for({})
+    )
+
+
+async def test_https_to_cgnat_is_still_rejected_without_flag() -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url("https://100.64.0.7", allow_private=False, resolver=PUBLIC)
+
+
+@pytest.mark.parametrize("url", ["https://[::a9fe:a9fe]/v1", "https://[::ffff:0:a9fe:a9fe]/v1"])
+async def test_legacy_ipv6_link_local_forms_are_rejected_without_flag(url: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(url, allow_private=False, resolver=resolver_for({}))
