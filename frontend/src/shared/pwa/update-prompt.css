@@ -2,7 +2,7 @@
   position: fixed;
   inset-inline: var(--space-7);
   bottom: max(var(--space-7), env(safe-area-inset-bottom));
-  z-index: 10;
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
   gap: var(--space-3);

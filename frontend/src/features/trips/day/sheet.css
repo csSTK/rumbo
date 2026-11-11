@@ -3,7 +3,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 1;
+  z-index: var(--z-sheet);
   display: flex;
   flex-direction: column;
   max-width: var(--content-form);
@@ -68,7 +68,7 @@
    the panel's glass (trips.css) is the surface. */
 .glass-sheet[data-layout='desktop'] {
   position: relative;
-  z-index: 2;
+  z-index: var(--z-raised-high);
   flex: 1;
   min-height: 0;
   max-width: none;

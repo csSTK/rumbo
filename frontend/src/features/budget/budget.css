@@ -214,6 +214,7 @@
 .budget-backdrop {
   position: fixed;
   inset: 0;
+  z-index: var(--z-dialog);
   display: flex;
   align-items: flex-end;
   justify-content: center;

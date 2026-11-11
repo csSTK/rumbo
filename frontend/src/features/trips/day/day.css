@@ -108,7 +108,7 @@
 
 .stop-row[data-dragging] {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   background: var(--color-surface-glass);
   box-shadow: var(--shadow-float);
 }
@@ -119,7 +119,7 @@
 
 .stop-row[data-settling] {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 
 .stop-row__live {

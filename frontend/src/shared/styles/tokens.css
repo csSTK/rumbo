@@ -91,6 +91,14 @@
   --press-scale: 0.97;
   --opacity-disabled: 0.5;
   --enter-offset: 0.5rem;
+
+  /* Layers (z-index). Feature CSS uses these only, never a number. */
+  --z-raised: 1;
+  --z-raised-high: 2;
+  --z-sheet: 10;
+  --z-toast: 20;
+  --z-toast-high: 21;
+  --z-dialog: 30;
 }
 
 /* Color tokens declared with light-dark() are registered as <color>, so scripts that read them

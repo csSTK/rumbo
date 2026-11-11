@@ -46,6 +46,44 @@ describe('design tokens', () => {
     expect(base).toMatch(/prefers-reduced-motion:\s*reduce/)
   })
 
+  it('defines an increasing z-index layer scale', () => {
+    const layers = ['--z-raised', '--z-raised-high', '--z-sheet', '--z-toast', '--z-toast-high', '--z-dialog'].map((name) => {
+      const m = new RegExp(`${name}:\\s*(\\d+);`).exec(tokens)
+      expect(m, name).toBeTruthy()
+      return Number(m![1])
+    })
+    expect([...layers].sort((a, b) => a - b)).toEqual(layers)
+    expect(new Set(layers).size).toBe(layers.length)
+  })
+
+  it('feature, app and shared CSS set z-index only from the layer scale', () => {
+    const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
+    for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
+      const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const m of stripped.matchAll(/z-index:\s*([^;]+);/g)) expect(m[1].trim(), path).toMatch(/^var\(--z-[\w-]+\)$/)
+    }
+  })
+
+  it('fixed-position backdrops declare a z-index from the scale', () => {
+    const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
+    let found = 0
+    for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
+      const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const m of stripped.matchAll(/([^{};]*backdrop[^{};]*)\{([^{}]*)\}/g)) {
+        if (!/position:\s*fixed/.test(m[2])) continue
+        found++
+        expect(m[2], `${path} ${m[1].trim()}`).toMatch(/z-index:\s*var\(--z-[\w-]+\)/)
+      }
+    }
+    expect(found).toBeGreaterThanOrEqual(4)
+  })
+
+  it('backdrops of dialogs and sheets sit on the dialog layer', () => {
+    // .sheet-backdrop is shared by the create-trip sheet and the share dialog; no per-feature override.
+    expect(read(join(src, 'features/trips/create-trip-sheet.css'))).toMatch(/\.sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-dialog\)/)
+    expect(read(join(src, 'features/sharing/sharing.css'))).not.toMatch(/z-index/)
+  })
+
   it('feature, app and shared CSS (except shared/styles) use no hardcoded colors, sizes or durations', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
     const files = [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]

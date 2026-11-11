@@ -139,8 +139,3 @@
     transform: translateY(var(--enter-offset));
   }
 }
-
-/* Above the day sheet and map controls of the trip page. */
-.share__backdrop {
-  z-index: 10;
-}

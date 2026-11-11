@@ -79,6 +79,15 @@ test('owner creates, copies and revokes a share link; an anonymous visitor opens
   await page.goto(`/trips/${id}`)
   await page.getByRole('button', { name: 'Share' }).click()
   const dialog = page.getByRole('dialog', { name: 'Share this trip' })
+  // The backdrop sits on the --z-dialog layer, above the day sheet (the create-trip backdrop had no z-index before).
+  const layers = await page.evaluate(() => {
+    const z = (el: Element | null) => (el ? getComputedStyle(el).zIndex : null)
+    const dialogLayer = getComputedStyle(document.documentElement).getPropertyValue('--z-dialog').trim()
+    return { dialogLayer, backdrop: z(document.querySelector('.sheet-backdrop')), sheet: z(document.querySelector('.glass-sheet')) }
+  })
+  expect(layers.dialogLayer).not.toBe('')
+  expect(layers.backdrop).toBe(layers.dialogLayer)
+  expect(Number(layers.backdrop)).toBeGreaterThan(Number(layers.sheet))
   await dialog.getByRole('button', { name: 'Create link' }).click()
   const link = dialog.getByLabel('Share link')
   await expect(link).toHaveValue(/\/shared\/tok_AbC-123$/)

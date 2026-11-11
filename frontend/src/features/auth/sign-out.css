@@ -33,7 +33,7 @@
 .sign-out-confirm__backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: var(--z-dialog);
   display: grid;
   place-items: center;
   padding: var(--space-7);
