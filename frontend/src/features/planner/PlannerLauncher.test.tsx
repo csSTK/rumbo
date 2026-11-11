@@ -43,6 +43,17 @@ describe('PlannerLauncher', () => {
     expect(screen.getByRole('textbox', { name: 'What should the trip look like?' })).toBeInTheDocument()
   })
 
+  it('returns focus to the draft button when the sheet closes by button or Escape', async () => {
+    setup({ [RUNS]: () => Response.json([]) })
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Close draft' }))
+    expect(screen.getByRole('button', { name: 'Draft an itinerary' })).toHaveFocus()
+    await open()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'AI draft' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Draft an itinerary' })).toHaveFocus()
+  })
+
   it.each([
     ['no active provider', settings('not_set', null)],
     ['an invalid key', settings('invalid')],
