@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { meQuery } from "../../auth/api";
+import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import {
@@ -258,7 +259,25 @@ export function MembersPage({ tripId }: { tripId: string }) {
       )}
       {failure && (
         <p role="alert" className="members__notice">
-          {errorText(failure)}
+          {failure instanceof ApiError &&
+          failure.code === "member_has_budget_entries" ? (
+            <>
+              {failure === remove.error && remove.variables === me.data?.id
+                ? "You still have expenses, shares or settlements in this trip."
+                : "This person still has expenses, shares or settlements in this trip."}{" "}
+              Settle or reassign them first on the{" "}
+              <Link
+                to="/trips/$tripId/budget"
+                params={{ tripId }}
+                className="members__link"
+              >
+                budget screen
+              </Link>
+              .
+            </>
+          ) : (
+            errorText(failure)
+          )}
         </p>
       )}
     </section>

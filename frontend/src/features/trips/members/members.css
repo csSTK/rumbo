@@ -190,3 +190,8 @@
   background: var(--color-success-bg);
   color: var(--color-success-ink);
 }
+
+.members__link {
+  color: var(--color-accent);
+  font-weight: var(--text-label-weight);
+}
