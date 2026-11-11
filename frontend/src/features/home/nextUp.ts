@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { Trip } from '../trips/api'
 
 export type Countdown = { kind: 'days'; days: number } | { kind: 'today' } | { kind: 'ongoing' }
@@ -51,8 +52,8 @@ export function countdown(trip: Trip, today: string): Countdown | null {
   return { kind: 'ongoing' }
 }
 
-export function countdownLabel(c: Countdown): string {
-  if (c.kind === 'today') return 'Today'
-  if (c.kind === 'ongoing') return 'On the road'
-  return `${c.days} ${c.days === 1 ? 'day' : 'days'} to go`
+export function countdownLabel(c: Countdown, t: TFunction<'home'>): string {
+  if (c.kind === 'today') return t('countdown.today')
+  if (c.kind === 'ongoing') return t('countdown.ongoing')
+  return t('countdown.days', { count: c.days })
 }

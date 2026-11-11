@@ -3,7 +3,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Link,
   Outlet,
   redirect,
   useNavigate,
@@ -26,6 +25,7 @@ import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
 import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
+import { BackLink, SettingsLink } from './RouteLinks'
 import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -35,9 +35,7 @@ function TripListRoute() {
     <>
       <TripListPage />
       <SignOutButton onSignedOut={() => void navigate({ to: '/login' })} />
-      <Link to="/settings" className="settings-link">
-        Settings
-      </Link>
+      <SettingsLink />
     </>
   )
 }
@@ -161,9 +159,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => (
       <>
         <SettingsPage />
-        <Link to="/" className="settings__back">
-          Back
-        </Link>
+        <BackLink to="/" />
       </>
     ),
   })
@@ -175,9 +171,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => (
       <>
         <AiSettingsPage />
-        <Link to="/settings" className="settings__back">
-          Back
-        </Link>
+        <BackLink to="/settings" />
       </>
     ),
   })
@@ -189,9 +183,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => (
       <>
         <DocumentsPage />
-        <Link to="/settings" className="settings__back">
-          Back
-        </Link>
+        <BackLink to="/settings" />
       </>
     ),
   })

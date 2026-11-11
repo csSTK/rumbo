@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { updateSettings, type SettingsPatch } from './api'
@@ -8,21 +9,18 @@ import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
-const THEMES: { value: Theme; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
+const THEMES: Theme[] = ['system', 'light', 'dark']
 
 export function SettingsPage() {
+  const { t } = useTranslation('settings')
   const { data, isPending, isError } = useQuery(meQuery)
   if (isPending) return <section className="settings" aria-busy="true" />
   if (isError) {
     return (
       <section className="settings">
-        <h1 className="settings__title">Settings</h1>
+        <h1 className="settings__title">{t('title')}</h1>
         <p role="alert" className="settings__notice">
-          Could not load your settings.
+          {t('loadError')}
         </p>
       </section>
     )
@@ -31,6 +29,7 @@ export function SettingsPage() {
 }
 
 function SettingsForm({ user }: { user: CurrentUser }) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const [name, setName] = useState(user.display_name ?? '')
   const [currency, setCurrency] = useState(user.home_currency)
@@ -64,19 +63,19 @@ function SettingsForm({ user }: { user: CurrentUser }) {
 
   return (
     <section className="settings">
-      <h1 className="settings__title">Settings</h1>
+      <h1 className="settings__title">{t('title')}</h1>
 
       {!online && (
         <p role="status" className="settings__text">
-          You&apos;re offline. Settings can be changed again when you&apos;re back online.
+          {t('offline')}
         </p>
       )}
 
       <form className="settings__card" onSubmit={onSubmit}>
-        <h2 className="settings__heading">Profile</h2>
+        <h2 className="settings__heading">{t('profile')}</h2>
         <p className="settings__text">{user.email}</p>
         <label className="settings__label" htmlFor="settings-name">
-          Name
+          {t('name')}
         </label>
         <input
           id="settings-name"
@@ -88,7 +87,7 @@ function SettingsForm({ user }: { user: CurrentUser }) {
           onChange={(e) => setName(e.target.value)}
         />
         <label className="settings__label" htmlFor="settings-currency">
-          Home currency
+          {t('homeCurrency')}
         </label>
         <input
           id="settings-currency"
@@ -101,19 +100,19 @@ function SettingsForm({ user }: { user: CurrentUser }) {
           onChange={(e) => setCurrency(e.target.value)}
         />
         <button type="submit" className="settings__button" disabled={save.isPending || !online}>
-          Save
+          {t('save')}
         </button>
         {saved && (
           <p role="status" className="settings__text">
-            Saved
+            {t('saved')}
           </p>
         )}
       </form>
 
       <div className="settings__card">
-        <h2 className="settings__heading">Appearance</h2>
+        <h2 className="settings__heading">{t('appearance')}</h2>
         <label className="settings__label" htmlFor="settings-language">
-          Language
+          {t('language')}
         </label>
         <select
           id="settings-language"
@@ -122,35 +121,35 @@ function SettingsForm({ user }: { user: CurrentUser }) {
           disabled={!online}
           onChange={(e) => save.mutate({ locale: e.target.value as 'de' | 'en' })}
         >
-          <option value="en">English</option>
-          <option value="de">Deutsch</option>
+          <option value="en">{t('common:language.en')}</option>
+          <option value="de">{t('common:language.de')}</option>
         </select>
         <fieldset className="settings__segments">
-          <legend className="settings__label">Theme</legend>
-          {THEMES.map((t) => (
-            <label key={t.value} className="settings__segment">
+          <legend className="settings__label">{t('theme')}</legend>
+          {THEMES.map((value) => (
+            <label key={value} className="settings__segment">
               <input
                 type="radio"
                 name="theme"
                 className="settings__radio"
-                value={t.value}
-                checked={theme === t.value}
+                value={value}
+                checked={theme === value}
                 disabled={!online}
-                onChange={() => chooseTheme(t.value)}
+                onChange={() => chooseTheme(value)}
               />
-              <span className="settings__segment-label">{t.label}</span>
+              <span className="settings__segment-label">{t(`themes.${value}`)}</span>
             </label>
           ))}
         </fieldset>
       </div>
 
       <div className="settings__card">
-        <h2 className="settings__heading">Assistant</h2>
+        <h2 className="settings__heading">{t('assistant')}</h2>
         <Link to="/settings/ai" className="settings__row">
-          <span>AI settings</span>
+          <span>{t('aiSettings')}</span>
         </Link>
         <Link to="/documents" className="settings__row">
-          <span>Documents</span>
+          <span>{t('documents')}</span>
         </Link>
       </div>
 
@@ -158,7 +157,7 @@ function SettingsForm({ user }: { user: CurrentUser }) {
 
       {save.isError && (
         <p role="alert" className="settings__notice">
-          Could not save your changes. Check the values and try again.
+          {t('saveError')}
         </p>
       )}
     </section>

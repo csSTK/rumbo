@@ -1,0 +1,20 @@
+{
+  "greeting": "Hello, {{name}}",
+  "greetingAnonymous": "Hello",
+  "title": "Find your course.",
+  "subline": "Plan road trips, backpacking and city trips together, offline-ready.",
+  "plan": "Plan a new trip",
+  "emptyTitle": "No trips yet",
+  "emptyText": "Plan your first trip to start. It works offline too.",
+  "nextUp": "Next up",
+  "later": "Later",
+  "past": "Past trips",
+  "stops_one": "{{count}} stop",
+  "stops_other": "{{count}} stops",
+  "countdown": {
+    "today": "Today",
+    "ongoing": "On the road",
+    "days_one": "{{count}} day to go",
+    "days_other": "{{count}} days to go"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "backToTrips": "Zurück zu deinen Reisen",
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "text": "Diese Seite gibt es nicht, oder der Link ist veraltet."
+  },
+  "routeError": {
+    "title": "Etwas ist schiefgelaufen",
+    "text": "Dieser Bildschirm konnte nicht angezeigt werden. Versuche es erneut oder geh zurück.",
+    "retry": "Erneut versuchen"
+  },
+  "updateAvailable": "Eine neue Version von Rumbo ist verfügbar.",
+  "updateLater": "Später",
+  "updateReload": "Neu laden",
+  "settings": "Einstellungen",
+  "back": "Zurück"
+}

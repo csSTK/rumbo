@@ -1,0 +1,42 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithI18n } from '../../test/renderWithI18n'
+import { AiSettingsPage } from './ai/AiSettingsPage'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('AiSettingsPage (de)', () => {
+  it('translates the page, provider cards and usage', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url === '/api/ai-settings/usage'
+            ? Response.json({
+                days: 30,
+                by_feature: [{ feature: 'draft', calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0 }],
+                totals: { calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0 },
+              })
+            : Response.json({
+                active_provider: null,
+                providers: [
+                  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null, default_model: null },
+                ],
+              }),
+        ),
+      ),
+    )
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient()}>
+        <AiSettingsPage />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByRole('heading', { level: 1, name: 'KI-Einstellungen' })).toBeInTheDocument()
+    expect(await screen.findByText('Nicht gesetzt')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Speichern und prüfen' })).toBeInTheDocument()
+    expect(await screen.findByText('Reiseentwürfe')).toBeInTheDocument()
+    expect(screen.getAllByText('1.200').length).toBeGreaterThan(0)
+  })
+})

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Trip } from '../trips/api'
+import { i18n } from '../../shared/i18n'
 import { countdown, countdownLabel, groupTrips, localIsoDate } from './nextUp'
 
 function trip(id: string, start: string | null, end: string | null): Trip {
@@ -92,10 +93,10 @@ describe('countdown', () => {
 
 describe('countdownLabel', () => {
   it('words each state', () => {
-    expect(countdownLabel({ kind: 'days', days: 12 })).toBe('12 days to go')
-    expect(countdownLabel({ kind: 'days', days: 1 })).toBe('1 day to go')
-    expect(countdownLabel({ kind: 'today' })).toBe('Today')
-    expect(countdownLabel({ kind: 'ongoing' })).toBe('On the road')
+    expect(countdownLabel({ kind: 'days', days: 12 }, i18n.getFixedT('en', 'home'))).toBe('12 days to go')
+    expect(countdownLabel({ kind: 'days', days: 1 }, i18n.getFixedT('en', 'home'))).toBe('1 day to go')
+    expect(countdownLabel({ kind: 'today' }, i18n.getFixedT('en', 'home'))).toBe('Today')
+    expect(countdownLabel({ kind: 'ongoing' }, i18n.getFixedT('en', 'home'))).toBe('On the road')
   })
 })
 

@@ -1,0 +1,24 @@
+{
+  "banner": "Du bist offline. Änderungen werden auf diesem Gerät gespeichert und synchronisiert, sobald du wieder online bist.",
+  "tables": {
+    "trips": "Reise",
+    "days": "Tag",
+    "stops": "Stopp",
+    "places": "Ort",
+    "route_legs": "Routenabschnitt"
+  },
+  "position": "Position {{value}}",
+  "noChanges": "keine sichtbaren Änderungen",
+  "deleted": "gelöscht",
+  "notAvailable": "nicht verfügbar",
+  "problems": "Synchronisierungsprobleme",
+  "conflictTitle_one": "Eine Änderung, die du offline gemacht hast, kollidiert mit einer neueren Version.",
+  "conflictTitle_other": "{{count}} Änderungen, die du offline gemacht hast, kollidieren mit neueren Versionen.",
+  "yours": "Deine Version ({{label}}):",
+  "newer": "Neuere Version:",
+  "keepTheirs": "Neuere behalten",
+  "keepMine": "Meine behalten",
+  "held": "Eine Änderung ({{label}}) konnte nicht synchronisiert werden und wartet. Bearbeite sie erneut, um es noch einmal zu versuchen.",
+  "notSaved": "Eine Änderung ({{label}}) wurde nicht gespeichert ({{code}}).",
+  "dismiss": "Schließen"
+}

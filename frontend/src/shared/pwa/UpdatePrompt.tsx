@@ -1,8 +1,10 @@
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { useTranslation } from 'react-i18next'
 import './update-prompt.css'
 
 /** Offers a reload when a new service worker is waiting. The user decides when to update. */
 export function UpdatePrompt() {
+  const { t } = useTranslation('ui')
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
@@ -12,16 +14,16 @@ export function UpdatePrompt() {
 
   return (
     <div className="update-prompt" role="status">
-      <p className="update-prompt__text">A new version of Rumbo is available.</p>
+      <p className="update-prompt__text">{t('updateAvailable')}</p>
       <button type="button" className="update-prompt__button" onClick={() => setNeedRefresh(false)}>
-        Later
+        {t('updateLater')}
       </button>
       <button
         type="button"
         className="update-prompt__button update-prompt__button--primary"
         onClick={() => void updateServiceWorker(true)}
       >
-        Reload
+        {t('updateReload')}
       </button>
     </div>
   )

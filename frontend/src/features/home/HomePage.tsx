@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { formatDailyBudget, formatDateRange, STYLE_LABEL, type Trip } from '../trips/api'
 import { useDays } from '../trips/hooks'
@@ -18,6 +19,7 @@ interface HomePageProps {
 
 /** The start screen: greeting, headline, Next up, Later, Past trips and the primary action. */
 export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProps) {
+  const { t } = useTranslation('home')
   const desktop = useDesktopLayout()
   const [showPast, setShowPast] = useState(false)
   const groups = trips ? groupTrips(trips, today ?? localIsoDate(new Date())) : null
@@ -26,13 +28,11 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
   return (
     <section className="home" data-layout={desktop ? 'desktop' : 'phone'}>
       <div className="home__lead">
-        <p className="home__greeting">{name ? `Hello, ${name}` : 'Hello'}</p>
-        <h1 className="home__title">Find your course.</h1>
-        <p className="home__subline">
-          Plan road trips, backpacking and city trips together, offline-ready.
-        </p>
+        <p className="home__greeting">{name ? t('greeting', { name }) : t('greetingAnonymous')}</p>
+        <h1 className="home__title">{t('title')}</h1>
+        <p className="home__subline">{t('subline')}</p>
         <button type="button" className="home__plan" onClick={onPlanTrip}>
-          Plan a new trip
+          {t('plan')}
         </button>
       </div>
 
@@ -40,15 +40,15 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
 
       {groups && !groups.next && groups.later.length === 0 && groups.past.length === 0 && (
         <div className="home__empty">
-          <h2 className="home__empty-title">No trips yet</h2>
-          <p className="home__empty-text">Plan your first trip to start. It works offline too.</p>
+          <h2 className="home__empty-title">{t('emptyTitle')}</h2>
+          <p className="home__empty-text">{t('emptyText')}</p>
         </div>
       )}
 
       {groups?.next && (
         <section className="home__next" aria-labelledby="home-next-title">
           <h2 id="home-next-title" className="home__section-title">
-            Next up
+            {t('nextUp')}
           </h2>
           <NextUpCard trip={groups.next} today={today ?? localIsoDate(new Date())} />
         </section>
@@ -57,12 +57,12 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
       {groups && groups.later.length > 0 && (
         <section className="home__later" aria-labelledby="home-later-title">
           <h2 id="home-later-title" className="home__section-title">
-            Later
+            {t('later')}
           </h2>
           <ul className="home__list">
-            {groups.later.map((t) => (
-              <li key={t.id}>
-                <TripCard trip={t} />
+            {groups.later.map((trip) => (
+              <li key={trip.id}>
+                <TripCard trip={trip} />
               </li>
             ))}
           </ul>
@@ -78,14 +78,14 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
             aria-controls="home-past-list"
             onClick={() => setShowPast((v) => !v)}
           >
-            <span>Past trips</span>
+            <span>{t('past')}</span>
             <span className="home__past-count">{groups.past.length}</span>
           </button>
           {showPast && (
             <ul id="home-past-list" className="home__list">
-              {groups.past.map((t) => (
-                <li key={t.id}>
-                  <TripCard trip={t} />
+              {groups.past.map((trip) => (
+                <li key={trip.id}>
+                  <TripCard trip={trip} />
                 </li>
               ))}
             </ul>
@@ -97,6 +97,7 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
 }
 
 function NextUpCard({ trip, today }: { trip: Trip; today: string }) {
+  const { t } = useTranslation('home')
   const days = useDays(trip.id)
   const stops = days?.reduce((n, d) => n + d.stops.length, 0)
   const count = countdown(trip, today)
@@ -111,17 +112,18 @@ function NextUpCard({ trip, today }: { trip: Trip; today: string }) {
         <span className="home-next__chips">
           <span className="trip-card__chip">{STYLE_LABEL[trip.travel_style]}</span>
           {stops !== undefined && (
-            <span className="trip-card__chip">{stops === 1 ? '1 stop' : `${stops} stops`}</span>
+            <span className="trip-card__chip">{t('stops', { count: stops })}</span>
           )}
           {budget && <span className="trip-card__chip">{budget}</span>}
         </span>
-        {count && <span className="home-next__countdown">{countdownLabel(count)}</span>}
+        {count && <span className="home-next__countdown">{countdownLabel(count, t)}</span>}
       </span>
     </Link>
   )
 }
 
 function TripCard({ trip }: { trip: Trip }) {
+  useTranslation()
   const dates = formatDateRange(trip.start_date, trip.end_date)
   const budget = formatDailyBudget(trip.daily_budget_minor, trip.daily_budget_currency)
   return (

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
@@ -12,6 +13,7 @@ import './sign-out.css'
  * remain (offline, or held by a conflict) ask before going on.
  */
 export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
+  const { t } = useTranslation('auth')
   const client = useQueryClient()
   const [checking, setChecking] = useState(false)
   const [pending, setPending] = useState<number | null>(null)
@@ -51,7 +53,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
     <>
       {signOut.isError && (
         <p role="alert" className="sign-out__error">
-          Could not sign out. You are still signed in; try again.
+          {t('signOut.error')}
         </p>
       )}
       <button
@@ -63,7 +65,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
           void start()
         }}
       >
-        Sign out
+        {t('signOut.button')}
       </button>
       {pending !== null && (
         <div className="sign-out-confirm__backdrop">
@@ -76,12 +78,10 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
             aria-describedby="sign-out-confirm-text"
           >
             <h2 id="sign-out-confirm-title" className="sign-out-confirm__title">
-              Sign out with unsynced changes?
+              {t('signOut.confirmTitle')}
             </h2>
             <p id="sign-out-confirm-text" className="sign-out-confirm__text">
-              {pending === 1
-                ? '1 change not yet synced will be lost.'
-                : `${pending} changes not yet synced will be lost.`}
+              {t('signOut.confirmText', { count: pending })}
             </p>
             <div className="sign-out-confirm__actions">
               <button
@@ -90,7 +90,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
                 className="sign-out-confirm__button sign-out-confirm__button--primary"
                 onClick={() => setPending(null)}
               >
-                Cancel
+                {t('signOut.cancel')}
               </button>
               <button
                 type="button"
@@ -100,7 +100,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
                   signOut.mutate()
                 }}
               >
-                Sign out anyway
+                {t('signOut.anyway')}
               </button>
             </div>
           </div>

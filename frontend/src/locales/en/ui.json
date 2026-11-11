@@ -1,0 +1,17 @@
+{
+  "backToTrips": "Back to your trips",
+  "notFound": {
+    "title": "Page not found",
+    "text": "This page does not exist, or the link is out of date."
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "text": "This screen could not be shown. You can try again or go back.",
+    "retry": "Try again"
+  },
+  "updateAvailable": "A new version of Rumbo is available.",
+  "updateLater": "Later",
+  "updateReload": "Reload",
+  "settings": "Settings",
+  "back": "Back"
+}

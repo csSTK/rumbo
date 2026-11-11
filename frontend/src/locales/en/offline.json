@@ -1,0 +1,24 @@
+{
+  "banner": "You're offline. Changes are saved on this device and sync when you're back.",
+  "tables": {
+    "trips": "trip",
+    "days": "day",
+    "stops": "stop",
+    "places": "place",
+    "route_legs": "route leg"
+  },
+  "position": "position {{value}}",
+  "noChanges": "no visible changes",
+  "deleted": "deleted",
+  "notAvailable": "not available",
+  "problems": "Sync problems",
+  "conflictTitle_one": "A change you made offline clashes with a newer version.",
+  "conflictTitle_other": "{{count}} changes you made offline clash with newer versions.",
+  "yours": "Your {{label}}:",
+  "newer": "Newer version:",
+  "keepTheirs": "Keep theirs",
+  "keepMine": "Keep mine",
+  "held": "A {{label}} change could not be synced and is on hold. Edit it again to retry.",
+  "notSaved": "A {{label}} change was not saved ({{code}}).",
+  "dismiss": "Dismiss"
+}

@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
+import { useFormatters } from '../../../shared/i18n'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
 import {
@@ -9,49 +12,28 @@ import {
   saveProvider,
   setActiveProvider,
   type AiSettings,
-  type Feature,
   type Provider,
   type ProviderState,
-  type ProviderStatus,
 } from './api'
 import './ai-settings.css'
 
-const PROVIDER_LABEL: Record<Provider, string> = {
-  anthropic: 'Anthropic',
-  openai_compatible: 'OpenAI-compatible',
-  gemini: 'Google Gemini',
-}
+type T = TFunction<'settings'>
 
-const STATUS_LABEL: Record<ProviderStatus, string> = {
-  not_set: 'Not set',
-  valid: 'Valid',
-  invalid: 'Invalid',
-}
-
-const FEATURE_LABEL: Record<Feature, string> = {
-  draft: 'Itinerary drafts',
-  repair: 'Draft repairs',
-  feasibility_text: 'Feasibility explanations',
-  extraction: 'Email import',
-  chat: 'Assistant chat',
-}
-
-const number = new Intl.NumberFormat('en-US')
-
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, t: T): string {
   if (error instanceof ApiError && error.message) return error.message
-  return 'Could not reach the server. Try again.'
+  return t('ai.unreachable')
 }
 
 export function AiSettingsPage() {
+  const { t } = useTranslation('settings')
   const { data, isPending, isError } = useQuery(aiSettingsQuery)
   const online = useOnlineStatus()
   if (!online && data === undefined) {
     return (
       <section className="ai-settings">
-        <h1 className="ai-settings__title">AI settings</h1>
+        <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
-          AI settings need a connection.
+          {t('ai.needsConnection')}
         </p>
       </section>
     )
@@ -59,9 +41,9 @@ export function AiSettingsPage() {
   if (isPending) {
     return (
       <section className="ai-settings" aria-busy="true">
-        <h1 className="ai-settings__title">AI settings</h1>
+        <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
-          Loading AI settings…
+          {t('ai.loading')}
         </p>
       </section>
     )
@@ -69,9 +51,9 @@ export function AiSettingsPage() {
   if (isError) {
     return (
       <section className="ai-settings">
-        <h1 className="ai-settings__title">AI settings</h1>
+        <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="alert" className="ai-settings__notice">
-          Could not load your AI settings.
+          {t('ai.loadError')}
         </p>
       </section>
     )
@@ -80,13 +62,16 @@ export function AiSettingsPage() {
 }
 
 function AiSettingsView({ settings }: { settings: AiSettings }) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const active = useMutation({
     mutationFn: (provider: Provider | null) => setActiveProvider(provider),
     onSuccess: (updated) => {
       client.setQueryData(aiSettingsQuery.queryKey, updated)
       setAnnouncement(
-        updated.active_provider ? `Now using ${PROVIDER_LABEL[updated.active_provider]}` : 'AI turned off',
+        updated.active_provider
+          ? t('ai.nowUsing', { provider: t(`ai.providers.${updated.active_provider}`) })
+          : t('ai.turnedOff'),
       )
     },
     onMutate: () => setAnnouncement(''),
@@ -96,15 +81,14 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
 
   return (
     <section className="ai-settings">
-      <h1 className="ai-settings__title">AI settings</h1>
+      <h1 className="ai-settings__title">{t('ai.title')}</h1>
       {!online && (
         <p role="status" className="ai-settings__notice">
-          You&apos;re offline. AI settings can only be changed online.
+          {t('ai.offline')}
         </p>
       )}
       <p className="ai-settings__text">
-        Add your own API key to turn on AI features. Itinerary drafts need a strong model, so pick the best one
-        your provider offers. Your key is stored encrypted and is never shown again.
+        {t('ai.intro')}
       </p>
 
       {settings.providers.map((p) => (
@@ -124,7 +108,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
           disabled={active.isPending || !online}
           onClick={() => active.mutate(null)}
         >
-          Turn AI off
+          {t('ai.turnOff')}
         </button>
       )}
       <p role="status" className="ai-settings__status">
@@ -132,7 +116,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
       </p>
       {active.isError && (
         <p role="alert" className="ai-settings__notice">
-          {errorMessage(active.error)}
+          {errorMessage(active.error, t)}
         </p>
       )}
 
@@ -152,6 +136,7 @@ function ProviderCard({
   onUse: () => void
   busy: boolean
 }) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const { provider } = state
   const [apiKey, setApiKey] = useState('')
@@ -183,10 +168,10 @@ function ProviderCard({
     },
     onSuccess: (next) => {
       setApiKey('')
-      setNotice(keepingKey ? 'Settings saved and checked' : 'Key saved and checked')
+      setNotice(keepingKey ? t('ai.settingsSaved') : t('ai.keySaved'))
       applyState(next)
     },
-    onError: (error) => setFormError(errorMessage(error)),
+    onError: (error) => setFormError(errorMessage(error, t)),
   })
 
   const remove = useMutation({
@@ -199,16 +184,16 @@ function ProviderCard({
       setApiKey('')
       setBaseUrl('')
       setModel(state.default_model ?? '')
-      setNotice('Key removed')
+      setNotice(t('ai.keyRemoved'))
       void client.invalidateQueries({ queryKey: aiSettingsQuery.queryKey })
     },
-    onError: (error) => setFormError(errorMessage(error)),
+    onError: (error) => setFormError(errorMessage(error, t)),
   })
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!apiKey.trim() && !state.hint) {
-      setFormError('Enter an API key.')
+      setFormError(t('ai.enterKey'))
       return
     }
     setFormError(null)
@@ -219,27 +204,27 @@ function ProviderCard({
     <form className="ai-settings__card" onSubmit={onSubmit} role="group" aria-labelledby={`${id}-name`}>
       <div className="ai-settings__head">
         <h2 id={`${id}-name`} className="ai-settings__heading">
-          {PROVIDER_LABEL[provider]}
+          {t(`ai.providers.${provider}`)}
         </h2>
         <span className={`ai-settings__chip ai-settings__chip--${state.status}`}>
-          {STATUS_LABEL[state.status]}
+          {t(`ai.status.${state.status}`)}
         </span>
-        {isActive && <span className="ai-settings__chip ai-settings__chip--active">Active</span>}
+        {isActive && <span className="ai-settings__chip ai-settings__chip--active">{t('ai.active')}</span>}
       </div>
 
       {state.status === 'invalid' && (
-        <p className="ai-settings__text">The provider rejected this key. Enter a new one to keep using it.</p>
+        <p className="ai-settings__text">{t('ai.invalidKey')}</p>
       )}
       {state.hint && (
         <p className="ai-settings__text">
-          Saved key <span className="ai-settings__hint">{state.hint}</span>
+          {t('ai.savedKey')} <span className="ai-settings__hint">{state.hint}</span>
         </p>
       )}
 
       {provider === 'openai_compatible' && (
         <>
           <label className="ai-settings__label" htmlFor={`${id}-url`}>
-            Base URL
+            {t('ai.baseUrl')}
           </label>
           <input
             id={`${id}-url`}
@@ -255,7 +240,7 @@ function ProviderCard({
       )}
 
       <label className="ai-settings__label" htmlFor={`${id}-model`}>
-        Model
+        {t('ai.model')}
       </label>
       <input
         id={`${id}-model`}
@@ -269,7 +254,7 @@ function ProviderCard({
       />
 
       <label className="ai-settings__label" htmlFor={`${id}-key`}>
-        API key
+        {t('ai.apiKey')}
       </label>
       <input
         id={`${id}-key`}
@@ -278,14 +263,14 @@ function ProviderCard({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        placeholder={state.hint ? 'Leave empty to keep the saved key' : ''}
+        placeholder={state.hint ? t('ai.keepKey') : ''}
         value={apiKey}
         onChange={(e) => setApiKey(e.target.value)}
       />
 
       <div className="ai-settings__actions">
         <button type="submit" className="ai-settings__button" disabled={save.isPending || !online}>
-          {save.isPending ? 'Checking…' : 'Save and check'}
+          {save.isPending ? t('ai.checking') : t('ai.saveAndCheck')}
         </button>
         {state.status === 'valid' && !isActive && (
           <button
@@ -294,7 +279,7 @@ function ProviderCard({
             disabled={busy}
             onClick={onUse}
           >
-            Use this provider
+            {t('ai.useProvider')}
           </button>
         )}
         {state.status !== 'not_set' && (
@@ -304,7 +289,7 @@ function ProviderCard({
             disabled={remove.isPending || !online}
             onClick={() => remove.mutate()}
           >
-            Remove key
+            {t('ai.removeKey')}
           </button>
         )}
       </div>
@@ -323,49 +308,51 @@ function ProviderCard({
 }
 
 function UsageSection() {
+  const { t } = useTranslation('settings')
+  const { formatNumber } = useFormatters()
   const { data, isError } = useQuery(aiUsageQuery)
   return (
     <section className="ai-settings__card" aria-labelledby="ai-usage-title">
       <h2 id="ai-usage-title" className="ai-settings__heading">
-        Usage, last 30 days
+        {t('ai.usageTitle')}
       </h2>
       {isError ? (
         <p role="alert" className="ai-settings__notice">
-          Could not load usage. Try again later.
+          {t('ai.usageError')}
         </p>
       ) : !data ? null : data.totals.calls === 0 ? (
-        <p className="ai-settings__text">No AI usage yet.</p>
+        <p className="ai-settings__text">{t('ai.noUsage')}</p>
       ) : (
         <table className="ai-settings__table">
           <thead>
             <tr>
-              <th scope="col">Feature</th>
-              <th scope="col">Calls</th>
-              <th scope="col">Input</th>
-              <th scope="col">Output</th>
+              <th scope="col">{t('ai.feature')}</th>
+              <th scope="col">{t('ai.calls')}</th>
+              <th scope="col">{t('ai.input')}</th>
+              <th scope="col">{t('ai.output')}</th>
             </tr>
           </thead>
           <tbody>
             {data.by_feature.map((f) => (
               <tr key={f.feature}>
-                <th scope="row">{FEATURE_LABEL[f.feature]}</th>
-                <td>{number.format(f.calls)}</td>
-                <td>{number.format(f.input_tokens)}</td>
-                <td>{number.format(f.output_tokens)}</td>
+                <th scope="row">{t(`ai.features.${f.feature}`)}</th>
+                <td>{formatNumber(f.calls)}</td>
+                <td>{formatNumber(f.input_tokens)}</td>
+                <td>{formatNumber(f.output_tokens)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row">Total</th>
-              <td>{number.format(data.totals.calls)}</td>
-              <td>{number.format(data.totals.input_tokens)}</td>
-              <td>{number.format(data.totals.output_tokens)}</td>
+              <th scope="row">{t('ai.total')}</th>
+              <td>{formatNumber(data.totals.calls)}</td>
+              <td>{formatNumber(data.totals.input_tokens)}</td>
+              <td>{formatNumber(data.totals.output_tokens)}</td>
             </tr>
           </tfoot>
         </table>
       )}
-      <p className="ai-settings__text">Tokens are counted per request to your provider.</p>
+      <p className="ai-settings__text">{t('ai.tokensNote')}</p>
     </section>
   )
 }

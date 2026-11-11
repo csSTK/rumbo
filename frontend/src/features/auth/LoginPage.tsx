@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { devLogin, fetchAuthConfig, meQuery, requestLink } from './api'
 import './login.css'
 
@@ -11,6 +12,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
+  const { t } = useTranslation('auth')
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
@@ -40,9 +42,9 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
     return (
       <section className="login">
         <div className="login__card">
-          <h1 className="login__title">Check your mail</h1>
+          <h1 className="login__title">{t('login.sentTitle')}</h1>
           <p className="login__text">
-            If {sentTo} can sign in, a link is on its way. It works once and expires soon.
+            {t('login.sentText', { email: sentTo })}
           </p>
           <button
             type="button"
@@ -52,7 +54,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
               setSentTo(null)
             }}
           >
-            Use a different email
+            {t('login.differentEmail')}
           </button>
         </div>
       </section>
@@ -62,15 +64,15 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   return (
     <section className="login">
       <form className="login__card" onSubmit={onSubmit}>
-        <h1 className="login__title">Sign in to Rumbo</h1>
-        <p className="login__text">We email you a link, no password needed.</p>
+        <h1 className="login__title">{t('login.title')}</h1>
+        <p className="login__text">{t('login.intro')}</p>
         {invalidLink && (
           <p role="alert" className="login__notice">
-            This sign-in link is expired or invalid. Request a new one below.
+            {t('login.invalidLink')}
           </p>
         )}
         <label className="login__label" htmlFor="login-email">
-          Email
+          {t('login.email')}
         </label>
         <input
           id="login-email"
@@ -85,17 +87,17 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
         />
         {send.isError && (
           <p role="alert" className="login__notice">
-            We could not send the link. Check the address and try again.
+            {t('login.sendError')}
           </p>
         )}
         <button type="submit" className="login__button" disabled={send.isPending}>
-          {send.isPending ? 'Sending…' : invalidLink ? 'Send a new link' : 'Send sign-in link'}
+          {send.isPending ? t('login.sending') : invalidLink ? t('login.sendNew') : t('login.send')}
         </button>
         {config.data?.dev_login && (
           <>
             {instant.isError && (
               <p role="alert" className="login__notice">
-                Could not sign in. Check the address and try again.
+                {t('login.devError')}
               </p>
             )}
             <button
@@ -104,7 +106,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
               disabled={instant.isPending || email.trim() === ''}
               onClick={() => instant.mutate(email.trim())}
             >
-              Sign in instantly (dev)
+              {t('login.devSignIn')}
             </button>
           </>
         )}
