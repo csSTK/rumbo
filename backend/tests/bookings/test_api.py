@@ -3,18 +3,13 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.bookings.conftest import (
-    Actor,
     new_booking,
     new_id,
     new_shared_place,
     new_stop,
     new_trip,
 )
-
-
-async def invite(owner: Actor, trip: str, email: str, role: str) -> None:
-    r = await owner.invite(trip, email, role)
-    assert r.status_code == 201, r.text
+from tests.helpers.bookings import invite
 
 
 async def test_create_get_list_roundtrip(make_actor) -> None:  # type: ignore[no-untyped-def]

@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.planner import runs
 from rumbo.planner.models import PlannerRun
 from rumbo.trips.models import Stop
-from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
+from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 
 def _proposal(place: str | None, days: int = 2, unresolved_in: int | None = None) -> dict:

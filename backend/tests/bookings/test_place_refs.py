@@ -4,7 +4,7 @@ the booking's trip. Private places of other trips and deleted stops do not count
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.bookings.conftest import Actor, new_booking, new_place, new_shared_place, new_trip
-from tests.bookings.test_inbox_review import body, bookings_of, confirm_url, make_email
+from tests.helpers.bookings import body, bookings_of, confirm_url, make_email
 
 
 async def stop_at(actor: Actor, trip: str, place: str) -> str:

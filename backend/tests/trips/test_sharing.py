@@ -8,8 +8,8 @@ from rumbo.common.auth import hash_token
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import get_router
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember, TripShareLink
-from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
-from tests.trips.test_legs import FakeRouter, _use
+from tests.helpers.routing import FakeRouter, _use
+from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 
 def _anon(actor) -> AsyncClient:  # type: ignore[no-untyped-def]

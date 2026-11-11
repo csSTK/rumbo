@@ -1,15 +1,11 @@
 import asyncio
 import uuid
-from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run, _tables
-
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-TRIP_TABLES = {"trips", "trip_members", "days", "stops", "places"}
+from tests.helpers.migrations import BACKEND_DIR, TRIP_TABLES, _run, _tables
 
 
 def test_trips_migration_upgrades_and_downgrades(database_url: str) -> None:

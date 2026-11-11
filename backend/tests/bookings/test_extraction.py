@@ -29,8 +29,8 @@ from rumbo.integrations.llm.types import LlmAuthError, LlmConnectionError
 from rumbo.jobs.booking_extraction import MAX_ATTEMPTS, extract_pending_emails
 from rumbo.jobs.registry import JOBS
 from rumbo.trips.models import Place, Trip, TripMember
-from tests.assistant.conftest import reply
 from tests.bookings.conftest import make_inbox_user
+from tests.helpers.llm import reply
 from tests.planner.conftest import DraftClient
 
 NOW = datetime(2026, 11, 10, 12, tzinfo=UTC)

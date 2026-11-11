@@ -8,32 +8,13 @@ from tests.bookings.conftest import (
     JPEG,
     PDF,
     PNG,
-    Actor,
     new_booking,
     new_id,
     new_trip,
     stored_files,
     with_storage,
 )
-from tests.bookings.test_api import invite
-
-
-async def upload(
-    actor: Actor, trip: str, booking: str, data: bytes, ctype: str, name: str = "t.bin"
-):  # type: ignore[no-untyped-def]
-    return await actor.client.post(
-        f"/api/trips/{trip}/bookings/{booking}/attachment",
-        files={"file": (name, data, ctype)},
-        headers=actor._headers(),
-    )
-
-
-async def setup(make_actor, storage: FileStorage, max_bytes: int | None = None):  # type: ignore[no-untyped-def]
-    a = await make_actor("a@example.com")
-    with_storage(a, storage, max_bytes)
-    t = await new_trip(a)
-    b = await new_booking(a, t)
-    return a, t, b
+from tests.helpers.bookings import invite, setup, upload
 
 
 async def test_upload_download_roundtrip_pdf(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]

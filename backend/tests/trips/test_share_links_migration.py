@@ -5,8 +5,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run, _tables
-from tests.trips.test_migration import BACKEND_DIR
+from tests.helpers.migrations import BACKEND_DIR, _run, _tables
 
 # conname, contype and (for foreign keys) ON DELETE: a = no action, c = cascade, n = set null.
 SHARE_LINK_CONSTRAINTS = (

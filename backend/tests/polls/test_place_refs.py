@@ -2,27 +2,10 @@
 poll's trip. Another user's private places, and private places only in deleted stops, are refused
 with the same 422 as a nonexistent place."""
 
-import uuid
-
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from rumbo.trips.models import Place
-from tests.trips.test_itinerary import _day, _place, _stop, _trip
+from tests.helpers.polls import shared_place
+from tests.helpers.trips import _day, _place, _stop, _trip
 
 NOT_FOUND = "place_ids contains a place that does not exist"
-
-
-async def shared_place(db: AsyncSession) -> str:
-    place = Place(
-        name="Sintra",
-        location=(-9.4, 38.8),
-        country_code="PT",
-        timezone="Europe/Lisbon",
-        external_ref=f"osm:{uuid.uuid4()}",
-    )
-    db.add(place)
-    await db.commit()
-    return str(place.id)
 
 
 async def _create(actor, trip: str, places: list[str]):  # type: ignore[no-untyped-def]

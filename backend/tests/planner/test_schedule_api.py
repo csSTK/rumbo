@@ -1,7 +1,6 @@
 from rumbo.integrations.routing import get_router
-from tests.planner.test_api import _leg
-from tests.trips.test_itinerary import _day, _place, _stop, _trip
-from tests.trips.test_legs import FakeRouter
+from tests.helpers.routing import FakeRouter
+from tests.helpers.trips import _day, _leg, _place, _stop, _trip
 
 
 async def test_schedule_endpoint_returns_etas_and_day_issues(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

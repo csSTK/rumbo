@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
+from tests.helpers.db import _place, _trip
 
 
 async def _user(db: AsyncSession, email: str = "a@example.com") -> User:
@@ -15,26 +16,6 @@ async def _user(db: AsyncSession, email: str = "a@example.com") -> User:
     db.add(user)
     await db.flush()
     return user
-
-
-async def _trip(db: AsyncSession, **kwargs: object) -> Trip:
-    trip = Trip(title="Portugal", travel_style="road_trip", **kwargs)
-    db.add(trip)
-    await db.flush()
-    return trip
-
-
-async def _place(db: AsyncSession, name: str = "Cabo da Roca", **kwargs: object) -> Place:
-    place = Place(
-        name=name,
-        location=(-9.5, 38.78),
-        country_code="PT",
-        timezone="Europe/Lisbon",
-        **kwargs,
-    )
-    db.add(place)
-    await db.flush()
-    return place
 
 
 async def test_trip_defaults_and_client_generated_id(db_session: AsyncSession) -> None:

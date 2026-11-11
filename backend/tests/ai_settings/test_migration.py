@@ -6,7 +6,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run, _tables
+from tests.helpers.migrations import _run, _tables
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 AI_TABLES = {"user_ai_settings", "user_ai_provider_configs", "ai_usage"}

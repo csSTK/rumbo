@@ -5,8 +5,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run
-from tests.trips.test_migration import BACKEND_DIR
+from tests.helpers.migrations import BACKEND_DIR, _run
 
 
 def _position_state(url: str) -> tuple[bool, bool]:

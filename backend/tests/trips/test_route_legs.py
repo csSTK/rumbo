@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.trips.models import Day, RouteLeg, Stop, Trip
-from tests.trips.test_models import _place, _trip
+from tests.helpers.db import _place, _trip
 
 
 async def _two_stops(db: AsyncSession) -> tuple[Trip, Stop, Stop]:

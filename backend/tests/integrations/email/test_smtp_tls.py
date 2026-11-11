@@ -16,8 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from rumbo.integrations.email import MailError, SmtpMailer
-
-from .test_smtp import Recorder, Server, _authenticator
+from tests.helpers.smtp import Recorder, Server, _authenticator
 
 
 @pytest.fixture(autouse=True)

@@ -1,13 +1,11 @@
 import uuid
 
 import pytest
-from sqlalchemy import select
 
-from rumbo.auth.models import User
 from rumbo.budget.fx import get_rate_source
-from tests.budget.test_expenses_api import OfflineSource
-from tests.sync.test_sync_api import _id, change, invite, pull, push, trip_change
-from tests.sync.test_sync_api import ids as row_ids
+from tests.helpers.budget import OfflineSource
+from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change
+from tests.helpers.sync import ids as row_ids
 
 
 @pytest.fixture(autouse=True)
@@ -15,22 +13,6 @@ def _offline_fx(monkeypatch):  # type: ignore[no-untyped-def]
     """The sync handlers call get_rate_source() directly (no Depends), so dependency overrides
     do not reach them: patch it, or a foreign-currency push would hit the live ECB."""
     monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
-
-
-async def _two_user_trip(make_actor, db_session):  # type: ignore[no-untyped-def]
-    a = await make_actor("a@example.com")
-    b = await make_actor("b@example.com")
-    await make_actor("c@example.com")
-    t = _id()
-    assert (await push(a, trip_change(t))).status_code == 200
-    await invite(a, t, "b@example.com", "editor")
-    await invite(a, t, "c@example.com", "viewer")
-    uid = {}
-    for k in "abc":
-        uid[k] = str(
-            await db_session.scalar(select(User.id).where(User.email == f"{k}@example.com"))
-        )
-    return a, b, t, uid
 
 
 def expense_change(id: str, trip: str, uid: dict, base: int | None = None, **data):  # type: ignore[no-untyped-def,type-arg]

@@ -1,30 +1,13 @@
 import asyncio
 import uuid
-from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
+from tests.helpers.migrations import BACKEND_DIR, _run, _tables
+
 AUTH_TABLES = {"users", "magic_link_tokens", "sessions"}
-
-
-async def _run(url: str, sql: str) -> list[str]:
-    engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
-    async with engine.connect() as conn:
-        result = await conn.execute(text(sql))
-        rows = [str(r[0]) for r in result] if result.returns_rows else []
-    await engine.dispose()
-    return rows
-
-
-def _tables(url: str) -> set[str]:
-    sql = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
-    return set(asyncio.run(_run(url, sql)))
 
 
 def test_auth_migration_upgrades_and_downgrades(database_url: str) -> None:

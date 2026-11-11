@@ -2,35 +2,13 @@ import asyncio
 import logging
 import socket
 from collections.abc import AsyncIterator
-from email import message_from_bytes
-from email.message import Message
 
 import pytest
-from aiosmtpd.smtp import SMTP, AuthResult, Envelope, LoginPassword, Session
+from aiosmtpd.smtp import SMTP
 
 from rumbo.integrations.email import MailError, SmtpMailer
 from rumbo.integrations.email.templates import render_magic_link
-
-PASSWORD = "hunter2-very-secret"  # noqa: S105
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.messages: list[tuple[Envelope, Message]] = []
-
-    async def handle_DATA(self, server: SMTP, session: Session, envelope: Envelope) -> str:  # noqa: N802
-        assert envelope.content is not None
-        raw = envelope.content if isinstance(envelope.content, bytes) else envelope.content.encode()
-        self.messages.append((envelope, message_from_bytes(raw)))
-        return "250 OK"
-
-
-def _authenticator(
-    server: SMTP, session: Session, envelope: Envelope, mechanism: str, auth_data: object
-) -> AuthResult:
-    assert isinstance(auth_data, LoginPassword)
-    ok = auth_data.login == b"user" and auth_data.password == PASSWORD.encode()
-    return AuthResult(success=ok)
+from tests.helpers.smtp import PASSWORD, Recorder, Server, _authenticator
 
 
 @pytest.fixture(autouse=True)
@@ -42,11 +20,6 @@ def _no_slow_fqdn_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def recorder() -> Recorder:
     return Recorder()
-
-
-class Server:
-    def __init__(self, port: int) -> None:
-        self.port = port
 
 
 @pytest.fixture

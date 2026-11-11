@@ -1,6 +1,6 @@
 import uuid
 
-from tests.sync.test_sync_api import (
+from tests.helpers.sync import (
     _id,
     change,
     ids,

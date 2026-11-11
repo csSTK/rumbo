@@ -7,8 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.auth.test_migration import _run, _tables
-from tests.trips.test_migration import BACKEND_DIR, TRIP_TABLES
+from tests.helpers.migrations import BACKEND_DIR, TRIP_TABLES, _run, _tables
 
 BUDGET_TABLES = {"expenses", "expense_shares", "settlements", "fx_rates", "fx_fetches"}
 

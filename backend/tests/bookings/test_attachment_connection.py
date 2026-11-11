@@ -13,8 +13,7 @@ from rumbo.bookings.models import Booking
 from rumbo.common.storage import FileStorage
 from rumbo.trips.models import Trip, TripMember
 from tests.bookings.conftest import PDF, new_booking, stored_files, with_storage
-from tests.bookings.test_api import invite
-from tests.bookings.test_attachment import setup, upload
+from tests.helpers.bookings import invite, setup, upload
 
 ReadLimited = Callable[..., Awaitable[bytes]]
 

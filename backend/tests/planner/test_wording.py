@@ -8,8 +8,8 @@ from rumbo.ai_settings.models import AiUsage
 from rumbo.config import Settings
 from rumbo.integrations.llm.types import LlmAuthError, LlmProviderError
 from rumbo.trips.models import RouteLeg
-from tests.assistant.conftest import reply
-from tests.trips.test_itinerary import _day, _place, _stop, _trip
+from tests.helpers.llm import reply
+from tests.helpers.trips import _day, _place, _stop, _trip
 
 KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 

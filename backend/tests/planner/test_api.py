@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.trips.models import Place, RouteLeg
-from tests.trips.test_itinerary import _day, _place, _stop, _trip
+from tests.helpers.trips import _day, _leg, _place, _stop, _trip
 
 
 async def test_feasibility_endpoint_reports_issues(make_actor, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
@@ -41,18 +41,6 @@ async def test_feasibility_access(make_actor) -> None:  # type: ignore[no-untype
     t = await _trip(a)
     assert (await a.get(f"/api/trips/{t}/feasibility")).json() == []
     assert (await b.get(f"/api/trips/{t}/feasibility")).status_code == 404
-
-
-def _leg(trip: str, a: dict, b: dict, km: int, minutes: int = 30) -> RouteLeg:
-    return RouteLeg(
-        trip_id=trip,
-        from_stop_id=a["id"],
-        to_stop_id=b["id"],
-        mode="drive",
-        distance_m=km * 1000,
-        duration_s=minutes * 60,
-        computed_at=datetime.now(UTC),
-    )
 
 
 async def _custom_place(db: AsyncSession, **kw) -> Place:  # type: ignore[no-untyped-def]

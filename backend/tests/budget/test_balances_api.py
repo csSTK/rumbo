@@ -1,4 +1,4 @@
-from tests.budget.test_expenses_api import _body, _setup
+from tests.helpers.budget import _body, _setup
 
 
 async def _expense(actor, t, paid_by, amount, users):  # type: ignore[no-untyped-def]

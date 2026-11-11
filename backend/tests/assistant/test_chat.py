@@ -19,7 +19,7 @@ from rumbo.integrations.llm.types import (
     OpaquePart,
 )
 from rumbo.trips.models import Place, TripMember
-from tests.assistant.conftest import reply, tool
+from tests.helpers.llm import reply, tool
 
 KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 NEW = {"title": "Portugal", "travel_style": "road_trip"}

@@ -5,8 +5,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run
-from tests.trips.test_migration import BACKEND_DIR
+from tests.helpers.migrations import BACKEND_DIR, _run
 
 
 def test_one_active_link_migration_revokes_all_but_newest(database_url: str) -> None:

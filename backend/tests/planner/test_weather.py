@@ -11,7 +11,7 @@ from rumbo.integrations.weather import (
     get_weather_source,
 )
 from rumbo.planner import feasibility as f
-from tests.trips.test_itinerary import _day, _place, _stop, _trip
+from tests.helpers.trips import _day, _place, _stop, _trip
 
 D0 = uuid.uuid4()
 

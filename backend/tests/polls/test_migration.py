@@ -5,8 +5,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from tests.auth.test_migration import _run, _tables
-from tests.trips.test_migration import BACKEND_DIR
+from tests.helpers.migrations import BACKEND_DIR, _run, _tables
 
 POLL_CONSTRAINTS = {
     "uq_poll_options_id_poll_id",

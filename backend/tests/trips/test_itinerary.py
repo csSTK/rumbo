@@ -11,39 +11,7 @@ from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, StopCreate
 from rumbo.trips.models import Day, Place, Stop, Trip
-
-NEW = {"title": "Portugal", "travel_style": "road_trip"}
-
-
-async def _trip(actor, **extra) -> str:  # type: ignore[no-untyped-def]
-    r = await actor.post("/api/trips", {**NEW, **extra})
-    assert r.status_code == 201, r.text
-    return r.json()["id"]
-
-
-async def _place(db: AsyncSession, name: str = "Cabo da Roca") -> str:
-    place = Place(name=name, location=(-9.5, 38.78), country_code="PT", timezone="Europe/Lisbon")
-    db.add(place)
-    await db.commit()
-    return str(place.id)
-
-
-async def _day(actor, trip: str, **body) -> dict:  # type: ignore[no-untyped-def]
-    r = await actor.post(f"/api/trips/{trip}/days", body)
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-async def _stop(actor, trip: str, day: str, place: str, **body) -> dict:  # type: ignore[no-untyped-def]
-    r = await actor.post(f"/api/trips/{trip}/days/{day}/stops", {"place_id": place, **body})
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-async def _days(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
-    r = await actor.get(f"/api/trips/{trip}/days")
-    assert r.status_code == 200, r.text
-    return r.json()
+from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 
 def _order(items: list[dict]) -> list[str]:

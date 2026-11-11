@@ -2,8 +2,8 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.polls.test_place_refs import shared_place
-from tests.trips.test_itinerary import _day, _days, _trip
+from tests.helpers.polls import shared_place
+from tests.helpers.trips import _day, _days, _trip
 
 
 async def _invite(owner, t: str, email: str, role: str) -> None:  # type: ignore[no-untyped-def]

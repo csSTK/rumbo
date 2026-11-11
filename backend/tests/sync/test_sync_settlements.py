@@ -1,10 +1,9 @@
 import pytest
 
 from rumbo.budget.fx import get_rate_source
-from tests.budget.test_expenses_api import OfflineSource
-from tests.sync.test_sync_api import _id, change, pull, push
-from tests.sync.test_sync_api import ids as row_ids
-from tests.sync.test_sync_expenses import _two_user_trip
+from tests.helpers.budget import OfflineSource
+from tests.helpers.sync import _id, _two_user_trip, change, pull, push
+from tests.helpers.sync import ids as row_ids
 
 
 @pytest.fixture(autouse=True)

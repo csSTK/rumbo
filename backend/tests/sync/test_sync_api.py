@@ -1,74 +1,12 @@
-import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any, get_args
+from typing import get_args
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.sync.schemas import TableName
 from rumbo.sync.tables import TABLES
-
-NO_TYPES: Any = None
-
-
-def _id() -> str:
-    return str(uuid.uuid4())
-
-
-def change(table: str, id: str, data: dict | None = None, base: int | None = None, **extra) -> dict:  # type: ignore[no-untyped-def,type-arg]
-    return {"table": table, "id": id, "base_version": base, "data": data or {}, **extra}
-
-
-def trip_change(id: str, base: int | None = None, **data) -> dict:  # type: ignore[no-untyped-def,type-arg]
-    return change("trips", id, {"title": "Portugal", "travel_style": "road_trip", **data}, base)
-
-
-def place_change(id: str, **data) -> dict:  # type: ignore[no-untyped-def,type-arg]
-    body = {
-        "name": "Cabo da Roca",
-        "longitude": -9.5,
-        "latitude": 38.78,
-        "country_code": "PT",
-        "timezone": "Europe/Lisbon",
-        **data,
-    }
-    return change("places", id, body)
-
-
-async def push(actor, *changes: dict):  # type: ignore[no-untyped-def,type-arg]
-    return await actor.post("/api/sync", {"changes": list(changes)})
-
-
-async def pull(actor, since: str | None = None, **params):  # type: ignore[no-untyped-def]
-    query = {k: v for k, v in {"since": since, **params}.items() if v is not None}
-    r = await actor.client.get("/api/sync", params=query)
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-def ids(rows: list[dict]) -> set[str]:  # type: ignore[type-arg]
-    return {r["id"] for r in rows}
-
-
-async def seed(actor):  # type: ignore[no-untyped-def]
-    """Trip + place + day + two stops, all with client ids, in one push."""
-    t, p, d, s1, s2 = (_id() for _ in range(5))
-    r = await push(
-        actor,
-        trip_change(t),
-        place_change(p),
-        change("days", d, {"trip_id": t, "title": "Day 1"}),
-        change("stops", s1, {"day_id": d, "place_id": p, "kind": "sight", "position": 0}),
-        change("stops", s2, {"day_id": d, "place_id": p, "kind": "food", "position": 1}),
-    )
-    assert r.status_code == 200, r.text
-    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
-    return {"trip": t, "place": p, "day": d, "s1": s1, "s2": s2}
-
-
-async def invite(owner, trip: str, email: str, role: str):  # type: ignore[no-untyped-def]
-    r = await owner.invite(trip, email, role)
-    assert r.status_code == 201, r.text
+from tests.helpers.sync import _id, change, ids, invite, place_change, pull, push, seed, trip_change
 
 
 def test_registry_covers_every_table_name() -> None:

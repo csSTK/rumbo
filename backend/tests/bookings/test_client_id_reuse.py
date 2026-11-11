@@ -3,7 +3,7 @@ it exists: the response is the same invalid-id 422 as any other invalid id. A du
 the caller's own trip keeps 409, so idempotent retries still work."""
 
 from tests.bookings.conftest import new_booking, new_id, new_trip
-from tests.sync.test_sync_api import change, push
+from tests.helpers.sync import change, push
 
 INVALID_ID = {"code": "validation_error", "message": "Invalid booking id"}
 
