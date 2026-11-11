@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response, status
@@ -13,7 +14,7 @@ from rumbo.auth.router import router as auth_router
 from rumbo.bookings.inbox_router import router as inbox_router
 from rumbo.bookings.router import router as bookings_router
 from rumbo.budget.router import router as budget_router
-from rumbo.common.db import get_session
+from rumbo.common.db import dispose_engine, get_session
 from rumbo.common.errors import register_error_handlers
 from rumbo.common.log_redaction import install_access_log_redaction
 from rumbo.documents.router import router as documents_router
@@ -35,8 +36,16 @@ class HealthResponse(BaseModel):
     database: str
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    await dispose_engine()
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="Rumbo", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(
+        title="Rumbo", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan
+    )
     register_error_handlers(app)
     install_access_log_redaction()
 
