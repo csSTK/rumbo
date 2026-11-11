@@ -39,14 +39,14 @@ interface Stub {
   copyStatus?: number
 }
 
-function stubApi(stub: Stub = {}) {
+function stubApi(stub: Stub = {}, body: unknown = shared) {
   const fn = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (url === '/api/shared/tok') {
       return Promise.resolve(
         stub.status
           ? Response.json({ code: 'x', message: 'nope' }, { status: stub.status })
-          : Response.json(shared),
+          : Response.json(body),
       )
     }
     if (url === '/api/auth/me') {
@@ -79,6 +79,13 @@ function renderPage(props: { onCopied?: (id: string) => void; onNeedSignIn?: () 
 }
 
 describe('SharedTripPage', () => {
+  it('shows the City trip label', async () => {
+    stubApi({}, { ...shared, trip: { ...shared.trip, travel_style: 'city_trip' } })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.getByText(/City trip/)).toBeInTheDocument()
+  })
+
   it('shows the itinerary read-only: title, days, stops, times and leg summary', async () => {
     stubApi()
     renderPage()

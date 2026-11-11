@@ -93,6 +93,13 @@ describe("trip list", () => {
     expect(within(card).getByText(/60/)).toBeInTheDocument();
   });
 
+  it("labels a city trip card 'City trip'", async () => {
+    await stubApi([{ ...baseTrip, travel_style: "city_trip", vehicle_profile: null }]);
+    renderAt();
+    const card = await screen.findByRole("link", { name: /Algarve loop/ });
+    expect(within(card).getByText("City trip")).toBeInTheDocument();
+  });
+
   it("keeps Settings and Sign out reachable", async () => {
     await stubApi([baseTrip]);
     renderAt();
@@ -165,6 +172,25 @@ describe("create trip", () => {
     expect(router.state.location.pathname).toBe(
       `/trips/${sent[0].id}`,
     );
+  });
+
+  it("creates a city trip without a vehicle", async () => {
+    const { posts } = await stubApi([]);
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "New trip" }));
+    const dialog = await screen.findByRole("dialog", { name: "New trip" });
+    await user.type(within(dialog).getByLabelText("Title"), "Lisbon weekend");
+    await user.click(within(dialog).getByRole("radio", { name: "Road trip" }));
+    await user.selectOptions(within(dialog).getByLabelText("Vehicle"), "camper");
+    await user.click(within(dialog).getByRole("radio", { name: "City trip" }));
+    expect(within(dialog).queryByLabelText("Vehicle")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
+    const sent = await posts();
+    expect(sent[0]).toMatchObject({
+      travel_style: "city_trip",
+      vehicle_profile: null,
+    });
   });
 
   it("stores a JPY budget without decimals", async () => {

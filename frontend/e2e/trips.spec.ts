@@ -93,3 +93,24 @@ test('create a trip, see it in the list and open it', async ({ page, api }) => {
   await card.click()
   await expect(page.getByRole('heading', { level: 1, name: 'Lofoten' })).toBeVisible()
 })
+
+test('create a city trip: no vehicle field, labelled City trip', async ({ page, api }) => {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip: { ...trip, id: '22222222-2222-4222-8222-222222222222' } })
+  server.trips = []
+  server.memberships = []
+  serveSync(api, server)
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New trip' })
+  await dialog.getByLabel('Title').fill('Lisbon weekend')
+  await expect(dialog.getByLabel('Vehicle')).toBeVisible()
+  await dialog.getByRole('radio', { name: 'City trip' }).click({ force: true })
+  await expect(dialog.getByLabel('Vehicle')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  const card = page.getByRole('link', { name: /Lisbon weekend/ })
+  await expect(card).toContainText('City trip')
+  await expect.poll(() => server.pushes.flat().map((c) => c.table)).toContain('trips')
+})

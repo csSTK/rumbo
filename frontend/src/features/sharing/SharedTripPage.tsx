@@ -175,7 +175,7 @@ export function SharedTripPage({
 
   const { trip, days, legs } = query.data
   const legFrom = new Map(legs.map((l) => [l.from_stop_id, l]))
-  const meta = [formatDateRange(trip.start_date, trip.end_date), STYLE_LABEL[trip.travel_style as TravelStyle]]
+  const meta = [formatDateRange(trip.start_date, trip.end_date), STYLE_LABEL[trip.travel_style as TravelStyle] ?? trip.travel_style]
     .filter(Boolean)
     .join(' · ')
 

@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 
-export type TravelStyle = "road_trip" | "backpacking";
+export type TravelStyle = "road_trip" | "backpacking" | "city_trip";
 export type VehicleProfile = "car" | "camper" | "ev" | "motorbike";
 
 export interface Trip {
@@ -87,6 +87,7 @@ export interface Day {
 export const STYLE_LABEL: Record<TravelStyle, string> = {
   road_trip: "Road trip",
   backpacking: "Backpacking",
+  city_trip: "City trip",
 };
 
 export const VEHICLE_LABEL: Record<VehicleProfile, string> = {

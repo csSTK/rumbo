@@ -979,6 +979,28 @@ describe('TripPage edit and delete', () => {
     expect(screen.queryByRole('dialog', { name: 'Edit trip' })).not.toBeInTheDocument()
   })
 
+  it('shows the City trip label on the trip page', async () => {
+    await setup([], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.getByText(/City trip/)).toBeInTheDocument()
+  })
+
+  it('switches a trip to City trip when editing, clearing the vehicle', async () => {
+    await setup([], 'editor', { legs: [], issues: [] }, { vehicle_profile: 'camper' })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit trip' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit trip' })
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'City trip' }))
+    expect(within(dialog).queryByLabelText('Vehicle')).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(async () =>
+      expect(await queued(`trips:${TRIP_ID}`)).toMatchObject({
+        data: { travel_style: 'city_trip', vehicle_profile: null },
+      }),
+    )
+  })
+
   it('asks before deleting a trip; cancel keeps it', async () => {
     await setup([], 'owner')
     renderPage()
