@@ -23,6 +23,20 @@ describe('apiFetch', () => {
     expect(error).toMatchObject({ status: 404, code: 'not_found', message: 'No such trip' })
   })
 
+  it('carries the parsed body on ApiError, including shapes other than {code, message}', async () => {
+    const results = { results: [{ table: 'trips', id: '1', status: 'conflict' }] }
+    mockFetch(Response.json(results, { status: 409 }))
+    const error = await apiFetch('/sync', { method: 'POST' }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).body).toEqual(results)
+  })
+
+  it('sets the ApiError body to null when the error body is not JSON', async () => {
+    mockFetch(new Response('boom', { status: 500 }))
+    const error = await apiFetch('/x').catch((e: unknown) => e)
+    expect((error as ApiError).body).toBeNull()
+  })
+
   it('falls back to a generic error when the body is not JSON', async () => {
     mockFetch(new Response('boom', { status: 500 }))
     await expect(apiFetch('/x')).rejects.toMatchObject({ status: 500, code: 'unknown_error' })

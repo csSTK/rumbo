@@ -658,6 +658,55 @@ describe('review fixes', () => {
     expect(seen).toHaveBeenCalledWith('/sync')
   })
 
+  it('a 401 from the sync push is reported exactly once', async () => {
+    const seen = vi.fn()
+    const off = onUnauthorized(seen)
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({ post: () => Response.json({ code: 'unauthorized', message: 'no' }, { status: 401 }) })
+    await engine.syncNow()
+    off()
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(seen).toHaveBeenCalledWith('/sync')
+  })
+
+  it('a 403 from the sync push stops the engine without scheduling a retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    route({ post: () => Response.json({ code: 'forbidden', message: 'no' }, { status: 403 }) })
+    await expect(engine.syncNow()).resolves.toBe('stopped')
+    engine.start()
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(2))
+    await vi.advanceTimersByTimeAsync(120_000)
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+    expect(fetchMock.mock.calls.length).toBe(2)
+  })
+
+  it('sends the sync push to /api/sync as a POST with the CSRF token and JSON body', async () => {
+    document.cookie = 'rumbo_csrf=tok'
+    try {
+      await enqueueChange(db, 'trips', T1, { title: 'x' })
+      route({
+        post: () =>
+          Response.json({
+            results: [{ table: 'trips', id: T1, status: 'applied', row: tripRow({ version: 2 }) }],
+          }),
+      })
+      await engine.syncNow()
+      const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
+      expect(url).toBe('/api/sync')
+      expect(init.method).toBe('POST')
+      expect(init.credentials).toBe('include')
+      const headers = new Headers(init.headers)
+      expect(headers.get('X-CSRF-Token')).toBe('tok')
+      expect(headers.get('Content-Type')).toBe('application/json')
+      expect(JSON.parse(init.body as string)).toEqual({
+        changes: [{ table: 'trips', id: T1, base_version: null, deleted: false, data: { title: 'x' } }],
+      })
+    } finally {
+      document.cookie = 'rumbo_csrf=; max-age=0'
+    }
+  })
+
   it('stores full_trips rows and keeps the first response cursor', async () => {
     route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
     await engine.syncNow()

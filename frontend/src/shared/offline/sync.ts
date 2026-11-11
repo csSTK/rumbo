@@ -1,6 +1,5 @@
 import { deleteTripTiles } from '../../features/map/offlineTiles'
 import { ApiError, apiFetch } from '../api/apiFetch'
-import { reportUnauthorized } from '../api/unauthorized'
 import {
   SYNC_TABLES,
   type Membership,
@@ -59,18 +58,8 @@ export interface SyncEngine {
   resolveConflict(key: string, choice: 'mine' | 'theirs'): Promise<void>
 }
 
-function readCookie(name: string): string | null {
-  for (const part of document.cookie.split('; ')) {
-    if (part.startsWith(`${name}=`)) return decodeURIComponent(part.slice(name.length + 1))
-  }
-  return null
-}
-
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
 async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
-  const headers = new Headers({ 'Content-Type': 'application/json' })
-  const csrf = readCookie('rumbo_csrf')
-  if (csrf !== null) headers.set('X-CSRF-Token', csrf)
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
@@ -78,18 +67,19 @@ async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
     deleted: e.deleted,
     data: e.data,
   }))
-  const response = await fetch('/api/sync', {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify({ changes }),
-  })
-  if (response.ok || response.status === 409) {
-    const body = (await response.json().catch(() => null)) as { results?: ChangeResult[] } | null
-    if (body?.results?.length === entries.length) return body.results
+  let results: ChangeResult[] | undefined
+  try {
+    const body = await apiFetch<{ results?: ChangeResult[] }>('/sync', {
+      method: 'POST',
+      body: JSON.stringify({ changes }),
+    })
+    results = body.results
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error
+    results = (error.body as { results?: ChangeResult[] } | null)?.results
   }
-  if (response.status === 401) reportUnauthorized('/sync')
-  throw new ApiError(response.status, { code: 'sync_failed', message: 'Sync push failed' })
+  if (results?.length === entries.length) return results
+  throw new Error('Sync push failed')
 }
 
 /** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */

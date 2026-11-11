@@ -8,12 +8,15 @@ export interface ApiErrorBody {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  /** The parsed response body (null when not JSON), for errors that carry more than {code, message}. */
+  readonly body: unknown
 
-  constructor(status: number, body: ApiErrorBody) {
-    super(body.message)
+  constructor(status: number, shape: ApiErrorBody, body: unknown = shape) {
+    super(shape.message)
     this.name = 'ApiError'
     this.status = status
-    this.code = body.code
+    this.code = shape.code
+    this.body = body
   }
 }
 
@@ -70,16 +73,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (response.status === 401) reportUnauthorized(path)
     const body: unknown = await response.json().catch(() => null)
     if (response.status === 503 && isDegradedHealthBody(body)) {
-      throw new ApiError(503, {
-        code: 'degraded',
-        message: `Service degraded (database: ${body.database})`,
-      })
+      throw new ApiError(
+        503,
+        { code: 'degraded', message: `Service degraded (database: ${body.database})` },
+        body,
+      )
     }
     throw new ApiError(
       response.status,
       isApiErrorBody(body)
         ? body
         : { code: 'unknown_error', message: response.statusText || 'Request failed' },
+      body,
     )
   }
   if (response.status === 204) return undefined as T
