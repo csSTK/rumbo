@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, 
 
 from rumbo.auth.schemas import CurrencyCode
 
-TravelStyle = Literal["road_trip", "backpacking"]
+TravelStyle = Literal["road_trip", "backpacking", "city_trip"]
 VehicleProfile = Literal["car", "camper", "ev", "motorbike"]
 Role = Literal["owner", "editor", "viewer"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]

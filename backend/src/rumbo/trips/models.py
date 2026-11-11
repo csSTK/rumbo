@@ -23,7 +23,7 @@ from sqlalchemy.types import UserDefinedType
 
 from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
 
-TRAVEL_STYLES = ("road_trip", "backpacking")
+TRAVEL_STYLES = ("road_trip", "backpacking", "city_trip")
 VEHICLE_PROFILES = ("car", "camper", "ev", "motorbike")
 MEMBER_ROLES = ("owner", "editor", "viewer")
 INVITE_STATUSES = ("pending", "accepted", "declined", "revoked")
