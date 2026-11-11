@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
+import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { type PlaceResult, placeSearchQuery } from "../api";
 import { PlusIcon } from "./icons";
@@ -45,7 +46,9 @@ export function AddStop({ near, onPick, onAddToVote }: Props) {
       {!online && <p className="day-sheet__hint">Place search needs a connection.</p>}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
-          Place search failed.
+          {results.error instanceof ApiError && results.error.status === 503
+            ? "Place search is not set up."
+            : "Place search failed."}
         </p>
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">No places found.</p>}

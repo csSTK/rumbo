@@ -43,6 +43,43 @@ describe('AddStop', () => {
     expect(screen.getByRole('button', { name: 'Add Camping Alfa' })).toBeInTheDocument()
   })
 
+  it('shows a not-set-up message when place search is not configured (503)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({ code: 'unavailable', message: 'Place search unavailable' }, { status: 503 }),
+        ),
+      ),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <AddStop near={null} onPick={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Place search is not set up')
+    expect(screen.queryByText('Place search failed.')).not.toBeInTheDocument()
+  })
+
+  it('shows the generic failure message for a provider error (502)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(Response.json({ code: 'bad_gateway', message: 'Place search failed' }, { status: 502 })),
+      ),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <AddStop near={null} onPick={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Place search failed.')
+  })
+
   it('shows no vote action without a handler', async () => {
     setup()
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
