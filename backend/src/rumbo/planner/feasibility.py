@@ -18,6 +18,8 @@ Choices where the data model leaves room:
   heavy rain, likely rain with a real amount, strong gusts or heat. Missing values never flag.
 - City trips (`travel_style == "city_trip"`) skip `drive_time_exceeded` and `ev_range` in
   `run_checks`.
+- Transfers between stays on a city trip have no leg (see trips/legs.py), and only `drive` legs
+  count as travel time, so they never count as walking time.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
   `extra_costs_minor` per day, which bookings/expenses will feed later.
 """

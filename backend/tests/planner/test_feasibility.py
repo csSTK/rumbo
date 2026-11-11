@@ -231,3 +231,14 @@ def test_city_trip_still_flags_overfull_closed_and_weather() -> None:
     )
     out = f.run_checks(trip(travel_style="city_trip"), days(D0), stops, [], forecasts={D0: fc})
     assert {"closed", "day_overfull", "weather"} <= set(codes(out))
+
+
+# city trip transfers
+def test_walk_legs_never_count_as_drive_time() -> None:
+    """A transfer between stays has no leg row; even a stray 300 km walk leg adds no time."""
+    stops = [stop(0, D0, 0), stop(1, D1, 0)]
+    walk = leg(0, 1, minutes=3600, km=300, mode="walk")
+    t = trip(travel_style="city_trip")
+    assert codes(f.run_checks(t, days(D0, D1), stops, [walk])) == ["no_overnight"]
+    assert f.check_drive_time(trip(), days(D0, D1), stops, [walk]) == []
+    assert f.check_day_overfull(t, days(D0, D1), stops, [walk]) == []

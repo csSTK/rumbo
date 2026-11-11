@@ -405,3 +405,68 @@ async def test_style_change_between_vehicle_styles_keeps_legs(make_actor, db_ses
     r = await a.patch(f"/api/trips/{t}", json={"travel_style": "backpacking"})
     assert r.status_code == 200, r.text
     assert router.calls == []
+
+
+async def _two_stays(make_actor, db_session, **trip_extra):  # type: ignore[no-untyped-def]
+    """Two stays (Lisbon, Porto) of one night each, one stop per day plus a second in Lisbon."""
+    from tests.trips.test_stays_api import _cached, _stay
+
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-01", **trip_extra)
+    lisbon, porto = await _cached(db_session, "Lisboa"), await _cached(db_session, "Porto")
+    await _stay(a, t, lisbon, 2)
+    await _stay(a, t, porto, 2)
+    r = await a.get(f"/api/trips/{t}/days")
+    days = r.json()
+    place = await _place(db_session)
+    stops = [await _stop(a, t, d["id"], place) for d in (days[0], days[1], days[2], days[3])]
+    return a, t, stops, router
+
+
+async def test_city_trip_transfer_between_stays_is_not_routed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, stops, router = await _two_stays(make_actor, db_session, travel_style="city_trip")
+    legs = await _legs(a, t)
+    by_pair = {(x["from_stop_id"], x["to_stop_id"]): x for x in legs}
+    transfer = by_pair[(stops[1]["id"], stops[2]["id"])]
+    assert transfer["status"] == "not_applicable" and transfer["distance_m"] is None
+    assert by_pair[(stops[0]["id"], stops[1]["id"])]["status"] == "computed"
+    assert by_pair[(stops[2]["id"], stops[3]["id"])]["status"] == "computed"
+    assert len(router.calls) == 2 and all(c[2] == "foot" for c in router.calls)
+    rows = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert len(rows) == 2
+
+    # The recompute endpoint does not route the transfer either.
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute", {})
+    assert r.status_code == 200 and router.calls == []
+
+
+async def test_city_trip_pair_across_stay_and_no_stay_is_a_transfer(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from tests.trips.test_stays_api import _cached, _stay
+
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-01", travel_style="city_trip")
+    await _stay(a, t, await _cached(db_session), 1)
+    loose = await _day(a, t)
+    place = await _place(db_session)
+    first = (await a.get(f"/api/trips/{t}/days")).json()[0]
+    s1 = await _stop(a, t, first["id"], place)
+    s2 = await _stop(a, t, loose["id"], place)
+    (leg,) = await _legs(a, t)
+    assert (leg["from_stop_id"], leg["to_stop_id"]) == (s1["id"], s2["id"])
+    assert leg["status"] == "not_applicable" and router.calls == []
+
+
+async def test_road_trip_pair_across_stays_still_routes_with_vehicle_profile(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, stops, router = await _two_stays(make_actor, db_session, vehicle_profile="car")
+    legs = await _legs(a, t)
+    assert [x["status"] for x in legs] == ["computed"] * 3
+    assert [c[2] for c in router.calls] == ["car"] * 3
