@@ -28,6 +28,13 @@ class CodedHTTPException(HTTPException):
         self.code = code
 
 
+class StorageUnavailable(CodedHTTPException):
+    """503 storage_unavailable: a stored file could not be written or removed."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "storage_unavailable", "File storage is unavailable, try again later")
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str

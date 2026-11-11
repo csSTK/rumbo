@@ -5,6 +5,7 @@ is only ever set by `set_attachment` with a key the storage generated.
 """
 
 import contextlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,10 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.models import Booking
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
-from rumbo.common.storage import FileStorage, InvalidStorageKey
+from rumbo.common.errors import StorageUnavailable
+from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Stop
 from rumbo.trips.places import usable_in_trip
+
+logger = logging.getLogger(__name__)
 
 # Clients may send the common non-standard alias.
 _CHECKED = ("price_minor", "currency", "starts_at", "ends_at")
@@ -254,9 +258,15 @@ async def set_attachment(
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
         )
-    key = await storage.put_with(
-        lambda k: get_cipher().encrypt_bytes(data, _context(booking_id, k))
-    )
+    try:
+        key = await storage.put_with(
+            lambda k: get_cipher().encrypt_bytes(data, _context(booking_id, k))
+        )
+    except StorageError as exc:
+        # Error text only: the chained OSError can name the blob path, so no traceback here.
+        logger.warning("attachment blob write failed: %s", exc)
+        await db.rollback()
+        raise StorageUnavailable() from exc
     old_key = booking.attachment_key
     booking.attachment_key = key
     try:
