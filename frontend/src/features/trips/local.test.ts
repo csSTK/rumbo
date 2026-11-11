@@ -9,6 +9,7 @@ import {
   writeAddStop,
   writeCreateDay,
   writeCreateTrip,
+  writeCreateTripWithStop,
   writeDeleteDay,
   writeDeleteStop,
   writeDeleteTrip,
@@ -158,6 +159,33 @@ describe('writing', () => {
     await writeCreateTrip(db, { id: 'new2', title: 'Alps', travel_style: 'backpacking' })
     const { trip } = await readTrip(db, 'new2')
     expect(trip?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
+  it('creates a trip with Day 1 and the picked place as first stop, all queued', async () => {
+    const place = {
+      id: 'p-lis', name: 'Lisbon', longitude: -9.1, latitude: 38.7, address: null,
+      country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
+    }
+    await writeCreateTripWithStop(db, { id: 'wp', title: 'Lisbon', travel_style: 'city_trip' }, place)
+    const days = await readDays(db, 'wp')
+    expect(days).toHaveLength(1)
+    expect(days[0].stops.map((s) => s.place.name)).toEqual(['Lisbon'])
+    const keys = (await db.outbox.toArray()).map((e) => e.table)
+    expect(keys).toContain('trips')
+    expect(keys).toContain('days')
+    expect(keys).toContain('stops')
+    const outbox = await db.outbox.toArray()
+    const day = outbox.find((e) => e.table === 'days')!
+    expect(day.data.trip_id).toBe('wp')
+    expect(outbox.find((e) => e.table === 'stops')!.data.day_id).toBe(day.id)
+  })
+
+  it('creates a trip with Day 1 and no stop when no place is given', async () => {
+    await writeCreateTripWithStop(db, { id: 'np', title: 'New trip', travel_style: 'road_trip' }, null)
+    const days = await readDays(db, 'np')
+    expect(days).toHaveLength(1)
+    expect(days[0].stops).toHaveLength(0)
+    expect((await db.outbox.toArray()).some((e) => e.table === 'stops' && e.data.day_id === days[0].id)).toBe(false)
   })
 
   it('creates a day at the end', async () => {

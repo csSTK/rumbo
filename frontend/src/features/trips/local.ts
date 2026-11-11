@@ -233,6 +233,23 @@ export async function writeAddStop(
   return id;
 }
 
+/**
+ * Creates a trip with Day 1 and, when a place was picked, that place as its first stop. Everything
+ * is queued in order (trip, day, stop), so it works offline and syncs later.
+ */
+export async function writeCreateTripWithStop(
+  db: RumboDb,
+  body: TripCreate,
+  place: PlaceResult | null,
+): Promise<void> {
+  // One transaction: a failed write leaves nothing behind, so a retry with the same id is safe.
+  await db.transaction("rw", [...db.tables], async () => {
+    await writeCreateTrip(db, body);
+    const dayId = await writeCreateDay(db, body.id);
+    if (place) await writeAddStop(db, dayId, place);
+  });
+}
+
 /** Writes fields of a stop; `position` reorders within the day (neighbours shift like on the server). */
 export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPatch): Promise<void> {
   await requireRole(db, await tripOfStop(db, stopId));

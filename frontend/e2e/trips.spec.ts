@@ -64,7 +64,7 @@ test('trip map shows markers for the selected day', async ({ page, api }) => {
   await expect(page.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination', '')
 })
 
-test('create a trip, see it in the list and open it', async ({ page, api }) => {
+test('create a trip without a place: it opens as New trip', async ({ page, api }) => {
   api.signedIn()
   const server = new FakeSyncServer({ trip: { ...trip, id: '22222222-2222-4222-8222-222222222222' } })
   server.trips = []
@@ -79,38 +79,33 @@ test('create a trip, see it in the list and open it', async ({ page, api }) => {
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 
   await page.getByRole('button', { name: 'New trip' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New trip' })
-  await dialog.getByLabel('Title').fill('Lofoten')
-  await dialog.getByLabel('Start date').fill('2027-06-01')
-  await dialog.getByLabel('End date').fill('2027-06-07')
-  await dialog.getByLabel('Daily budget').fill('45')
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByLabel('From', { exact: true }).fill('2027-06-01')
+  await dialog.getByLabel('To', { exact: true }).fill('2027-06-07')
   await dialog.getByRole('button', { name: 'Create trip' }).click()
 
-  const card = page.getByRole('link', { name: /Lofoten/ })
-  await expect(card).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'New trip' })).toBeVisible()
   await expect(dialog).toBeHidden()
   await expect.poll(() => server.pushes.flat().map((c) => c.table)).toContain('trips')
-  await card.click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Lofoten' })).toBeVisible()
+  expect(server.pushes.flat().map((c) => c.table)).not.toContain('stops')
 })
 
-test('create a city trip: no vehicle field, labelled City trip', async ({ page, api }) => {
+test('create a city trip: labelled City trip', async ({ page, api }) => {
   api.signedIn()
   const server = new FakeSyncServer({ trip: { ...trip, id: '22222222-2222-4222-8222-222222222222' } })
   server.trips = []
   server.memberships = []
   serveSync(api, server)
+  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
+  await blockTiles(page)
 
   await page.goto('/')
   await page.getByRole('button', { name: 'New trip' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New trip' })
-  await dialog.getByLabel('Title').fill('Lisbon weekend')
-  await expect(dialog.getByLabel('Vehicle')).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
   await dialog.getByRole('radio', { name: 'City trip' }).click({ force: true })
-  await expect(dialog.getByLabel('Vehicle')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Create trip' }).click()
 
-  const card = page.getByRole('link', { name: /Lisbon weekend/ })
-  await expect(card).toContainText('City trip')
   await expect.poll(() => server.pushes.flat().map((c) => c.table)).toContain('trips')
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: /New trip/ })).toContainText('City trip')
 })

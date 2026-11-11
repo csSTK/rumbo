@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../app/router";
 import { db } from "../../shared/offline/db";
 
+vi.mock("maplibre-gl", async () => (await import("../../test/maplibre-mock")).maplibreMock);
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -130,127 +132,34 @@ describe("trip list", () => {
 });
 
 describe("create trip", () => {
-  it("creates a trip, shows it in the list, and opens it", async () => {
+  it("opens the Where to? sheet, creates a trip and opens it", async () => {
     const { posts } = await stubApi([]);
     const user = userEvent.setup();
     const router = renderAt();
     await user.click(await screen.findByRole("button", { name: "New trip" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "New trip" });
-    await user.type(within(dialog).getByLabelText("Title"), "  Lofoten  ");
-    await user.type(within(dialog).getByLabelText("Start date"), "2027-06-01");
-    await user.type(within(dialog).getByLabelText("End date"), "2027-06-07");
-    await user.click(within(dialog).getByRole("radio", { name: "Road trip" }));
-    await user.selectOptions(
-      within(dialog).getByLabelText("Vehicle"),
-      "camper",
-    );
-    await user.type(within(dialog).getByLabelText("Daily budget"), "45.50");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Create trip" }),
-    );
+    const dialog = await screen.findByRole("dialog", { name: "Where to?" });
+    await user.type(within(dialog).getByLabelText("From"), "2027-06-01");
+    await user.type(within(dialog).getByLabelText("To"), "2027-06-07");
+    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
 
-    const card = await screen.findByRole("link", { name: /Lofoten/ });
-    // The card comes from the live query as soon as the local write lands; the sheet closes when
-    // the write promise resolves a tick later, so wait for it instead of asserting synchronously.
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
     const sent = await posts();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
-      title: "Lofoten",
+      title: "New trip",
       start_date: "2027-06-01",
       end_date: "2027-06-07",
       travel_style: "road_trip",
-      vehicle_profile: "camper",
-      daily_budget_minor: 4550,
-      daily_budget_currency: "EUR",
     });
     expect(sent[0].id).toMatch(/^[0-9a-f-]{36}$/);
-
-    await user.click(card);
-    // The trip page and map are lazy chunks; loading them can exceed the 1s default under load.
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${sent[0].id}`));
     expect(
       await screen.findByRole(
         "heading",
-        { level: 1, name: "Lofoten" },
+        { level: 1, name: "New trip" },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(
-      `/trips/${sent[0].id}`,
-    );
-  });
-
-  it("creates a city trip without a vehicle", async () => {
-    const { posts } = await stubApi([]);
-    const user = userEvent.setup();
-    renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
-    const dialog = await screen.findByRole("dialog", { name: "New trip" });
-    await user.type(within(dialog).getByLabelText("Title"), "Lisbon weekend");
-    await user.click(within(dialog).getByRole("radio", { name: "Road trip" }));
-    await user.selectOptions(within(dialog).getByLabelText("Vehicle"), "camper");
-    await user.click(within(dialog).getByRole("radio", { name: "City trip" }));
-    expect(within(dialog).queryByLabelText("Vehicle")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
-    const sent = await posts();
-    expect(sent[0]).toMatchObject({
-      travel_style: "city_trip",
-      vehicle_profile: null,
-    });
-  });
-
-  it("stores a JPY budget without decimals", async () => {
-    const { posts } = await stubApi([]);
-    const user = userEvent.setup();
-    renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
-    const dialog = await screen.findByRole("dialog", { name: "New trip" });
-    await user.type(within(dialog).getByLabelText("Title"), "Kyoto");
-    await user.type(within(dialog).getByLabelText("Daily budget"), "5000");
-    await user.clear(within(dialog).getByLabelText("Currency"));
-    await user.type(within(dialog).getByLabelText("Currency"), "jpy");
-    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
-    const sent = await posts();
-    expect(sent[0]).toMatchObject({
-      daily_budget_minor: 5000,
-      daily_budget_currency: "JPY",
-    });
-  });
-
-  it("requires a title and sends nothing when empty", async () => {
-    const { posts } = await stubApi([]);
-    const user = userEvent.setup();
-    renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Create trip" }),
-    );
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      /title/i,
-    );
-    expect(await posts()).toHaveLength(0);
-  });
-
-  it("rejects an end date before the start date", async () => {
-    const { posts } = await stubApi([]);
-    const user = userEvent.setup();
-    renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("Title"), "X");
-    await user.type(within(dialog).getByLabelText("Start date"), "2027-06-07");
-    await user.type(within(dialog).getByLabelText("End date"), "2027-06-01");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Create trip" }),
-    );
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      /end date/i,
-    );
-    expect(await posts()).toHaveLength(0);
   });
 
   it("closes on Cancel and Escape", async () => {

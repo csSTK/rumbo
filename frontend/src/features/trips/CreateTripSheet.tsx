@@ -9,32 +9,31 @@ import {
   VEHICLE_LABEL,
   type TravelStyle,
   type Trip,
-  type TripCreate,
   type TripPatch,
   type VehicleProfile,
 } from "./api";
-import { writeCreateTrip, writePatchTrip } from "./local";
+import { writePatchTrip } from "./local";
 import "./create-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 const VEHICLES = Object.keys(VEHICLE_LABEL) as VehicleProfile[];
 
-/** The trip form: creates a trip, or with `trip` edits it (only changed fields are saved). */
+/** The edit-trip form (only changed fields are saved). New trips use NewTripSheet. */
 export function CreateTripSheet({
   onClose,
   trip,
 }: {
   onClose: () => void;
-  trip?: Trip;
+  trip: Trip;
 }) {
   const titleRef = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState(trip?.title ?? "");
-  const [start, setStart] = useState(trip?.start_date ?? "");
-  const [end, setEnd] = useState(trip?.end_date ?? "");
-  const [style, setStyle] = useState<TravelStyle>(trip?.travel_style ?? "road_trip");
-  const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip?.vehicle_profile ?? "");
+  const [title, setTitle] = useState(trip.title ?? "");
+  const [start, setStart] = useState(trip.start_date ?? "");
+  const [end, setEnd] = useState(trip.end_date ?? "");
+  const [style, setStyle] = useState<TravelStyle>(trip.travel_style ?? "road_trip");
+  const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip.vehicle_profile ?? "");
   const [budget, setBudget] = useState(
-    trip?.daily_budget_minor != null && trip.daily_budget_currency
+    trip.daily_budget_minor != null && trip.daily_budget_currency
       ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
       : "",
   );
@@ -42,15 +41,10 @@ export function CreateTripSheet({
   // currency (EUR while the user is not loaded), so a late-arriving user never overwrites input.
   const home = useQuery(meQuery).data?.home_currency;
   const [typedCurrency, setTypedCurrency] = useState<string | null>(null);
-  const currency = typedCurrency ?? trip?.daily_budget_currency ?? home ?? "EUR";
+  const currency = typedCurrency ?? trip.daily_budget_currency ?? home ?? "EUR";
   const [problem, setProblem] = useState<string | null>(null);
 
   const [failed, setFailed] = useState(false);
-
-  /** Saved on this device first; the sync engine sends it when there is a connection. */
-  function create(body: TripCreate) {
-    writeCreateTrip(db, body).then(onClose, () => setFailed(true));
-  }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,7 +72,6 @@ export function CreateTripSheet({
       daily_budget_currency:
         minor === null ? null : currency.trim().toUpperCase(),
     };
-    if (!trip) return create({ id: crypto.randomUUID(), ...fields });
     const changed: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(fields)) {
       if (value !== trip[key as keyof Trip]) changed[key] = value;
@@ -92,14 +85,10 @@ export function CreateTripSheet({
     (failed ? "Could not save the trip on this device. Try again." : null);
 
   return (
-    <Sheet
-      label={trip ? "Edit trip" : "New trip"}
-      onClose={onClose}
-      initialFocus={titleRef}
-    >
+    <Sheet label="Edit trip" onClose={onClose} initialFocus={titleRef}>
       <form className="sheet__form" noValidate onSubmit={onSubmit}>
         <h2 className="sheet__title">
-          {trip ? "Edit trip" : "New trip"}
+          Edit trip
         </h2>
 
         <label className="sheet__label" htmlFor="trip-title">
@@ -215,7 +204,7 @@ export function CreateTripSheet({
           </div>
         </div>
 
-        {trip && vehicle !== (trip.vehicle_profile ?? "") && (
+        {vehicle !== (trip.vehicle_profile ?? "") && (
           <p className="sheet__text">
             Changing the vehicle recalculates the routes of this trip.
           </p>
@@ -239,7 +228,7 @@ export function CreateTripSheet({
             type="submit"
             className="sheet__button"
           >
-            {trip ? "Save" : "Create trip"}
+            Save
           </button>
         </div>
       </form>

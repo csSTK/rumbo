@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { HomePage } from "../home/HomePage";
-import { CreateTripSheet } from "./CreateTripSheet";
+import { NewTripSheet } from "./NewTripSheet";
 import {
   formatDailyBudget,
   formatDateRange,
@@ -15,6 +15,7 @@ import "./trips.css";
 export function TripListPage() {
   const { data, isPending } = useTrips();
   const [creating, setCreating] = useState(false);
+  const navigate = useNavigate();
 
   return (
     <div className="trips">
@@ -45,7 +46,12 @@ export function TripListPage() {
       >
         New trip
       </button>
-      {creating && <CreateTripSheet onClose={() => setCreating(false)} />}
+      {creating && (
+        <NewTripSheet
+          onClose={() => setCreating(false)}
+          onCreated={(tripId) => void navigate({ to: "/trips/$tripId", params: { tripId } })}
+        />
+      )}
     </div>
   );
 }

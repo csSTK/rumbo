@@ -32,15 +32,22 @@ const trip = {
   version: 1,
 } as unknown as Trip;
 
+const noBudgetTrip = {
+  ...trip,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+} as unknown as Trip;
+
 /** The user query is never fetched in these tests; the cache is seeded or filled by hand. */
 function renderSheet(options: { user?: CurrentUser; edit?: Trip } = {}) {
+  const edit = options.edit ?? noBudgetTrip;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (options.user) client.setQueryData(meQuery.queryKey, options.user);
   // A user request that stays pending: the sheet must work before the user has loaded.
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
   render(
     <QueryClientProvider client={client}>
-      <CreateTripSheet onClose={vi.fn()} trip={options.edit} />
+      <CreateTripSheet onClose={vi.fn()} trip={edit} />
     </QueryClientProvider>,
   );
   return client;
@@ -51,7 +58,7 @@ function currencyInput() {
 }
 
 describe("CreateTripSheet currency", () => {
-  it("defaults the currency to the user's home currency", () => {
+  it("defaults the currency to the user's home currency when the trip has no budget", () => {
     renderSheet({ user: me });
     expect(currencyInput()).toHaveValue("USD");
   });
@@ -92,10 +99,10 @@ describe("CreateTripSheet dialog", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     render(
       <QueryClientProvider client={client}>
-        <CreateTripSheet onClose={onClose} />
+        <CreateTripSheet onClose={onClose} trip={noBudgetTrip} />
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("dialog", { name: "New trip" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit trip" })).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveFocus();
     expect(screen.getByTestId("sheet-grabber")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");

@@ -1,0 +1,118 @@
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TILEJSON = {
+  tilejson: '3.0.0',
+  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
+  minzoom: 0,
+  maxzoom: 14,
+}
+
+const seedTrip = {
+  id: '22222222-2222-4222-8222-222222222222',
+  title: 'Seed',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+}
+
+async function setup(page: import('@playwright/test').Page, api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip: seedTrip })
+  server.trips = []
+  server.memberships = []
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  serveSync(api, server)
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: TILEJSON })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+  await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/places/search*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'p-porto',
+          name: 'Porto',
+          longitude: -8.61,
+          latitude: 41.15,
+          address: 'Porto, Portugal',
+          country_code: 'PT',
+          timezone: 'Europe/Lisbon',
+          category: 'city',
+        },
+      ],
+    }),
+  )
+  return server
+}
+
+test('Where to?: pick a place, it is pinned and becomes the trip title and first stop', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await expect(page.getByRole('img', { name: 'Porto' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Porto' })).toBeVisible()
+  await expect.poll(() => server.pushes.flat().map((c) => c.table)).toEqual(
+    expect.arrayContaining(['trips', 'days', 'stops']),
+  )
+})
+
+test('Where to?: closes with Escape and creates nothing', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).click()
+  await expect(page.getByRole('dialog', { name: 'Where to?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  expect(server.pushes).toHaveLength(0)
+})
+
+test('desktop: the form is a left panel over a full-bleed map', async ({ page, api }) => {
+  await setup(page, api)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).click()
+  const box = await page.getByRole('dialog', { name: 'Where to?' }).boundingBox()
+  expect(box!.x).toBeLessThan(64)
+  expect(box!.width).toBeGreaterThan(300)
+  expect(box!.width).toBeLessThanOrEqual(420)
+  const map = await page.locator('.maplibregl-canvas').first().boundingBox()
+  expect(map!.width).toBeGreaterThan(1230)
+})
+
+test('phone: the form is a bottom sheet', async ({ page, api }) => {
+  await setup(page, api)
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New trip' }).click()
+  const box = await page.getByRole('dialog', { name: 'Where to?' }).boundingBox()
+  expect(box!.width).toBeGreaterThan(370)
+  expect(box!.y + box!.height).toBeGreaterThan(780)
+})
+
+test('created offline, the trip syncs when the connection returns', async ({ page, api, context }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await expect(page.getByText('No trips yet')).toBeVisible()
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'New trip' }).click()
+  await page.getByRole('dialog', { name: 'Where to?' }).getByRole('button', { name: 'Create trip' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'New trip' })).toBeVisible()
+  expect(server.pushes).toHaveLength(0)
+  await context.setOffline(false)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect.poll(() => server.pushes.flat().map((c) => c.table)).toEqual(['trips', 'days'])
+})

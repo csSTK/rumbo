@@ -1,0 +1,106 @@
+/* "Where to?": full-bleed map with the form as a glass bottom sheet (phone) or left panel (desktop). */
+.new-trip {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--color-bg);
+}
+
+.new-trip__panel {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-form);
+  max-height: 80dvh;
+  overflow-y: auto;
+  padding: var(--space-9) var(--space-9) max(var(--space-9), env(safe-area-inset-bottom));
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  animation: sheet-up var(--duration-base) var(--ease-out) both;
+}
+
+.new-trip[data-layout='desktop'] {
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.new-trip[data-layout='desktop'] .new-trip__panel {
+  position: absolute;
+  top: var(--space-7);
+  bottom: var(--space-7);
+  left: var(--space-7);
+  width: var(--size-panel);
+  max-width: none;
+  max-height: none;
+  border-radius: var(--radius-sheet);
+  animation: none;
+}
+
+.new-trip__search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.new-trip__results {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.new-trip__result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.new-trip__result:active {
+  transform: scale(var(--press-scale));
+}
+
+.new-trip__result:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.new-trip__result-name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+}
+
+.new-trip__result-meta {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-trip__panel,
+  .new-trip__result {
+    animation: none;
+    transition: none;
+  }
+}
