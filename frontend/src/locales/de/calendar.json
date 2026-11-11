@@ -1,0 +1,7 @@
+{
+  "day": "Tag {{n}}: {{title}}",
+  "dayOnly": "Tag {{n}}",
+  "booking": "{{type}}: {{provider}}",
+  "calendarName": "{{title}}",
+  "confirmation": "Bestätigung: {{code}}"
+}
