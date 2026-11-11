@@ -266,7 +266,7 @@ test.describe('trip', () => {
     await page.goto(`/trips/${TRIP_ID}`)
     await page.getByRole('button', { name: 'Draft an itinerary' }).click()
     const sheet = page.getByRole('region', { name: 'AI draft' })
-    await expect(sheet.getByRole('button', { name: 'Apply day 1' })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Apply all' })).toBeVisible()
     await expectNoOverflow(page)
     await shot(page, 'draft-review')
   })

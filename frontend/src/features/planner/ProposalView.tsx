@@ -34,6 +34,8 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
     blocked: day.stops.some((s) => s.unresolved),
   }))
   const pending = days.filter((d) => !d.applied)
+  // With one day, "Apply all" already applies it: a per-day button would do the same thing twice.
+  const singleDay = days.length === 1
   const stopIssues = (day: number, stop: number) =>
     proposal.issues.filter((i) => i.day_index === day && i.stop_index === stop)
 
@@ -75,7 +77,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
               {day.title ?? `Day ${index + 1}`}
             </h3>
             {applied && <span className="planner__state">Applied</span>}
-            {!applied && canEdit && (
+            {!applied && canEdit && !singleDay && (
               <button
                 type="button"
                 className="planner__button"

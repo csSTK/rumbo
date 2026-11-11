@@ -78,11 +78,11 @@ test('planner: draft a trip, see it on the map with issues, apply a day', async 
   await sheet.getByRole('button', { name: 'Draft trip' }).click()
   await expect(sheet.getByRole('status', { name: 'Drafting your itinerary' })).toBeVisible()
 
-  await expect(sheet.getByRole('button', { name: 'Apply day 1' })).toBeVisible({ timeout: 15_000 })
+  await expect(sheet.getByRole('button', { name: 'Apply all' })).toBeVisible({ timeout: 15_000 }) // one-day proposal: one Apply action
   await expect(sheet.getByText('Long drive on day 1')).toBeVisible()
   await expect(page.getByRole('img', { name: 'Proposed: Porto' })).toBeVisible() // drawn from the proposal's coordinates
 
-  await sheet.getByRole('button', { name: 'Apply day 1' }).click()
+  await sheet.getByRole('button', { name: 'Apply all' }).click()
   await expect(sheet.getByText('Applied to the itinerary')).toBeVisible()
   await sheet.getByRole('button', { name: 'Close draft' }).click()
   await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeFocused()
