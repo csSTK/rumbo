@@ -170,7 +170,7 @@ describe("DaySheet place discovery", () => {
   it("anchors Explore nearby to the last stop of the day", async () => {
     await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], { lng: -9.14, lat: 38.72 });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
-    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-9.2%2C38.69&category=museum"));
+    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-9.2%2C38.69&category=museum&radius_km=1.5"));
   });
 
   it("keeps Find along the way on a road trip", async () => {

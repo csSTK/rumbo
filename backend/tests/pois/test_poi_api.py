@@ -152,9 +152,12 @@ async def test_each_category_is_queried_on_its_own(alice, source) -> None:  # ty
     assert [c[3] for c in source.calls] == [[PoiCategory.CAMPSITE], [PoiCategory.FUEL]]
 
 
-async def test_truncated_results_are_not_cached(alice, source) -> None:  # type: ignore[no-untyped-def]
+async def test_truncated_results_are_not_cached(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
     ids = itertools.count(100)
-    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    url = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}"
     # A full answer (as long as the cap) may be truncated: ask the provider again next time.
     source.by_category[PoiCategory.CAMPSITE] = [_poi(f"node/{next(ids)}") for _ in range(POI_LIMIT)]
     await alice.get(url)
@@ -163,8 +166,8 @@ async def test_truncated_results_are_not_cached(alice, source) -> None:  # type:
     assert source.calls[0][4] == POI_LIMIT
     # A shorter answer is complete and cached.
     source.by_category[PoiCategory.CAMPSITE] = [_poi("node/1")]
-    await alice.get(url.replace("38.7", "40.7"))
-    await alice.get(url.replace("38.7", "40.7"))
+    await alice.get(url + "&radius_km=7")
+    await alice.get(url + "&radius_km=7")
     assert len(source.calls) == 3
 
 
@@ -305,9 +308,12 @@ async def test_trip_pois_provider_failure_is_502(alice, source, db_session) -> N
     assert await _count(db_session) == base
 
 
-async def test_adapter_reported_truncation_is_not_cached(alice, source) -> None:  # type: ignore[no-untyped-def]
+async def test_adapter_reported_truncation_is_not_cached(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
     # Cap reached upstream but a malformed element was dropped: fewer than POI_LIMIT results.
-    url = f"{NEARBY}?near=-9.1,38.7&category=campsite"
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    url = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}"
     source.truncated = True
     await alice.get(url)
     await alice.get(url)
@@ -377,3 +383,29 @@ async def test_city_category_returns_places_and_hits_cache(
 @pytest.mark.parametrize("category", ["sight", "museum", "food", "cafe", "bar", "park"])
 async def test_every_city_category_is_accepted(alice, source, category: str) -> None:  # type: ignore[no-untyped-def]
     assert (await alice.get(f"{NEARBY}?near=-9.1,38.7&category={category}")).status_code == 200
+
+
+async def test_nearby_caches_a_capped_answer_but_corridor_does_not(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    ids = itertools.count(1000)
+    source.by_category[PoiCategory.SIGHT] = [
+        _poi(f"node/{next(ids)}", PoiCategory.SIGHT) for _ in range(POI_LIMIT)
+    ]
+    url = f"{NEARBY}?near=12.57,55.69&category=sight&radius_km=1.5"
+    first = (await alice.get(url)).json()
+    second = (await alice.get(url)).json()
+    assert len(first) == POI_LIMIT
+    assert first == second
+    assert len(source.calls) == 1
+    assert source.calls[0][2] == 1500
+    # Another radius is another cache entry.
+    await alice.get(url.replace("1.5", "2"))
+    assert len(source.calls) == 2
+    # The corridor endpoint keeps never caching a capped answer.
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    corridor = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}"
+    source.by_category[PoiCategory.CAMPSITE] = [_poi(f"node/{next(ids)}") for _ in range(POI_LIMIT)]
+    await alice.get(corridor)
+    await alice.get(corridor)
+    assert len(source.calls) == 4

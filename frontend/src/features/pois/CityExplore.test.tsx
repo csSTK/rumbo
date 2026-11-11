@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../../shared/api/queryClient'
 import { CityExplore } from './CityExplore'
 
 afterEach(() => {
@@ -76,7 +77,7 @@ describe('CityExplore', () => {
     const urls = stubApi()
     const { onMarkers } = renderExplore()
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
-    await waitFor(() => expect(urls).toContain('/api/places/nearby?near=-9.14%2C38.72&category=museum'))
+    await waitFor(() => expect(urls).toContain('/api/places/nearby?near=-9.14%2C38.72&category=museum&radius_km=1.5'))
     expect(await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })).toBeInTheDocument()
     await waitFor(() =>
       expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'poi-1', poi: true })]),
@@ -133,5 +134,27 @@ describe('CityExplore', () => {
     )
     unmount()
     expect(onMarkers).toHaveBeenLastCalledWith([])
+  })
+
+  it('shows the busy message on a 429 with one fetch only, using the app retry policy', async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        urls.push(url)
+        return Promise.resolve(Response.json({ code: 'rate_limited', message: 'busy' }, { status: 429 }))
+      }),
+    )
+    const retry = queryClient.getDefaultOptions().queries?.retry
+    const client = new QueryClient({ defaultOptions: { queries: { retry, retryDelay: 1 } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CityExplore near={[-9.14, 38.72]} canEdit onAdd={vi.fn()} onMarkers={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(urls).toHaveLength(1)
   })
 })

@@ -187,7 +187,11 @@ async def nearby_pois(
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
         return await _provider_input(src.search_around(point, radius_m, cats, limit))
 
-    return await _run(session, source, cache, category, ("around", point, radius_m), search)
+    # A dense area always hits the cap; caching the capped answer keeps repeats (chip toggles)
+    # off the shared provider.
+    return await _run(
+        session, source, cache, category, ("around", point, radius_m), search, cache_capped=True
+    )
 
 
 @trip_router.get("/{trip_id}/pois", dependencies=[Depends(_rate_limit)])
@@ -367,9 +371,18 @@ async def _run(
     categories: list[PoiCategory],
     key: Hashable,
     search: Callable[[PoiSource, list[PoiCategory], int], Awaitable[list[PoiResult]]],
+    cache_capped: bool = False,
 ) -> list[PoiOut]:
     try:
-        pois = await find_pois(session, source, cache, categories, cache_key=key, search=search)
+        pois = await find_pois(
+            session,
+            source,
+            cache,
+            categories,
+            cache_key=key,
+            search=search,
+            cache_capped=cache_capped,
+        )
     except PoiError as exc:
         raise _provider_failure(exc) from None
     await session.commit()

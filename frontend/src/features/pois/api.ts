@@ -52,11 +52,13 @@ function categoryParams(params: URLSearchParams, categories: PoiCategory[]) {
   for (const c of categories) params.append("category", c);
 }
 
-export function poiNearbyQuery(near: [number, number], categories: PoiCategory[]) {
+/** `radiusKm` narrows the search (city trips walk 1.5 km); omitted, the backend's road-trip default applies. */
+export function poiNearbyQuery(near: [number, number], categories: PoiCategory[], radiusKm?: number) {
   const params = new URLSearchParams({ near: `${near[0]},${near[1]}` });
   categoryParams(params, categories);
+  if (radiusKm !== undefined) params.set("radius_km", String(radiusKm));
   return queryOptions({
-    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories],
+    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? "")],
     queryFn: () => apiFetch<Poi[]>(`/places/nearby?${params}`),
     staleTime: 60_000,
   });

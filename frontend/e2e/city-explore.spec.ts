@@ -71,6 +71,7 @@ test('explore nearby in a city trip and add a museum as a stop', async ({ page, 
   await sheet.getByRole('button', { name: 'Museums' }).click()
   await expect(sheet.getByRole('button', { name: 'Add Gulbenkian as stop' })).toBeVisible()
   expect(nearbyUrl).toContain('category=museum')
+  expect(nearbyUrl).toContain('radius_km=1.5')
   expect(decodeURIComponent(nearbyUrl)).toContain('near=-9.13,38.71')
 
   await sheet.getByRole('button', { name: 'Add Gulbenkian as stop' }).click()

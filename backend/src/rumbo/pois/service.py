@@ -118,10 +118,12 @@ async def find_pois(
     *,
     cache_key: Hashable,
     search: Callable[[PoiSource, list[PoiCategory], int], Awaitable[list[PoiResult]]],
+    cache_capped: bool = False,
 ) -> list[PoiOut]:
     """Search each category on its own (so one cannot crowd out another under the provider's
     result cap), then store everything in `places` in one go. A provider failure raises
-    `PoiError` before anything is written; failed and possibly truncated answers are not cached."""
+    `PoiError` before anything is written; failed and possibly truncated answers are not cached,
+    unless `cache_capped` (a capped answer is then stored as is)."""
     found: list[PoiResult] = []
     for category in dict.fromkeys(categories):
         key = (cache_key, category)
@@ -131,7 +133,8 @@ async def find_pois(
             results = [r for r in answer if r.category == category]
             # Sources that report truncation (Overpass: raw count hit the cap) win; the length
             # check covers sources that do not.
-            if not getattr(answer, "truncated", False) and len(results) < POI_LIMIT:
+            capped = getattr(answer, "truncated", False) or len(results) >= POI_LIMIT
+            if cache_capped or not capped:
                 cache.set(key, results)
         found.extend(results)
     unique = list({r.osm_id: r for r in found}.values())

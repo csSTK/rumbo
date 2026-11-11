@@ -21,6 +21,9 @@ export interface CityExploreProps {
 const isCityCategory = (value: string | null): value is CityPoiCategory =>
   CITY_POI_CATEGORIES.includes(value as CityPoiCategory);
 
+/** Walking radius for city categories. */
+const CITY_RADIUS_KM = 1.5;
+
 /** City trips: category chips, results around the anchor as list and map markers; tap to add. Online only. */
 export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: CityExploreProps) {
   const online = useOnlineStatus();
@@ -29,7 +32,7 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
   const [added, setAdded] = useState<string | null>(null);
 
   const ordered = CITY_POI_CATEGORIES.filter((c) => categories.includes(c));
-  const options = online && near && ordered.length > 0 ? poiNearbyQuery(near, ordered) : null;
+  const options = online && near && ordered.length > 0 ? poiNearbyQuery(near, ordered, CITY_RADIUS_KM) : null;
   const results = useQuery({
     ...(options ?? poiNearbyQuery([0, 0], [])),
     enabled: options !== null,
