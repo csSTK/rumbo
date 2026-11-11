@@ -54,6 +54,21 @@ describe('apiFetch uploads', () => {
   })
 })
 
+describe('apiFetch health', () => {
+  it('surfaces a degraded /health 503 as ApiError code degraded', async () => {
+    mockFetch(Response.json({ status: 'degraded', database: 'unavailable' }, { status: 503 }))
+    const error = await apiFetch('/health').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 503, code: 'degraded' })
+    expect((error as ApiError).message).toContain('unavailable')
+  })
+
+  it('keeps unknown_error for other 503 bodies', async () => {
+    mockFetch(Response.json({ foo: 1 }, { status: 503 }))
+    await expect(apiFetch('/health')).rejects.toMatchObject({ code: 'unknown_error' })
+  })
+})
+
 describe('apiFetch CSRF', () => {
   afterEach(() => {
     document.cookie = 'rumbo_csrf=; max-age=0'

@@ -26,6 +26,20 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
+/**
+ * GET /api/health keeps its own body, not the {code, message} error shape:
+ * {status: 'ok' | 'degraded', database: 'ok' | 'unavailable'}, with HTTP 503 when degraded.
+ * apiFetch surfaces that 503 as ApiError code 'degraded' (not 'unknown_error').
+ */
+function isDegradedHealthBody(value: unknown): value is { status: 'degraded'; database: string } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { status?: unknown }).status === 'degraded' &&
+    typeof (value as { database?: unknown }).database === 'string'
+  )
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 function readCookie(name: string): string | null {
@@ -55,6 +69,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!response.ok) {
     if (response.status === 401) reportUnauthorized(path)
     const body: unknown = await response.json().catch(() => null)
+    if (response.status === 503 && isDegradedHealthBody(body)) {
+      throw new ApiError(503, {
+        code: 'degraded',
+        message: `Service degraded (database: ${body.database})`,
+      })
+    }
     throw new ApiError(
       response.status,
       isApiErrorBody(body)
