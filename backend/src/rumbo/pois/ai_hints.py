@@ -9,7 +9,7 @@ output error) the caller gets `ai: false` and a `fallback_reason`; AI problems n
 import json
 import logging
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,24 +79,28 @@ class LlmHints(BaseModel):
 
 
 def allowed_url(url: str | None) -> str | None:
-    """The url when it is https on an allowlisted host (no userinfo, no port), else None."""
-    if not url:
+    """A rebuilt https url on an allowlisted host (no userinfo, no port), else None.
+
+    The result is assembled from the parsed parts, so surrounding whitespace, the scheme and
+    host case are normalised and the model's raw string is never passed through."""
+    if not url or not url.strip():
         return None
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(url.strip())
         port = parts.port
     except ValueError:
         return None
+    host = parts.hostname
     if (
         parts.scheme != "https"
-        or parts.hostname not in ALLOWED_HOSTS
+        or host not in ALLOWED_HOSTS
         or parts.username is not None
         or parts.password is not None
         or port is not None
         or "@" in parts.netloc
     ):
         return None
-    return url
+    return urlunsplit(("https", host, parts.path, parts.query, parts.fragment))
 
 
 def _has_link(text: str) -> bool:

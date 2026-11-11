@@ -1,10 +1,12 @@
 import json
 
+import pytest
 from sqlalchemy import func, select
 
 from rumbo.ai_settings.models import AiUsage
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.llm.types import LlmAuthError, LlmProviderError
+from rumbo.pois.ai_hints import allowed_url
 from tests.assistant.conftest import _fresh_cipher
 from tests.helpers.llm import reply
 from tests.helpers.pois import _place, _setup, _stop
@@ -157,3 +159,66 @@ async def test_foreign_day_is_404(alice, db_session, llm) -> None:  # type: igno
     trip_id, _, _ = await _setup(alice, db_session)
     r = await alice.post(f"/api/trips/{trip_id}/days/{uuid.uuid4()}/hints/ai", {})
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://www.rome2rio.com/map/A/B", "https://www.rome2rio.com/map/A/B"),
+        ("  https://www.rome2rio.com/map/A/B \n", "https://www.rome2rio.com/map/A/B"),
+        ("HTTPS://WWW.ROME2RIO.COM/Map", "https://www.rome2rio.com/Map"),
+        (
+            "https://WWW.Hostelworld.com/s?q=caf%C3%A9%20x",
+            "https://www.hostelworld.com/s?q=caf%C3%A9%20x",
+        ),
+        ("https://shop.flixbus.com/search#top", "https://shop.flixbus.com/search#top"),
+        ("https://www.hostelworld.com", "https://www.hostelworld.com"),
+    ],
+)
+def test_allowed_url_rebuilds_normalised_url(raw: str, expected: str) -> None:
+    assert allowed_url(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "   ",
+        "http://www.rome2rio.com/",
+        "HTTP://www.rome2rio.com/",
+        "javascript:alert(1)",
+        "//www.rome2rio.com/",
+        "www.rome2rio.com/map",
+        "https:/www.rome2rio.com/",
+        "https://user:pw@www.rome2rio.com/",
+        "https://user@www.rome2rio.com/",
+        "https://www.rome2rio.com@evil.io/",
+        "https://evil.io\\@www.rome2rio.com/",
+        "https://www.rome2rio.com:443/",
+        "https://www.rome2rio.com.evil.io/",
+        "https://evil.io/www.rome2rio.com",
+        "https://www.rome2rio.com./",
+        "https://xn--rome2rio-com-1.example/",
+        "https://\u0445ttps.example/",
+        "https://\uff57\uff57\uff57.rome2rio.com/",
+        "https://www.rome2rio.com%2eevil.io/",
+        "https://%77ww.rome2rio.com/",
+    ],
+)
+def test_allowed_url_rejects_unsafe_or_foreign_urls(raw: str | None) -> None:
+    assert allowed_url(raw) is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://www.rome2rio.com/a\tb\nc",
+        "\r\nhttps://shop.flixbus.com/\t",
+    ],
+)
+def test_allowed_url_output_has_no_whitespace_or_control_chars(raw: str) -> None:
+    out = allowed_url(raw)
+    assert out is not None
+    assert all(not (ch.isspace() or ord(ch) < 32) for ch in out)
+    assert out.startswith("https://")
