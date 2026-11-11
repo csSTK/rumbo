@@ -94,4 +94,4 @@ def key_hint(key: str) -> str:
 def get_cipher() -> SecretCipher:
     from rumbo.config import get_settings
 
-    return SecretCipher(get_settings().secret_key.get_secret_value())
+    return SecretCipher(get_settings().require_secret_key())

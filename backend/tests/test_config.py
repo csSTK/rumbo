@@ -151,3 +151,58 @@ def test_dev_login_allowed_with_insecure_cookies() -> None:
         cookie_secure=False,
     )
     assert settings.dev_login is True
+
+
+def _only_database_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("rumbo.config.REPO_ROOT_ENV_FILE", tmp_path / "none.env")
+    monkeypatch.setitem(Settings.model_config, "env_file", (tmp_path / "none.env",))
+    monkeypatch.delenv("RUMBO_SECRET_KEY", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
+
+
+def test_settings_load_without_secret_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _only_database_url(monkeypatch, tmp_path)
+    settings = Settings()
+    assert settings.database_url == "postgresql+asyncpg://u:p@h/db"
+    assert settings.secret_key is None
+
+
+def test_require_secret_key_fails_fast_when_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _only_database_url(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="RUMBO_SECRET_KEY"):
+        Settings().require_secret_key()
+
+
+def test_csrf_and_cipher_fail_fast_without_secret_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rumbo.common import crypto
+    from rumbo.common.auth import csrf_token_for
+
+    _only_database_url(monkeypatch, tmp_path)
+    monkeypatch.setattr("rumbo.config.get_settings", lambda: Settings())
+    with pytest.raises(RuntimeError, match="RUMBO_SECRET_KEY"):
+        csrf_token_for(Settings(), "token")
+    crypto.get_cipher.cache_clear()
+    with pytest.raises(RuntimeError, match="RUMBO_SECRET_KEY"):
+        crypto.get_cipher()
+    crypto.get_cipher.cache_clear()
+
+
+def test_require_secret_key_rejects_empty_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _only_database_url(monkeypatch, tmp_path)
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "")
+    with pytest.raises(RuntimeError, match="RUMBO_SECRET_KEY"):
+        Settings().require_secret_key()
+
+
+def test_require_secret_key_returns_set_key_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _only_database_url(monkeypatch, tmp_path)
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s3cret")
+    assert Settings().require_secret_key() == "s3cret"

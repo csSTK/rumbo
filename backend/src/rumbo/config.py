@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     db_password: str = Field(default="rumbo", validation_alias="DB_PASSWORD")
     db_name: str = Field(default="rumbo", validation_alias="DB_NAME")
     database_url: str = Field(default="", validation_alias="DATABASE_URL")
-    secret_key: SecretStr = Field(validation_alias="RUMBO_SECRET_KEY")
+    # Master key for encrypted user secrets, attachments and CSRF tokens. Optional at load time
+    # so health checks and migrations need only the DB settings; code that needs it calls
+    # require_secret_key(), which fails fast.
+    secret_key: SecretStr | None = Field(default=None, validation_alias="RUMBO_SECRET_KEY")
 
     # Public URL of the app (magic links and post-login redirects point here).
     public_app_url: str = Field(default="http://localhost:5173", validation_alias="PUBLIC_APP_URL")
@@ -127,6 +130,13 @@ class Settings(BaseSettings):
 
     # Overall time limit (seconds) for one draft/reflow pipeline run (LLM + geocoding + routing).
     draft_timeout: float = Field(default=300, gt=0, validation_alias="RUMBO_DRAFT_TIMEOUT")
+
+    def require_secret_key(self) -> str:
+        """The master key, or a RuntimeError naming RUMBO_SECRET_KEY when it is unset/empty."""
+        value = self.secret_key.get_secret_value() if self.secret_key else ""
+        if not value:
+            raise RuntimeError("RUMBO_SECRET_KEY is not set; it is required for this feature")
+        return value
 
     @model_validator(mode="after")
     def _validate_trusted_proxies(self) -> "Settings":

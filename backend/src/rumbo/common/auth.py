@@ -30,7 +30,7 @@ def csrf_token_for(settings: Settings, session_token: str) -> str:
     A cookie injected from a sibling subdomain cannot forge it without the server key.
     """
     key = hmac.new(
-        settings.secret_key.get_secret_value().encode(), b"rumbo-csrf-v1", hashlib.sha256
+        settings.require_secret_key().encode(), b"rumbo-csrf-v1", hashlib.sha256
     ).digest()
     return hmac.new(key, session_token.encode(), hashlib.sha256).hexdigest()
 
