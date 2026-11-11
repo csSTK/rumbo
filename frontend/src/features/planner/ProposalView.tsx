@@ -36,6 +36,16 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
   const pending = days.filter((d) => !d.applied)
   // With one day, "Apply all" already applies it: a per-day button would do the same thing twice.
   const singleDay = days.length === 1
+  // Stays are applied whole (the server refuses a part of one), so only "Apply all" is offered.
+  const stays = proposal.stays ?? []
+  const hasStays = stays.length > 0
+  const stayStarts = new Map<number, (typeof stays)[number]>()
+  let first = 0
+  for (const stay of stays) {
+    stayStarts.set(first, stay)
+    first += stay.nights
+  }
+  const staysBlocked = stays.some((s) => s.unresolved)
   const stopIssues = (day: number, stop: number) =>
     proposal.issues.filter((i) => i.day_index === day && i.stop_index === stop)
 
@@ -77,7 +87,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
               {day.title ?? `Day ${index + 1}`}
             </h3>
             {applied && <span className="planner__state">Applied</span>}
-            {!applied && canEdit && !singleDay && (
+            {!applied && canEdit && !singleDay && !hasStays && (
               <button
                 type="button"
                 className="planner__button"
@@ -89,6 +99,12 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
               </button>
             )}
           </div>
+          {stayStarts.has(index) && (
+            <p className="planner__state">
+              Stay in {stayStarts.get(index)!.name}: {stayStarts.get(index)!.nights}{' '}
+              {stayStarts.get(index)!.nights === 1 ? 'night' : 'nights'}
+            </p>
+          )}
           <Issues issues={proposal.issues.filter((i) => i.day_index === index && i.stop_index === null)} />
           <ol className="planner__stops">
             {day.stops.map((stop, s) => (
@@ -118,7 +134,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
           <button
             type="button"
             className="planner__button planner__button--primary"
-            disabled={busy || pending.length === 0 || pending.some((d) => d.blocked)}
+            disabled={busy || pending.length === 0 || pending.some((d) => d.blocked) || staysBlocked}
             onClick={() => change.mutate({ kind: 'apply' })}
           >
             Apply all

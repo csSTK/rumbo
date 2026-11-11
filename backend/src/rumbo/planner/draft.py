@@ -47,12 +47,12 @@ from rumbo.integrations.llm.types import (
 from rumbo.integrations.routing import Router, RoutingError, Unroutable
 from rumbo.planner import feasibility as f
 from rumbo.planner import runs
-from rumbo.planner.draft_schemas import LlmDraft
+from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
 from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn
-from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStop
+from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStay, DraftStop
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
-from rumbo.trips.models import Place, Trip
+from rumbo.trips.models import Place, Stay, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,9 @@ class TripSnapshot:
     # {name, country_code, longitude, latitude} of the trip's destination place (see
     # `load_destination`); the name is provider data, so it only travels inside <untrusted>.
     destination: dict[str, Any] | None = None
+    # [{name, nights}] of the trip's live stays in order (see `load_stays`); same provider-data
+    # caveat as the destination.
+    stays: list[dict[str, Any]] | None = None
 
     def for_prompt(self) -> dict[str, Any]:
         return {k: v for k, v in vars(self).items() if v is not None}
@@ -104,6 +107,19 @@ async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | Non
     }
 
 
+async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | None:
+    """The trip's live stays as prompt data (name of the place, nights), or None when none."""
+    rows = (
+        await db.execute(
+            select(Place.name, Stay.nights)
+            .join(Place, Place.id == Stay.place_id)
+            .where(Stay.trip_id == trip.id, Stay.deleted_at.is_(None))
+            .order_by(Stay.position)
+        )
+    ).all()
+    return [{"name": name, "nights": nights} for name, nights in rows] or None
+
+
 @dataclass(frozen=True)
 class DraftJob:
     run_id: uuid.UUID
@@ -118,7 +134,7 @@ class DraftJob:
     # Variants of the same pipeline (reflow of one day sets these):
     feature: str = "draft"  # AiUsage feature and daily limit
     system: str = SYSTEM_PROMPT
-    schema: type[LlmDraft] = LlmDraft
+    schema: type[LlmDraft] = LlmStayDraft
     first_turn: str | None = None  # replaces the draft user turn
     # stop index of the current day -> its existing place (a stop's `keep` in the model output)
     pinned: Mapping[int, "Resolved"] = field(default_factory=dict)
@@ -379,6 +395,32 @@ async def _resolve(
     return out
 
 
+async def _resolve_stays(
+    db: AsyncSession, job: DraftJob, budget: Budget, draft: LlmDraft
+) -> list[Resolved | None]:
+    """Geocode each stay's location_hint (same caps and cache as the stops). Biased to the
+    trip destination for the first stay, then to the previous stay."""
+    stays = getattr(draft, "stays", [])
+    near: LonLat | None = None
+    if job.trip.destination is not None:
+        near = (job.trip.destination["longitude"], job.trip.destination["latitude"])
+    out: list[Resolved | None] = []
+    for stay in stays:
+        query = _query(stay.location_hint, draft.region)
+        if query in budget.places:
+            found = budget.places[query]
+        elif budget.geocode_calls >= MAX_GEOCODE_CALLS:
+            found = None
+        else:
+            budget.geocode_calls += 1
+            found = await _geocode(db, job, query, near)
+            budget.places[query] = found
+        if found is not None:
+            near = found.location
+        out.append(found)
+    return out
+
+
 async def _geocode(
     db: AsyncSession, job: DraftJob, query: str, near: LonLat | None
 ) -> Resolved | None:
@@ -412,6 +454,7 @@ def _assess(
     resolved: list[list[Resolved | None]],
     legs: list[tuple[_Pos, _Pos, int, int]],
     extra_issues: list[DraftIssue],
+    stay_places: list[Resolved | None] | None = None,
 ) -> tuple[DraftProposal, bool]:
     """Feasibility on the in-memory draft. Returns the proposal and whether it has blocking
     issues."""
@@ -466,6 +509,19 @@ def _assess(
         )
         for i in found
     ] + extra_issues
+    stays = list(getattr(draft, "stays", []))
+    first_day = 0
+    for stay, place in zip(stays, stay_places or [], strict=False):
+        if place is None:  # blocks apply like an unresolved stop, so it triggers the repair round
+            issues.append(
+                DraftIssue(
+                    severity="error",
+                    day_index=first_day,
+                    code="unresolved_place",
+                    message=f"The stay place '{stay.name}' could not be found on the map.",
+                )
+            )
+        first_day += stay.nights
     # DraftProposal holds at most MAX_ISSUES; keep the blocking ones (stable sort, errors first).
     issues.sort(key=lambda i: i.severity != "error")
     issues = issues[:MAX_ISSUES]
@@ -489,6 +545,17 @@ def _assess(
                 ],
             )
             for i, d in enumerate(draft.days)
+        ],
+        stays=[
+            DraftStay(
+                name=stay.name,
+                place_id=(r.place_id if r else None),
+                unresolved=r is None,
+                longitude=(r.location[0] if r else None),
+                latitude=(r.location[1] if r else None),
+                nights=stay.nights,
+            )
+            for stay, r in zip(stays, stay_places or [], strict=True)
         ],
         assumptions=list(draft.assumptions),
         issues=issues,
@@ -567,9 +634,10 @@ async def _route(
 async def _assess_draft(
     db: AsyncSession, job: DraftJob, budget: Budget, draft: LlmDraft
 ) -> tuple[DraftProposal, bool]:
+    stay_places = await _resolve_stays(db, job, budget, draft)
     resolved = await _resolve(db, job, budget, draft)
     legs, extra = await _legs(job, budget, draft, resolved)
-    return _assess(job, draft, resolved, legs, extra)
+    return _assess(job, draft, resolved, legs, extra, stay_places)
 
 
 # --- pipeline --------------------------------------------------------------------------------

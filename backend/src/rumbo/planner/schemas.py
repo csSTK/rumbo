@@ -88,6 +88,26 @@ class DraftDay(BaseModel):
     stops: Annotated[list[DraftStop], Field(max_length=100)] = []
 
 
+class DraftStay(BaseModel):
+    """A proposed stay: `nights` consecutive proposal days at one place. Days belong to stays
+    in order. `place_id` comes from the pipeline's geocoding, never from the model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    place_id: uuid.UUID | None = None
+    unresolved: bool = False
+    longitude: Annotated[float, Field(ge=-180, le=180)] | None = None
+    latitude: Annotated[float, Field(ge=-90, le=90)] | None = None
+    nights: Annotated[int, Field(ge=1, le=60)]
+
+    @model_validator(mode="after")
+    def _resolved_xor_flagged(self) -> "DraftStay":
+        if (self.place_id is None) != self.unresolved:
+            raise ValueError("unresolved must be true exactly when place_id is missing")
+        return self
+
+
 class DraftIssue(BaseModel):
     """A feasibility finding on the draft; days and stops are addressed by proposal index
     because they do not exist as rows yet."""
@@ -107,8 +127,16 @@ class DraftProposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     days: Annotated[list[DraftDay], Field(max_length=60)] = []
+    # Optional grouping of the days into stays (empty = plain days, as before).
+    stays: Annotated[list[DraftStay], Field(max_length=60)] = []
     assumptions: Annotated[list[Text], Field(max_length=50)] = []
     issues: Annotated[list[DraftIssue], Field(max_length=200)] = []
+
+    @model_validator(mode="after")
+    def _nights_cover_the_days(self) -> "DraftProposal":
+        if self.stays and sum(s.nights for s in self.stays) != len(self.days):
+            raise ValueError("the nights of all stays must add up to the number of days")
+        return self
 
 
 class ReflowStopVersion(BaseModel):

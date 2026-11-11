@@ -20,6 +20,14 @@ export interface DraftDay {
   stops: DraftStop[]
 }
 
+/** A base of consecutive days at one place; days belong to the stays in order. */
+export interface DraftStay {
+  name: string
+  place_id: string | null
+  unresolved: boolean
+  nights: number
+}
+
 export interface DraftIssue {
   severity: 'error' | 'warning'
   code: string
@@ -32,6 +40,8 @@ export interface DraftProposal {
   /** Reflow proposals only: the day they replace. */
   day_id?: string
   days: DraftDay[]
+  /** Optional: when present, a stay's days are applied together (Apply all only). */
+  stays?: DraftStay[]
   assumptions: string[]
   issues: DraftIssue[]
 }

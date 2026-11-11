@@ -15,6 +15,12 @@ is where the traveller sleeps (kind "sleep"); the last day may end elsewhere.
 - stops: name, kind (sight, food, sleep, fuel, charging, transport, other), location_hint, \
 duration_minutes and reason (one sentence). location_hint is a short searchable place text such \
 as "Praia da Ursa, Sintra". It is only used for a map search. Never output ids or coordinates.
+- stays (optional): when the traveller bases themselves in one or a few places (typical for a \
+city trip, or when the request asks for nights in one place), list them in order, each with \
+name, location_hint (a searchable place text like for stops) and nights (1 to 60). The days \
+belong to the stays in order, so the nights of all stays must add up to the number of days. \
+Leave stays empty for a trip that moves on every day. The trip data may already list stays \
+(name, nights); plan the new days as stays of their own, not inside those.
 - assumptions: short notes about choices you made that the user did not state.
 
 Rules:

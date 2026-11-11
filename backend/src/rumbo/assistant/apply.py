@@ -19,12 +19,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant import service
 from rumbo.assistant.models import ChatMessage, ChatSession
-from rumbo.assistant.tools.proposals import AddStop, MoveStop, Op, RemoveStop, RenameDay
+from rumbo.assistant.tools.proposals import (
+    AddStop,
+    MoveStop,
+    Op,
+    RemoveStop,
+    RenameDay,
+    SetStayNights,
+    doomed_days,
+    touches,
+)
 from rumbo.auth.models import User
 from rumbo.integrations.routing import Router
-from rumbo.trips import itinerary_service, legs
+from rumbo.trips import itinerary_service, legs, stays_service
 from rumbo.trips.access import TripAccess, get_trip_access
-from rumbo.trips.itinerary_schemas import DayUpdate, StopCreate, StopUpdate
+from rumbo.trips.itinerary_schemas import DayUpdate, StayUpdate, StopCreate, StopUpdate
 from rumbo.trips.models import Place
 
 logger = logging.getLogger(__name__)
@@ -78,8 +87,19 @@ async def _validate(
     stops = {s.id: s for d in days.values() for s in d.stops}
     trip_places = {s.place_id for s in stops.values()}
     touched: set[uuid.UUID] = set()
+    stay_rows = {s.id: s for s in await stays_service.list_stays(db, trip_id)}
+    stay_ids = set(stay_rows)
+    # A shrink soft-deletes the stay's last days: no other op may use them (stale).
+    doomed = doomed_days(stay_rows, days.values(), ops)
+    if any(touches(op, days, stops) & doomed for op in ops):
+        raise StaleProposal
+    stay_touched: set[uuid.UUID] = set()
     for op in ops:
         match op:
+            case SetStayNights():
+                if op.stay_id not in stay_ids or op.stay_id in stay_touched:
+                    raise StaleProposal
+                stay_touched.add(op.stay_id)
             case AddStop():
                 if op.day_id not in days:
                     raise StaleProposal
@@ -108,6 +128,10 @@ async def _validate(
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
     for op in ops:
         match op:
+            case SetStayNights():
+                await stays_service.update_stay(
+                    db, access, None, op.stay_id, StayUpdate(nights=op.nights), commit=False
+                )
             case AddStop():
                 fields = op.model_dump(
                     exclude_none=True, include={"place_id", "kind", "position", "duration_minutes"}

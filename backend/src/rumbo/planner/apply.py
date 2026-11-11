@@ -21,9 +21,9 @@ from rumbo.integrations.routing import Router
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
 from rumbo.planner.schemas import DraftProposal, FeasibilityProposal, ReflowProposal
-from rumbo.trips import itinerary_service, legs
+from rumbo.trips import itinerary_service, legs, stays_service
 from rumbo.trips.access import TripAccess
-from rumbo.trips.itinerary_schemas import DayCreate, StopCreate, StopUpdate
+from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StayCreate, StopCreate, StopUpdate
 from rumbo.trips.models import Day, Stop, Trip
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,14 @@ async def _lock_run(db: AsyncSession, trip_id: uuid.UUID, run_id: uuid.UUID) -> 
     if run is None:
         raise run_not_found()
     return run
+
+
+def _stay_of_day(proposal: DraftProposal) -> list[int | None]:
+    """Stay index of each proposal day (days belong to the stays in order); None without stays."""
+    out: list[int | None] = []
+    for k, stay in enumerate(proposal.stays):
+        out.extend([k] * stay.nights)
+    return out or [None] * len(proposal.days)
 
 
 async def apply_run(
@@ -86,6 +94,17 @@ async def apply_run(
     if not wanted:
         await db.rollback()
         raise _conflict("Every day of this run was already applied.")
+    stay_of = _stay_of_day(proposal)
+    if proposal.stays:
+        chosen = set(wanted)
+        for n, stay in enumerate(proposal.stays):
+            owned = {i for i, owner in enumerate(stay_of) if owner == n}
+            if owned & chosen and not owned <= chosen:
+                await db.rollback()
+                raise _invalid(f"Stay {n + 1} ({stay.name}): apply all its days together.")
+            if owned & chosen and stay.place_id is None:
+                await db.rollback()
+                raise _invalid(f"Stay {n + 1} ({stay.name}) is unresolved: it has no place.")
     for i in wanted:
         n = sum(1 for s in proposal.days[i].stops if s.place_id is None)
         if n:
@@ -96,11 +115,56 @@ async def apply_run(
 
     before = await legs.snapshot(db, trip_id)
     try:
+        stay_days: dict[int, uuid.UUID] = {}  # proposal day index -> its day created by a stay
+        for n in sorted({o for i in wanted if (o := stay_of[i]) is not None}):
+            stay = proposal.stays[n]
+            if stay.place_id is None:  # checked above; keeps the type narrow
+                continue
+            created = await stays_service.create_stay(
+                db,
+                access,
+                None,
+                StayCreate(place_id=stay.place_id, nights=stay.nights),
+                commit=False,
+            )
+            own = list(
+                await db.scalars(
+                    select(Day)
+                    .where(Day.stay_id == created.id, Day.deleted_at.is_(None))
+                    .order_by(Day.position)
+                )
+            )
+            owned_days = [i for i, owner in enumerate(stay_of) if owner == n]
+            for i, day_row in zip(owned_days, own, strict=True):
+                stay_days[i] = day_row.id
         for i in wanted:
             draft = proposal.days[i]
-            day = await itinerary_service.create_day(
-                db, access, None, DayCreate(title=draft.title, notes=draft.notes), commit=False
-            )
+            if i in stay_days:
+                day_id = stay_days[i]
+                await itinerary_service.update_day(
+                    db,
+                    access,
+                    None,
+                    day_id,
+                    DayUpdate(
+                        **{
+                            k: v
+                            for k, v in (("title", draft.title), ("notes", draft.notes))
+                            if v is not None
+                        }
+                    ),
+                    commit=False,
+                )
+            else:
+                day_id = (
+                    await itinerary_service.create_day(
+                        db,
+                        access,
+                        None,
+                        DayCreate(title=draft.title, notes=draft.notes),
+                        commit=False,
+                    )
+                ).id
             for stop in draft.stops:
                 if stop.place_id is None:  # checked above; keeps the type narrow
                     continue
@@ -108,7 +172,7 @@ async def apply_run(
                     db,
                     access,
                     None,
-                    day.id,
+                    day_id,
                     StopCreate(
                         place_id=stop.place_id,
                         kind=stop.kind,

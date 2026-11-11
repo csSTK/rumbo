@@ -20,7 +20,7 @@ from rumbo.config import Settings
 from rumbo.integrations.geocoding import Geocoder
 from rumbo.integrations.routing import Router
 from rumbo.planner import service
-from rumbo.planner.draft import DraftJob, Resolved, TripSnapshot, load_destination
+from rumbo.planner.draft import DraftJob, Resolved, TripSnapshot, load_destination, load_stays
 from rumbo.planner.draft_schemas import LlmDraft, LlmDraftDay, LlmDraftStop
 from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, reflow_turn
 from rumbo.trips.models import Day, Place, Stop, Trip
@@ -111,6 +111,7 @@ async def snapshot_job(
         daily_budget_minor=trip.daily_budget_minor,
         daily_budget_currency=trip.daily_budget_currency,
         destination=await load_destination(db, trip),
+        stays=await load_stays(db, trip),
     )
     pinned = {
         i: Resolved(

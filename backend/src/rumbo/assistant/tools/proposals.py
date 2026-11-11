@@ -5,6 +5,7 @@ user taps Confirm (see the confirm endpoint), re-validated against the then-curr
 """
 
 import uuid
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -12,11 +13,12 @@ from sqlalchemy import select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.read import Args
-from rumbo.trips import itinerary_service
+from rumbo.trips import itinerary_service, stays_service
 from rumbo.trips.itinerary_schemas import DayTitle, Minutes, Position, StopKind
 from rumbo.trips.models import Place
 
 MAX_OPS = 30
+MAX_STAY_NIGHTS = 60
 
 
 class _Op(BaseModel):
@@ -50,7 +52,15 @@ class RenameDay(_Op):
     title: DayTitle
 
 
-Op = Annotated[AddStop | MoveStop | RemoveStop | RenameDay, Field(discriminator="op")]
+class SetStayNights(_Op):
+    op: Literal["set_stay_nights"]
+    stay_id: uuid.UUID
+    nights: Annotated[int, Field(ge=1, le=MAX_STAY_NIGHTS, description="New number of nights.")]
+
+
+Op = Annotated[
+    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights, Field(discriminator="op")
+]
 
 
 class ProposeChangesArgs(Args):
@@ -58,6 +68,33 @@ class ProposeChangesArgs(Args):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
     ] = Field(description="One or two sentences for the user: what this change does.")
     ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
+
+
+def doomed_days(
+    stays: dict[uuid.UUID, Any], days: Iterable[Any], ops: Iterable[Any]
+) -> set[uuid.UUID]:
+    """Ids of the days that the proposal's nights decreases soft-delete (the last days of a
+    stay). Other ops must not touch them: the rows are gone once the shrink is applied."""
+    gone: set[uuid.UUID] = set()
+    for op in ops:
+        stay = stays.get(op.stay_id) if isinstance(op, SetStayNights) else None
+        if stay is not None and op.nights < stay.nights:
+            own = [d.id for d in days if d.stay_id == op.stay_id]
+            gone.update(own[op.nights :])
+    return gone
+
+
+def touches(op: Any, days: dict[uuid.UUID, Any], stops: dict[uuid.UUID, Any]) -> set[uuid.UUID]:
+    """Day ids a day or stop op works on (source and target)."""
+    out: set[uuid.UUID] = set()
+    if isinstance(op, AddStop | RenameDay):
+        out.add(op.day_id)
+    elif isinstance(op, MoveStop | RemoveStop):
+        if op.stop_id in stops:
+            out.add(stops[op.stop_id].day_id)
+        if isinstance(op, MoveStop) and op.day_id is not None:
+            out.add(op.day_id)
+    return out
 
 
 async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
@@ -81,9 +118,25 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
         touched.add(stop_id)
         return stops[stop_id]
 
+    stays = {s.id: s for s in await stays_service.list_stays(ctx.db, ctx.trip.id)}
+    stay_changed: set[uuid.UUID] = set()
     for op in args.ops:
         item = op.model_dump(mode="json", exclude_none=True)
         match op:
+            case SetStayNights():
+                current = stays.get(op.stay_id)
+                if current is None:
+                    raise ToolError("Stay not found in this trip.")
+                if op.stay_id in stay_changed:
+                    raise ToolError("A stay can be changed once per proposal.")
+                if op.nights == current.nights:
+                    raise ToolError(f"The stay already has {op.nights} nights.")
+                stay_changed.add(op.stay_id)
+                place = await ctx.db.get(Place, current.place_id)
+                name = place.name if place else "the stay"
+                item["label"] = f"Change {name} from {current.nights} to {op.nights} nights"
+                if op.nights < current.nights:
+                    item["label"] += " (the last days and their stops are removed)"
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
@@ -109,6 +162,12 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 item["label"] = f"Rename day {d.position + 1} to {op.title}"
         ops.append(item)
 
+    doomed = doomed_days(stays, days.values(), args.ops)
+    if any(touches(op, days, stops) & doomed for op in args.ops):
+        raise ToolError(
+            "A shrinking stay removes days that other operations in this proposal use. "
+            "Propose the nights change on its own."
+        )
     proposal = {"summary": args.summary, "ops": ops}
     return Output(
         {
@@ -118,6 +177,24 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
             "ops": len(ops),
         },
         proposal,
+    )
+
+
+class SetStayNightsArgs(Args):
+    stay_id: uuid.UUID = Field(description="A stay id from get_trip.")
+    nights: Annotated[int, Field(ge=1, le=MAX_STAY_NIGHTS)]
+    summary: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="One or two sentences for the user: what this change does.")
+
+
+async def set_stay_nights(ctx: ToolContext, args: SetStayNightsArgs) -> Output:
+    return await propose_changes(
+        ctx,
+        ProposeChangesArgs(
+            summary=args.summary,
+            ops=[SetStayNights(op="set_stay_nights", stay_id=args.stay_id, nights=args.nights)],
+        ),
     )
 
 
@@ -131,5 +208,14 @@ PROPOSAL_TOOLS = [
         ProposeChangesArgs,
         propose_changes,
         "editor",
-    )
+    ),
+    Tool(
+        "set_stay_nights",
+        "Propose a new number of nights for a stay (a run of nights at one place) from get_trip. "
+        "Days are added or removed at the end of the stay. This saves nothing; the user must "
+        "confirm first.",
+        SetStayNightsArgs,
+        set_stay_nights,
+        "editor",
+    ),
 ]

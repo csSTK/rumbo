@@ -10,13 +10,16 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.types import StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.integrations.geocoding import GeocodingError
 from rumbo.planner import service as planner
 from rumbo.pois import service as pois
-from rumbo.trips import itinerary_service, legs
+from rumbo.trips import itinerary_service, legs, stays_service
 from rumbo.trips.itinerary_schemas import DayOut, StopOut
+from rumbo.trips.models import Place
 
 MAX_RESULTS = 8
 
@@ -76,6 +79,29 @@ def _stop_json(stop: StopOut) -> dict[str, Any]:
     }
 
 
+async def stays_overview(
+    db: AsyncSession, trip_id: uuid.UUID, days: list[DayOut]
+) -> list[dict[str, Any]]:
+    """The trip's live stays in order: id, place name, nights and the numbers of its days."""
+    stays = await stays_service.list_stays(db, trip_id)
+    names = dict(
+        (
+            await db.execute(
+                select(Place.id, Place.name).where(Place.id.in_([s.place_id for s in stays]))
+            )
+        ).all()
+    )
+    return [
+        {
+            "id": s.id,
+            "place": names.get(s.place_id),
+            "nights": s.nights,
+            "day_numbers": [d.position + 1 for d in days if d.stay_id == s.id],
+        }
+        for s in stays
+    ]
+
+
 async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
@@ -91,6 +117,7 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "daily_budget_minor": trip.daily_budget_minor,
             "daily_budget_currency": trip.daily_budget_currency,
             "your_role": ctx.role,
+            "stays": await stays_overview(ctx.db, trip.id, days),
             "days": [
                 {
                     "id": d.id,

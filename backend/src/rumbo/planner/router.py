@@ -22,6 +22,7 @@ from rumbo.planner.draft import (
     TripSnapshot,
     get_draft_runner,
     load_destination,
+    load_stays,
 )
 from rumbo.planner.schemas import (
     DayScheduleOut,
@@ -177,6 +178,7 @@ async def create_run(
                     daily_budget_minor=trip.daily_budget_minor,
                     daily_budget_currency=trip.daily_budget_currency,
                     destination=await load_destination(db, trip),
+                    stays=await load_stays(db, trip),
                 ),
                 prompt=body.prompt,
                 settings=settings,

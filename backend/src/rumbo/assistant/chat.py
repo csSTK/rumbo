@@ -33,6 +33,7 @@ from rumbo.assistant.prompts import (
 )
 from rumbo.assistant.schemas import ViewContext
 from rumbo.assistant.tools import ToolContext, ToolResult, run_tool, specs_for_role
+from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
 from rumbo.integrations.geocoding import Geocoder
 from rumbo.integrations.llm.base import LlmClient
@@ -113,6 +114,20 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
                 f"Destination: {untrusted(place.name)} ({place.country_code}; "
                 f"lon {lon:.4f}, lat {lat:.4f})"
             )
+    for n, stay in enumerate(await stays_overview(db, trip.id, days), 1):
+        first = "Stays:\n" if n == 1 else ""
+        nums = stay["day_numbers"]
+        span = (
+            f"days {nums[0]}-{nums[-1]}"
+            if len(nums) > 1
+            else f"day {nums[0]}"
+            if nums
+            else "no days"
+        )
+        lines.append(
+            f"{first}{n}. {untrusted(stay['place'])}: {stay['nights']} nights "
+            f"(id {stay['id']}, {span})"
+        )
     if view is not None:
         if view.day_id is not None and view.day_id not in day_by_id:
             raise HTTPException(
