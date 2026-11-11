@@ -1,0 +1,148 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../../shared/offline/db";
+import { readDays, readLegs } from "../local";
+import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
+import { DaySheet } from "./DaySheet";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const TRIP_ID = "11111111-1111-4111-8111-111111111111";
+const NOW = "2026-11-09T10:00:00Z";
+const trip = {
+  id: TRIP_ID,
+  title: "Lisbon weekend",
+  start_date: null,
+  end_date: null,
+  travel_style: "city_trip",
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
+function stop(id: string, name: string, lng: number, lat: number, position: number): SeedStop {
+  return {
+    id,
+    position,
+    place_id: `p-${id}`,
+    place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: "PT" },
+    kind: "sight",
+    planned_arrival: null,
+    planned_departure: null,
+    duration_minutes: null,
+    notes: null,
+    source: "manual",
+    version: 1,
+  };
+}
+
+function day(id: string, position: number, stops: SeedStop[]): SeedDay {
+  return {
+    id,
+    trip_id: TRIP_ID,
+    position,
+    title: null,
+    notes: null,
+    overnight_stop_id: null,
+    version: 1,
+    stops,
+  };
+}
+
+/** Stores the trip (optionally with a destination place) and days, then renders the day view on day `d1`. */
+async function setup(days: SeedDay[], destination: { lng: number; lat: number } | null) {
+  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, "owner", structuredClone(days));
+  if (destination) {
+    await db.places.put({
+      id: "p-dest",
+      version: 1,
+      deleted_at: null,
+      name: "Lisbon",
+      longitude: destination.lng,
+      latitude: destination.lat,
+      country_code: "PT",
+      timezone: "Europe/Lisbon",
+    });
+  }
+  const searches: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (url.startsWith("/api/places/search")) {
+        searches.push(url);
+        return Promise.resolve(Response.json([]));
+      }
+      return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DaySheet
+        tripId={TRIP_ID}
+        days={await readDays(db, TRIP_ID)}
+        selectedId="d1"
+        onSelect={vi.fn()}
+        canEdit
+        role="owner"
+        legs={await readLegs(db, TRIP_ID)}
+        travelStyle="city_trip"
+        issues={[]}
+        dailyBudget={null}
+        onRetryLegs={vi.fn()}
+        retryingLegs={false}
+        onPoiMarkers={vi.fn()}
+        onChargerMarkers={vi.fn()}
+        onPollMarkers={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  return searches;
+}
+
+/**
+ * Types a query and waits until the latest place search carries the expected `near` bias.
+ * The destination loads from the local store after render, so an earlier search may still lack it.
+ */
+async function expectSearchNear(searches: string[], expected: string | null) {
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
+  await vi.waitFor(() => {
+    expect(searches.length).toBeGreaterThan(0);
+    const latest = new URL(searches[searches.length - 1], "http://localhost").searchParams.get("near");
+    expect(latest).toBe(expected);
+  });
+}
+
+describe("DaySheet add-stop search bias", () => {
+  it("biases the search to the trip destination on an empty day", async () => {
+    const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 });
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await expectSearchNear(searches, "-9.14,38.72");
+  });
+
+  it("biases the search to the last stop of a day with stops", async () => {
+    const searches = await setup(
+      [day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0), stop("s2", "Alfama", -9.13, 38.71, 1)])],
+      { lng: -9.14, lat: 38.72 },
+    );
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await expectSearchNear(searches, "-9.13,38.71");
+  });
+
+  it("sends no bias on an empty day without a destination", async () => {
+    const searches = await setup([day("d1", 0, [])], null);
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await expectSearchNear(searches, null);
+  });
+});

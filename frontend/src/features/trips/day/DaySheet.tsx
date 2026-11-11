@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery, type TravelStyle } from "../api";
-import { usePendingChanges } from "../hooks";
+import { usePendingChanges, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
@@ -92,10 +92,14 @@ export function DaySheet({
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
+  const destination = useTrip(tripId).data?.destination ?? null;
+  // Place search is biased to the last stop of the day, else to the trip destination.
   const last = selected?.stops[selected.stops.length - 1];
   const near: [number, number] | null = last
     ? [last.place.longitude, last.place.latitude]
-    : null;
+    : destination
+      ? [destination.longitude, destination.latitude]
+      : null;
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
