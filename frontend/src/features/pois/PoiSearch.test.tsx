@@ -15,7 +15,7 @@ const stopOf = (id: string, name: string, lng: number, lat: number, position: nu
   day_id: 'd1',
   position,
   place_id: `p-${id}`,
-  place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT' },
+  place: { id: `p-${id}`, name, longitude: lng, latitude: lat, country_code: 'PT', timezone: null },
   kind: 'sight',
   planned_arrival: null,
   planned_departure: null,

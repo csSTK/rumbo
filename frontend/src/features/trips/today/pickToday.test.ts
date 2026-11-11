@@ -6,7 +6,7 @@ function stop(id: string, placeId: string): Stop {
   return {
     id, day_id: 'x', position: 0, place_id: placeId, kind: 'sight', planned_arrival: null,
     planned_departure: null, duration_minutes: null, notes: null, source: 'manual', version: 1,
-    place: { id: placeId, name: id, longitude: 0, latitude: 0, country_code: 'PT' },
+    place: { id: placeId, name: id, longitude: 0, latitude: 0, country_code: 'PT', timezone: null },
   }
 }
 function day(position: number, stops: Stop[] = []): Day {

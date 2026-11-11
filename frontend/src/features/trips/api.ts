@@ -56,6 +56,8 @@ export interface PlaceBrief {
   longitude: number;
   latitude: number;
   country_code: string;
+  /** IANA zone of the place; null when unknown. Local days carry it from the stored place. */
+  timezone: string | null;
 }
 
 export interface Stop {

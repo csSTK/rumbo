@@ -118,6 +118,13 @@ describe('reading', () => {
     ])
   })
 
+  it('carries each place time zone into the stop place (null when the place has none)', async () => {
+    await db.places.update('p-s1', { timezone: 'Europe/Lisbon' })
+    const stops = (await readDays(db, T))[0].stops
+    expect(stops[0].place.timezone).toBe('Europe/Lisbon')
+    expect(stops[1].place.timezone).toBeNull()
+  })
+
   it('hides deleted stops, deleted days (with their stops) and the days of deleted trips', async () => {
     await db.stops.update('s1', { deleted_at: NOW })
     await db.days.update('d2', { deleted_at: NOW })

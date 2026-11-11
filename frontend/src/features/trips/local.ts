@@ -96,6 +96,7 @@ export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
             longitude: p.longitude as number,
             latitude: p.latitude as number,
             country_code: p.country_code as string,
+            timezone: (p.timezone as string | null | undefined) ?? null,
           },
         };
       });
