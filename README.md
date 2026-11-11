@@ -19,6 +19,8 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
 
    The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`. The database location is set with `DB_HOST` (default `localhost`), `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`; the backend builds its connection URL from them (an explicit `DATABASE_URL` overrides).
 
+   Session and CSRF cookies are `Secure` by default (`RUMBO_COOKIE_SECURE=true`), so sign-in does not work over plain `http://localhost` unless `.env` sets `RUMBO_COOKIE_SECURE=false`. `.env.example` sets it to `false`, so copying the example is required for local http dev. Do not set it to `false` on a host served over https.
+
 2. **Start the database and mail catcher** (PostgreSQL 16 + PostGIS, Mailpit):
 
    ```bash
