@@ -16,6 +16,7 @@ import { useVoteTray } from './useVoteTray'
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  act(() => void window.dispatchEvent(new Event('online')))
 })
 
 const POLLS = `GET /api/trips/${TRIP}/polls`
@@ -32,11 +33,28 @@ const place = (id: string, name: string): PlaceResult => ({
 
 let trayApi: ReturnType<typeof useVoteTray>
 
-function Harness({ canEdit = true, onMarkers = () => {} }: { canEdit?: boolean; onMarkers?: (m: MapMarker[]) => void }) {
+function Harness({
+  canEdit = true,
+  onMarkers = () => {},
+  tripScope = false,
+}: {
+  canEdit?: boolean
+  onMarkers?: (m: MapMarker[]) => void
+  tripScope?: boolean
+}) {
   const tray = useVoteTray()
   trayApi = tray
   const [dayId] = useState('d1')
-  return <PollsSection tripId={TRIP} dayId={dayId} dayLabel="Day 1" canEdit={canEdit} tray={tray} onMarkers={onMarkers} />
+  return (
+    <PollsSection
+      tripId={TRIP}
+      dayId={tripScope ? null : dayId}
+      dayLabel="Day 1"
+      canEdit={canEdit}
+      tray={tray}
+      onMarkers={onMarkers}
+    />
+  )
 }
 
 function setup(handlers: Parameters<typeof stubApi>[0], props: Parameters<typeof Harness>[0] = {}) {
@@ -245,6 +263,94 @@ describe('PollsSection offline', () => {
     expect(screen.getByText(/Voting needs a connection/)).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: /Camping Alfa/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Close vote' })).toBeDisabled()
+  })
+})
+
+describe('PollsSection trip scope', () => {
+  const NODAY = poll({ id: 'p0', day_id: null, question: 'Which country first?' })
+
+  it('lists polls without a day and hides polls of a day', async () => {
+    setup({ [POLLS]: () => Response.json([NODAY, poll()]) }, { tripScope: true })
+    expect(await screen.findByRole('group', { name: 'Which country first?' })).toBeInTheDocument()
+    expect(screen.queryByText('Where do we sleep?')).not.toBeInTheDocument()
+  })
+
+  it('does not offer adding the winner to a day when closing', async () => {
+    const calls = setup({
+      [POLLS]: () => Response.json([NODAY]),
+      [`POST /api/trips/${TRIP}/polls/p0/close`]: () => Response.json({ ...NODAY, status: 'closed' }),
+    }, { tripScope: true })
+    await userEvent.click(await screen.findByRole('button', { name: 'Close vote' }))
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close without adding' }))
+    const post = calls.find((c) => c.key === `POST /api/trips/${TRIP}/polls/p0/close`)!
+    expect(JSON.parse(post.init!.body as string)).toEqual({ add_winner_to_day: false })
+  })
+
+  it('does not show the vote tray without a day', async () => {
+    setup({}, { tripScope: true })
+    act(() => trayApi.add(place('pl1', 'Camping Alfa')))
+    expect(screen.queryByRole('button', { name: 'Start vote' })).not.toBeInTheDocument()
+  })
+})
+
+describe('PollsSection delete', () => {
+  const DEL = `DELETE /api/trips/${TRIP}/polls/poll1`
+
+  it('lets an editor delete a poll after confirming', async () => {
+    let gone = false
+    const calls = setup({
+      [POLLS]: () => Response.json(gone ? [] : [poll()]),
+      [DEL]: () => ((gone = true), new Response(null, { status: 204 })),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete vote' }))
+    expect(calls.some((c) => c.key === DEL)).toBe(false)
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete this vote?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(calls.some((c) => c.key === DEL)).toBe(true))
+    await waitFor(() => expect(screen.queryByText('Where do we sleep?')).not.toBeInTheDocument())
+  })
+
+  it('can cancel the confirmation', async () => {
+    const calls = setup({ [POLLS]: () => Response.json([poll()]) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete vote' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete vote' })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete vote' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Delete vote' })).toHaveFocus()
+    expect(calls.some((c) => c.key.startsWith('DELETE'))).toBe(false)
+  })
+
+  it('also deletes a closed poll', async () => {
+    setup({ [POLLS]: () => Response.json([poll({ status: 'closed' })]) })
+    expect(await screen.findByRole('button', { name: 'Delete vote' })).toBeInTheDocument()
+  })
+
+  it('hides delete for viewers and disables it offline', async () => {
+    setup({ [POLLS]: () => Response.json([poll()]) }, { canEdit: false })
+    await screen.findByRole('group', { name: 'Where do we sleep?' })
+    expect(screen.queryByRole('button', { name: 'Delete vote' })).not.toBeInTheDocument()
+  })
+
+  it('disables delete offline', async () => {
+    setup({ [POLLS]: () => Response.json([poll()]) })
+    await screen.findByRole('group', { name: 'Where do we sleep?' })
+    act(() => {
+      setOnline(false)
+      window.dispatchEvent(new Event('offline'))
+    })
+    expect(screen.getByRole('button', { name: 'Delete vote' })).toBeDisabled()
+  })
+
+  it('shows an error when deleting fails', async () => {
+    setup({ [POLLS]: () => Response.json([poll()]), [DEL]: () => Response.json({ detail: 'nope' }, { status: 500 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete vote' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
   })
 })
 

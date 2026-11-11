@@ -50,6 +50,9 @@ export const castVote = (tripId: string, pollId: string, optionId: string) =>
 export const withdrawVote = (tripId: string, pollId: string) =>
   apiFetch<Poll>(`/trips/${tripId}/polls/${pollId}/vote`, { method: 'DELETE' })
 
+export const deletePoll = (tripId: string, pollId: string) =>
+  apiFetch<void>(`/trips/${tripId}/polls/${pollId}`, { method: 'DELETE' })
+
 export const closePoll = (
   tripId: string,
   pollId: string,

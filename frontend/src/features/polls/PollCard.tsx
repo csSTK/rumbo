@@ -2,14 +2,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
 import { syncEngine } from '../../shared/offline/instance'
+import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { feasibilityQuery, scheduleKeys } from '../trips/api'
-import { castVote, closePoll, leaders, type Poll, pollsKey, withdrawVote } from './api'
+import { castVote, closePoll, deletePoll, leaders, type Poll, pollsKey, withdrawVote } from './api'
 
 interface Props {
   tripId: string
   poll: Poll
-  /** The selected day: where a winner is added. */
-  dayId: string
+  /** The selected day: where a winner is added; null for a poll without a day. */
+  dayId: string | null
   dayLabel: string
   canEdit: boolean
   online: boolean
@@ -21,7 +22,9 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Props) {
   const client = useQueryClient()
   const [closing, setClosing] = useState(false)
-  const [addWinner, setAddWinner] = useState(true)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [addWinnerChoice, setAddWinner] = useState(true)
+  const addWinner = dayId !== null && addWinnerChoice
   const [picked, setPicked] = useState<string | null>(null)
   const open = poll.status === 'open'
   const top = leaders(poll)
@@ -40,11 +43,18 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
     onError: () => void client.invalidateQueries({ queryKey: pollsKey(tripId) }),
   })
 
+  const remove = useMutation({
+    mutationFn: () => deletePoll(tripId, poll.id),
+    onSuccess: () =>
+      client.setQueryData<Poll[]>(pollsKey(tripId), (all) => (all ?? []).filter((p) => p.id !== poll.id)),
+    onError: () => void client.invalidateQueries({ queryKey: pollsKey(tripId) }),
+  })
+
   const close = useMutation({
     mutationFn: () =>
       closePoll(tripId, poll.id, {
         add_winner_to_day: addWinner,
-        ...(addWinner ? { day_id: dayId } : {}),
+        ...(addWinner && dayId ? { day_id: dayId } : {}),
         ...(tie && effectivePick ? { option_id: effectivePick } : {}),
       }),
     onSuccess: async (updated) => {
@@ -107,10 +117,12 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
       )}
       {open && canEdit && closing && (
         <div className="poll-card__close">
-          <label className="poll-card__check">
-            <input type="checkbox" checked={addWinner} onChange={(e) => setAddWinner(e.target.checked)} />
-            <span>Add the winner to {dayLabel}</span>
-          </label>
+          {dayId !== null && (
+            <label className="poll-card__check">
+              <input type="checkbox" checked={addWinner} onChange={(e) => setAddWinner(e.target.checked)} />
+              <span>Add the winner to {dayLabel}</span>
+            </label>
+          )}
           {addWinner && !tie && poll.total_votes > 0 && (
             <p className="day-sheet__hint">{top[0].place.name} wins with {top[0].votes} {top[0].votes === 1 ? 'vote' : 'votes'}.</p>
           )}
@@ -146,6 +158,29 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
             </button>
           </div>
         </div>
+      )}
+
+      {canEdit && (
+        <button type="button" className="day-sheet__text-button" disabled={!online} onClick={() => setConfirmDelete(true)}>
+          Delete vote
+        </button>
+      )}
+      {canEdit && confirmDelete && (
+        <ConfirmDialog
+          title="Delete this vote?"
+          message="The question and all votes are removed for everyone."
+          confirmLabel="Delete"
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false)
+            remove.mutate()
+          }}
+        />
+      )}
+      {remove.isError && (
+        <p role="alert" className="day-sheet__notice">
+          {errorText(remove.error)}
+        </p>
       )}
     </section>
   )

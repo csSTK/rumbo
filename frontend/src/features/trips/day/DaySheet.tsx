@@ -233,6 +233,18 @@ export function DaySheet({
         </p>
       )}
 
+      {!selected && (
+        <PollsSection
+          key="polls-trip"
+          tripId={tripId}
+          dayId={null}
+          dayLabel=""
+          canEdit={canEdit}
+          tray={tray}
+          onMarkers={onPollMarkers}
+        />
+      )}
+
       {selected && openStop && (
         <StopDetail
           key={openStop.id}

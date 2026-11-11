@@ -10,7 +10,8 @@ import './polls.css'
 
 interface Props {
   tripId: string
-  dayId: string
+  /** The selected day, or null in the trip scope (polls without a day). */
+  dayId: string | null
   dayLabel: string
   canEdit: boolean
   tray: Tray
@@ -18,10 +19,10 @@ interface Props {
   onMarkers: (markers: MapMarker[]) => void
 }
 
-/** Votes of the selected day (and the tray that starts a new one). Online only; offline shows the last counts read-only. */
+/** Votes of the selected day, or of the trip without a day (and, for a day, the tray that starts a new one). Online only; offline shows the last counts read-only. */
 export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers }: Props) {
   const online = useOnlineStatus()
-  const result = useQuery({ ...pollsQuery(tripId, dayId), enabled: online })
+  const result = useQuery({ ...pollsQuery(tripId, dayId ?? undefined), enabled: online })
   const polls = (result.data ?? []).filter((p) => p.day_id === dayId)
 
   const open = polls.filter((p) => p.status === 'open')
@@ -43,7 +44,7 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers
   }, [optionKey, onMarkers])
   useEffect(() => () => onMarkers([]), [onMarkers])
 
-  if (polls.length === 0 && (!canEdit || tray.candidates.length === 0)) return null
+  if (polls.length === 0 && (!canEdit || !dayId || tray.candidates.length === 0)) return null
   return (
     <section className="polls" aria-label="Votes">
       <h2 className="polls__title">Votes</h2>
@@ -55,7 +56,7 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers
       {polls.map((p) => (
         <PollCard key={p.id} tripId={tripId} poll={p} dayId={dayId} dayLabel={dayLabel} canEdit={canEdit} online={online} />
       ))}
-      {canEdit && <VoteTray tripId={tripId} dayId={dayId} tray={tray} />}
+      {canEdit && dayId && <VoteTray tripId={tripId} dayId={dayId} tray={tray} />}
     </section>
   )
 }
