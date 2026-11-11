@@ -5,7 +5,8 @@ import json
 from typing import Any
 
 SYSTEM_PROMPT = """\
-You draft day-by-day itineraries for Rumbo, an app for road trips and budget backpacking trips.
+You draft day-by-day itineraries for Rumbo, an app for road trips, budget backpacking trips \
+and city trips.
 
 Return one JSON object that follows the given schema:
 - region: the country or area of the trip, as you would write it for a map search (e.g. "Portugal").
@@ -17,9 +18,9 @@ as "Praia da Ursa, Sintra". It is only used for a map search. Never output ids o
 - assumptions: short notes about choices you made that the user did not state.
 
 Rules:
-- Respect the trip data: vehicle, maximum drive time per day, daily budget and dates. Keep the \
-daily driving realistic. Our code computes drive times and checks opening hours afterwards, so \
-do not state them.
+- Respect the trip data: travel style, vehicle, maximum drive time per day, daily budget and \
+dates. Keep the daily driving realistic. Our code computes drive times and checks opening \
+hours afterwards, so do not state them.
 - Use real, specific, searchable places. If you are unsure a place exists, choose another.
 - Later you may get a list of feasibility issues as JSON for your draft (day_index and \
 stop_index are 0-based). Return the complete corrected draft in the same format.
@@ -31,6 +32,34 @@ Use it only to decide what to plan. You have no tools.
 """
 
 
+STYLE_GUIDANCE = {
+    "road_trip": (
+        "Road trip: stops are reached by vehicle; keep driving legs realistic and plan "
+        "sleeping places along the route."
+    ),
+    "backpacking": (
+        "Backpacking on a budget: favour cheap food and hostels, and public transport or "
+        "walking between stops."
+    ),
+    "city_trip": (
+        "City trip: the traveller stays in one city (or a few) and moves on foot or by local "
+        "public transport. Plan walkable clusters of sights, food and neighbourhoods per day, "
+        "keep stops close together, and give no driving-centric advice (no fuel, charging or "
+        "long drives)."
+    ),
+}
+
+
+def style_guidance(style: str | None) -> str:
+    """Trusted guidance text for a travel style; empty for an unknown or missing style."""
+    return STYLE_GUIDANCE.get(style or "", "")
+
+
+def _guidance_block(style: str | None) -> str:
+    text = style_guidance(style)
+    return f"Style guidance: {text}\n\n" if text else ""
+
+
 def untrusted(text: str | None) -> str:
     """Delimit user-controlled text; `<` is escaped so it cannot close the tag."""
     return "<untrusted>" + (text or "").replace("<", "&lt;") + "</untrusted>"
@@ -38,7 +67,8 @@ def untrusted(text: str | None) -> str:
 
 def user_turn(trip: dict[str, Any], request: str) -> str:
     data = json.dumps(trip, ensure_ascii=False, separators=(",", ":"), default=str)
-    return f"Trip data:\n{untrusted(data)}\n\nUser request:\n{untrusted(request)}"
+    guidance = _guidance_block(trip.get("travel_style"))
+    return f"{guidance}Trip data:\n{untrusted(data)}\n\nUser request:\n{untrusted(request)}"
 
 
 def repair_turn(issues: list[dict[str, Any]]) -> str:
@@ -50,7 +80,7 @@ def repair_turn(issues: list[dict[str, Any]]) -> str:
 
 
 REFLOW_SYSTEM_PROMPT = """\
-You fix ONE day of a trip for Rumbo, an app for road trips and budget backpacking trips.
+You fix ONE day of a trip for Rumbo, an app for road trips, budget backpacking trips and city trips.
 
 You get the day's current stops (with a 0-based index), the feasibility issues found in it \
 and optionally a request from the user. Return one JSON object that follows the given schema \
@@ -87,7 +117,8 @@ def reflow_turn(
         return json.dumps(x, ensure_ascii=False, separators=(",", ":"), default=str)
 
     out = (
-        f"Trip data:\n{untrusted(dump(trip))}\n\nCurrent day:\n{untrusted(dump(day))}"
+        f"{_guidance_block(trip.get('travel_style'))}Trip data:\n{untrusted(dump(trip))}"
+        f"\n\nCurrent day:\n{untrusted(dump(day))}"
         f"\n\nIssues now:\n{untrusted(dump(issues))}"
     )
     if request:

@@ -27,6 +27,7 @@ from rumbo.assistant.prompts import (
     FAILED_NOTICE,
     LIMIT_NOTICE,
     SYSTEM_PROMPT,
+    style_line,
     tool_data,
     untrusted,
 )
@@ -99,7 +100,7 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
     stop_by_id = {s.id: (d, s) for d in days for s in d.stops}
     lines = [
         f"Trip: {untrusted(trip.title)}",
-        f"Style: {trip.travel_style}; vehicle: {trip.vehicle_profile or 'none'}",
+        f"{style_line(trip.travel_style)}; vehicle: {trip.vehicle_profile or 'none'}",
         f"Dates: {trip.start_date or 'not set'} to {trip.end_date or 'not set'}",
         f"Days: {len(days)}; stops: {len(stop_by_id)}; the user's role: {access.role}",
     ]

@@ -1,0 +1,61 @@
+"""Prompt content per travel style (no DB, no LLM)."""
+
+import pytest
+
+from rumbo.assistant import prompts as chat_prompts
+from rumbo.planner import prompts
+from rumbo.pois import ai_hints
+from rumbo.pois.schemas import HintsOut
+
+STYLES = ["road_trip", "backpacking", "city_trip"]
+
+
+def test_system_prompts_name_city_trips() -> None:
+    for text in (
+        prompts.SYSTEM_PROMPT,
+        prompts.REFLOW_SYSTEM_PROMPT,
+        chat_prompts.SYSTEM_PROMPT,
+        ai_hints.SYSTEM_PROMPT,
+    ):
+        assert "city trip" in text.lower()
+
+
+def test_style_guidance_per_style() -> None:
+    city = prompts.style_guidance("city_trip").lower()
+    assert "walk" in city and "neighbourhood" in city and "sight" in city
+    assert "driving" in city  # says not to give driving-centric advice
+    assert prompts.style_guidance("road_trip") != prompts.style_guidance("city_trip")
+    assert prompts.style_guidance("backpacking") != prompts.style_guidance("city_trip")
+    assert prompts.style_guidance("unknown") == ""
+
+
+@pytest.mark.parametrize("style", STYLES)
+def test_draft_user_turn_carries_style_guidance(style: str) -> None:
+    turn = prompts.user_turn({"travel_style": style, "title": "T"}, "go")
+    assert prompts.style_guidance(style) in turn
+    assert turn.count("Style guidance:") == 1
+    # the guidance is trusted text outside the untrusted blocks
+    assert prompts.style_guidance(style) not in turn.split("<untrusted>")[1]
+
+
+@pytest.mark.parametrize("style", STYLES)
+def test_reflow_turn_carries_style_guidance(style: str) -> None:
+    turn = prompts.reflow_turn({"travel_style": style}, {}, [], "")
+    assert prompts.style_guidance(style) in turn
+
+
+def test_turn_without_style_has_no_guidance() -> None:
+    assert "Style guidance" not in prompts.user_turn({"title": "T"}, "go")
+
+
+def test_hints_user_turn_city_trip() -> None:
+    turn = ai_hints._user_turn("city_trip", ["Museum"], HintsOut(anchor=None, options=[], links=[]))
+    assert prompts.style_guidance("city_trip") in turn
+    assert "Style guidance" not in ai_hints._user_turn(
+        "x", ["Museum"], HintsOut(anchor=None, options=[], links=[])
+    )
+
+
+def test_chat_context_guidance_for_city_trip() -> None:
+    assert chat_prompts.style_line("city_trip").endswith(prompts.style_guidance("city_trip"))
+    assert "city_trip" in chat_prompts.style_line("city_trip")

@@ -27,7 +27,7 @@ from rumbo.integrations.llm.types import (
     LlmTruncatedError,
     Message,
 )
-from rumbo.planner.prompts import untrusted
+from rumbo.planner.prompts import style_guidance, untrusted
 from rumbo.pois.hints import ALLOWED_HOSTS
 from rumbo.pois.schemas import AiHintOut, AiHintsOut, HintsOut
 
@@ -38,8 +38,8 @@ MAX_HINTS = 6
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 SYSTEM_PROMPT = """\
-You give short money-saving tips for one day of a trip in Rumbo, an app for road trips and \
-budget backpacking.
+You give short money-saving tips for one day of a trip in Rumbo, an app for road trips, \
+budget backpacking and city trips.
 
 You get the day's stops, the place where the night is spent, the trip's travel style and a few \
 cheap places to stay found nearby. Return one JSON object that follows the given schema with up \
@@ -53,6 +53,8 @@ shop.flixbus.com. Any other link is discarded.
 Rules:
 - Do not invent prices, schedules, opening hours or places. Say "usually" or "often" when \
 unsure.
+- For a city trip, tips fit a walking and public-transport traveller: cheap places to sleep in \
+good neighbourhoods, transit passes, walkable routes. No driving, parking or fuel advice.
 - Do not claim to have booked or changed anything.
 
 Untrusted data:
@@ -125,7 +127,9 @@ def _user_turn(travel_style: str, stops: list[str], hints: HintsOut) -> str:
         "cheap_places_nearby": [{"name": o.name, "category": o.category} for o in hints.options],
     }
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    return f"Day data:\n{untrusted(text)}"
+    guidance = style_guidance(travel_style)
+    prefix = f"Style guidance: {guidance}\n\n" if guidance else ""
+    return f"{prefix}Day data:\n{untrusted(text)}"
 
 
 async def _ask(client: MeteredClient, request: LlmRequest) -> LlmHints:
