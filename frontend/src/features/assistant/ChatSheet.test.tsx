@@ -171,9 +171,9 @@ describe('ChatSheet', () => {
   })
 
   it.each([
-    [429, 'AI_DAILY_LIMIT', 'Daily AI limit reached.'],
-    [403, 'AI_KEY_REQUIRED', 'Add an API key first.'],
-  ])('shows the server message for %s before streaming', async (status, code, message) => {
+    [429, 'AI_DAILY_LIMIT', 'Daily AI limit reached.', 'Daily limit for this AI feature reached. Try again tomorrow.'],
+    [403, 'AI_KEY_REQUIRED', 'Add an API key first.', 'Add your API key in the AI settings to use this feature.'],
+  ])('shows the catalog text for %s before streaming', async (status, code, message, shown) => {
     stubApi({
       [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
       'GET /api/chat-sessions/s1/messages': () => json([]),
@@ -181,7 +181,7 @@ describe('ChatSheet', () => {
     })
     renderSheet()
     await send('hi')
-    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(await screen.findByRole('alert')).toHaveTextContent(shown)
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   })
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { anyErrorText } from "../../../shared/api/errorText";
 import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import {
@@ -85,9 +86,7 @@ export function InvitationsSection() {
       <ul className="invitations__list">{invitations.data.map(card)}</ul>
       {answer.isError && (
         <p role="alert" className="invitations__notice">
-          {answer.error instanceof Error
-            ? answer.error.message
-            : t("somethingWrong")}
+          {anyErrorText(answer.error)}
         </p>
       )}
     </section>

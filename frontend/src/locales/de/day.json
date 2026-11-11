@@ -147,5 +147,24 @@
     "nightsLabel": "Nächte",
     "markerName_one": "{{place}}, {{count}} Nacht",
     "markerName_other": "{{place}}, {{count}} Nächte"
+  },
+  "issues": {
+    "aStop": "Ein Stopp",
+    "drive_time_exceeded": "Tag {{day}}: {{hours}} Std. Fahrt (Limit {{limit}} Std.).",
+    "day_overfull": "Tag {{day}} braucht {{hours}} Std., aber {{start}}-{{end}} hat nur {{window}} Std.",
+    "closed": "{{name}} hat am {{date}} um {{time}} Uhr geschlossen.",
+    "no_overnight": "Tag {{day}} hat keine Übernachtung.",
+    "ev_range": "Diese Fahrt ({{km}} km) ist länger als deine Reichweite von {{range}} km. Plane einen Ladestopp ein.",
+    "budget": "Tag {{day}} kostet geplant {{total}}, mehr als dein Tagesbudget von {{limit}}.",
+    "unresolved_place": "{{name}} konnte keinem echten Ort zugeordnet werden.",
+    "weather": {
+      "heavy_rain": "Tag {{day}}: Starkregen angesagt ({{mm}} mm).",
+      "likely_rain": "Tag {{day}}: Regen wahrscheinlich ({{mm}} mm, {{chance}} % Wahrscheinlichkeit).",
+      "strong_gusts": "Tag {{day}}: Starke Böen angesagt ({{kmh}} km/h).",
+      "heat": "Tag {{day}}: Große Hitze angesagt ({{temp}} °C)."
+    },
+    "stay_unresolved": "Der Aufenthaltsort „{{name}}“ wurde auf der Karte nicht gefunden.",
+    "toll": "Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in {{countries}}.",
+    "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
   }
 }

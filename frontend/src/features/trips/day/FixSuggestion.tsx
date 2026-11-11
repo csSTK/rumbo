@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
+import { apiErrorText } from "../../../shared/api/errorText";
 import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { applyRun, discardRun, type FixProposal, type PlannerRun, suggestFix } from "../../planner/api";
@@ -17,7 +18,7 @@ const describe = (op: FixProposal["ops"][number]) =>
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === "AI_DAILY_LIMIT") return i18n.t("day:fix.dailyLimit");
-    return err.message;
+    return apiErrorText(err);
   }
   return i18n.t("day:fix.error");
 }

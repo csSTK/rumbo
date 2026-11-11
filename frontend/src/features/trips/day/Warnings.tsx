@@ -2,6 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Issue, IssueCode } from "../api";
 import { matchExplained, useExplained } from "./explain";
+import { useIssueText } from "./issueText";
 import { FixSuggestion } from "./FixSuggestion";
 import { ErrorIcon, WarningIcon } from "./icons";
 
@@ -32,6 +33,7 @@ export function Warnings({
   action?: (issue: Issue) => ReactNode;
 }) {
   const { t } = useTranslation("day");
+  const issueText = useIssueText();
   const detailsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const explained = matchExplained(issues, useExplained(tripId, issues.length > 0));
@@ -48,19 +50,19 @@ export function Warnings({
             type="button"
             className="warnings__chip"
             data-severity={issue.severity}
-            aria-label={t("warnings.chip", { severity: t(issue.severity === "error" ? "warnings.error" : "warnings.warning"), message: issue.message })}
+            aria-label={t("warnings.chip", { severity: t(issue.severity === "error" ? "warnings.error" : "warnings.warning"), message: issueText(issue) })}
             aria-expanded={open === n}
             aria-controls={open === n ? detailsId : undefined}
             onClick={() => setOpenKey(open === n ? null : keys[n])}
           >
             {issue.severity === "error" ? <ErrorIcon /> : <WarningIcon />}
-            <span className="warnings__text">{issue.message}</span>
+            <span className="warnings__text">{issueText(issue)}</span>
           </button>
         ))}
       </div>
       {open >= 0 && (
         <section id={detailsId} className="warnings__details" role="region" aria-label={t("warnings.details")} data-severity={issues[open].severity}>
-          <p className="warnings__message">{issues[open].message}</p>
+          <p className="warnings__message">{issueText(issues[open])}</p>
           {explained[open]?.ai_message && (
             <p className="warnings__ai">
               <span className="warnings__ai-label">{t("warnings.aiWording")}</span> {explained[open]?.ai_message}

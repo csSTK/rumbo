@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { i18n } from '../../shared/i18n'
+import { anyErrorText } from '../../shared/api/errorText'
 import { readAttachment } from '../../shared/offline/attachments'
 import { fetchAttachment } from './api'
 import './ticket.css'
@@ -45,7 +45,7 @@ export function TicketView({
       } catch (error: unknown) {
         if (cancelled) return
         if (local) show(local.blob)
-        else setTicket({ state: 'error', message: error instanceof Error ? error.message : i18n.t('bookings:ticketView.loadError') })
+        else setTicket({ state: 'error', message: anyErrorText(error) })
       }
     })()
     return () => {

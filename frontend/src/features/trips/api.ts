@@ -203,6 +203,8 @@ export interface Issue {
   stop_id: string | null;
   code: IssueCode;
   message: string;
+  /** Values behind `message`; the UI words the text from code + params. */
+  params?: Record<string, string | number>;
 }
 
 export function feasibilityQuery(tripId: string) {

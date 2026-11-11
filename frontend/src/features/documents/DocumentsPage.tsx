@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
@@ -16,7 +17,7 @@ import './documents.css'
 export const KIND_ORDER: DocumentKind[] = ['passport', 'visa', 'insurance', 'id_card', 'other']
 
 function errorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.message) return error.message
+  if (error instanceof ApiError && error.message) return apiErrorText(error)
   return i18n.t('documents:networkError')
 }
 

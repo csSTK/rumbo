@@ -143,6 +143,8 @@ async def test_stay_hint_that_finds_nothing_is_flagged_and_repaired(  # type: ig
     assert len(llm.requests) == 2  # blocking issue -> one repair round
     assert [s.unresolved for s in p.stays] == [False, True]
     assert any(i.code == "unresolved_place" and i.day_index == 2 for i in p.issues)
+    stay_issue = next(i for i in p.issues if i.code == "unresolved_place" and i.day_index == 2)
+    assert stay_issue.params["stay"] == 1 and stay_issue.params["name"]
 
 
 async def test_prompt_lists_existing_stays_and_asks_for_stays(  # type: ignore[no-untyped-def]

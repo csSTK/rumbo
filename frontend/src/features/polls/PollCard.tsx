@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
@@ -18,7 +19,7 @@ interface Props {
   online: boolean
 }
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : i18n.t('polls:card.genericError'))
+const errorText = (e: unknown) => (e instanceof ApiError ? apiErrorText(e) : i18n.t('polls:card.genericError'))
 
 /** One poll: options with counts (tap to vote, tap again to withdraw), and for editors close + add the winner. */
 export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Props) {

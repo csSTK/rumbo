@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { aiSettingsQuery } from '../settings/ai/api'
@@ -15,7 +16,7 @@ function startError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'AI_KEY_REQUIRED') return i18n.t('planner:start.keyRequired')
     if (err.code === 'AI_DAILY_LIMIT') return i18n.t('planner:start.dailyLimit')
-    return err.message
+    return apiErrorText(err)
   }
   return i18n.t('planner:start.fixFailed')
 }

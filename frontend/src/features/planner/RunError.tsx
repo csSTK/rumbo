@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { runErrorText } from '../../shared/api/errorText'
 
 /** Failure codes after which the user has to fix their AI key before trying again. */
 const KEY_ERROR_CODES = ['ai_key_removed', 'ai_key_rejected']
@@ -10,7 +11,7 @@ export function RunError({ error, code, fallback }: { error: string | null; code
   const keyProblem = code !== null && KEY_ERROR_CODES.includes(code)
   return (
     <div role="alert" className="planner__error">
-      <span>{error ?? fallback}</span>
+      <span>{runErrorText(code, error) ?? fallback}</span>
       {keyProblem && (
         <>
           {' '}

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { ChatSheet } from './ChatSheet'
@@ -39,5 +40,25 @@ describe('ChatSheet in German', () => {
     expect(await screen.findByRole('group', { name: 'Vorgeschlagene Änderungen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ablehnen' })).toBeInTheDocument()
+  })
+  it('shows the catalog text of an error code before streaming', async () => {
+    stubApi({
+      'GET /api/trips/trip-1/chat-sessions': () =>
+        Response.json([{ id: 's1', trip_id: 'trip-1', title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z' }]),
+      'GET /api/chat-sessions/s1/messages': () => Response.json([]),
+      'POST /api/chat-sessions/s1/messages': () =>
+        Response.json({ code: 'AI_DAILY_LIMIT', message: 'Daily limit reached.' }, { status: 429 }),
+    })
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    const box = await screen.findByRole('textbox', { name: 'Nachricht' })
+    await waitFor(() => expect(box).toBeEnabled())
+    await userEvent.type(box, 'hallo')
+    await userEvent.click(screen.getByRole('button', { name: 'Senden' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Das Tageslimit für diese KI-Funktion ist erreicht.')
   })
 })

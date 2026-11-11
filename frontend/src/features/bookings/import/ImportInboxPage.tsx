@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
+import { apiErrorText } from '../../../shared/api/errorText'
 import { i18n, useFormatters } from '../../../shared/i18n'
 import { syncEngine } from '../../../shared/offline/instance'
 import { useTrips } from '../../trips/hooks'
@@ -40,7 +41,7 @@ function failureMessage(error: unknown): string {
     if (error.status === 409) return i18n.t('bookingImport:failure.handled')
     if (error.status === 403) return i18n.t('bookingImport:failure.forbidden')
     if (error.status === 404) return i18n.t('bookingImport:failure.gone')
-    if (error.status === 422) return error.message
+    if (error.status === 422) return apiErrorText(error)
   }
   return i18n.t('bookingImport:failure.network')
 }

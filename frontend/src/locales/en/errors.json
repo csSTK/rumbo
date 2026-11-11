@@ -1,0 +1,36 @@
+{
+  "codes": {
+    "AI_KEY_REQUIRED": "Add your API key in the AI settings to use this feature.",
+    "AI_DAILY_LIMIT": "Daily limit for this AI feature reached. Try again tomorrow.",
+    "FX_RATE_UNAVAILABLE": "No exchange rate available yet. Try again later.",
+    "UNKNOWN_CURRENCY": "{{message}}",
+    "INBOX_NOT_CONFIGURED": "{{message}}",
+    "storage_unavailable": "{{message}}",
+    "member_has_budget_entries": "Settle or reassign this member's expenses first.",
+    "rate_limited": "{{message}}",
+    "internal_error": "{{message}}",
+    "unknown_error": "{{message}}",
+    "degraded": "{{message}}",
+    "forbidden": "{{message}}",
+    "not_found": "{{message}}",
+    "conflict": "{{message}}",
+    "unauthorized": "{{message}}",
+    "validation_error": "{{message}}",
+    "bad_request": "{{message}}",
+    "network": "Could not reach the server. Check your connection and try again."
+  },
+  "run": {
+    "ai_key_removed": "{{message}}",
+    "ai_key_rejected": "{{message}}",
+    "ai_quota": "{{message}}",
+    "ai_rate_limited": "{{message}}",
+    "ai_refusal": "{{message}}",
+    "ai_truncated": "{{message}}",
+    "ai_invalid_output": "{{message}}",
+    "ai_unavailable": "{{message}}",
+    "timeout": "{{message}}",
+    "unexpected": "{{message}}",
+    "draft_failed": "{{message}}",
+    "interrupted": "{{message}}"
+  }
+}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../../shared/i18n'
@@ -42,5 +42,31 @@ describe('DocumentsPage in German', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Dokument hinzufügen' }))
     expect(screen.getByRole('option', { name: 'Personalausweis' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hochladen' })).toBeInTheDocument()
+  })
+
+  it('shows a German sentence for a generic API error code when an upload is refused', async () => {
+    await db.clearAll()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) =>
+        Promise.resolve(
+          (init?.method ?? 'GET') === 'GET'
+            ? Response.json([])
+            : Response.json({ code: 'forbidden', message: 'Nope.' }, { status: 403 }),
+        ),
+      ),
+    )
+    await i18n.changeLanguage('de')
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DocumentsPage />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Dokument hinzufügen' }))
+    const dialog = screen.getByRole('dialog', { name: 'Dokument hinzufügen' })
+    await userEvent.upload(within(dialog).getByLabelText('Datei'), new File(['x'], 'a.pdf', { type: 'application/pdf' }))
+    await userEvent.type(within(dialog).getByLabelText('Titel'), 'Ding')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Hochladen' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Dafür fehlt dir die Berechtigung.')
   })
 })

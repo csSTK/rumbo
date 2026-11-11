@@ -1,7 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { i18n } from '../../shared/i18n'
+import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDays, useTrip } from '../trips/hooks'
@@ -25,7 +25,7 @@ import { TicketView } from './TicketView'
 import './bookings.css'
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : i18n.t('bookings:detail.somethingWrong')
+  return anyErrorText(error)
 }
 
 /** One booking: details, ticket, and (for editors) edit, delete and ticket upload. */

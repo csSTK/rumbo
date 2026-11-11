@@ -1,20 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { useFormatters } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
+import { useIssueText } from '../trips/day/issueText'
 import { feasibilityQuery, scheduleKeys, STOP_KIND_LABEL, type StopKind } from '../trips/api'
 import { applyRun, discardRun, type DraftIssue, type PlannerRun, runsQuery } from './api'
 
 function Issues({ issues }: { issues: DraftIssue[] }) {
   const { t } = useTranslation('planner')
+  const issueText = useIssueText()
   if (issues.length === 0) return null
   return (
     <ul className="planner__issues">
       {issues.map((issue, i) => (
         <li key={i} className="planner__issue" data-severity={issue.severity}>
           <span className="planner__sr">{issue.severity === 'error' ? t('proposal.problem') : t('proposal.warning')}</span>
-          {issue.message}
+          {issueText(issue)}
         </li>
       ))}
     </ul>
@@ -73,7 +76,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
   })
   const busy = change.isPending
   const error =
-    change.error && (change.error instanceof ApiError ? change.error.message : t('proposal.genericError'))
+    change.error && (change.error instanceof ApiError ? apiErrorText(change.error) : t('proposal.genericError'))
 
   return (
     <div className="planner__card">

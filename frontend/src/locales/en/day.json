@@ -147,5 +147,24 @@
     "nightsLabel": "Nights",
     "markerName_one": "{{place}}, {{count}} night",
     "markerName_other": "{{place}}, {{count}} nights"
+  },
+  "issues": {
+    "aStop": "A stop",
+    "drive_time_exceeded": "Day {{day}} has {{hours}} h of driving (limit {{limit}} h).",
+    "day_overfull": "Day {{day}} needs {{hours}} h but {{start}}-{{end}} has {{window}} h.",
+    "closed": "{{name}} is closed on {{date}} at {{time}}.",
+    "no_overnight": "Day {{day}} has no place to sleep.",
+    "ev_range": "A drive of {{km}} km exceeds the EV range of {{range}} km; add a charging stop.",
+    "budget": "Day {{day}} is planned at {{total}}, over the daily budget of {{limit}}.",
+    "unresolved_place": "{{name}} could not be matched to a real place.",
+    "weather": {
+      "heavy_rain": "Day {{day}}: heavy rain ({{mm}} mm) forecast.",
+      "likely_rain": "Day {{day}}: likely rain ({{mm}} mm, {{chance}}% chance) forecast.",
+      "strong_gusts": "Day {{day}}: strong gusts ({{kmh}} km/h) forecast.",
+      "heat": "Day {{day}}: very hot weather ({{temp}} °C) forecast."
+    },
+    "stay_unresolved": "The stay place '{{name}}' could not be found on the map.",
+    "toll": "The drive to this stop needs a toll or vignette in {{countries}}.",
+    "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems."
   }
 }

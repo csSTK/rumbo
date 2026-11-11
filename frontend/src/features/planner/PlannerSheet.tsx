@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText, runErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
@@ -20,7 +21,7 @@ function createError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'AI_KEY_REQUIRED') return i18n.t('planner:start.keyRequired')
     if (err.code === 'AI_DAILY_LIMIT') return i18n.t('planner:start.dailyLimit')
-    return err.message
+    return apiErrorText(err)
   }
   return i18n.t('planner:start.draftFailed')
 }
@@ -124,7 +125,7 @@ export function PlannerSheet({
       seen.current.set(r.id, r.status)
       if (before !== 'running') continue
       if (r.status === 'proposed') setAnnounce(t('sheet.ready'))
-      else if (r.status === 'failed') setAnnounce(t('sheet.failedAnnounce', { error: r.error ?? t('sheet.unknownError') }))
+      else if (r.status === 'failed') setAnnounce(t('sheet.failedAnnounce', { error: runErrorText(r.error_code, r.error) ?? t('sheet.unknownError') }))
     }
   }, [runs, t])
 

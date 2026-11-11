@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { i18n } from '../i18n'
+import { ApiError } from './apiFetch'
+import { anyErrorText, apiErrorText, runErrorText } from './errorText'
+
+const err = (code: string, message = 'Server English.', status = 400) => new ApiError(status, { code, message })
+
+describe('apiErrorText', () => {
+  it('maps a known code to the catalog in the active language', () => {
+    void i18n.changeLanguage('de')
+    expect(apiErrorText(err('AI_KEY_REQUIRED'))).toBe('Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.')
+    void i18n.changeLanguage('en')
+    expect(apiErrorText(err('AI_DAILY_LIMIT'))).toBe('Daily limit for this AI feature reached. Try again tomorrow.')
+  })
+
+  it('maps the client-side fallback codes', () => {
+    void i18n.changeLanguage('de')
+    expect(apiErrorText(err('unknown_error', 'Request failed', 500))).toBe('Die Anfrage ist fehlgeschlagen.')
+    expect(apiErrorText(err('degraded', 'Service degraded (database: unavailable)', 503))).toBe(
+      'Der Dienst ist gerade eingeschränkt. Versuch es später noch einmal.',
+    )
+  })
+
+  it('generic codes: server text in English, a short sentence in German', () => {
+    void i18n.changeLanguage('en')
+    expect(apiErrorText(err('validation_error', 'name: too short', 422))).toBe('name: too short')
+    expect(apiErrorText(err('forbidden', 'Nope.', 403))).toBe('Nope.')
+    void i18n.changeLanguage('de')
+    expect(apiErrorText(err('validation_error', 'name: too short', 422))).toBe('Bitte prüfe deine Eingaben.')
+    expect(apiErrorText(err('not_found', 'Trip not found', 404))).toBe('Das gibt es nicht mehr.')
+    expect(apiErrorText(err('conflict', 'x', 409))).toContain('geändert')
+    expect(apiErrorText(err('unauthorized', 'x', 401))).toContain('angemeldet')
+    expect(apiErrorText(err('forbidden', 'x', 403))).toContain('Berechtigung')
+    expect(apiErrorText(err('rate_limited', 'x', 429))).toBe('Zu viele Anfragen. Versuch es gleich noch einmal.')
+  })
+
+  it('en passes the server or client text through for codes whose wording varies', () => {
+    void i18n.changeLanguage('en')
+    for (const [code, message] of [
+      ['storage_unavailable', 'File storage is unavailable, try again later'],
+      ['rate_limited', 'Too many sign-in attempts.'],
+      ['internal_error', 'Internal server error'],
+      ['unknown_error', 'Request failed'],
+      ['degraded', 'Service degraded (database: unavailable)'],
+      ['UNKNOWN_CURRENCY', 'Unsupported currency: XYZ'],
+      ['INBOX_NOT_CONFIGURED', 'IMAP_ADDRESS is not set'],
+    ]) expect(apiErrorText(err(code, message))).toBe(message)
+  })
+
+  it('falls back to the server message for an unknown code', () => {
+    void i18n.changeLanguage('de')
+    expect(apiErrorText(err('something_new', 'Server English.'))).toBe('Server English.')
+  })
+
+  it('has an en and de errors:run entry for every run failure code the backend can store', () => {
+    // Keep in sync with backend/tests/planner/test_issue_params.py RUN_ERROR_CODES.
+    const codes = ['draft_failed', 'ai_key_removed', 'ai_key_rejected', 'ai_quota', 'ai_rate_limited', 'ai_refusal', 'ai_truncated', 'ai_invalid_output', 'ai_unavailable', 'timeout', 'unexpected', 'interrupted']
+    for (const lng of ['en', 'de']) for (const c of codes) expect(i18n.exists(`errors:run.${c}`, { lng }), `${lng} ${c}`).toBe(true)
+    void i18n.changeLanguage('en')
+    expect(runErrorText('timeout', 'The draft took too long. Try again.')).toBe('The draft took too long. Try again.')
+    void i18n.changeLanguage('de')
+    expect(runErrorText('timeout', 'The draft took too long. Try again.')).toBe('Das hat zu lange gedauert. Versuch es noch einmal.')
+  })
+
+  it('anyErrorText: a non-ApiError gets the network sentence in the active language', () => {
+    void i18n.changeLanguage('en')
+    expect(anyErrorText(new TypeError('Failed to fetch'))).toBe('Could not reach the server. Check your connection and try again.')
+    void i18n.changeLanguage('de')
+    expect(anyErrorText(new TypeError('Failed to fetch'))).toContain('nicht erreichbar')
+  })
+})

@@ -507,6 +507,7 @@ def _assess(
             stop_index=stop_index.get(i.stop_id) if i.stop_id else None,
             code=i.code,
             message=i.message[:2_000],
+            params=i.params,
         )
         for i in found
     ] + extra_issues
@@ -520,6 +521,7 @@ def _assess(
                     day_index=first_day,
                     code="unresolved_place",
                     message=f"The stay place '{stay.name}' could not be found on the map.",
+                    params={"name": stay.name, "stay": 1},
                 )
             )
         first_day += stay.nights
@@ -604,6 +606,7 @@ async def _legs(
                     stop_index=pb.stop,
                     code="toll",
                     message=f"The drive to this stop needs a toll or vignette in {', '.join(tolls)}.",  # noqa: E501
+                    params={"countries": ",".join(tolls)},
                 )
             )
     if unavailable:

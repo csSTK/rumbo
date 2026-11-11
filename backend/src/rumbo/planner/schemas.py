@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from rumbo.planner.feasibility import Code, Severity
+from rumbo.planner.feasibility import Code, Params, Severity
 from rumbo.trips.itinerary_schemas import StopKind
 
 
@@ -14,6 +14,8 @@ class IssueOut(BaseModel):
     stop_id: uuid.UUID | None
     code: Code
     message: str
+    # Values behind `message` (day number, hours, names, ...) so clients can word it themselves.
+    params: Params = {}
 
 
 class DayWeatherOut(BaseModel):
@@ -119,6 +121,7 @@ class DraftIssue(BaseModel):
     stop_index: int | None = None
     code: str = Field(max_length=100)
     message: Text
+    params: Params = {}
 
 
 class DraftProposal(BaseModel):

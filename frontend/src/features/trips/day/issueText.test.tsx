@@ -1,0 +1,59 @@
+import { renderHook } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { i18n } from '../../../shared/i18n'
+import type { Issue } from '../api'
+import { useIssueText } from './issueText'
+
+const base = { severity: 'warning', day_id: 'd1', stop_id: null } as const
+const make = (code: Issue['code'] | string, params: Issue['params'], message = 'English fallback.'): Issue =>
+  ({ ...base, code, params, message }) as Issue
+
+function text(issue: Issue, language: 'en' | 'de'): string {
+  void i18n.changeLanguage(language)
+  return renderHook(() => useIssueText()(issue)).result.current
+}
+
+describe('useIssueText', () => {
+  it.each<[string, Issue, string]>([
+    ['drive_time_exceeded', make('drive_time_exceeded', { day: 2, hours: 9.5, limit_hours: 8 }), 'Tag 2: 9,5 Std. Fahrt (Limit 8 Std.).'],
+    ['day_overfull', make('day_overfull', { day: 1, hours: 15, window_start: '08:00', window_end: '22:00', window_hours: 14 }), 'Tag 1 braucht 15 Std., aber 08:00-22:00 hat nur 14 Std.'],
+    ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
+    ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
+    ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
+    ['ev_range', make('ev_range', { km: 350, range_km: 300 }), 'Diese Fahrt (350 km) ist länger als deine Reichweite von 300 km. Plane einen Ladestopp ein.'],
+    ['budget', make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }), 'Tag 1 kostet geplant 60,00\u00a0€, mehr als dein Tagesbudget von 50,00\u00a0€.'],
+    ['unresolved_place', make('unresolved_place', { name: 'Nowhere' }), 'Nowhere konnte keinem echten Ort zugeordnet werden.'],
+    ['weather heavy_rain', make('weather', { day: 1, problem: 'heavy_rain', mm: 25 }), 'Tag 1: Starkregen angesagt (25 mm).'],
+    ['weather likely_rain', make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }), 'Tag 1: Regen wahrscheinlich (12 mm, 85 % Wahrscheinlichkeit).'],
+    ['weather strong_gusts', make('weather', { day: 1, problem: 'strong_gusts', kmh: 80 }), 'Tag 1: Starke Böen angesagt (80 km/h).'],
+    ['toll', make('toll', { countries: 'AT,DE' }), 'Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in Österreich, Deutschland.'],
+    ['stay unresolved', make('unresolved_place', { name: 'Porto', stay: 1 }), 'Der Aufenthaltsort „Porto“ wurde auf der Karte nicht gefunden.'],
+    ['weather heat', make('weather', { day: 1, problem: 'heat', temp: 40 }), 'Tag 1: Große Hitze angesagt (40 °C).'],
+  ])('renders %s in German from params', (_name, issue, expected) => {
+    expect(text(issue, 'de')).toBe(expected)
+  })
+
+  it('renders routing_unavailable without params', () => {
+    expect(text(make('routing_unavailable', undefined), 'de')).toBe(
+      'Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme.',
+    )
+  })
+
+  it.each<[Issue, string]>([
+    [make('drive_time_exceeded', { day: 2, hours: 6, limit_hours: 4 }, 'Day 2 has 6.0 h of driving (limit 4.0 h).'), 'Day 2 has 6.0 h of driving (limit 4.0 h).'],
+    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum is closed on Mon 09 Nov at 20:00.'), 'Museum is closed on Mon 09 Nov at 20:00.'],
+    [make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }, 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'), 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'],
+    [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
+  ])('shows the server message exactly in English', (issue, expected) => {
+    expect(text(issue, 'en')).toBe(expected)
+  })
+
+  it('falls back to the server message for an unknown code', () => {
+    expect(text(make('some_new_code', { day: 1 }, 'Toll ahead.'), 'de')).toBe('Toll ahead.')
+  })
+
+  it('falls back to the server message without params or with an unknown weather problem', () => {
+    expect(text(make('no_overnight', undefined, 'Day 3 has no place to sleep.'), 'de')).toBe('Day 3 has no place to sleep.')
+    expect(text(make('weather', { day: 1, problem: 'fog' }, 'Fog.'), 'de')).toBe('Fog.')
+  })
+})

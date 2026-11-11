@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { documentsQuery, uploadDocument, type DocumentKind, type VaultDocument } from './api'
 
@@ -35,7 +36,7 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
 
   const message =
     upload.error instanceof ApiError && upload.error.message
-      ? upload.error.message
+      ? apiErrorText(upload.error)
       : t('networkError')
 
   return createPortal(

@@ -1,0 +1,36 @@
+{
+  "codes": {
+    "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
+    "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",
+    "FX_RATE_UNAVAILABLE": "Noch kein Wechselkurs verfügbar. Versuch es später noch einmal.",
+    "UNKNOWN_CURRENCY": "Diese Währung wird nicht unterstützt.",
+    "INBOX_NOT_CONFIGURED": "Der Buchungsimport ist auf diesem Server nicht eingerichtet.",
+    "storage_unavailable": "Der Dateispeicher ist nicht erreichbar. Versuch es später noch einmal.",
+    "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
+    "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
+    "internal_error": "Auf dem Server ist etwas schiefgelaufen. Versuch es noch einmal.",
+    "unknown_error": "Die Anfrage ist fehlgeschlagen.",
+    "degraded": "Der Dienst ist gerade eingeschränkt. Versuch es später noch einmal.",
+    "forbidden": "Dafür fehlt dir die Berechtigung.",
+    "not_found": "Das gibt es nicht mehr.",
+    "conflict": "Das hat sich zwischenzeitlich geändert. Lade neu und versuch es noch einmal.",
+    "unauthorized": "Du bist nicht angemeldet. Melde dich an und versuch es noch einmal.",
+    "validation_error": "Bitte prüfe deine Eingaben.",
+    "bad_request": "Die Anfrage ist ungültig.",
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal."
+  },
+  "run": {
+    "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",
+    "ai_key_rejected": "Dein KI-Anbieter hat deinen Schlüssel abgelehnt. Prüfe ihn in den KI-Einstellungen.",
+    "ai_quota": "Dein KI-Anbieter meldet, dass dein Kontingent aufgebraucht ist.",
+    "ai_rate_limited": "Dein KI-Anbieter bremst dich gerade aus. Versuch es gleich noch einmal.",
+    "ai_refusal": "Das Modell hat die Anfrage abgelehnt. Formuliere sie anders.",
+    "ai_truncated": "Die Antwort war für das Modell zu lang. Versuch es mit einer kleineren Anfrage.",
+    "ai_invalid_output": "Das Modell hat keine brauchbare Antwort geliefert. Versuch es noch einmal.",
+    "ai_unavailable": "Dein KI-Anbieter ist gerade nicht erreichbar. Versuch es später noch einmal.",
+    "timeout": "Das hat zu lange gedauert. Versuch es noch einmal.",
+    "unexpected": "Das ist unerwartet fehlgeschlagen. Versuch es noch einmal.",
+    "draft_failed": "Das hat nicht geklappt. Versuch es noch einmal.",
+    "interrupted": "Das wurde unterbrochen, bevor es fertig war. Versuch es noch einmal."
+  }
+}

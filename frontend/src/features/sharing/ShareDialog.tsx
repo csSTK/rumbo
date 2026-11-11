@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
+import { anyErrorText } from '../../shared/api/errorText'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import '../trips/create-trip-sheet.css'
 import {
@@ -18,7 +19,7 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   const { t } = useTranslation('sharing')
   const { formatDateRange } = useFormatters()
   const errorText = (error: unknown): string =>
-    error instanceof Error ? error.message : t('dialog.genericError')
+    anyErrorText(error)
   const client = useQueryClient()
   const status = useQuery(shareLinkQuery(tripId))
   // The server never returns the token again, so the full link lives only in this state.

@@ -31,7 +31,7 @@ async def test_feasibility_endpoint_reports_issues(make_actor, db_session: Async
     issues = r.json()
     assert {i["code"] for i in issues} == {"drive_time_exceeded", "no_overnight"}
     first = issues[0]
-    assert set(first) == {"severity", "day_id", "stop_id", "code", "message"}
+    assert set(first) == {"severity", "day_id", "stop_id", "code", "message", "params"}
     assert first["day_id"] == d0["id"]
 
 

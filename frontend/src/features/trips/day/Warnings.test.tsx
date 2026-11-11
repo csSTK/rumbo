@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stubApi } from '../../assistant/testUtil'
 import type { Issue } from '../api'
+import { i18n } from '../../../shared/i18n'
 import { Warnings } from './Warnings'
 
 afterEach(() => {
@@ -103,5 +104,16 @@ describe('Warnings', () => {
     render(ui)
     await new Promise((r) => setTimeout(r, 50))
     expect(calls.filter((c) => c.key === EXPLAIN)).toHaveLength(1)
+  })
+
+  it('renders the chip text from code and params in German', async () => {
+    void i18n.changeLanguage('de')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <Warnings issues={[{ ...issue, code: 'no_overnight', message: 'Day 2 has no place to sleep.', params: { day: 2 } }]} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Warnung: Tag 2 hat keine Übernachtung.' })).toBeInTheDocument()
   })
 })

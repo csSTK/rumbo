@@ -32,6 +32,7 @@ export interface DraftIssue {
   severity: 'error' | 'warning'
   code: string
   message: string
+  params?: Record<string, string | number>
   day_index: number | null
   stop_index: number | null
 }

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText, codeText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
 import { feasibilityQuery } from '../trips/api'
@@ -129,7 +130,7 @@ export function ChatSheet({
         error: null,
       })
     } else if (event.type === 'error') {
-      setError(event.message)
+      setError(codeText(event.code, event.message))
     }
   }
 
@@ -173,7 +174,7 @@ export function ChatSheet({
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
           setText(message)
         }
-        setError(err instanceof ApiError ? err.message : t('unreachable'))
+        setError(err instanceof ApiError ? apiErrorText(err) : t('unreachable'))
       }
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
@@ -212,9 +213,9 @@ export function ChatSheet({
         // Already answered elsewhere, or the trip moved on: show what the server says.
         const current = await currentStatus(messageId)
         if (current && current !== 'pending') patchProposal(messageId, { state: current })
-        else patchProposal(messageId, { state: 'stale', error: err.message })
+        else patchProposal(messageId, { state: 'stale', error: apiErrorText(err) })
       } else {
-        patchProposal(messageId, { error: err instanceof ApiError ? err.message : t('genericError') })
+        patchProposal(messageId, { error: err instanceof ApiError ? apiErrorText(err) : t('genericError') })
       }
     } finally {
       setBusyId(null)

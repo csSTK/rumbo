@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useFormatters } from '../../../shared/i18n'
 import { ApiError } from '../../../shared/api/apiFetch'
+import { apiErrorText } from '../../../shared/api/errorText'
 import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
 import {
   aiSettingsQuery,
@@ -20,7 +21,7 @@ import './ai-settings.css'
 type T = TFunction<'settings'>
 
 function errorMessage(error: unknown, t: T): string {
-  if (error instanceof ApiError && error.message) return error.message
+  if (error instanceof ApiError && error.message) return apiErrorText(error)
   return t('ai.unreachable')
 }
 

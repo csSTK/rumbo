@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { i18n } from "../../../shared/i18n";
 import { meQuery } from "../../auth/api";
 import { ApiError } from "../../../shared/api/apiFetch";
+import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import {
@@ -23,7 +23,7 @@ import {
 import "./members.css";
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : i18n.t("members:somethingWrong");
+  return anyErrorText(error);
 }
 
 function RoleOptions() {

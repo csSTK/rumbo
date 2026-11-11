@@ -335,6 +335,7 @@ async def test_tolls_are_reported_as_warnings(make_actor, db_session, llm) -> No
     tolls = [i for i in _proposal(run).issues if i.code == "toll"]
     assert tolls and all(i.severity == "warning" and "PT" in i.message for i in tolls)
     assert all("DE" not in i.message for i in tolls)
+    assert all(i.params == {"countries": "PT"} for i in tolls)
 
 
 async def test_city_trip_draft_has_no_toll_warnings(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]

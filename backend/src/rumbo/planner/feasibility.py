@@ -27,7 +27,7 @@ Choices where the data model leaves room:
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
@@ -37,6 +37,8 @@ from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
 
 Severity = Literal["error", "warning"]
+# Structured values behind an issue's English message, so a client can word it in its own language.
+Params = dict[str, str | int | float]
 Code = Literal[
     "drive_time_exceeded",
     "day_overfull",
@@ -67,6 +69,7 @@ class Issue:
     message: str
     day_id: uuid.UUID | None = None
     stop_id: uuid.UUID | None = None
+    params: Params = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,11 @@ def check_drive_time(
             f"Day {_day_no(day)} has {totals[day.id] / 60:.1f} h of driving "
             f"(limit {limit / 60:.1f} h).",
             day_id=day.id,
+            params={
+                "day": _day_no(day),
+                "hours": round(totals[day.id] / 60, 1),
+                "limit_hours": round(limit / 60, 1),
+            },
         )
         for day in days
         if totals.get(day.id, 0) > limit
@@ -177,6 +185,13 @@ def check_day_overfull(
             f"Day {_day_no(day)} needs {total / 60:.1f} h but "
             f"{DAY_START:%H:%M}-{DAY_END:%H:%M} has {DAY_WINDOW_MINUTES / 60:.0f} h.",
             day_id=day.id,
+            params={
+                "day": _day_no(day),
+                "hours": round(total / 60, 1),
+                "window_start": f"{DAY_START:%H:%M}",
+                "window_end": f"{DAY_END:%H:%M}",
+                "window_hours": DAY_WINDOW_MINUTES // 60,
+            },
         )
         for day in days
         if (total := stop_minutes.get(day.id, 0) + drive.get(day.id, 0)) > DAY_WINDOW_MINUTES
@@ -210,6 +225,11 @@ def check_closed(trip: TripData, days: Sequence[DayData], stops: Sequence[StopDa
                     f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}.",
                     day_id=s.day_id,
                     stop_id=s.id,
+                    params={
+                        "name": s.name or "",
+                        "date": f"{when:%Y-%m-%d}",
+                        "time": f"{when:%H:%M}",
+                    },
                 )
             )
     return issues
@@ -226,6 +246,7 @@ def check_no_overnight(days: Sequence[DayData], stops: Sequence[StopData]) -> li
             "no_overnight",
             f"Day {_day_no(day)} has no place to sleep.",
             day_id=day.id,
+            params={"day": _day_no(day)},
         )
         for day in days
         if day.position != last and day.overnight_stop_id is None and day.id not in sleeping
@@ -246,6 +267,7 @@ def check_ev_range(
             f"{trip.ev_range_km} km; add a charging stop.",
             day_id=by_id[leg.to_stop_id].day_id,
             stop_id=leg.to_stop_id,
+            params={"km": round(leg.distance_m / 1000), "range_km": trip.ev_range_km},
         )
         for leg in legs
         if leg.mode == "drive"
@@ -276,6 +298,12 @@ def check_budget(
             f"over the daily budget of "
             f"{format_minor(trip.daily_budget_minor, currency)} {currency}.",
             day_id=day.id,
+            params={
+                "day": _day_no(day),
+                "total_minor": total,
+                "limit_minor": trip.daily_budget_minor,
+                "currency": currency,
+            },
         )
         for day in days
         if (total := totals.get(day.id, 0) + extra.get(day.id, 0)) > trip.daily_budget_minor
@@ -290,6 +318,7 @@ def check_unresolved_place(stops: Sequence[StopData]) -> list[Issue]:
             f"{_label(s)} could not be matched to a real place.",
             day_id=s.day_id,
             stop_id=s.id,
+            params={"name": s.name or ""},
         )
         for s in stops
         if not s.place_resolved
@@ -305,24 +334,48 @@ def check_weather(
         fc = (forecasts or {}).get(day.id)
         if fc is None:
             continue
-        problems = []
+        problems: list[tuple[str, str, Params]] = []
         rain = fc.precipitation_mm
         if rain is not None and rain >= WEATHER_HEAVY_RAIN_MM:
-            problems.append(f"heavy rain ({rain:.0f} mm)")
+            problems.append((f"heavy rain ({rain:.0f} mm)", "heavy_rain", {"mm": round(rain)}))
         elif (
             rain is not None
             and rain >= WEATHER_RAIN_LIKELY_MM
             and fc.precipitation_probability is not None
             and fc.precipitation_probability >= WEATHER_RAIN_LIKELY_PERCENT
         ):
-            problems.append(f"likely rain ({rain:.0f} mm, {fc.precipitation_probability}% chance)")
+            problems.append(
+                (
+                    f"likely rain ({rain:.0f} mm, {fc.precipitation_probability}% chance)",
+                    "likely_rain",
+                    {"mm": round(rain), "chance": fc.precipitation_probability},
+                )
+            )
         if fc.wind_gusts_kmh is not None and fc.wind_gusts_kmh >= WEATHER_GUSTS_KMH:
-            problems.append(f"strong gusts ({fc.wind_gusts_kmh:.0f} km/h)")
+            problems.append(
+                (
+                    f"strong gusts ({fc.wind_gusts_kmh:.0f} km/h)",
+                    "strong_gusts",
+                    {"kmh": round(fc.wind_gusts_kmh)},
+                )
+            )
         if fc.temp_max is not None and fc.temp_max >= WEATHER_HEAT_C:
-            problems.append(f"very hot weather ({fc.temp_max:.0f} \u00b0C)")
+            problems.append(
+                (
+                    f"very hot weather ({fc.temp_max:.0f} \u00b0C)",
+                    "heat",
+                    {"temp": round(fc.temp_max)},
+                )
+            )
         issues.extend(
-            Issue("warning", "weather", f"Day {_day_no(day)}: {p} forecast.", day_id=day.id)
-            for p in problems
+            Issue(
+                "warning",
+                "weather",
+                f"Day {_day_no(day)}: {text} forecast.",
+                day_id=day.id,
+                params={"day": _day_no(day), "problem": problem, **values},
+            )
+            for text, problem, values in problems
         )
     return issues
 

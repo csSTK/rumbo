@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../shared/api/apiFetch'
+import { apiErrorText } from '../../shared/api/errorText'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { createPoll, pollsKey, type Poll } from './api'
 import type { VoteTray as Tray } from './useVoteTray'
@@ -25,7 +26,7 @@ export function VoteTray({ tripId, dayId, tray }: { tripId: string; dayId: strin
 
   if (tray.candidates.length === 0) return null
   const ready = online && tray.candidates.length >= 2 && question.trim().length > 0 && !start.isPending
-  const error = start.error && (start.error instanceof ApiError ? start.error.message : t('tray.failed'))
+  const error = start.error && (start.error instanceof ApiError ? apiErrorText(start.error) : t('tray.failed'))
 
   return (
     <div className="vote-tray">

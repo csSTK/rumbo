@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../../shared/i18n'
 import { ShareDialog } from './ShareDialog'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -145,4 +146,12 @@ describe('ShareDialog', () => {
     expect(opener).toHaveFocus()
     opener.remove()
   })
-})
+  it('shows a German sentence for a known API error code', async () => {
+    await i18n.changeLanguage('de')
+    stubApi({ active: false, failCreate: true })
+    const user = userEvent.setup()
+    renderDialog()
+    await user.click(await screen.findByRole('button', { name: 'Link erstellen' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dafür fehlt dir die Berechtigung.')
+  })
+});

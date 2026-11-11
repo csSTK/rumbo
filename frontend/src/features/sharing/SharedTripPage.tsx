@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { anyErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import type { MapMarker, RouteLine } from '../map/TripMap'
@@ -79,7 +80,7 @@ function CopyDialog({
       const trip = await copySharedTrip(token, start)
       onCopied(trip.id)
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : t('copy.failed'))
+      setProblem(anyErrorText(error))
       setPending(false)
     }
   }
