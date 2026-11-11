@@ -16,6 +16,7 @@ from rumbo.sync import service
 from rumbo.sync.schemas import SyncChange, SyncPush
 from rumbo.sync.tables import new_place_quota
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
+from tests.helpers.routing import FakeRouter
 
 
 @pytest.fixture
@@ -52,7 +53,7 @@ async def test_concurrent_stale_push_gets_a_conflict_not_a_lost_update(committed
         assert user is not None
         change = SyncChange(table="trips", id=trip_id, base_version=1, data={"title": "Mine"})
         task = asyncio.create_task(
-            service.push(pusher, user, None, SyncPush(changes=[change]), new_place_quota())  # type: ignore[arg-type]
+            service.push(pusher, user, FakeRouter(), SyncPush(changes=[change]), new_place_quota())
         )
         await asyncio.sleep(0.5)
         # The push must wait for the lock and re-check the version afterwards.
@@ -103,7 +104,9 @@ async def test_concurrent_identical_creates_both_end_up_applied(committed: Any) 
         async with maker() as s:
             user = await s.get(User, user_id)
             assert user is not None
-            return await service.push(s, user, None, SyncPush(changes=[change]), new_place_quota())  # type: ignore[arg-type]
+            return await service.push(
+                s, user, FakeRouter(), SyncPush(changes=[change]), new_place_quota()
+            )
 
     try:
         first, second = await asyncio.gather(run(), run())
@@ -144,7 +147,9 @@ async def test_concurrent_stop_creates_keep_positions_contiguous(committed: Any)
         async with maker() as s:
             user = await s.get(User, user_id)
             assert user is not None
-            return await service.push(s, user, None, SyncPush(changes=[stop(i)]), new_place_quota())  # type: ignore[arg-type]
+            return await service.push(
+                s, user, FakeRouter(), SyncPush(changes=[stop(i)]), new_place_quota()
+            )
 
     try:
         responses = await asyncio.gather(*(run(i) for i in range(4)))

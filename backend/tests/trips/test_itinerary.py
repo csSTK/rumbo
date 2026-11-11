@@ -11,6 +11,7 @@ from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, StopCreate
 from rumbo.trips.models import Day, Place, Stop, Trip
+from tests.helpers.routing import FakeRouter
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 
@@ -364,13 +365,12 @@ async def test_service_duplicate_day_id_keeps_positions_in_session(
     db_session.add_all(days)
     await db_session.flush()
     ids = [d.id for d in days]
-    # No router is needed: the 409 is raised before any leg is routed.
     with pytest.raises(HTTPException) as exc:
         await itinerary_service.create_day(
             db_session,
             access,
-            None,
-            DayCreate(id=ids[1], position=0),  # type: ignore[arg-type]
+            FakeRouter(),
+            DayCreate(id=ids[1], position=0),
         )
     assert exc.value.status_code == 409
     rows = list(
@@ -406,9 +406,9 @@ async def test_service_duplicate_stop_id_keeps_positions_in_session(
         await itinerary_service.create_stop(
             db_session,
             access,
-            None,
+            FakeRouter(),
             day.id,
-            body,  # type: ignore[arg-type]
+            body,
         )
     assert exc.value.status_code == 409
     rows = list(
