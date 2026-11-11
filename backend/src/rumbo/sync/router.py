@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
@@ -38,6 +38,7 @@ async def pull(
 
 @router.post("", responses={status.HTTP_409_CONFLICT: {"model": SyncPushResponse}})
 async def push(
+    request: Request,
     body: SyncPush,
     response: Response,
     user: CurrentUser,
@@ -45,7 +46,7 @@ async def push(
     routing: Annotated[Router, Depends(get_router)],
 ) -> SyncPushResponse:
     """Per-row results. The status is 409 if any row conflicted, else 200; the body is the same."""
-    result = await service.push(db, user, routing, body)
+    result = await service.push(db, user, routing, body, place_quota=request.app.state.place_quota)
     if any(r.status == "conflict" for r in result.results):
         response.status_code = status.HTTP_409_CONFLICT
     return result

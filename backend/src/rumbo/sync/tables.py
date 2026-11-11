@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.exc import IntegrityError
@@ -29,6 +28,7 @@ from rumbo.budget.fx import get_rate_source
 from rumbo.budget.models import Expense, Settlement
 from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate, SettlementCreate
 from rumbo.budget.splits import SplitError, allocate
+from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
@@ -51,12 +51,8 @@ from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
 from rumbo.trips.schemas import TripCreate, TripUpdate
 
 
-class SyncRejected(HTTPException):
+class SyncRejected(CodedHTTPException):
     """A change that is not allowed or invalid; becomes a `rejected` result with `code`."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(status_code, message)
-        self.code = code
 
 
 @dataclass
@@ -64,6 +60,8 @@ class Ctx:
     db: AsyncSession
     user: User
     routing: Router
+    # Per-app, per-user daily place-create budget (app.state.place_quota, see new_place_quota).
+    place_quota: RateLimiter
     # Shared by all changes of one push request (a Ctx is built per change): per-request caps.
     counts: Counter[str] = field(default_factory=Counter)
 
@@ -259,14 +257,18 @@ def _place_row(place: Place) -> PlaceRow:
 PLACES_PER_REQUEST = 50
 PLACES_PER_DAY = 200
 _DAY_SECONDS = 24 * 60 * 60
-_place_quota = RateLimiter(PLACES_PER_DAY, _DAY_SECONDS)
+
+
+def new_place_quota() -> RateLimiter:
+    """The place-create limiter; one per app (created in main.create_app, passed on each push)."""
+    return RateLimiter(PLACES_PER_DAY, _DAY_SECONDS)
 
 
 async def _create_place(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     body = PlaceCreate(**data)
     if ctx.counts["places"] >= PLACES_PER_REQUEST:
         raise SyncRejected(429, "place_limit", "Too many places created in one sync")
-    if not _place_quota.allow(str(ctx.user.id)):
+    if not ctx.place_quota.allow(str(ctx.user.id)):
         raise SyncRejected(429, "place_quota", "Daily limit for creating places reached")
     ctx.counts["places"] += 1
     values = body.model_dump(exclude={"longitude", "latitude"})

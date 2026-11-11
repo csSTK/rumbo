@@ -48,6 +48,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.common.errors import CodedHTTPException
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
     ChangeResult,
@@ -189,7 +191,14 @@ async def pull(
     )
 
 
-async def push(db: AsyncSession, user: User, routing: Router, body: SyncPush) -> SyncPushResponse:
+async def push(
+    db: AsyncSession,
+    user: User,
+    routing: Router,
+    body: SyncPush,
+    place_quota: RateLimiter,
+) -> SyncPushResponse:
+    """`place_quota` is the app's limiter (the router passes `app.state.place_quota`)."""
     user_id = user.id
     order = list(TABLES)
     results: dict[int, ChangeResult] = {}
@@ -200,7 +209,7 @@ async def push(db: AsyncSession, user: User, routing: Router, body: SyncPush) ->
         current = await db.get(User, user_id)
         if current is None:
             raise RuntimeError("user vanished during sync")
-        ctx = Ctx(db=db, user=current, routing=routing, counts=counts)
+        ctx = Ctx(db=db, user=current, routing=routing, counts=counts, place_quota=place_quota)
         try:
             results[index] = await _apply(ctx, change)
             # End the transaction (also after no-ops) so none spans several changes or holds locks.
@@ -240,7 +249,8 @@ def _rejected(change: SyncChange, error: HTTPException | ValidationError) -> Cha
         msg = errors[0]["msg"] if errors else "invalid"
         code, message = "invalid", f"{loc}: {msg}" if loc else msg
     else:
-        code = getattr(error, "code", None) or _CODES.get(error.status_code, "error")
+        coded = error.code if isinstance(error, CodedHTTPException) else None
+        code = coded or _CODES.get(error.status_code, "error")
         message = str(error.detail)
     return ChangeResult(
         table=change.table, id=change.id, status="rejected", code=code, message=message

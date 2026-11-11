@@ -24,6 +24,7 @@ from rumbo.pois.router import tolls_router
 from rumbo.pois.router import trip_router as trip_pois_router
 from rumbo.polls.router import router as polls_router
 from rumbo.sync.router import router as sync_router
+from rumbo.sync.tables import new_place_quota
 from rumbo.trips.itinerary_router import router as itinerary_router
 from rumbo.trips.router import invitations_router
 from rumbo.trips.router import router as trips_router
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     install_access_log_redaction()
+    app.state.place_quota = new_place_quota()
 
     @app.middleware("http")
     async def no_referrer(

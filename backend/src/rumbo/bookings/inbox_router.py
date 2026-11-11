@@ -37,10 +37,6 @@ _ROTATE_LIMIT = 5
 _ROTATE_WINDOW_SECONDS = 3600.0
 
 
-class RotateRateLimited(HTTPException):
-    code = "rate_limited"
-
-
 @router.post("/address/rotate")
 async def rotate_forwarding_address(
     request: Request,
@@ -56,7 +52,7 @@ async def rotate_forwarding_address(
     limiter: RateLimiter = state.inbox_rotate_limiter
     forwarding_address("x", settings.imap_address)  # 503 before anything changes
     if not limiter.allow(str(user.id)):
-        raise RotateRateLimited(
+        raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many address changes, try again later",
             headers={"Retry-After": str(int(_ROTATE_WINDOW_SECONDS))},

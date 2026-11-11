@@ -1,8 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.db import get_session
@@ -90,7 +89,7 @@ async def list_legs(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[LegOu
 @router.post("/legs/recompute", response_model=list[LegOut])
 async def recompute_legs(
     request: Request, trip_id: uuid.UUID, access: Editor, db: Db, routing: Route
-) -> list[LegOut] | JSONResponse:
+) -> list[LegOut]:
     """Retry legs that could not be computed (routing outage, quota). Idempotent.
 
     Limited per trip (429 `rate_limited` with Retry-After) and capped per call (see legs.py).
@@ -99,9 +98,9 @@ async def recompute_legs(
     if not hasattr(state, "recompute_limiter"):
         state.recompute_limiter = RateLimiter(RECOMPUTE_RATE_LIMIT, _RECOMPUTE_WINDOW_SECONDS)
     if not state.recompute_limiter.allow(str(access.trip.id)):
-        return JSONResponse(
-            {"code": "rate_limited", "message": "Too many leg recomputes, try again shortly"},
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many leg recomputes, try again shortly",
             headers={"Retry-After": str(_RECOMPUTE_WINDOW_SECONDS)},
         )
     return await legs.recompute_missing(db, access.trip, routing)

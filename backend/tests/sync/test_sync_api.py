@@ -238,12 +238,12 @@ async def test_place_creates_are_capped_per_request(make_actor, monkeypatch) -> 
     assert again.json()["results"][0]["status"] == "applied"
 
 
-async def test_place_creates_have_a_rolling_per_user_quota(make_actor, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+async def test_place_creates_have_a_rolling_per_user_quota(make_actor) -> None:  # type: ignore[no-untyped-def]
     from rumbo.common.ratelimit import RateLimiter
 
-    monkeypatch.setattr("rumbo.sync.tables._place_quota", RateLimiter(2, 86400))
     a = await make_actor("quota-a@example.com")
     b = await make_actor("quota-b@example.com")
+    a.app.state.place_quota = b.app.state.place_quota = RateLimiter(2, 86400)
     first, retry = _id(), None
     assert (await push(a, place_change(first))).json()["results"][0]["status"] == "applied"
     assert (await push(a, place_change(_id()))).json()["results"][0]["status"] == "applied"
