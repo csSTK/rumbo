@@ -12,7 +12,6 @@ after the commit.
 
 import logging
 import uuid
-from typing import cast
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -24,7 +23,6 @@ from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
 from rumbo.planner.schemas import DraftProposal, FeasibilityProposal, ReflowProposal
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
-from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayCreate, StopCreate, StopUpdate
 from rumbo.trips.models import Day, Stop, Trip
 
@@ -96,22 +94,20 @@ async def apply_run(
                 f"Day {i + 1} has {n} unresolved stop(s) without a place and cannot be applied."
             )
 
-    atomic = cast(AsyncSession, AtomicSession(db))
-    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         for i in wanted:
             draft = proposal.days[i]
             day = await itinerary_service.create_day(
-                atomic, access, deferred, DayCreate(title=draft.title, notes=draft.notes)
+                db, access, None, DayCreate(title=draft.title, notes=draft.notes), commit=False
             )
             for stop in draft.stops:
                 if stop.place_id is None:  # checked above; keeps the type narrow
                     continue
                 await itinerary_service.create_stop(
-                    atomic,
+                    db,
                     access,
-                    deferred,
+                    None,
                     day.id,
                     StopCreate(
                         place_id=stop.place_id,
@@ -119,6 +115,7 @@ async def apply_run(
                         duration_minutes=stop.duration_minutes,
                         notes=stop.reason or None,
                     ),
+                    commit=False,
                 )
         applied = sorted(done | set(wanted))
         run.applied_days = applied
@@ -181,15 +178,13 @@ async def _apply_reflow(
         await db.rollback()
         raise _conflict("The day changed since this run started. Run it again.")
 
-    atomic = cast(AsyncSession, AtomicSession(db))
-    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     # User data of the kept stops comes from the live rows (found by the pipeline-set
     # `kept_stop_id`), never from LLM output; each live stop is claimed once.
     unclaimed = {s.id: s for s in live}
     try:
         for stop in live:
-            await itinerary_service.delete_stop(atomic, access, deferred, stop.id)
+            await itinerary_service.delete_stop(db, access, None, stop.id, commit=False)
         for proposed in new_stops:
             if proposed.place_id is None:  # checked above; keeps the type narrow
                 continue
@@ -199,9 +194,9 @@ async def _apply_reflow(
             if kept is not None:
                 arrival, departure, notes = kept.planned_arrival, kept.planned_departure, kept.notes
             await itinerary_service.create_stop(
-                atomic,
+                db,
                 access,
-                deferred,
+                None,
                 day.id,
                 StopCreate(
                     place_id=proposed.place_id,
@@ -211,6 +206,7 @@ async def _apply_reflow(
                     planned_departure=departure,
                     notes=notes,
                 ),
+                commit=False,
             )
         run.applied_days = [0]
         run.status = "applied"
@@ -270,20 +266,19 @@ async def _apply_feasibility(
         await db.rollback()
         raise _conflict("The trip changed since this fix was suggested. Ask for a new one.")
 
-    atomic = cast(AsyncSession, AtomicSession(db))
-    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         for op in proposal.ops:
             if op.op == "remove":
-                await itinerary_service.delete_stop(atomic, access, deferred, op.stop_id)
+                await itinerary_service.delete_stop(db, access, None, op.stop_id, commit=False)
             else:
                 await itinerary_service.update_stop(
-                    atomic,
+                    db,
                     access,
-                    deferred,
+                    None,
                     op.stop_id,
                     StopUpdate(day_id=op.day_id, position=op.position),
+                    commit=False,
                 )
         run.applied_days = [0]
         run.status = "applied"

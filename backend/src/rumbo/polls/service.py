@@ -22,7 +22,6 @@ from rumbo.polls.models import Poll, PollOption, PollVote
 from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut, PollStatus
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
-from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import PlaceBrief, StopCreate
 from rumbo.trips.models import Day, Place
 from rumbo.trips.places import usable_in_trip
@@ -281,12 +280,10 @@ async def close_poll(
         await db.rollback()
         raise
 
-    atomic = cast(AsyncSession, AtomicSession(db))
-    deferred = cast(Router, DeferRouting())
     before = await legs.snapshot(db, trip_id)
     try:
         await itinerary_service.create_stop(
-            atomic, access, deferred, day.id, StopCreate(place_id=winner.place_id)
+            db, access, None, day.id, StopCreate(place_id=winner.place_id), commit=False
         )
         poll.status = "closed"
         new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]

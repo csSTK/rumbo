@@ -10,7 +10,7 @@ import json
 import logging
 import uuid
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import TypeAdapter, ValidationError
@@ -24,7 +24,6 @@ from rumbo.auth.models import User
 from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess, get_trip_access
-from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayUpdate, StopCreate, StopUpdate
 from rumbo.trips.models import Place
 
@@ -107,8 +106,6 @@ async def _validate(
 
 
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
-    atomic = cast(AsyncSession, AtomicSession(db))
-    routing = cast(Router, DeferRouting())
     for op in ops:
         match op:
             case AddStop():
@@ -116,18 +113,18 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                     exclude_none=True, include={"place_id", "kind", "position", "duration_minutes"}
                 )
                 await itinerary_service.create_stop(
-                    atomic, access, routing, op.day_id, StopCreate(**fields)
+                    db, access, None, op.day_id, StopCreate(**fields), commit=False
                 )
             case MoveStop():
                 fields = op.model_dump(exclude_none=True, include={"day_id", "position"})
                 await itinerary_service.update_stop(
-                    atomic, access, routing, op.stop_id, StopUpdate(**fields)
+                    db, access, None, op.stop_id, StopUpdate(**fields), commit=False
                 )
             case RemoveStop():
-                await itinerary_service.delete_stop(atomic, access, routing, op.stop_id)
+                await itinerary_service.delete_stop(db, access, None, op.stop_id, commit=False)
             case RenameDay():
                 await itinerary_service.update_day(
-                    atomic, access, routing, op.day_id, DayUpdate(title=op.title)
+                    db, access, None, op.day_id, DayUpdate(title=op.title), commit=False
                 )
 
 

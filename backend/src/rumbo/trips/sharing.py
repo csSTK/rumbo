@@ -23,7 +23,6 @@ from rumbo.common.auth import hash_token
 from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
-from rumbo.trips.atomic import AtomicSession, DeferRouting
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember, TripShareLink
 from rumbo.trips.schemas import TripOut
@@ -207,8 +206,6 @@ async def copy_trip(
         max_drive_minutes_per_day=source.max_drive_minutes_per_day,
         ev_range_km=source.ev_range_km,
     )
-    atomic = cast(AsyncSession, AtomicSession(db))
-    deferred = cast(Router, DeferRouting())
     try:
         db.add(trip)
         await db.flush()
@@ -218,16 +215,16 @@ async def copy_trip(
         place_map: dict[uuid.UUID, uuid.UUID] = {}
         for day, stops in itinerary:
             new_day = await itinerary_service.create_day(
-                atomic, access, deferred, DayCreate(title=day.title)
+                db, access, None, DayCreate(title=day.title), commit=False
             )
             new_ids: dict[uuid.UUID, uuid.UUID] = {}
             for stop, place in stops:
                 if place.id not in place_map:
                     place_map[place.id] = await _place_for_copy(db, place)
                 created = await itinerary_service.create_stop(
-                    atomic,
+                    db,
                     access,
-                    deferred,
+                    None,
                     new_day.id,
                     StopCreate(
                         place_id=place_map[place.id],
@@ -236,15 +233,17 @@ async def copy_trip(
                         planned_departure=stop.planned_departure,
                         duration_minutes=stop.duration_minutes,
                     ),
+                    commit=False,
                 )
                 new_ids[stop.id] = created.id
             if day.overnight_stop_id in new_ids:
                 await itinerary_service.update_day(
-                    atomic,
+                    db,
                     access,
-                    deferred,
+                    None,
                     new_day.id,
                     DayUpdate(overnight_stop_id=new_ids[day.overnight_stop_id]),
+                    commit=False,
                 )
         pairs = await legs.consecutive_pairs(db, trip.id)
         await db.commit()
