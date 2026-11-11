@@ -279,6 +279,35 @@ async def test_draft_failure_messages_still_say_draft(make_actor, db_session, ll
     assert run.error and "draft" in run.error.lower(), run.error
 
 
+async def test_reflow_unexpected_error_does_not_say_draft(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    job = dataclasses.replace(job, feature="reflow")
+    llm.repeat = reply(draft_json(days=1))
+    geo = FakeGeocoder()
+    geo.error = RuntimeError("secret")
+    run = await _run(db_session, job, geo, FakeRouter(), rid)
+    assert run.status == "failed" and run.error, run.error
+    assert "draft" not in run.error.lower(), run.error
+    assert "day plan" in run.error.lower(), run.error
+
+
+async def test_reflow_generic_failure_does_not_say_draft(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, monkeypatch
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    job = dataclasses.replace(job, feature="reflow")
+
+    async def no_proposal(*args, **kwargs):  # type: ignore[no-untyped-def]
+        return None, None
+
+    monkeypatch.setattr(draft_mod, "_pipeline", no_proposal)
+    run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    assert run.status == "failed" and run.error, run.error
+    assert "draft" not in run.error.lower(), run.error
+
+
 async def test_auth_error_fails_and_invalidates_key(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, job, rid = await _start(make_actor, db_session, llm)
     llm.script = [LlmAuthError("x")]
@@ -614,6 +643,23 @@ async def test_slow_pipeline_times_out_and_fails_safely(  # type: ignore[no-unty
     run = await asyncio.wait_for(_run(db_session, job, SlowGeocoder(), FakeRouter(), rid), 10)
     assert run.status == "failed"
     assert run.error and "too long" in run.error
+
+
+async def test_reflow_timeout_says_day_plan(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json(days=1))
+    job = dataclasses.replace(job, feature="reflow")
+
+    class SlowGeocoder(FakeGeocoder):
+        async def search(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            await asyncio.sleep(30)
+
+    job = dataclasses.replace(job, settings=job.settings.model_copy(update={"draft_timeout": 0.2}))
+    run = await asyncio.wait_for(_run(db_session, job, SlowGeocoder(), FakeRouter(), rid), 10)
+    assert run.status == "failed"
+    assert run.error == "The day plan took too long. Try again.", run.error
 
 
 async def test_limit_counts_runs_still_in_flight_and_job_carries_the_reservation(  # type: ignore[no-untyped-def]

@@ -180,23 +180,33 @@ async def _ensure_key_unchanged(db: AsyncSession, job: DraftJob) -> None:
         raise AiKeyChanged
 
 
-# Kind-specific wording for the model-output failures, keyed by `DraftJob.feature`.
-_OUTPUT_FAILURE_TEXT: dict[str, dict[str, str]] = {
+# Kind-specific failure wording, keyed by `DraftJob.feature`.
+_FAILURE_TEXT: dict[str, dict[str, str]] = {
     "draft": {
         "refusal": "The model declined to draft this trip. Try rephrasing your request.",
         "truncated": "The draft was too long for the model to finish. Try fewer days.",
         "invalid": "The model did not return a valid draft. Try again.",
+        "unexpected": "The draft failed unexpectedly. Try again.",
+        "failed": "The draft failed.",
+        "timeout": "The draft took too long. Try again.",
     },
     "reflow": {
         "refusal": "The model declined to plan this day. Try rephrasing your request.",
         "truncated": "The day plan was too long for the model to finish. Try fewer stops.",
         "invalid": "The model did not return a valid day plan. Try again.",
+        "unexpected": "The day plan failed unexpectedly. Try again.",
+        "failed": "The day plan failed.",
+        "timeout": "The day plan took too long. Try again.",
     },
 }
 
 
+def _failure_texts(feature: str) -> dict[str, str]:
+    return _FAILURE_TEXT.get(feature, _FAILURE_TEXT["draft"])
+
+
 def _failure_message(exc: LlmError, feature: str = "draft") -> str:
-    texts = _OUTPUT_FAILURE_TEXT.get(feature, _OUTPUT_FAILURE_TEXT["draft"])
+    texts = _failure_texts(feature)
     if isinstance(exc, LlmAuthError):
         return "Your AI provider rejected the API key. Update it in the AI settings."
     if isinstance(exc, LlmQuotaError):
@@ -590,24 +600,24 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
         error = str(exc)
     except TimeoutError:
         logger.error("draft pipeline timed out run=%s", job.run_id)
-        error = "The draft took too long. Try again."
+        error = _failure_texts(job.feature)["timeout"]
     except LlmError as exc:
         error = _failure_message(exc, job.feature)
     except Exception as exc:
         logger.error("draft pipeline failed run=%s error=%s", job.run_id, type(exc).__name__)
-        error = "The draft failed unexpectedly. Try again."
+        error = _failure_texts(job.feature)["unexpected"]
     try:
         if proposal is not None:
             stored = {**proposal.model_dump(mode="json"), **job.proposal_extra}
             await runs.set_proposed(db, job.run_id, stored, model)
         else:
             await db.rollback()
-            await runs.set_failed(db, job.run_id, error or "The draft failed.")
+            await runs.set_failed(db, job.run_id, error or _failure_texts(job.feature)["failed"])
     except Exception as exc:
         logger.error("draft run %s could not be finished: %s", job.run_id, type(exc).__name__)
         try:
             await db.rollback()
-            await runs.set_failed(db, job.run_id, "The draft failed unexpectedly. Try again.")
+            await runs.set_failed(db, job.run_id, _failure_texts(job.feature)["unexpected"])
         except Exception as exc2:
             logger.error("draft run %s left running: %s", job.run_id, type(exc2).__name__)
 
