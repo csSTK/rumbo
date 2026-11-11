@@ -55,7 +55,7 @@ def draft_json(days: int = 2, tag: str = "a", **stop_extra: object) -> str:
     return json.dumps({"region": "Portugal", "days": out, "assumptions": ["Campsites"]})
 
 
-async def _start(make_actor, db, llm, *, vehicle="camper"):  # type: ignore[no-untyped-def]
+async def _start(make_actor, db, llm, *, vehicle="camper", style="road_trip"):  # type: ignore[no-untyped-def]
     """Real AI access (key saved), a trip and a run; returns (actor, job, run_id)."""
     a = await make_actor("a@example.com")
     a.app.dependency_overrides.pop(draft_ai)
@@ -63,7 +63,7 @@ async def _start(make_actor, db, llm, *, vehicle="camper"):  # type: ignore[no-u
         "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
     )
     assert r.status_code == 200, r.text
-    body = {"title": "Portugal", "travel_style": "road_trip", "vehicle_profile": vehicle}
+    body = {"title": "Portugal", "travel_style": style, "vehicle_profile": vehicle}
     t = (await a.post("/api/trips", body)).json()["id"]
     r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "10 days Portugal by van"})
     assert r.status_code == 201, r.text
@@ -335,6 +335,14 @@ async def test_tolls_are_reported_as_warnings(make_actor, db_session, llm) -> No
     tolls = [i for i in _proposal(run).issues if i.code == "toll"]
     assert tolls and all(i.severity == "warning" and "PT" in i.message for i in tolls)
     assert all("DE" not in i.message for i in tolls)
+
+
+async def test_city_trip_draft_has_no_toll_warnings(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm, style="city_trip")
+    llm.script = [reply(draft_json(days=1))]
+    run = await _run(db_session, job, FakeGeocoder(), FakeRouter(countries=("PT", "DE")), rid)
+    assert run.status == "proposed"
+    assert not [i for i in _proposal(run).issues if i.code == "toll"]
 
 
 async def test_trip_without_vehicle_gets_no_legs(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]

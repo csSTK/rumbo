@@ -148,6 +148,7 @@ async def check_trip(
     ).all()
     issues = f.run_checks(
         f.TripData(
+            travel_style=trip.travel_style,
             start_date=trip.start_date,
             vehicle_profile=trip.vehicle_profile,
             max_drive_minutes_per_day=trip.max_drive_minutes_per_day,

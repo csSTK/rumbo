@@ -16,6 +16,8 @@ Choices where the data model leaves room:
   split it into shorter legs.
 - `weather` flags a day whose forecast (passed in, never fetched here) reaches a threshold:
   heavy rain, likely rain with a real amount, strong gusts or heat. Missing values never flag.
+- City trips (`travel_style == "city_trip"`) skip `drive_time_exceeded` and `ev_range` in
+  `run_checks`.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
   `extra_costs_minor` per day, which bookings/expenses will feed later.
 """
@@ -67,6 +69,7 @@ class Issue:
 
 @dataclass(frozen=True)
 class TripData:
+    travel_style: str | None = None
     start_date: date | None = None
     vehicle_profile: str | None = None
     max_drive_minutes_per_day: int | None = None
@@ -331,12 +334,13 @@ def run_checks(
     forecasts: Mapping[uuid.UUID, DailyForecast] | None = None,
 ) -> list[Issue]:
     """All checks, ordered by day position (trip-level issues last), then by check order."""
+    city = trip.travel_style == "city_trip"  # no driving: skip drive time and EV range
     issues = [
-        *check_drive_time(trip, days, stops, legs),
+        *([] if city else check_drive_time(trip, days, stops, legs)),
         *check_day_overfull(trip, days, stops, legs),
         *check_closed(trip, days, stops),
         *check_no_overnight(days, stops),
-        *check_ev_range(trip, stops, legs),
+        *([] if city else check_ev_range(trip, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
         *check_weather(days, forecasts),

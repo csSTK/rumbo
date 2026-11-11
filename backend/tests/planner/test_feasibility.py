@@ -200,3 +200,34 @@ def test_budget_message_uses_currency_exponent(
     (issue,) = f.check_budget(t, days(D0), stops)
     assert f"planned at {total_text}," in issue.message
     assert f"budget of {budget_text}." in issue.message
+
+
+# city trips
+def test_city_trip_skips_drive_time_and_ev_range() -> None:
+    stops = [stop(0, D0, 0), stop(1, D0, 1)]
+    legs = [leg(0, 1, 600, km=500)]
+    kw = {"max_drive_minutes_per_day": 480, "vehicle_profile": "ev", "ev_range_km": 100}
+    road = f.run_checks(trip(travel_style="road_trip", **kw), days(D0), stops, legs)
+    assert {"drive_time_exceeded", "ev_range"} <= set(codes(road))
+    city = f.run_checks(trip(travel_style="city_trip", **kw), days(D0), stops, legs)
+    assert "drive_time_exceeded" not in codes(city) and "ev_range" not in codes(city)
+
+
+def test_city_trip_still_flags_overfull_closed_and_weather() -> None:
+    from rumbo.integrations.weather import DailyForecast
+
+    stops = [
+        stop(0, D0, 0, opening_hours="Mo-Su 00:00-01:00", planned_arrival=time(12, 0)),
+        stop(1, D0, 1, duration_minutes=900),
+    ]
+    fc = DailyForecast(
+        date=START,
+        temp_max=40,
+        temp_min=20,
+        precipitation_mm=0,
+        precipitation_probability=0,
+        wind_gusts_kmh=0,
+        weather_code=0,
+    )
+    out = f.run_checks(trip(travel_style="city_trip"), days(D0), stops, [], forecasts={D0: fc})
+    assert {"closed", "day_overfull", "weather"} <= set(codes(out))

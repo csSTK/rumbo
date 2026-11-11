@@ -419,6 +419,7 @@ def _assess(
     ]
     found = f.run_checks(
         f.TripData(
+            travel_style=trip.travel_style,
             start_date=trip.start_date,
             vehicle_profile=trip.vehicle_profile,
             max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
@@ -503,7 +504,7 @@ async def _legs(
             continue
         distance_m, duration_s, countries = leg
         legs.append((pa, pb, distance_m, duration_s))
-        tolls = countries_needing_tolls(countries)
+        tolls = [] if job.trip.travel_style == "city_trip" else countries_needing_tolls(countries)
         if tolls:
             issues.append(
                 DraftIssue(
