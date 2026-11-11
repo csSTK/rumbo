@@ -7,73 +7,24 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
-from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
+from rumbo.integrations.geocoding import GeocodingError
 from rumbo.integrations.llm.types import (
     LlmAuthError,
     LlmOutputError,
     LlmRefusalError,
     LlmTruncatedError,
 )
-from rumbo.integrations.routing import RoutedLeg, RoutingQuotaError, Unroutable
+from rumbo.integrations.routing import RoutingQuotaError, Unroutable
 from rumbo.planner import draft as draft_mod
 from rumbo.planner.draft import run_draft
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.router import draft_ai
 from rumbo.planner.schemas import DraftProposal
 from tests.assistant.conftest import reply
+from tests.helpers.ai import KEY
+from tests.helpers.planner import FakeGeocoder, FakeRouter
 
-KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 FOREIGN_PLACE_ID = "11111111-1111-1111-1111-111111111111"
-
-
-class FakeGeocoder:
-    """Resolves a query when its text contains a known hint; `missing` hints find nothing."""
-
-    def __init__(self, missing: tuple[str, ...] = ()) -> None:
-        self.missing = missing
-        self.calls: list[tuple[str, tuple[float, float] | None]] = []
-        self.error: Exception | None = None
-
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
-        self.calls.append((query, near))
-        if self.error:
-            raise self.error
-        if any(m in query for m in self.missing):
-            return []
-        n = len({q for q, _ in self.calls})
-        return [
-            GeocodedPlace(
-                name=f"Found {query}",
-                longitude=-9.0 + n * 0.1,
-                latitude=38.0 + n * 0.1,
-                address=None,
-                country_code="PT",
-                timezone="Europe/Lisbon",
-                category=None,
-                external_ref=f"fake:{query}",
-            )
-        ]
-
-
-class FakeRouter:
-    def __init__(self, duration_s: int = 3600, countries: tuple[str, ...] = ()) -> None:
-        self.calls: list[tuple] = []
-        self.duration_s = duration_s
-        self.countries = countries
-        self.result = None
-
-    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
-        self.calls.append((origin, destination, profile))
-        if isinstance(self.result, Exception):
-            raise self.result
-        if self.result is not None:
-            return self.result
-        return RoutedLeg(
-            distance_m=50_000,
-            duration_s=self.duration_s,
-            geometry=[origin, destination],
-            countries=self.countries,
-        )
 
 
 def draft_json(days: int = 2, tag: str = "a", **stop_extra: object) -> str:

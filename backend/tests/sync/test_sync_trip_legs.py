@@ -1,8 +1,8 @@
 from sqlalchemy import select
 
 from rumbo.trips.models import RouteLeg
-from tests.sync.test_sync_api import pull, push, seed, trip_change
-from tests.trips.test_legs import FakeRouter, _use
+from tests.helpers.routing import FakeRouter, _use
+from tests.helpers.sync import pull, push, seed, trip_change
 
 
 async def test_pushed_vehicle_profile_change_recomputes_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

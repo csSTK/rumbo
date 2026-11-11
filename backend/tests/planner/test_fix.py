@@ -13,15 +13,15 @@ from rumbo.integrations.llm.types import LlmProviderError
 from rumbo.planner.models import PlannerRun
 from rumbo.trips.models import RouteLeg
 from tests.assistant.conftest import reply
-from tests.planner.test_wording import KEY, _save_key
-from tests.trips.test_itinerary import _day, _days, _place, _stop, _trip
+from tests.helpers.ai import KEY, save_key
+from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 assert KEY
 
 
 async def _setup(a, db):  # type: ignore[no-untyped-def]
     """Day 1 has two stops 2 h apart (60 min limit -> drive_time_exceeded); day 2 is empty."""
-    await _save_key(a)
+    await save_key(a)
     t = await _trip(a, start_date="2026-11-09", max_drive_minutes_per_day=60)
     place = await _place(db)
     d0 = await _day(a, t, title="One")

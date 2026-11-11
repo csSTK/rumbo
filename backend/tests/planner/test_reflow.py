@@ -13,9 +13,10 @@ from rumbo.planner.models import PlannerRun
 from rumbo.planner.router import draft_ai
 from rumbo.planner.schemas import ReflowProposal
 from rumbo.trips.models import Place, Stop
+from tests.helpers.ai import KEY
 from tests.helpers.llm import reply
+from tests.helpers.planner import FakeGeocoder, FakeRouter
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
-from tests.planner.test_draft import KEY, FakeGeocoder, FakeRouter
 
 
 def reflow_json(stops: list[dict], days: int = 1) -> str:

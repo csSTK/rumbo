@@ -8,17 +8,9 @@ from rumbo.ai_settings.models import AiUsage
 from rumbo.config import Settings
 from rumbo.integrations.llm.types import LlmAuthError, LlmProviderError
 from rumbo.trips.models import RouteLeg
+from tests.helpers.ai import save_key
 from tests.helpers.llm import reply
 from tests.helpers.trips import _day, _place, _stop, _trip
-
-KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
-
-
-async def _save_key(a) -> None:  # type: ignore[no-untyped-def]
-    r = await a.client.put(
-        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
-    )
-    assert r.status_code == 200, r.text
 
 
 async def _trip_with_two_issues(a, db_session) -> str:  # type: ignore[no-untyped-def]
@@ -53,7 +45,7 @@ async def _plain(a, t) -> list[dict]:  # type: ignore[no-untyped-def]
 
 async def test_wording_is_mapped_by_index(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     plain = await _plain(a, t)
     assert len(plain) == 2
@@ -86,7 +78,7 @@ async def test_wording_is_mapped_by_index(make_actor, db_session, llm) -> None: 
 
 async def test_unknown_and_duplicate_indexes_are_ignored(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     llm.script = [
         _ok(
@@ -107,7 +99,7 @@ async def test_unknown_and_duplicate_indexes_are_ignored(make_actor, db_session,
 
 async def test_uncovered_issue_keeps_plain_text(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     llm.script = [_ok([{"index": 1, "message": "B", "suggestion": None}])]
     body = (await a.post(f"/api/trips/{t}/feasibility/explain", {})).json()
@@ -118,7 +110,7 @@ async def test_uncovered_issue_keeps_plain_text(make_actor, db_session, llm) -> 
 
 async def test_nothing_usable_falls_back(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     llm.script = [_ok([{"index": 9, "message": "x", "suggestion": None}])]
     body = (await a.post(f"/api/trips/{t}/feasibility/explain", {})).json()
@@ -139,7 +131,7 @@ async def test_without_key_returns_plain_warnings(make_actor, db_session, llm) -
 
 async def test_provider_errors_fall_back(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     llm.script = [LlmProviderError("boom")]
     r = await a.post(f"/api/trips/{t}/feasibility/explain", {})
@@ -152,7 +144,7 @@ async def test_provider_errors_fall_back(make_actor, db_session, llm) -> None:  
 
 async def test_invalid_key_falls_back_and_is_marked(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     llm.script = [LlmAuthError("401")]
     r = await a.post(f"/api/trips/{t}/feasibility/explain", {})
@@ -164,7 +156,7 @@ async def test_invalid_key_falls_back_and_is_marked(make_actor, db_session, llm)
 
 async def test_daily_limit_falls_back(make_actor, db_session, llm, settings) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     from rumbo.config import get_settings
 
@@ -179,7 +171,7 @@ async def test_daily_limit_falls_back(make_actor, db_session, llm, settings) -> 
 
 async def test_no_issues_makes_no_call(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip(a)
     r = await a.post(f"/api/trips/{t}/feasibility/explain", {})
     assert r.status_code == 200 and r.json()["issues"] == [] and llm.requests == []
@@ -189,7 +181,7 @@ async def test_viewer_uses_own_key_and_outsider_gets_404(make_actor, db_session,
     a = await make_actor("a@example.com")
     viewer = await make_actor("v@example.com")
     outsider = await make_actor("o@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
     # the viewer has no key of their own: the owner's key is not used
@@ -204,7 +196,7 @@ async def test_wording_with_numbers_absent_from_plain_message_is_dropped(  # typ
     make_actor, db_session, llm
 ) -> None:
     a = await make_actor("a@example.com")
-    await _save_key(a)
+    await save_key(a)
     t = await _trip_with_two_issues(a, db_session)
     plain = await _plain(a, t)
     keep = " ".join(plain[1]["message"].split())

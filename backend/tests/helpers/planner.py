@@ -1,0 +1,54 @@
+"""Fake geocoder and router for planner draft and reflow tests (no network)."""
+
+from rumbo.integrations.geocoding import GeocodedPlace
+from rumbo.integrations.routing import RoutedLeg
+
+
+class FakeGeocoder:
+    """Resolves a query when its text contains a known hint; `missing` hints find nothing."""
+
+    def __init__(self, missing: tuple[str, ...] = ()) -> None:
+        self.missing = missing
+        self.calls: list[tuple[str, tuple[float, float] | None]] = []
+        self.error: Exception | None = None
+
+    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+        self.calls.append((query, near))
+        if self.error:
+            raise self.error
+        if any(m in query for m in self.missing):
+            return []
+        n = len({q for q, _ in self.calls})
+        return [
+            GeocodedPlace(
+                name=f"Found {query}",
+                longitude=-9.0 + n * 0.1,
+                latitude=38.0 + n * 0.1,
+                address=None,
+                country_code="PT",
+                timezone="Europe/Lisbon",
+                category=None,
+                external_ref=f"fake:{query}",
+            )
+        ]
+
+
+class FakeRouter:
+    def __init__(self, duration_s: int = 3600, countries: tuple[str, ...] = ()) -> None:
+        self.calls: list[tuple] = []
+        self.duration_s = duration_s
+        self.countries = countries
+        self.result = None
+
+    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+        self.calls.append((origin, destination, profile))
+        if isinstance(self.result, Exception):
+            raise self.result
+        if self.result is not None:
+            return self.result
+        return RoutedLeg(
+            distance_m=50_000,
+            duration_s=self.duration_s,
+            geometry=[origin, destination],
+            countries=self.countries,
+        )
