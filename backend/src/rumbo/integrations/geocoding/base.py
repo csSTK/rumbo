@@ -20,6 +20,7 @@ class GeocodedPlace:
     timezone: str
     category: str | None
     external_ref: str
+    opening_hours: str | None = None
 
 
 class Geocoder(Protocol):

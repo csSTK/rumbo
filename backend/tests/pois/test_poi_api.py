@@ -345,3 +345,17 @@ async def test_poi_without_resolvable_country_is_unknown(  # type: ignore[no-unt
     source.by_category[PoiCategory.CAMPSITE] = [_poi("node/12", longitude=-30.0, latitude=30.0)]
     await alice.get(f"{NEARBY}?near=-30,30&category=campsite&radius_km=5")
     assert await _stored_countries(db_session) == {"osm:node/12": "ZZ"}
+
+
+async def test_changed_provider_hours_refresh_the_stored_place(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    # A different point rounds to a new cache key, so the search reaches the provider again.
+    await alice.get(f"{NEARBY}?near=-9.1,38.7&category=campsite")
+    source.by_category[PoiCategory.CAMPSITE] = [_poi("node/1", opening_hours="Mo-Fr 09:00-17:00")]
+    r = await alice.get(f"{NEARBY}?near=-9.4,38.9&category=campsite")
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["opening_hours"] == "Mo-Fr 09:00-17:00"
+    place = await db_session.scalar(select(Place).where(Place.external_ref == "osm:node/1"))
+    assert place is not None
+    assert place.opening_hours == "Mo-Fr 09:00-17:00"

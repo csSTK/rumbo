@@ -45,7 +45,8 @@ async def _get_by_ref(session: AsyncSession, ref: str) -> Place | None:
 async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> list[Place]:
     """Store provider results once (keyed by `external_ref`) and return the shared rows.
 
-    Existing live rows are reused unchanged; a soft-deleted row is revived and refreshed.
+    Existing live rows are reused, with their opening hours refreshed when the provider sends
+    them; a soft-deleted row is revived and refreshed.
     """
     places: list[Place] = []
     for g in results:
@@ -62,6 +63,9 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
                     raise
         if place.deleted_at is not None:
             _apply(place, g)
+        if g.opening_hours is not None:
+            # Hours change at the provider; a result without hours keeps what is stored.
+            place.opening_hours = g.opening_hours
         places.append(place)
     await session.flush()
     return places
@@ -75,6 +79,7 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
         "country_code": g.country_code,
         "timezone": g.timezone,
         "category": g.category,
+        "opening_hours": g.opening_hours,
     }
 
 
@@ -128,8 +133,6 @@ async def find_pois(
     places = await upsert_places(db, [g for _, g in prepared])
     out: list[PoiOut] = []
     for (r, _), place in zip(prepared, places, strict=True):
-        if r.opening_hours and place.opening_hours is None:
-            place.opening_hours = r.opening_hours
         out.append(
             PoiOut(
                 **to_out(place).model_dump(), opening_hours=place.opening_hours, details=r.details
@@ -154,4 +157,5 @@ def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
         timezone=timezone,
         category=r.category.value,
         external_ref=f"osm:{r.osm_id}",
+        opening_hours=r.opening_hours,
     )
