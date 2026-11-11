@@ -159,7 +159,7 @@ One line per file or folder: `path: what it is`.
 - frontend/.gitignore: ignores node_modules, dist, tsbuildinfo, Playwright output
 - frontend/pnpm-lock.yaml: pnpm lockfile
 - frontend/vite.config.ts: Vite + React plugin, VitePWA (prompt updates, precache, /api excluded from caching and nav fallback), /api dev proxy to backend :8000, Vitest config (jsdom)
-- frontend/tsconfig*.json: strict TypeScript project references (app, node)
+- frontend/tsconfig*.json: strict TypeScript project references (app, test with Node types, node)
 - frontend/index.html: Vite entry HTML
 - frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
 - frontend/public/: placeholder PWA icons (icon-192/512, icon-maskable-512, apple-touch-icon), generated plain PNGs, not brand art
