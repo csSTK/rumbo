@@ -39,7 +39,7 @@
   color: var(--color-accent);
 }
 
-.day-sheet__pill:active,
+.day-sheet__pill:active:not(:disabled),
 .day-sheet__primary:active,
 .day-sheet__secondary:active,
 .day-sheet__danger:active,
@@ -387,7 +387,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .day-sheet__pill:active,
+  .day-sheet__pill:active:not(:disabled),
   .day-sheet__primary:active,
   .day-sheet__secondary:active,
   .day-sheet__danger:active,
