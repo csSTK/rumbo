@@ -8,9 +8,8 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
@@ -40,27 +39,25 @@ async def invite_member(
         await db.get(TripMember, (access.trip.id, existing_user.id)) is not None
     ):
         raise conflict("Already a member of this trip")
-    invite = await db.scalar(
-        select(TripInvite).where(
-            TripInvite.trip_id == access.trip.id,
-            TripInvite.email == email,
-            TripInvite.status == "pending",
-        )
+    # Upsert on the pending index: a concurrent duplicate waits for the first insert, then
+    # updates the same row, so both callers get the same invite back (never a unique violation).
+    upsert = insert(TripInvite).values(
+        trip_id=access.trip.id,
+        email=email,
+        role=role,
+        status="pending",
+        invited_by_user_id=access.user.id,
     )
+    returning_id = upsert.on_conflict_do_update(
+        index_elements=["trip_id", "email"],
+        index_where=text("status = 'pending'"),
+        set_={"role": upsert.excluded.role},
+    ).returning(TripInvite.id)
+    invite_id: uuid.UUID = (await db.execute(returning_id)).scalar_one()
+    await db.commit()
+    invite = await db.get(TripInvite, invite_id, populate_existing=True)
     if invite is None:
-        invite = TripInvite(
-            trip_id=access.trip.id, email=email, role=role, invited_by_user_id=access.user.id
-        )
-        db.add(invite)
-    else:
-        invite.role = role
-    try:
-        await db.commit()
-    except IntegrityError:
-        # A concurrent invite of the same address won the race (one pending invite per address).
-        await db.rollback()
-        raise conflict("Already invited to this trip") from None
-    await db.refresh(invite)
+        raise _not_found()
     out = _out_invite(invite)
     await auth_service.request_magic_link(db, settings, email)
     return out

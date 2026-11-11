@@ -1,4 +1,4 @@
-"""Concurrent invites of the same email: one wins, the other gets 409 (never a 500)."""
+"""Concurrent invites of the same email: both upsert the one pending invite (never a 500 or 409)."""
 
 import asyncio
 import uuid
@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -50,7 +49,7 @@ async def _access(s: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> Tr
     return TripAccess(trip=trip, user=user, role="owner")
 
 
-async def test_concurrent_duplicate_invites_return_409(
+async def test_concurrent_duplicate_invites_upsert_the_same_pending_invite(
     owned_trip: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("RUMBO_SECRET_KEY", "test-secret")
@@ -74,11 +73,14 @@ async def test_concurrent_duplicate_invites_return_409(
             invites.invite_member(sb, settings, acc_b, email, "editor"),
             return_exceptions=True,
         )
-    errors = [r for r in results if isinstance(r, BaseException)]
-    assert len(errors) == 1
-    assert isinstance(errors[0], HTTPException) and errors[0].status_code == 409
+    # Both callers get the same pending invite back (ON CONFLICT on the pending index).
+    assert all(not isinstance(r, BaseException) for r in results), results
+    first, second = (r for r in results)
+    assert first.id == second.id
+    assert first.email == second.email == email and first.role == second.role == "editor"
     async with maker() as s:
         members = (await s.scalars(select(TripMember).where(TripMember.trip_id == trip_id))).all()
         pending = (await s.scalars(select(TripInvite).where(TripInvite.trip_id == trip_id))).all()
     assert len(members) == 1  # inviting never creates a membership
     assert len(pending) == 1
+    assert pending[0].id == first.id
