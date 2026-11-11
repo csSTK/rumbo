@@ -18,12 +18,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 
-from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.budget.models import FxFetch, FxRate
+from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import DailyRates, EcbClient, RateSource
 
 logger = logging.getLogger(__name__)
@@ -72,12 +72,8 @@ MINOR_UNIT_EXPONENTS: dict[str, int] = {
 }
 
 
-class FxError(HTTPException):
-    """HTTP error that carries its own machine-readable code (see common/errors.py)."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(status_code=status_code, detail=message)
-        self.code = code
+class FxError(CodedHTTPException):
+    """HTTP error with its own machine-readable code."""
 
 
 class UnknownCurrencyError(FxError):

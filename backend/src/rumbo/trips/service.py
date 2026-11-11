@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
+from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
 from rumbo.trips import legs
 from rumbo.trips.access import TripAccess
@@ -25,12 +26,12 @@ def conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
-class _MemberHasBudgetEntries(HTTPException):
-    code = "member_has_budget_entries"
-
+class _MemberHasBudgetEntries(CodedHTTPException):
     def __init__(self) -> None:
         super().__init__(
-            status.HTTP_409_CONFLICT, "Settle or reassign this member's expenses first."
+            status.HTTP_409_CONFLICT,
+            "member_has_budget_entries",
+            "Settle or reassign this member's expenses first.",
         )
 
 

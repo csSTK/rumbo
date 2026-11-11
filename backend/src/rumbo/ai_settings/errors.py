@@ -1,12 +1,10 @@
-from fastapi import HTTPException, status
+from fastapi import status
+
+from rumbo.common.errors import CodedHTTPException
 
 
-class AiError(HTTPException):
-    """HTTP error that carries its own machine-readable code (see common/errors.py)."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(status_code=status_code, detail=message)
-        self.code = code
+class AiError(CodedHTTPException):
+    """AI-feature HTTP error with its own machine-readable code."""
 
 
 class AiKeyRequired(AiError):

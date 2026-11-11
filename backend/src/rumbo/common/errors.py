@@ -20,6 +20,14 @@ _STATUS_CODES = {
 }
 
 
+class CodedHTTPException(StarletteHTTPException):
+    """HTTP error that carries its own machine-readable code (e.g. AI_KEY_REQUIRED)."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(status_code=status_code, detail=message)
+        self.code = code
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
@@ -42,8 +50,9 @@ def _detail_message(detail: Any) -> str:
 
 async def _http_exception_handler(_: Request, error: Exception) -> JSONResponse:
     exc = cast(StarletteHTTPException, error)
-    # An exception may carry its own machine code (e.g. AI_KEY_REQUIRED).
-    code = getattr(exc, "code", None) or _STATUS_CODES.get(exc.status_code, "error")
+    # A CodedHTTPException carries its own machine code (e.g. AI_KEY_REQUIRED).
+    code = exc.code if isinstance(exc, CodedHTTPException) else None
+    code = code or _STATUS_CODES.get(exc.status_code, "error")
     return _error(exc.status_code, code, _detail_message(exc.detail), exc.headers)
 
 
