@@ -75,11 +75,39 @@ Decided 2026-11-09 (breakpoint set to 1024 px on 2026-11-10). From **1024 px** v
 - **Sheets in the panel slot:** the assistant chat and the AI draft (planner) sheets replace the day sheet in the same slot below the header, as on the phone.
 - **No drag or snap points:** the sheet always fills the panel, so the resize handle is not rendered (`data-snap` is `full`). The sheet stays a labelled region and all controls keep their keyboard behaviour.
 - **Floating buttons:** the assistant (sparkle) and draft buttons stay in the top-right corner of the viewport, over the map, and never overlap the panel.
-- **Other pages** (lists, settings, forms) keep their centered single column; the panel pattern applies to trip screens only.
+- **Other pages** (settings, forms, budget lists) keep their centered single column. The panel pattern applies to trip screens and to the new-trip sheet ("Where to?", see New trip); the start screen uses a centered max-width column (see Start screen).
+
+## Start screen
+
+Decided 2026-11-11. Mock: direction B, phone "B · Start" and desktop "B · Start · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. The start screen is the home page: it leads with the next trip, so the user sees what is coming before anything else.
+
+- **Greeting:** a small line with the user's `display_name`; the name is omitted when it is empty.
+- **Headline:** big display type "Find your course.", followed by the subline "Plan road trips, backpacking and city trips together, offline-ready."
+- **Next-up card:** the nearest trip whose `end_date` is today or later. It shows a route preview (the `RoutePreview` SVG line through the trip's stop coordinates from the local store, no map tiles), title, dates, stop count and a countdown: "N days to go" in tabular figures, or "Today" / "On the road" while the trip is ongoing.
+- **Later:** a list of the other upcoming trips. Trips without dates go into Later.
+- **Past trips:** a single entry that opens the past trips.
+- **Primary action:** "Plan a new trip", a 44 px accent button in the bottom half of the phone screen. It opens the New trip sheet.
+- **Empty state:** with no trips the Next-up card is replaced by a clear call to action to plan the first trip.
+- **Offline:** all content comes from the local store, so the screen works without a connection.
+- **Desktop (≥ 1024 px):** a centered max-width column. The headline sits left and the Next-up card right; Later is laid out as a grid.
+
+## New trip
+
+Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · New trip · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. "New trip" and "Plan a new trip" open the **"Where to?"** sheet over a full-bleed map: the destination comes first, the rest is optional.
+
+- **Surface:** phone, a glass bottom sheet over the map. Desktop, the form sits in the 400 px left panel over the map, using the same panel pattern as the trip page.
+- **Where to?:** place search, reusing the existing place search used by stop add. It shows clear "not configured" and offline messages; offline there is no place search. Results are listed, and the map flies to and pins the picked place.
+- **Travel style:** options from `STYLE_LABEL`, so the City trip style appears automatically.
+- **Dates:** optional From and To.
+- **Note:** "Name, budget and members can be set later."
+- **Create trip:** the primary button.
+- **Result:** the title is the picked place's name ("New trip" if no place is picked, editable later). The trip, Day 1 and, when a place is picked, the place as the first stop are written through the local-first write path (outbox), so creating works offline and syncs later. The app then opens the trip page. Without a place no stop is created.
+- **Edit is unchanged:** editing a trip keeps the full form (`CreateTripSheet` in edit mode). Budget, vehicle and members are set after creation, not in this sheet.
+- **Focus and dismissal:** focus is handled with `useDialogFocus`; Escape closes the sheet.
 
 ## Screens in scope (MVP)
 
-Start page (tagline "Find your course."), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
+Start page (see Start screen; tagline "Find your course."), new-trip sheet (see New trip), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
 
 ## Map style
 

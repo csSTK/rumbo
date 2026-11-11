@@ -9,7 +9,7 @@ A trip-planning app (inspired by stippl.io) focused on three niches:
 3. **City trips**
 
 Name: **Rumbo** (Spanish for "course/direction"). Short, multilingual, brandable.
-Tagline: **"Find your course."** Start page subline: "Plan road trips and backpacking trips together, offline-ready."
+Tagline: **"Find your course."** Start page subline: "Plan road trips, backpacking and city trips together, offline-ready."
 Initial market consideration: DACH region (German + English).
 
 ## Positioning
@@ -70,7 +70,8 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
 - **Trip navigation (2026-11-11):** phones get the floating tab bar (Plan = day sheet expanded, Map = sheet at its peek, Budget, Bookings); All trips, Today, Members and Share stay in the header. Desktop keeps header links and has no tab bar. See `docs/DESIGN.md`.
-- **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version ships the label and AI context only; walking legs, hidden POI chips and no driving warnings are deferred. The tagline and start-page subline stay unchanged.
+- **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version ships the label and AI context only; walking legs, hidden POI chips and no driving warnings are deferred. The tagline stays unchanged; the start-page subline was changed on 2026-11-11 (see the start-screen decision below).
+- **Start screen and new trip (2026-11-11):** the start screen is a Next-up home (nearest upcoming trip, Later list, past trips, "Plan a new trip"), mock B. "Plan a new trip" opens a "Where to?" sheet over the map (left panel on desktop), mock A. Trip title defaults to the picked place's name ("New trip" if none), editable later; the picked place becomes the first stop of Day 1; creating works offline through the outbox. The Next-up route preview is a simple SVG line through the trip's stop coordinates from the local store (no tiles). Editing a trip keeps the full form; budget, vehicle and members are set after creation. Start-page subline: "Plan road trips, backpacking and city trips together, offline-ready." Details in `docs/DESIGN.md`.
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
