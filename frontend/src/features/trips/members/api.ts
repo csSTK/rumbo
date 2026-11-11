@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../../shared/api/apiFetch";
+import { i18n } from "../../../shared/i18n";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -12,11 +13,14 @@ export interface Member {
 
 export const ROLES: Role[] = ["owner", "editor", "viewer"];
 
-export const ROLE_LABEL: Record<Role, string> = {
-  owner: "Owner",
-  editor: "Editor",
-  viewer: "Viewer",
-};
+/** Locale-aware role names: enumerable getters over the members catalog. */
+export const ROLE_LABEL = {} as Record<Role, string>;
+for (const role of ROLES) {
+  Object.defineProperty(ROLE_LABEL, role, { enumerable: true, get: () => i18n.t(`members:role.${role}`) });
+}
+
+/** Role as a mid-sentence word ("invited you as editor"); German keeps its noun capital. */
+export const roleInSentence = (role: Role): string => i18n.t(`members:roleLower.${role}`);
 
 export function membersQuery(tripId: string) {
   return queryOptions({

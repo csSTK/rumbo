@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   STOP_KIND_LABEL,
   STOP_KINDS,
@@ -19,6 +20,7 @@ interface Props {
 
 /** Place, kind, times and notes of one stop; editors can edit or remove it. */
 export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
+  const { t } = useTranslation("day");
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
   const [arrival, setArrival] = useState(timeLabel(stop.planned_arrival) ?? "");
@@ -41,10 +43,10 @@ export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
     .join(" – ");
 
   return (
-    <section className="stop-detail" aria-label="Stop details">
+    <section className="stop-detail" aria-label={t("detail.label")}>
       <button type="button" className="day-sheet__text-button" onClick={onBack}>
         <ChevronLeftIcon />
-        <span>Back to day</span>
+        <span>{t("detail.back")}</span>
       </button>
       <h2 className="stop-detail__title">{stop.place.name}</h2>
       <p className="stop-detail__meta">{stop.place.country_code}</p>
@@ -52,7 +54,7 @@ export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
       {editing ? (
         <form className="stop-detail__form" onSubmit={save}>
           <label className="stop-detail__field">
-            <span>Kind</span>
+            <span>{t("detail.kind")}</span>
             <select value={kind} onChange={(e) => setKind(e.target.value as StopKind)}>
               {STOP_KINDS.map((k) => (
                 <option key={k} value={k}>
@@ -62,46 +64,46 @@ export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
             </select>
           </label>
           <label className="stop-detail__field">
-            <span>Arrival</span>
+            <span>{t("detail.arrival")}</span>
             <input type="time" value={arrival} onChange={(e) => setArrival(e.target.value)} />
           </label>
           <label className="stop-detail__field">
-            <span>Departure</span>
+            <span>{t("detail.departure")}</span>
             <input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} />
           </label>
           <label className="stop-detail__field">
-            <span>Notes</span>
+            <span>{t("detail.notes")}</span>
             <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
           <div className="stop-detail__actions">
             <button type="submit" className="day-sheet__primary">
-              Save
+              {t("detail.save")}
             </button>
             <button type="button" className="day-sheet__secondary" onClick={() => setEditing(false)}>
-              Cancel
+              {t("detail.cancel")}
             </button>
           </div>
         </form>
       ) : (
         <>
           <dl className="stop-detail__list">
-            <dt>Kind</dt>
+            <dt>{t("detail.kind")}</dt>
             <dd>{STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind}</dd>
             {times && (
               <>
-                <dt>Time</dt>
+                <dt>{t("detail.time")}</dt>
                 <dd>{times}</dd>
               </>
             )}
             {stop.duration_minutes !== null && (
               <>
-                <dt>Duration</dt>
-                <dd>{stop.duration_minutes} min</dd>
+                <dt>{t("detail.duration")}</dt>
+                <dd>{t("stop.minutes", { count: stop.duration_minutes })}</dd>
               </>
             )}
             {stop.notes && (
               <>
-                <dt>Notes</dt>
+                <dt>{t("detail.notes")}</dt>
                 <dd>{stop.notes}</dd>
               </>
             )}
@@ -109,11 +111,11 @@ export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
           {canEdit && (
             <div className="stop-detail__actions">
               <button type="button" className="day-sheet__primary" onClick={() => setEditing(true)}>
-                Edit
+                {t("detail.edit")}
               </button>
               <button type="button" className="day-sheet__danger" onClick={onRemove}>
                 <TrashIcon />
-                <span>Remove stop</span>
+                <span>{t("detail.remove")}</span>
               </button>
             </div>
           )}

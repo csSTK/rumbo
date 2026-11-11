@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
@@ -7,7 +8,7 @@ import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
-import { DAY_CAP_HINT, exceedsDayCap, writeCreateTripWithDestination } from "./local";
+import { exceedsDayCap, MAX_GENERATED_DAYS, writeCreateTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 import "./new-trip-sheet.css";
 
@@ -26,6 +27,7 @@ export function NewTripSheet({
   onClose: () => void;
   onCreated: (tripId: string) => void;
 }) {
+  const { t } = useTranslation("trips");
   const desktop = useDesktopLayout();
   const online = useOnlineStatus();
   const searchId = useId();
@@ -64,7 +66,7 @@ export function NewTripSheet({
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (start && end && end < start)
-      return setProblem("The end date must not be before the start date.");
+      return setProblem(t("form.endBeforeStart"));
     if (saving) return;
     setProblem(null);
     setFailed(false);
@@ -74,7 +76,7 @@ export function NewTripSheet({
       db,
       {
         id,
-        title: place?.name ?? "New trip",
+        title: place?.name ?? t("new.defaultTitle"),
         start_date: start || null,
         end_date: end || null,
         travel_style: style,
@@ -95,11 +97,11 @@ export function NewTripSheet({
   const searchError =
     enabled && results.isError
       ? results.error instanceof ApiError && results.error.status === 503
-        ? "Place search is not configured on this server. You can still create the trip and add places later."
-        : "Place search failed."
+        ? t("new.searchNotConfigured")
+        : t("form.searchFailed")
       : null;
   const message =
-    problem ?? (failed ? "Could not save the trip on this device. Try again." : null);
+    problem ?? (failed ? t("form.saveFailed") : null);
 
   return (
     <div className="new-trip" data-layout={desktop ? "desktop" : "phone"}>
@@ -116,7 +118,7 @@ export function NewTripSheet({
         onSubmit={onSubmit}
       >
         <h2 id="new-trip-title" className="sheet__title">
-          Where to?
+          {t("new.title")}
         </h2>
 
         <div className="new-trip__search">
@@ -125,8 +127,8 @@ export function NewTripSheet({
             id={searchId}
             type="search"
             className="sheet__input"
-            aria-label="Where to?"
-            placeholder="Search a place"
+            aria-label={t("new.title")}
+            placeholder={t("form.searchPlaceholder")}
             autoComplete="off"
             disabled={!online}
             value={text}
@@ -135,16 +137,16 @@ export function NewTripSheet({
               if (place) setPlace(null);
             }}
           />
-          {!online && <p className="sheet__text">Place search needs a connection.</p>}
+          {!online && <p className="sheet__text">{t("form.needsConnection")}</p>}
           {searchError && (
             <p role="alert" className="sheet__notice">
               {searchError}
             </p>
           )}
           {place && style === "city_trip" && (
-            <p className="sheet__text">We'll plan inside {place.name}.</p>
+            <p className="sheet__text">{t("new.cityHint", { place: place.name })}</p>
           )}
-          {enabled && results.data?.length === 0 && <p className="sheet__text">No places found.</p>}
+          {enabled && results.data?.length === 0 && <p className="sheet__text">{t("form.noPlaces")}</p>}
           {enabled && results.data && results.data.length > 0 && (
             <ul className="new-trip__results">
               {results.data.map((p) => (
@@ -167,7 +169,7 @@ export function NewTripSheet({
         </div>
 
         <fieldset className="sheet__segments">
-          <legend className="sheet__label">Travel style</legend>
+          <legend className="sheet__label">{t("form.travelStyle")}</legend>
           {STYLES.map((s) => (
             <label key={s} className="sheet__segment">
               <input
@@ -186,7 +188,7 @@ export function NewTripSheet({
         <div className="sheet__row">
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="new-trip-from">
-              From
+              {t("new.from")}
             </label>
             <input
               id="new-trip-from"
@@ -198,7 +200,7 @@ export function NewTripSheet({
           </div>
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="new-trip-to">
-              To
+              {t("new.to")}
             </label>
             <input
               id="new-trip-to"
@@ -211,10 +213,10 @@ export function NewTripSheet({
         </div>
 
         {exceedsDayCap(start, end) && (
-          <p className="sheet__text">{DAY_CAP_HINT}</p>
+          <p className="sheet__text">{t("form.dayCapHint", { max: MAX_GENERATED_DAYS })}</p>
         )}
 
-        <p className="sheet__text">Name, budget and members can be set later.</p>
+        <p className="sheet__text">{t("new.later")}</p>
 
         {message && (
           <p role="alert" className="sheet__notice">
@@ -224,10 +226,10 @@ export function NewTripSheet({
 
         <div className="sheet__actions">
           <button type="button" className="sheet__button sheet__button--quiet" onClick={onClose}>
-            Cancel
+            {t("form.cancel")}
           </button>
           <button type="submit" className="sheet__button" disabled={saving}>
-            Create trip
+            {t("new.create")}
           </button>
         </div>
       </form>

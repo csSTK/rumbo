@@ -1,3 +1,4 @@
+import { currentFormatters, i18n } from "../../../shared/i18n";
 import { fromMinor } from "../../../shared/money";
 import type { Day, Leg } from "../api";
 
@@ -77,23 +78,20 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+  if (h === 0) return i18n.t("day:stats.minutes", { count: m });
+  return m === 0 ? i18n.t("day:stats.hours", { count: h }) : i18n.t("day:stats.hoursMinutes", { h, m });
 }
 
 export function formatDistance(meters: number): string {
   const km = meters / 1000;
-  return `${Number.isInteger(km) || km >= 10 ? Math.round(km) : Math.round(km * 10) / 10} km`;
+  return `${currentFormatters().formatNumber(Number.isInteger(km) || km >= 10 ? Math.round(km) : Math.round(km * 10) / 10)} km`;
 }
 
 /** "€60.00 / day" for one day, "€180.00 / 3 days" for the whole trip. */
 export function formatBudget(minor: number, currency: string, days: number | null): string {
   const amount = fromMinor(minor, currency) * (days ?? 1);
-  let money: string;
-  try {
-    money = new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
-  } catch {
-    money = `${amount} ${currency}`;
-  }
-  return days === null ? `${money} / day` : `${money} / ${days} ${days === 1 ? "day" : "days"}`;
+  const money = currentFormatters().formatCurrency(amount, currency);
+  return days === null
+    ? i18n.t("day:stats.budgetPerDay", { amount: money })
+    : i18n.t("day:stats.budgetDays", { amount: money, count: days });
 }

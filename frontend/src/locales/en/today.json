@@ -1,0 +1,49 @@
+{
+  "back": "Trip overview",
+  "loadFailed": "Could not load this trip.",
+  "seeOverview": "See trip overview",
+  "noDates": {
+    "title": "No dates yet",
+    "text": "Add trip dates to see what is on today."
+  },
+  "before": {
+    "title": "Not started yet",
+    "text_one": "Your trip starts in {{count}} day. Today shows up here once you are on the road.",
+    "text_other": "Your trip starts in {{count}} days. Today shows up here once you are on the road."
+  },
+  "after": {
+    "title": "Welcome home",
+    "text": "This trip is over. Open the overview to look back on it."
+  },
+  "empty": {
+    "title": "Nothing planned for today",
+    "text": "Add stops to this day in the trip overview."
+  },
+  "day": "Day {{n}}",
+  "stay": "{{place}} · Night {{n}} of {{total}}",
+  "nextLeg": "Next leg",
+  "next": "Next",
+  "timeMissingWalking": "Walking time not available yet",
+  "timeMissingDriving": "Drive time not available yet",
+  "openMaps": "Open in maps",
+  "allDone": "All done for today.",
+  "stops": "Today's stops",
+  "bookings": {
+    "title": "Today's bookings",
+    "none": "No bookings today.",
+    "show": "Show ticket",
+    "hide": "Hide ticket"
+  },
+  "spending": {
+    "title": "Today's spending",
+    "over": "Over budget",
+    "converted": "Some amounts are converted after sync.",
+    "add": "Add expense"
+  },
+  "events": {
+    "stay": { "start": "Check-in", "end": "Check-out", "ongoing": "Staying" },
+    "transport": { "start": "Departs", "end": "Arrives", "ongoing": "In progress" },
+    "rental": { "start": "Pick-up", "end": "Return", "ongoing": "Rented" },
+    "generic": { "start": "Starts", "end": "Ends", "ongoing": "In progress" }
+  }
+}

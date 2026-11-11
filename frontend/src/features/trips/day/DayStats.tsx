@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { tollBadgeText, type TollInfo } from "../../tolls/api";
 import { type DayWeatherView, hasWeatherData } from "../../weather/api";
@@ -25,14 +26,14 @@ interface Props {
 
 /** Stat chips: drive (or walk) time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
 export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, tolls, weather, walking = false }: Props) {
+  const { t } = useTranslation("day");
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
   const tollText = walking ? "" : tollBadgeText(summary.tollCountries, tolls);
-  const noun = walking ? "Walking" : "Drive";
   const known = summary.count - summary.unknown > 0;
   if (!showDrive && !budget && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
   return (
-    <div className="day-stats" role="group" aria-label={`${scope} stats`}>
+    <div className="day-stats" role="group" aria-label={t(scope === "Day" ? "stats.day" : "stats.trip")}>
       {showDrive && known && (
         <>
           <span className="day-stats__chip">
@@ -46,17 +47,17 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
         </>
       )}
       {!summary.applicable && (
-        <span className="day-stats__chip day-stats__chip--muted">Add a vehicle for drive times</span>
+        <span className="day-stats__chip day-stats__chip--muted">{t("stats.addVehicle")}</span>
       )}
       {showDrive && summary.unknown > 0 && (
         <span className="day-stats__chip day-stats__chip--muted">
-          {noun} time unknown
+          {t(walking ? "stats.timeUnknownWalking" : "stats.timeUnknownDriving")}
           {canEdit && (
             <button type="button" className="day-stats__retry" disabled={retrying || !online}
-              title={online ? undefined : "Needs a connection"}
+              title={online ? undefined : t("stats.needsConnection")}
               onClick={onRetry}
             >
-              Retry
+              {t("stats.retry")}
             </button>
           )}
         </span>

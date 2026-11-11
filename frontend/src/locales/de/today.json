@@ -1,0 +1,49 @@
+{
+  "back": "Reiseübersicht",
+  "loadFailed": "Diese Reise konnte nicht geladen werden.",
+  "seeOverview": "Zur Reiseübersicht",
+  "noDates": {
+    "title": "Noch keine Daten",
+    "text": "Lege Reisedaten fest, um zu sehen, was heute ansteht."
+  },
+  "before": {
+    "title": "Noch nicht gestartet",
+    "text_one": "Deine Reise startet in {{count}} Tag. Hier siehst du „Heute“, sobald du unterwegs bist.",
+    "text_other": "Deine Reise startet in {{count}} Tagen. Hier siehst du „Heute“, sobald du unterwegs bist."
+  },
+  "after": {
+    "title": "Willkommen zurück",
+    "text": "Diese Reise ist vorbei. Öffne die Übersicht, um zurückzublicken."
+  },
+  "empty": {
+    "title": "Für heute ist nichts geplant",
+    "text": "Füge in der Reiseübersicht Stopps zu diesem Tag hinzu."
+  },
+  "day": "Tag {{n}}",
+  "stay": "{{place}} · Nacht {{n}} von {{total}}",
+  "nextLeg": "Nächste Etappe",
+  "next": "Als Nächstes",
+  "timeMissingWalking": "Gehzeit noch nicht verfügbar",
+  "timeMissingDriving": "Fahrzeit noch nicht verfügbar",
+  "openMaps": "In Karten öffnen",
+  "allDone": "Für heute ist alles erledigt.",
+  "stops": "Stopps heute",
+  "bookings": {
+    "title": "Buchungen heute",
+    "none": "Heute keine Buchungen.",
+    "show": "Ticket anzeigen",
+    "hide": "Ticket ausblenden"
+  },
+  "spending": {
+    "title": "Ausgaben heute",
+    "over": "Über dem Budget",
+    "converted": "Einige Beträge werden nach der Synchronisierung umgerechnet.",
+    "add": "Ausgabe hinzufügen"
+  },
+  "events": {
+    "stay": { "start": "Check-in", "end": "Check-out", "ongoing": "Aufenthalt" },
+    "transport": { "start": "Abfahrt", "end": "Ankunft", "ongoing": "Unterwegs" },
+    "rental": { "start": "Abholung", "end": "Rückgabe", "ongoing": "Gemietet" },
+    "generic": { "start": "Beginn", "end": "Ende", "ongoing": "Läuft" }
+  }
+}

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { db } from "../../../shared/offline/db";
 import { useLive } from "../../../shared/offline/useLive";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -10,6 +11,7 @@ import { todaysBookings, type TodayBooking } from "./bookingEvents";
 import type { TodaySectionProps } from "./TodaySections";
 
 function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking; stored: boolean }) {
+  const { t } = useTranslation("today");
   const { booking } = entry;
   const online = useOnlineStatus();
   const [open, setOpen] = useState(false);
@@ -22,7 +24,7 @@ function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking;
       </Link>
       {stored && (
         <button type="button" className="today__button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide ticket" : "Show ticket"}
+          {open ? t("bookings.hide") : t("bookings.show")}
         </button>
       )}
       {open && <TicketView tripId={tripId} bookingId={booking.id} version={booking.version} online={online} />}
@@ -32,17 +34,19 @@ function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking;
 
 /** Bookings relevant today (see `todaysBookings`), read from the local store; a stored ticket opens without network. */
 export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
+  const { t, i18n } = useTranslation("today");
   const bookings = useBookings(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
-  const entries = useMemo(() => (bookings ? todaysBookings(bookings, date, timeZone) : []), [bookings, date, timeZone]);
+  const entries = useMemo(() => (bookings ? todaysBookings(bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
+    [bookings, date, timeZone, i18n.language]);
   if (!bookings) return null;
   return (
     <section className="today__bookings" aria-labelledby="today-bookings-title">
-      <h2 id="today-bookings-title" className="today__section-title">Today's bookings</h2>
+      <h2 id="today-bookings-title" className="today__section-title">{t("bookings.title")}</h2>
       {entries.length === 0 ? (
-        <p className="today__done">No bookings today.</p>
+        <p className="today__done">{t("bookings.none")}</p>
       ) : (
-        <ul className="today__booking-list" aria-label="Today's bookings">
+        <ul className="today__booking-list" aria-label={t("bookings.title")}>
           {entries.map((e) => (
             <Entry key={e.booking.id} tripId={tripId} entry={e} stored={stored?.has(e.booking.id) ?? false} />
           ))}

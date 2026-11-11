@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { currentFormatters, useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { attachmentBytes, attachmentCount, markTripOffline, unmarkTripOffline } from '../../shared/offline/attachments'
 import { useLive } from '../../shared/offline/useLive'
@@ -15,10 +17,18 @@ import type { RouteLine } from '../map/TripMap'
 import { MAX_TILES, planCorridor, type LngLat } from '../map/tiles'
 import './offline-map.css'
 
+/** Fixed number of decimals in the active language (1.5 / 1,5). */
+function fixed(n: number, digits: number): string {
+  return new Intl.NumberFormat(currentFormatters().language, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(n)
+}
+
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  if (bytes < 1024 * 1024) return `${currentFormatters().formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB`
+  if (bytes < 1024 ** 3) return `${fixed(bytes / 1024 ** 2, bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`
+  return `${fixed(bytes / 1024 ** 3, 1)} GB`
 }
 
 interface Props {
@@ -41,6 +51,8 @@ type Phase =
 
 /** "Make available offline": downloads the map tiles around this trip's routes and stops, and keeps its booking tickets on the device. */
 export function OfflineMapControl({ tripId, routes, points, ready: inputsReady = false }: Props) {
+  const { t } = useTranslation('trips')
+  const { formatNumber } = useFormatters()
   const online = useOnlineStatus()
   const stored = useLive(
     async () => ({
@@ -118,24 +130,24 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const empty = plan.count === 0
   const blocked = !inputsReady || !online || tooLarge || empty || downloading
   const hint = !online
-    ? 'Connect to the internet to download the map.'
+    ? t('offline.needsConnection')
     : !inputsReady
       ? null
       : empty
-      ? 'Add a stop to make this trip’s map available offline.'
+      ? t('offline.needsStop')
       : tooLarge
-        ? `This trip’s area is too large to store (more than ${MAX_TILES.toLocaleString('en')} tiles). Shorten the route or split it into trips.`
+        ? t('offline.tooLarge', { max: formatNumber(MAX_TILES) })
         : null
 
   return (
     <div className="offline-map">
       {ready && !downloading && (
         <p className="offline-map__status" aria-live="polite">
-          Available offline ·{' '}
+          {t('offline.available')} ·{' '}
           <span className="offline-map__figure">{formatBytes(info.bytes + (stored.ticketBytes ?? 0))}</span>
           {stored.tickets > 0 && (
             <>
-              , <span className="offline-map__figure">{stored.tickets === 1 ? '1 ticket' : `${stored.tickets} tickets`}</span>
+              , <span className="offline-map__figure">{t('offline.ticket', { count: stored.tickets })}</span>
             </>
           )}
         </p>
@@ -143,62 +155,62 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       {downloading && (
         <div className="offline-map__progress">
           <progress
-            aria-label="Downloading offline map"
+            aria-label={t('offline.downloadingLabel')}
             max={phase.total}
             value={phase.done}
           />
           <span className="offline-map__figure">
-            {phase.done.toLocaleString('en')} of {phase.total.toLocaleString('en')} tiles
+            {t('offline.progress', { done: formatNumber(phase.done), total: formatNumber(phase.total) })}
           </span>
         </div>
       )}
       {!ready && !downloading && !hint && inputsReady && (
         <p className="offline-map__status">
-          <span className="offline-map__figure">{plan.count.toLocaleString('en')} tiles</span>, about{' '}
+          <span className="offline-map__figure">{t('offline.tiles', { count: plan.count, n: formatNumber(plan.count) })}</span>, {t('offline.about')}{' '}
           <span className="offline-map__figure">{formatBytes(plan.estimatedBytes)}</span>
         </p>
       )}
       {ready && outdated && !downloading && (
         <p className="offline-map__outdated" role="status">
-          Offline map outdated · stops or routes changed since it was downloaded.
+          {t('offline.outdated')}
         </p>
       )}
       {phase.kind === 'failed' && (
         <p role="alert" className="offline-map__error">
-          The download failed. Your progress is kept.
+          {t('offline.failed')}
         </p>
       )}
       {phase.kind === 'ticketsFailed' && (
         <p role="alert" className="offline-map__error">
-          Some tickets could not be downloaded. They are retried when you are back online.
+          {t('offline.ticketsFailed')}
         </p>
       )}
       {hint && <p className="offline-map__hint">{hint}</p>}
       <div className="offline-map__actions">
         {!ready && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
-            {info && !info.complete && !downloading ? 'Resume download' : 'Make available offline'}
+            {info && !info.complete && !downloading ? t('offline.resume') : t('offline.make')}
           </button>
         )}
         {ready && outdated && !downloading && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
-            Update offline map
+            {t('offline.update')}
           </button>
         )}
         {downloading && (
           <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => abort.current?.abort()}>
-            Cancel
+            {t('offline.cancel')}
           </button>
         )}
         {info && !downloading && (
           <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void remove()}>
-            Remove offline map
+            {t('offline.remove')}
           </button>
         )}
       </div>
       {device && (
         <p className="offline-map__hint">
-          Device storage: {formatBytes(device.usage)} of {formatBytes(device.quota)} used
+          {t('offline.storage', { used: formatBytes(device.usage), quota: formatBytes(device.quota) })}
         </p>
       )}
     </div>
@@ -213,30 +225,31 @@ interface TicketsOnlyProps {
 
 /** Browsers without Cache Storage cannot keep map tiles, but can still keep the booking tickets. */
 function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
+  const { t } = useTranslation('trips')
   const [failed, setFailed] = useState(false)
   return (
     <div className="offline-map">
       {stored.marked && (
         <p className="offline-map__status" aria-live="polite">
-          Tickets available offline ·{' '}
+          {t('offline.ticketsAvailable')} ·{' '}
           <span className="offline-map__figure">{formatBytes(stored.ticketBytes)}</span>
           {stored.tickets > 0 && (
             <>
-              , <span className="offline-map__figure">{stored.tickets === 1 ? '1 ticket' : `${stored.tickets} tickets`}</span>
+              , <span className="offline-map__figure">{t('offline.ticket', { count: stored.tickets })}</span>
             </>
           )}
         </p>
       )}
       {failed && (
         <p role="alert" className="offline-map__error">
-          Some tickets could not be downloaded. They are retried when you are back online.
+          {t('offline.ticketsFailed')}
         </p>
       )}
-      {!online && !stored.marked && <p className="offline-map__hint">Connect to the internet to download tickets.</p>}
+      {!online && !stored.marked && <p className="offline-map__hint">{t('offline.ticketsNeedConnection')}</p>}
       <div className="offline-map__actions">
         {stored.marked ? (
           <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void unmarkTripOffline(tripId)}>
-            Remove offline tickets
+            {t('offline.removeTickets')}
           </button>
         ) : (
           <button
@@ -245,7 +258,7 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
             disabled={!online}
             onClick={() => void markTripOffline(tripId).then((r) => setFailed(r.failed > 0))}
           >
-            Make tickets available offline
+            {t('offline.makeTickets')}
           </button>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -93,6 +94,7 @@ export function TripPage({
   /** Set when arriving from another tab-bar screen's Map tab: start with the sheet at its peek. */
   view?: "map";
 }) {
+  const { t, i18n } = useTranslation("trips");
   const { data, isPending, missing } = useTrip(tripId);
   const dayList = useDays(tripId);
   const stayList = useStays(tripId);
@@ -162,7 +164,11 @@ export function TripPage({
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
   );
-  const stayPins = useMemo(() => (stayList ? stayMarkers(stayList) : []), [stayList]);
+  const stayPins = useMemo(
+    () => (stayList ? stayMarkers(stayList) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
+    [stayList, i18n.language],
+  );
   const markers = useMemo(
     () => mergeMarkers(stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
     [stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
@@ -189,27 +195,27 @@ export function TripPage({
       <div className="trip-page__header">
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">
-            All trips
+            {t("page.allTrips")}
           </Link>
           <Link to="/trips/$tripId/today" params={{ tripId }} className="trip-page__back">
-            Today
+            {t("page.today")}
           </Link>
           <Link
             to="/trips/$tripId/members"
             params={{ tripId }}
             className="trip-page__back"
           >
-            Members
+            {t("page.members")}
           </Link>
           {data?.role === "owner" && (
             <button
               type="button"
               className="trip-page__back trip-page__action"
               disabled={!online}
-              title={online ? undefined : "Sharing needs a connection."}
+              title={online ? undefined : t("page.shareOffline")}
               onClick={() => setShareOpen(true)}
             >
-              Share
+              {t("page.share")}
             </button>
           )}
           {desktop && (
@@ -219,14 +225,14 @@ export function TripPage({
                 params={{ tripId }}
                 className="trip-page__back"
               >
-                Bookings
+                {t("page.bookings")}
               </Link>
               <Link
                 to="/trips/$tripId/budget"
                 params={{ tripId }}
                 className="trip-page__back"
               >
-                Budget
+                {t("page.budget")}
               </Link>
             </>
           )}
@@ -234,7 +240,7 @@ export function TripPage({
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
-            Could not load this trip.
+            {t("page.loadFailed")}
           </p>
         )}
         {data && (
@@ -247,7 +253,7 @@ export function TripPage({
             </p>
             {!online && pending !== undefined && pending > 0 && (
               <p className="trip-page__hint">
-                Warnings may be out of date until your edits sync.
+                {t("page.warningsStale")}
               </p>
             )}
             {data.role !== "viewer" && (
@@ -257,7 +263,7 @@ export function TripPage({
                   className="trip-page__back trip-page__action"
                   onClick={() => setEditOpen(true)}
                 >
-                  Edit trip
+                  {t("page.edit")}
                 </button>
                 {data.role === "owner" && (
                   <button
@@ -265,7 +271,7 @@ export function TripPage({
                     className="trip-page__back trip-page__action trip-page__action--danger"
                     onClick={() => setDeleteOpen(true)}
                   >
-                    Delete trip
+                    {t("page.delete")}
                   </button>
                 )}
               </div>
@@ -282,9 +288,9 @@ export function TripPage({
       {editOpen && data && <CreateTripSheet trip={data} onClose={() => setEditOpen(false)} />}
       {deleteOpen && (
         <ConfirmDialog
-          title="Delete this trip?"
-          message="The trip with all its days and stops is removed for everyone on it."
-          confirmLabel="Delete"
+          title={t("page.deleteTitle")}
+          message={t("page.deleteMessage")}
+          confirmLabel={t("page.deleteConfirm")}
           onCancel={() => setDeleteOpen(false)}
           onConfirm={() => {
             setDeleteOpen(false);

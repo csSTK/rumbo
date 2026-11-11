@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "../../../shared/i18n";
 import type { Stop, StopEta } from "../api";
 import { STOP_KIND_LABEL, type StopKind } from "../api";
 import { GripIcon, TrashIcon } from "./icons";
@@ -12,7 +14,7 @@ export function timeLabel(t: string | null): string | null {
 
 export function stopMeta(stop: Stop): string {
   const parts = [STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind];
-  if (stop.duration_minutes) parts.push(`${stop.duration_minutes} min`);
+  if (stop.duration_minutes) parts.push(i18n.t("day:stop.minutes", { count: stop.duration_minutes }));
   return parts.join(" · ");
 }
 
@@ -22,9 +24,9 @@ export function etaLabel(eta: StopEta): string | null {
   const arrival = clock(eta.arrival, eta.arrival_fixed);
   const departure = clock(eta.departure, eta.departure_fixed);
   const parts: string[] = [];
-  if (arrival) parts.push(`Arrives ${arrival}${eta.next_day ? " (next day)" : ""}`);
-  else if (eta.unknown) parts.push("Arrival unknown");
-  if (departure) parts.push(`Leaves ${departure}`);
+  if (arrival) parts.push(i18n.t(eta.next_day ? "day:stop.arrivesNextDay" : "day:stop.arrives", { time: arrival }));
+  else if (eta.unknown) parts.push(i18n.t("day:stop.arrivalUnknown"));
+  if (departure) parts.push(i18n.t("day:stop.leaves", { time: departure }));
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -72,6 +74,7 @@ interface DragState {
 }
 
 export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce }: Props) {
+  const { t } = useTranslation("day");
   const item = useRef<HTMLLIElement>(null);
   const drag = useRef<DragState | null>(null);
   const settle = useRef<(() => void) | null>(null);
@@ -88,7 +91,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
   );
 
   function announce(to: number) {
-    onAnnounce(`Moved ${stop.place.name} to position ${to + 1} of ${count}`);
+    onAnnounce(t("stop.moved", { name: stop.place.name, position: to + 1, count }));
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -236,7 +239,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         <button
           type="button"
           className="stop-row__grip"
-          aria-label={`Reorder ${stop.place.name}`}
+          aria-label={t("stop.reorder", { name: stop.place.name })}
           onKeyDown={onKeyDown}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -249,7 +252,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
       <button
         type="button"
         className="stop-row__main"
-        aria-label={`Details for ${stop.place.name}`}
+        aria-label={t("stop.details", { name: stop.place.name })}
         onClick={onOpen}
       >
         <span className="stop-row__tile" data-overnight={overnight ? "" : undefined}>
@@ -269,7 +272,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         <button
           type="button"
           className="stop-row__remove"
-          aria-label={`Remove ${stop.place.name}`}
+          aria-label={t("stop.remove", { name: stop.place.name })}
           onClick={onRemove}
         >
           <TrashIcon />

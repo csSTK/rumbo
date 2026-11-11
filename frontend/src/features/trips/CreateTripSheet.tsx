@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { meQuery } from "../auth/api";
 import { fromMinor, toMinor } from "../../shared/money";
@@ -16,7 +17,7 @@ import {
   type TripPatch,
   type VehicleProfile,
 } from "./api";
-import { DAY_CAP_HINT, exceedsDayCap, writePatchTripWithDestination } from "./local";
+import { exceedsDayCap, MAX_GENERATED_DAYS, writePatchTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
@@ -30,6 +31,7 @@ export function CreateTripSheet({
   onClose: () => void;
   trip: Trip;
 }) {
+  const { t } = useTranslation("trips");
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(trip.title ?? "");
   const [start, setStart] = useState(trip.start_date ?? "");
@@ -65,8 +67,8 @@ export function CreateTripSheet({
   const destError =
     searching && destResults.isError
       ? destResults.error instanceof ApiError && destResults.error.status === 503
-        ? "Place search is not configured on this server."
-        : "Place search failed."
+        ? t("edit.searchNotConfigured")
+        : t("form.searchFailed")
       : null;
 
   const [failed, setFailed] = useState(false);
@@ -74,19 +76,19 @@ export function CreateTripSheet({
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = title.trim();
-    if (!trimmed) return setProblem("Give your trip a title.");
+    if (!trimmed) return setProblem(t("edit.titleRequired"));
     if (start && end && end < start)
-      return setProblem("The end date must not be before the start date.");
+      return setProblem(t("form.endBeforeStart"));
     let minor: number | null = null;
     if (budget.trim()) {
       const amount = Number(budget.replace(",", "."));
       if (!Number.isFinite(amount) || amount < 0)
-        return setProblem("Enter a valid daily budget.");
+        return setProblem(t("edit.budgetInvalid"));
       if (!/^[A-Za-z]{3}$/.test(currency.trim()))
-        return setProblem("Use a 3-letter currency code.");
+        return setProblem(t("edit.currencyInvalid"));
       minor = toMinor(amount, currency);
     }
-    if (destText.trim() && !destPlaceId) return setProblem("Pick a place from the results, or clear the destination.");
+    if (destText.trim() && !destPlaceId) return setProblem(t("edit.pickPlace"));
     setProblem(null);
     const fields = {
       destination_place_id: destPlaceId,
@@ -110,17 +112,17 @@ export function CreateTripSheet({
 
   const message =
     problem ??
-    (failed ? "Could not save the trip on this device. Try again." : null);
+    (failed ? t("form.saveFailed") : null);
 
   return (
-    <Sheet label="Edit trip" onClose={onClose} initialFocus={titleRef}>
+    <Sheet label={t("edit.title")} onClose={onClose} initialFocus={titleRef}>
       <form className="sheet__form" noValidate onSubmit={onSubmit}>
         <h2 className="sheet__title">
-          Edit trip
+          {t("edit.title")}
         </h2>
 
         <label className="sheet__label" htmlFor="trip-title">
-          Title
+          {t("edit.fieldTitle")}
         </label>
         <input
           ref={titleRef}
@@ -134,14 +136,14 @@ export function CreateTripSheet({
         />
 
         <label className="sheet__label" htmlFor={destId}>
-          Destination
+          {t("edit.destination")}
         </label>
         <div className="sheet__destination">
           <input
             id={destId}
             type="search"
             className="sheet__input"
-            placeholder="Search a place"
+            placeholder={t("form.searchPlaceholder")}
             autoComplete="off"
             disabled={!online}
             value={destText}
@@ -155,24 +157,24 @@ export function CreateTripSheet({
             <button
               type="button"
               className="sheet__button sheet__button--quiet"
-              aria-label="Clear destination"
+              aria-label={t("edit.clearLabel")}
               onClick={() => {
                 setDestText("");
                 setDestPlaceId(null);
                 setDestPlace(null);
               }}
             >
-              Clear
+              {t("edit.clear")}
             </button>
           )}
         </div>
-        {!online && <p className="sheet__text">Place search needs a connection.</p>}
+        {!online && <p className="sheet__text">{t("form.needsConnection")}</p>}
         {destError && (
           <p role="alert" className="sheet__notice">
             {destError}
           </p>
         )}
-        {searching && destResults.data?.length === 0 && <p className="sheet__text">No places found.</p>}
+        {searching && destResults.data?.length === 0 && <p className="sheet__text">{t("form.noPlaces")}</p>}
         {searching && destResults.data && destResults.data.length > 0 && (
           <ul className="sheet__results">
             {destResults.data.map((p) => (
@@ -197,7 +199,7 @@ export function CreateTripSheet({
         <div className="sheet__row">
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="trip-start">
-              Start date
+              {t("edit.startDate")}
             </label>
             <input
               id="trip-start"
@@ -209,7 +211,7 @@ export function CreateTripSheet({
           </div>
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="trip-end">
-              End date
+              {t("edit.endDate")}
             </label>
             <input
               id="trip-end"
@@ -222,11 +224,11 @@ export function CreateTripSheet({
         </div>
 
         {exceedsDayCap(start, end) && (
-          <p className="sheet__text">{DAY_CAP_HINT}</p>
+          <p className="sheet__text">{t("form.dayCapHint", { max: MAX_GENERATED_DAYS })}</p>
         )}
 
         <fieldset className="sheet__segments">
-          <legend className="sheet__label">Travel style</legend>
+          <legend className="sheet__label">{t("form.travelStyle")}</legend>
           {STYLES.map((s) => (
             <label key={s} className="sheet__segment">
               <input
@@ -245,7 +247,7 @@ export function CreateTripSheet({
         {style === "road_trip" && (
           <>
             <label className="sheet__label" htmlFor="trip-vehicle">
-              Vehicle
+              {t("edit.vehicle")}
             </label>
             <select
               id="trip-vehicle"
@@ -255,7 +257,7 @@ export function CreateTripSheet({
                 setVehicle(e.target.value as VehicleProfile | "")
               }
             >
-              <option value="">Not set</option>
+              <option value="">{t("edit.vehicleNotSet")}</option>
               {VEHICLES.map((v) => (
                 <option key={v} value={v}>
                   {VEHICLE_LABEL[v]}
@@ -268,7 +270,7 @@ export function CreateTripSheet({
         <div className="sheet__row">
           <div className="sheet__field sheet__field--grow">
             <label className="sheet__label" htmlFor="trip-budget">
-              Daily budget
+              {t("edit.dailyBudget")}
             </label>
             <input
               id="trip-budget"
@@ -282,7 +284,7 @@ export function CreateTripSheet({
           </div>
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="trip-currency">
-              Currency
+              {t("edit.currency")}
             </label>
             <input
               id="trip-currency"
@@ -299,7 +301,7 @@ export function CreateTripSheet({
 
         {vehicle !== (trip.vehicle_profile ?? "") && (
           <p className="sheet__text">
-            Changing the vehicle recalculates the routes of this trip.
+            {t("edit.vehicleChange")}
           </p>
         )}
 
@@ -315,13 +317,13 @@ export function CreateTripSheet({
             className="sheet__button sheet__button--quiet"
             onClick={onClose}
           >
-            Cancel
+            {t("form.cancel")}
           </button>
           <button
             type="submit"
             className="sheet__button"
           >
-            Save
+            {t("edit.save")}
           </button>
         </div>
       </form>

@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
@@ -30,7 +32,7 @@ function dateAt(start: string, index: number): string {
 }
 
 function nightsLabel(n: number): string {
-  return `${n} ${n === 1 ? "night" : "nights"}`;
+  return i18n.t("day:stay.nights", { count: n });
 }
 
 /** "Dec 1 – Dec 3, 2026" with trip dates, else "Day 1–3". */
@@ -40,11 +42,12 @@ function rangeLabel(stay: Stay, days: Day[], startDate: string | null): string |
   const first = Math.min(...numbers);
   const last = Math.max(...numbers);
   if (startDate) return formatDateRange(dateAt(startDate, first), dateAt(startDate, last));
-  return first === last ? `Day ${first + 1}` : `Day ${first + 1}–${last + 1}`;
+  return first === last ? i18n.t("day:sheet.day", { n: first + 1 }) : i18n.t("day:stay.dayRange", { first: first + 1, last: last + 1 });
 }
 
 /** Days grouped under their stay (place, nights, dates), with controls for editors. */
 export function StayList({ stays, days, startDate, canEdit, edits, near, onSelectDay }: Props) {
+  const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
   const shown = new Set(stays.flatMap((s) => s.days.map((d) => d.id)));
@@ -65,7 +68,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
       aria-label={label}
       onClick={() => onSelectDay(d.id)}
     >
-      Day {days.findIndex((x) => x.id === d.id) + 1}
+      {t("sheet.day", { n: days.findIndex((x) => x.id === d.id) + 1 })}
     </button>
   );
 
@@ -74,7 +77,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
       {stays.map((stay, i) => {
         const range = rangeLabel(stay, days, startDate);
         return (
-          <section key={stay.id} className="stay" role="group" aria-label={`Stay ${stay.place.name}`}>
+          <section key={stay.id} className="stay" role="group" aria-label={t("stay.group", { place: stay.place.name })}>
             <div className="stay__head">
               <div className="stay__text">
                 <h3 className="stay__name">{stay.place.name}</h3>
@@ -88,7 +91,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                   <button
                     type="button"
                     className="stay__icon"
-                    aria-label={`Fewer nights in ${stay.place.name}`}
+                    aria-label={t("stay.fewer", { place: stay.place.name })}
                     disabled={stay.nights <= 1}
                     onClick={() => lower(stay)}
                   >
@@ -97,7 +100,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                   <button
                     type="button"
                     className="stay__icon"
-                    aria-label={`More nights in ${stay.place.name}`}
+                    aria-label={t("stay.more", { place: stay.place.name })}
                     onClick={() => void edits.setNights(stay.id, stay.nights + 1)}
                   >
                     <PlusIcon />
@@ -105,7 +108,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                   <button
                     type="button"
                     className="stay__icon"
-                    aria-label={`Move ${stay.place.name} up`}
+                    aria-label={t("stay.moveUp", { place: stay.place.name })}
                     disabled={i === 0}
                     onClick={() => void edits.moveStay(stay.id, i - 1)}
                   >
@@ -114,7 +117,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                   <button
                     type="button"
                     className="stay__icon"
-                    aria-label={`Move ${stay.place.name} down`}
+                    aria-label={t("stay.moveDown", { place: stay.place.name })}
                     disabled={i === stays.length - 1}
                     onClick={() => void edits.moveStay(stay.id, i + 1)}
                   >
@@ -123,7 +126,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                   <button
                     type="button"
                     className="stay__icon stay__icon--danger"
-                    aria-label={`Delete stay ${stay.place.name}`}
+                    aria-label={t("stay.deleteLabel", { place: stay.place.name })}
                     onClick={() => setDeleting(stay)}
                   >
                     <TrashIcon />
@@ -131,16 +134,16 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                 </div>
               )}
             </div>
-            <div className="stay__days">{stay.days.map((d) => dayButton(d, `Day ${days.findIndex((x) => x.id === d.id) + 1} in ${stay.place.name}`))}</div>
+            <div className="stay__days">{stay.days.map((d) => dayButton(d, t("stay.dayIn", { n: days.findIndex((x) => x.id === d.id) + 1, place: stay.place.name })))}</div>
           </section>
         );
       })}
 
       {loose.length > 0 && (
-        <section className="stay" role="group" aria-label="Other days">
-          <h3 className="stay__name">Other days</h3>
+        <section className="stay" role="group" aria-label={t("stay.other")}>
+          <h3 className="stay__name">{t("stay.other")}</h3>
           <div className="stay__days">
-            {loose.map((d) => dayButton(d, `Day ${days.findIndex((x) => x.id === d.id) + 1}, no stay`))}
+            {loose.map((d) => dayButton(d, t("stay.dayNoStay", { n: days.findIndex((x) => x.id === d.id) + 1 })))}
           </div>
         </section>
       )}
@@ -149,12 +152,12 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
 
       {lowering && (
         <ConfirmDialog
-          title={`Fewer nights in ${lowering.place.name}?`}
+          title={t("stay.fewerTitle", { place: lowering.place.name })}
           message={(() => {
             const n = lowering.days[lowering.days.length - 1]?.stops.length ?? 0;
-            return `${n} stop${n === 1 ? "" : "s"} will be removed with the last day.`;
+            return t("stay.fewerMessage", { count: n });
           })()}
-          confirmLabel="Remove night"
+          confirmLabel={t("stay.removeNight")}
           onCancel={() => setLowering(null)}
           onConfirm={() => {
             void edits.setNights(lowering.id, lowering.nights - 1);
@@ -187,6 +190,7 @@ function DeleteStayDialog({
   onCancel: () => void;
   onDelete: (deleteDays: boolean) => void;
 }) {
+  const { t } = useTranslation("day");
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
@@ -204,23 +208,26 @@ function DeleteStayDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="stay-delete-title" className="sheet__title">
-          {`Delete stay ${stay.place.name}?`}
+          {t("stay.deleteTitle", { place: stay.place.name })}
         </h2>
         <p id="stay-delete-message" className="sheet__text">
           {stay.days.length === 0
-            ? "This stay has no days."
-            : `Keep its ${stay.days.length} day${stay.days.length === 1 ? "" : "s"}, or delete them with their ${stops} stop${stops === 1 ? "" : "s"}.`}
+            ? t("stay.deleteNoDays")
+            : t("stay.deleteMessage", {
+                days: t("stay.dayCount", { count: stay.days.length }),
+                stops: t("stay.stopCount", { count: stops }),
+              })}
         </p>
         <div className="sheet__actions stay__dialog-actions">
           <button ref={cancelRef} type="button" className="sheet__button sheet__button--quiet" onClick={onCancel}>
-            Cancel
+            {t("stay.cancel")}
           </button>
           <button type="button" className="sheet__button sheet__button--quiet" onClick={() => onDelete(false)}>
-            Keep days
+            {t("stay.keepDays")}
           </button>
           {stay.days.length > 0 && (
             <button type="button" className="sheet__button sheet__button--danger" onClick={() => onDelete(true)}>
-              Delete days too
+              {t("stay.deleteDays")}
             </button>
           )}
         </div>
@@ -232,6 +239,7 @@ function DeleteStayDialog({
 
 /** Place search plus a nights count: picking a result appends the stay with that many days. */
 function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place: PlaceResult, nights: number) => void }) {
+  const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [nights, setNights] = useState("1");
@@ -251,15 +259,15 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
   return (
     <div className="add-stop">
       <label htmlFor={id} className="add-stop__label">
-        Add a stay
+        {t("stay.add")}
       </label>
       <div className="stay__add">
         <input
           id={id}
           type="search"
           className="add-stop__input"
-          aria-label="Search a place to stay"
-          placeholder="Search a place"
+          aria-label={t("stay.searchPlace")}
+          placeholder={t("stay.placeholder")}
           value={text}
           onChange={(e) => setText(e.target.value)}
           autoComplete="off"
@@ -271,21 +279,21 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
           min={1}
           step={1}
           className="add-stop__input stay__nights"
-          aria-label="Nights"
+          aria-label={t("stay.nightsLabel")}
           value={nights}
           onChange={(e) => setNights(e.target.value)}
         />
       </div>
-      {!online && <p className="day-sheet__hint">Place search needs a connection.</p>}
-      {enabled && !valid && <p className="day-sheet__hint">A stay needs at least one night.</p>}
+      {!online && <p className="day-sheet__hint">{t("stay.needsConnection")}</p>}
+      {enabled && !valid && <p className="day-sheet__hint">{t("stay.needsNight")}</p>}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
           {results.error instanceof ApiError && results.error.status === 503
-            ? "Place search is not set up."
-            : "Place search failed."}
+            ? t("stay.notSetUp")
+            : t("stay.failed")}
         </p>
       )}
-      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">No places found.</p>}
+      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("stay.noPlaces")}</p>}
       <div className="add-stop__results">
         {enabled &&
           results.data?.map((p) => (
@@ -293,7 +301,7 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
               key={p.id}
               type="button"
               className="add-stop__result"
-              aria-label={`Add ${p.name} as a stay`}
+              aria-label={t("stay.addAs", { name: p.name })}
               disabled={!valid}
               onClick={() => {
                 onAdd(p, count);

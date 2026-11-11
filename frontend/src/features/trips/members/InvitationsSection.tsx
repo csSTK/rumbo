@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import {
   acceptInvitation,
   declineInvitation,
   invitationsQuery,
-  ROLE_LABEL,
+  roleInSentence,
   type Invitation,
 } from "./api";
 import "./invitations.css";
@@ -13,6 +14,7 @@ import "./invitations.css";
 /** Trip invitations addressed to the signed-in user, with accept and decline. Online only; it
  * renders nothing when there are none or they cannot be loaded. */
 export function InvitationsSection() {
+  const { t } = useTranslation("members");
   const queryClient = useQueryClient();
   const online = useOnlineStatus();
   const invitations = useQuery({ ...invitationsQuery, enabled: online });
@@ -35,37 +37,40 @@ export function InvitationsSection() {
   if (invitations.data.length === 0 && !answer.isError) return null;
 
   function card(item: Invitation) {
-    const from = item.invited_by_name ? `${item.invited_by_name} invited you as` : "Invited as";
+    const role = roleInSentence(item.role);
+    const from = item.invited_by_name
+      ? t("invitations.invitedBy", { name: item.invited_by_name, role })
+      : t("invitations.invitedAs", { role });
     return (
       <li
         key={item.id}
         className="invitations__card"
-        aria-label={`Invitation to ${item.trip_title}`}
+        aria-label={t("invitations.card", { trip: item.trip_title })}
       >
         <div className="invitations__who">
           <span className="invitations__trip">{item.trip_title}</span>
           <span className="invitations__meta">
-            {from} {ROLE_LABEL[item.role].toLowerCase()}
+            {from}
           </span>
         </div>
         <div className="invitations__actions">
           <button
             type="button"
             className="invitations__button invitations__button--quiet"
-            aria-label={`Decline invitation to ${item.trip_title}`}
+            aria-label={t("invitations.declineLabel", { trip: item.trip_title })}
             disabled={answer.isPending}
             onClick={() => answer.mutate({ id: item.id, accept: false })}
           >
-            Decline
+            {t("invitations.decline")}
           </button>
           <button
             type="button"
             className="invitations__button"
-            aria-label={`Accept invitation to ${item.trip_title}`}
+            aria-label={t("invitations.acceptLabel", { trip: item.trip_title })}
             disabled={answer.isPending}
             onClick={() => answer.mutate({ id: item.id, accept: true })}
           >
-            Accept
+            {t("invitations.accept")}
           </button>
         </div>
       </li>
@@ -75,14 +80,14 @@ export function InvitationsSection() {
   return (
     <section className="invitations" aria-labelledby="invitations-title">
       <h2 id="invitations-title" className="invitations__title">
-        Invitations
+        {t("invitations.title")}
       </h2>
       <ul className="invitations__list">{invitations.data.map(card)}</ul>
       {answer.isError && (
         <p role="alert" className="invitations__notice">
           {answer.error instanceof Error
             ? answer.error.message
-            : "Something went wrong."}
+            : t("somethingWrong")}
         </p>
       )}
     </section>

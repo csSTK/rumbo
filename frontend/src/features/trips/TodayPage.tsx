@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQuery, STOP_KIND_LABEL, type StopKind } from "./api";
 import { useDays, useLegs, useStays, useTrip } from "./hooks";
@@ -29,34 +30,36 @@ function etaFor(stop: Stop, computed: StopEta | undefined): StopEta {
 }
 
 function Empty({ title, text, tripId }: { title: string; text: string; tripId: string }) {
+  const { t } = useTranslation("today");
   return (
     <div className="today__empty">
       <h2 className="today__empty-title">{title}</h2>
       <p className="today__empty-text">{text}</p>
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__button">
-        See trip overview
+        {t("seeOverview")}
       </Link>
     </div>
   );
 }
 
 function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; walking: boolean }) {
+  const { t } = useTranslation("today");
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
   const known = leg?.status === "computed" && leg.duration_s !== null;
   return (
-    <section className="today__next" aria-label="Next leg">
-      <p className="today__eyebrow">Next</p>
+    <section className="today__next" aria-label={t("nextLeg")}>
+      <p className="today__eyebrow">{t("next")}</p>
       <h2 className="today__next-title">{stop.place.name}</h2>
       <p className="today__next-meta">
         {known
           ? [formatDuration(leg.duration_s as number), leg.distance_m !== null ? formatDistance(leg.distance_m) : null]
               .filter(Boolean)
               .join(" · ")
-          : `${walking ? "Walking" : "Drive"} time not available yet`}
+          : t(walking ? "timeMissingWalking" : "timeMissingDriving")}
       </p>
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
-          Open in maps
+          {t("openMaps")}
         </a>
       )}
     </section>
@@ -65,6 +68,7 @@ function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; wal
 
 /** Today on the trip: the day's stops with ETAs and the next leg. Reads the local store only; computed ETAs are a bonus when cached. */
 export function TodayPage({ tripId }: { tripId: string }) {
+  const { t } = useTranslation("today");
   const { data: trip, isPending, missing } = useTrip(tripId);
   const days = useDays(tripId);
   const syncedLegs = useLegs(tripId);
@@ -80,7 +84,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
   const stays = useStays(tripId);
   const stay = day ? stays?.find((s) => s.id === day.stay_id) : undefined;
   const nightIndex = stay && day ? stay.days.findIndex((d) => d.id === day.id) : -1;
-  const stayLine = stay && nightIndex >= 0 ? `${stay.place.name} · Night ${nightIndex + 1} of ${stay.nights}` : null;
+  const stayLine = stay && nightIndex >= 0 ? t("stay", { place: stay.place.name, n: nightIndex + 1, total: stay.nights }) : null;
   const schedule = useQuery({ ...scheduleQuery(tripId, day?.id ?? ""), enabled: online && day !== null });
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
@@ -91,7 +95,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   const back = (
     <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__back">
-      Trip overview
+      {t("back")}
     </Link>
   );
 
@@ -99,7 +103,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     return (
       <section className="today">
         {back}
-        <p role="alert" className="trips__notice">Could not load this trip.</p>
+        <p role="alert" className="trips__notice">{t("loadFailed")}</p>
       </section>
     );
   }
@@ -114,23 +118,22 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   let body: React.ReactNode;
   if (pick.status === "no-dates") {
-    body = <Empty tripId={tripId} title="No dates yet" text="Add trip dates to see what is on today." />;
+    body = <Empty tripId={tripId} title={t("noDates.title")} text={t("noDates.text")} />;
   } else if (pick.status === "before") {
-    const n = pick.daysUntil;
     body = (
       <Empty
         tripId={tripId}
-        title="Not started yet"
-        text={`Your trip starts in ${n} ${n === 1 ? "day" : "days"}. Today shows up here once you are on the road.`}
+        title={t("before.title")}
+        text={t("before.text", { count: pick.daysUntil })}
       />
     );
   } else if (pick.status === "after") {
-    body = <Empty tripId={tripId} title="Welcome home" text="This trip is over. Open the overview to look back on it." />;
+    body = <Empty tripId={tripId} title={t("after.title")} text={t("after.text")} />;
   } else if (!pick.day || pick.day.stops.length === 0) {
     body = (
       <>
-        <h2 className="today__day">Day {pick.dayIndex + 1}</h2>
-        <Empty tripId={tripId} title="Nothing planned for today" text="Add stops to this day in the trip overview." />
+        <h2 className="today__day">{t("day", { n: pick.dayIndex + 1 })}</h2>
+        <Empty tripId={tripId} title={t("empty.title")} text={t("empty.text")} />
         <TodaySections tripId={tripId} day={pick.day} date={pick.date} timeZone={pick.timeZone} />
       </>
     );
@@ -143,15 +146,15 @@ export function TodayPage({ tripId }: { tripId: string }) {
     body = (
       <>
         <h2 className="today__day">
-          Day {pick.dayIndex + 1}
+          {t("day", { n: pick.dayIndex + 1 })}
           <span className="today__date">{formatDateRange(pick.date, null)}</span>
         </h2>
         {next === null ? (
-          <p className="today__done">All done for today.</p>
+          <p className="today__done">{t("allDone")}</p>
         ) : (
           <NextLeg leg={legByTo.get(stops[next].id)} stop={stops[next]} walking={trip?.travel_style === "city_trip"} />
         )}
-        <ol className="today__stops" aria-label="Today's stops">
+        <ol className="today__stops" aria-label={t("stops")}>
           {stops.map((s, i) => (
             <li key={s.id} className="today__stop" data-next={i === next ? "" : undefined} data-done={next === null || i < next ? "" : undefined}>
               <span className="today__stop-index">{i + 1}</span>

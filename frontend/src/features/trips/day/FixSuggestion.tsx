@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -8,14 +10,16 @@ import { aiSettingsQuery } from "../../settings/ai/api";
 import { type Issue, feasibilityQuery, scheduleKeys } from "../api";
 
 const describe = (op: FixProposal["ops"][number]) =>
-  op.op === "move" ? `Move ${op.stop_name} to ${op.day_label ?? "another day"}` : `Remove ${op.stop_name}`;
+  op.op === "move"
+    ? i18n.t("day:fix.move", { stop: op.stop_name, day: op.day_label ?? i18n.t("day:fix.anotherDay") })
+    : i18n.t("day:fix.remove", { stop: op.stop_name });
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === "AI_DAILY_LIMIT") return "Daily AI limit reached.";
+    if (err.code === "AI_DAILY_LIMIT") return i18n.t("day:fix.dailyLimit");
     return err.message;
   }
-  return "Something went wrong. Try again.";
+  return i18n.t("day:fix.error");
 }
 
 /**
@@ -23,6 +27,7 @@ function errorText(err: unknown): string {
  * plain text. Nothing changes until the user taps "Apply fix" (the server re-validates).
  */
 export function FixSuggestion({ tripId, issue }: { tripId: string; issue: Issue }) {
+  const { t } = useTranslation("day");
   const client = useQueryClient();
   const online = useOnlineStatus();
   const settings = useQuery({ ...aiSettingsQuery, enabled: online });
@@ -45,7 +50,7 @@ export function FixSuggestion({ tripId, issue }: { tripId: string; issue: Issue 
     },
   });
 
-  if (done) return <p className="fix-suggestion__state" role="status">Fix applied.</p>;
+  if (done) return <p className="fix-suggestion__state" role="status">{t("fix.applied")}</p>;
   const error = suggest.error ?? change.error;
   const proposal = run?.proposal as unknown as FixProposal | null | undefined;
   const busy = suggest.isPending || change.isPending;
@@ -53,17 +58,17 @@ export function FixSuggestion({ tripId, issue }: { tripId: string; issue: Issue 
     <div className="fix-suggestion">
       {proposal ? (
         <>
-          <ul className="fix-suggestion__ops" aria-label="Suggested changes">
+          <ul className="fix-suggestion__ops" aria-label={t("fix.changes")}>
             {proposal.ops.map((op) => (
               <li key={op.stop_id}>{describe(op)}</li>
             ))}
           </ul>
           <div className="fix-suggestion__buttons">
             <button type="button" className="fix-suggestion__button fix-suggestion__button--primary" disabled={busy || !online} onClick={() => change.mutate("apply")}>
-              Apply fix
+              {t("fix.apply")}
             </button>
             <button type="button" className="fix-suggestion__button" disabled={busy} onClick={() => change.mutate("discard")}>
-              Discard
+              {t("fix.discard")}
             </button>
           </div>
         </>
@@ -71,7 +76,7 @@ export function FixSuggestion({ tripId, issue }: { tripId: string; issue: Issue 
         online &&
         active?.status === "valid" && (
           <button type="button" className="fix-suggestion__button" disabled={busy} onClick={() => suggest.mutate()}>
-            Suggest a fix
+            {t("fix.suggest")}
           </button>
         )
       )}

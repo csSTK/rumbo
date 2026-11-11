@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import "./create-trip-sheet.css";
@@ -14,6 +15,7 @@ interface Props {
 
 /** Bottom sheet that asks before a destructive action; Cancel has focus so Enter never deletes. */
 export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: Props) {
+  const { t } = useTranslation("trips");
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -43,7 +45,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
             className="sheet__button sheet__button--quiet"
             onClick={onCancel}
           >
-            Cancel
+            {t("confirm.cancel")}
           </button>
           <button type="button" className="sheet__button sheet__button--danger" onClick={onConfirm}>
             {confirmLabel}

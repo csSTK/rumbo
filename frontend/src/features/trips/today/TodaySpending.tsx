@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
 import { useExpenses, useTripCurrency } from "../../budget/hooks";
 import { dailySpendLabel, spendOnDate } from "../../budget/summary";
@@ -11,6 +12,7 @@ import type { TodaySectionProps } from "./TodaySections";
  * the same `spendOnDate` / `dailySpendLabel` it uses.
  */
 export function TodaySpending({ tripId, date }: TodaySectionProps) {
+  const { t } = useTranslation("today");
   const trip = useTrip(tripId);
   const currency = useTripCurrency(tripId);
   const expenses = useExpenses(tripId, currency);
@@ -22,15 +24,15 @@ export function TodaySpending({ tripId, date }: TodaySectionProps) {
   const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency);
   return (
     <section className="today__spending" aria-labelledby="today-spending-title">
-      <h2 id="today-spending-title" className="today__section-title">Today's spending</h2>
+      <h2 id="today-spending-title" className="today__section-title">{t("spending.title")}</h2>
       <p className={spend.over ? "today__spend today__spend--over" : "today__spend"}>
         <span className="today__spend-amount">{spend.text}</span>
-        {spend.over && <span className="today__spend-flag"> · Over budget</span>}
+        {spend.over && <span className="today__spend-flag"> · {t("spending.over")}</span>}
       </p>
-      {unconverted > 0 && <p className="today__done">Some amounts are converted after sync.</p>}
+      {unconverted > 0 && <p className="today__done">{t("spending.converted")}</p>}
       {canEdit && (
         <button type="button" className="today__button today__button--primary" onClick={() => setAdding(true)}>
-          Add expense
+          {t("spending.add")}
         </button>
       )}
       {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} date={date} onClose={() => setAdding(false)} />}

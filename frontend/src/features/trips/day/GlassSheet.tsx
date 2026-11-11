@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDesktopLayout } from '../../../shared/styles/layout'
 import { rubberBand } from './rubberBand'
@@ -35,6 +36,7 @@ export function GlassSheet({
   /** How much of the map the sheet covers: bottom px on phones (the snap height), left px in the desktop panel. */
   onInsetChange?: (inset: { bottom: number; left: number }) => void
 }) {
+  const { t } = useTranslation('day')
   const desktop = useDesktopLayout()
   const sheet = useRef<HTMLElement>(null)
   const [snap, setSnap] = useState<Snap>(requestedSnap ?? 'half')
@@ -174,7 +176,7 @@ export function GlassSheet({
         <button
           type="button"
           className="glass-sheet__handle"
-          aria-label="Resize sheet"
+          aria-label={t('sheet.resize')}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

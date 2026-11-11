@@ -1,19 +1,20 @@
 import { type ReactNode, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Issue, IssueCode } from "../api";
 import { matchExplained, useExplained } from "./explain";
 import { FixSuggestion } from "./FixSuggestion";
 import { ErrorIcon, WarningIcon } from "./icons";
 
-const FIX: Record<IssueCode, string> = {
-  drive_time_exceeded: "Move a stop to another day or choose a closer place.",
-  day_overfull: "Move a stop to another day or shorten the stops.",
-  closed: "Pick another time or another day for this stop.",
-  no_overnight: "Add a place to sleep and mark it as the overnight stop.",
-  ev_range: "Add a charging stop along this drive.",
-  budget: "Raise the daily budget or choose cheaper stops.",
-  unresolved_place: "Replace this stop with a place from the search.",
-  weather: "Check the forecast and move outdoor plans to a better day, or plan for the conditions.",
-};
+const FIX_CODES: IssueCode[] = [
+  "drive_time_exceeded",
+  "day_overfull",
+  "closed",
+  "no_overnight",
+  "ev_range",
+  "budget",
+  "unresolved_place",
+  "weather",
+];
 
 /** One-line warning chips; tapping a chip opens its details and a suggested fix. */
 export function Warnings({
@@ -30,6 +31,7 @@ export function Warnings({
   /** Extra controls for an opened warning (e.g. "Suggest chargers"). */
   action?: (issue: Issue) => ReactNode;
 }) {
+  const { t } = useTranslation("day");
   const detailsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const explained = matchExplained(issues, useExplained(tripId, issues.length > 0));
@@ -46,7 +48,7 @@ export function Warnings({
             type="button"
             className="warnings__chip"
             data-severity={issue.severity}
-            aria-label={`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`}
+            aria-label={t("warnings.chip", { severity: t(issue.severity === "error" ? "warnings.error" : "warnings.warning"), message: issue.message })}
             aria-expanded={open === n}
             aria-controls={open === n ? detailsId : undefined}
             onClick={() => setOpenKey(open === n ? null : keys[n])}
@@ -57,19 +59,23 @@ export function Warnings({
         ))}
       </div>
       {open >= 0 && (
-        <section id={detailsId} className="warnings__details" role="region" aria-label="Warning details" data-severity={issues[open].severity}>
+        <section id={detailsId} className="warnings__details" role="region" aria-label={t("warnings.details")} data-severity={issues[open].severity}>
           <p className="warnings__message">{issues[open].message}</p>
           {explained[open]?.ai_message && (
             <p className="warnings__ai">
-              <span className="warnings__ai-label">AI wording</span> {explained[open]?.ai_message}
+              <span className="warnings__ai-label">{t("warnings.aiWording")}</span> {explained[open]?.ai_message}
             </p>
           )}
           {explained[open]?.suggestion && (
             <p className="warnings__ai">
-              <span className="warnings__ai-label">AI suggestion</span> {explained[open]?.suggestion}
+              <span className="warnings__ai-label">{t("warnings.aiSuggestion")}</span> {explained[open]?.suggestion}
             </p>
           )}
-          <p className="warnings__fix">Suggested fix: {FIX[issues[open].code] ?? "Review this part of the plan."}</p>
+          <p className="warnings__fix">
+            {t("warnings.suggestedFix", {
+              fix: FIX_CODES.includes(issues[open].code) ? t(`warnings.fix.${issues[open].code}`) : t("warnings.fixFallback"),
+            })}
+          </p>
           {tripId && role !== "viewer" && issues[open].code !== "weather" && (
             <FixSuggestion key={keys[open]} tripId={tripId} issue={issues[open]} />
           )}

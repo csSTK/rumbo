@@ -1,3 +1,4 @@
+import { i18n } from "../../shared/i18n";
 import type { MapMarker } from "../map/TripMap";
 import type { Stay } from "./api";
 
@@ -20,7 +21,7 @@ export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
 export function stayMarkers(stays: Stay[]): MapMarker[] {
   return stays.map((s) => ({
     id: `stay-${s.id}`,
-    name: `${s.place.name}, ${s.nights} ${s.nights === 1 ? "night" : "nights"}`,
+    name: i18n.t("day:stay.markerName", { place: s.place.name, count: s.nights }),
     lngLat: [s.place.longitude, s.place.latitude],
     destination: false,
     stay: true,

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "../../../shared/i18n";
 import { meQuery } from "../../auth/api";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -21,10 +23,11 @@ import {
 import "./members.css";
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : "Something went wrong.";
+  return error instanceof Error ? error.message : i18n.t("members:somethingWrong");
 }
 
 function RoleOptions() {
+  useTranslation("members");
   return ROLES.map((r) => (
     <option key={r} value={r}>
       {ROLE_LABEL[r]}
@@ -34,6 +37,7 @@ function RoleOptions() {
 
 /** Members of a trip: owners manage them, everyone else sees a read-only list and can leave. */
 export function MembersPage({ tripId }: { tripId: string }) {
+  const { t } = useTranslation("members");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const trip = useTrip(tripId);
@@ -101,24 +105,24 @@ export function MembersPage({ tripId }: { tripId: string }) {
       <li
         key={item.id}
         className="members__row"
-        aria-label={`Invitation for ${item.email}`}
+        aria-label={t("invitationFor", { email: item.email })}
       >
         <div className="members__who">
           <span className="members__name">{item.email}</span>
-          <span className="members__email">Invitation pending</span>
+          <span className="members__email">{t("pending")}</span>
         </div>
         <span className="members__role">{ROLE_LABEL[item.role]}</span>
         <button
           type="button"
           className="members__button members__button--danger"
-          aria-label={`Revoke invitation for ${item.email}`}
+          aria-label={t("revokeLabel", { email: item.email })}
           disabled={!online || revoke.isPending}
           onClick={() => {
             startAction();
             revoke.mutate(item.id);
           }}
         >
-          Revoke
+          {t("revoke")}
         </button>
       </li>
     );
@@ -136,7 +140,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
         {isOwner ? (
           <select
             className="members__select"
-            aria-label={`Role for ${name}`}
+            aria-label={t("roleFor", { name })}
             value={member.role}
             disabled={!online || setRole.isPending}
             onChange={(e) => {
@@ -162,21 +166,21 @@ export function MembersPage({ tripId }: { tripId: string }) {
               remove.mutate(member.user_id);
             }}
           >
-            Leave trip
+            {t("leave")}
           </button>
         ) : (
           isOwner && (
             <button
               type="button"
               className="members__button members__button--danger"
-              aria-label={`Remove ${name}`}
+              aria-label={t("removeLabel", { name })}
               disabled={!online || remove.isPending}
               onClick={() => {
                 startAction();
                 remove.mutate(member.user_id);
               }}
             >
-              Remove
+              {t("remove")}
             </button>
           )
         )}
@@ -187,17 +191,17 @@ export function MembersPage({ tripId }: { tripId: string }) {
   return (
     <section className="members">
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
-        Back to trip
+        {t("back")}
       </Link>
-      <h1 className="members__title">Members</h1>
+      <h1 className="members__title">{t("title")}</h1>
       {!online && (
         <p role="status" className="members__notice">
-          Members can only be managed online.
+          {t("onlineOnly")}
         </p>
       )}
       {online && (trip.missing || members.isError) && (
         <p role="alert" className="members__notice">
-          Could not load the members of this trip.
+          {t("loadFailed")}
         </p>
       )}
       {(trip.isPending || members.isPending) &&
@@ -209,7 +213,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
           <ul className="members__list">{members.data.map(row)}</ul>
           {isOwner && invites.data && invites.data.length > 0 && (
             <>
-              <h2 className="members__subtitle">Pending invitations</h2>
+              <h2 className="members__subtitle">{t("pendingTitle")}</h2>
               <ul className="members__list">
                 {invites.data.map(pendingRow)}
               </ul>
@@ -217,9 +221,9 @@ export function MembersPage({ tripId }: { tripId: string }) {
           )}
           {isOwner && (
             <form className="members__invite" onSubmit={submit}>
-              <h2 className="members__subtitle">Invite someone</h2>
+              <h2 className="members__subtitle">{t("inviteTitle")}</h2>
               <label className="members__label" htmlFor="invite-email">
-                Email
+                {t("email")}
               </label>
               <input
                 id="invite-email"
@@ -231,7 +235,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
                 onChange={(e) => setEmail(e.target.value)}
               />
               <label className="members__label" htmlFor="invite-role">
-                Invite role
+                {t("inviteRole")}
               </label>
               <select
                 id="invite-role"
@@ -246,13 +250,13 @@ export function MembersPage({ tripId }: { tripId: string }) {
                 className="members__button"
                 disabled={!online || invite.isPending}
               >
-                Invite
+                {t("invite")}
               </button>
             </form>
           )}
           {invited && (
             <p role="status" className="members__success">
-              Invited {invited}. They can accept it from their trip list.
+              {t("invited", { email: invited })}
             </p>
           )}
         </>
@@ -263,17 +267,21 @@ export function MembersPage({ tripId }: { tripId: string }) {
           failure.code === "member_has_budget_entries" ? (
             <>
               {failure === remove.error && remove.variables === me.data?.id
-                ? "You still have expenses, shares or settlements in this trip."
-                : "This person still has expenses, shares or settlements in this trip."}{" "}
-              Settle or reassign them first on the{" "}
-              <Link
-                to="/trips/$tripId/budget"
-                params={{ tripId }}
-                className="members__link"
-              >
-                budget screen
-              </Link>
-              .
+                ? t("budgetEntriesSelf")
+                : t("budgetEntriesOther")}{" "}
+              <Trans
+                i18nKey="budgetEntriesHint"
+                ns="members"
+                components={{
+                  budgetLink: (
+                    <Link
+                      to="/trips/$tripId/budget"
+                      params={{ tripId }}
+                      className="members__link"
+                    />
+                  ),
+                }}
+              />
             </>
           ) : (
             errorText(failure)

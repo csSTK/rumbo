@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Map as MapIcon, Route, Ticket, Wallet } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import './tab-bar.css'
 
@@ -24,6 +25,7 @@ export function TabBar({
   onSheetTab?: (tab: 'plan' | 'map') => void
 }) {
   const desktop = useDesktopLayout()
+  const { t } = useTranslation('trips')
   if (desktop) return null
 
   const current = (tab: TabId) => (active === tab ? ('page' as const) : undefined)
@@ -52,12 +54,12 @@ export function TabBar({
   }
 
   return (
-    <nav className="tab-bar" aria-label="Trip">
-      {sheetTab('plan', 'Plan', icon(Route))}
-      {sheetTab('map', 'Map', icon(MapIcon))}
+    <nav className="tab-bar" aria-label={t('tabBar.label')}>
+      {sheetTab('plan', t('tabBar.plan'), icon(Route))}
+      {sheetTab('map', t('tabBar.map'), icon(MapIcon))}
       <Link to="/trips/$tripId/budget" params={{ tripId }} className="tab-bar__tab" aria-current={current('budget')}>
         {icon(Wallet)}
-        Budget
+        {t('tabBar.budget')}
       </Link>
       <Link
         to="/trips/$tripId/bookings"
@@ -66,7 +68,7 @@ export function TabBar({
         aria-current={current('bookings')}
       >
         {icon(Ticket)}
-        Bookings
+        {t('tabBar.bookings')}
       </Link>
     </nav>
   )

@@ -1,3 +1,4 @@
+import { i18n } from "../../../shared/i18n";
 import type { Booking } from "../../bookings/api";
 import { localClock, localDate } from "./pickToday";
 
@@ -9,19 +10,25 @@ export interface TodayBooking {
   sortKey: number;
 }
 
-type Labels = { start: string; end: string; ongoing: string };
-const STAY: Labels = { start: "Check-in", end: "Check-out", ongoing: "Staying" };
-const TRANSPORT: Labels = { start: "Departs", end: "Arrives", ongoing: "In progress" };
-const LABELS: Record<string, Labels> = {
-  accommodation: STAY,
-  campsite: STAY,
-  car_rental: { start: "Pick-up", end: "Return", ongoing: "Rented" },
-  flight: TRANSPORT,
-  train: TRANSPORT,
-  bus: TRANSPORT,
-  ferry: TRANSPORT,
+/** Catalog group (today:events.<group>) per booking type; anything else is "generic". */
+const GROUP: Record<string, string> = {
+  accommodation: "stay",
+  campsite: "stay",
+  car_rental: "rental",
+  flight: "transport",
+  train: "transport",
+  bus: "transport",
+  ferry: "transport",
 };
-const GENERIC: Labels = { start: "Starts", end: "Ends", ongoing: "In progress" };
+type Labels = { start: string; end: string; ongoing: string };
+function labelsFor(type: string): Labels {
+  const group = GROUP[type] ?? "generic";
+  return {
+    start: i18n.t(`today:events.${group}.start`),
+    end: i18n.t(`today:events.${group}.end`),
+    ongoing: i18n.t(`today:events.${group}.ongoing`),
+  };
+}
 
 function clock(now: Date, zone: string | null): string {
   const m = localClock(now, zone);
@@ -38,7 +45,7 @@ export function todaysBookings(bookings: Booking[], date: string, timeZone: stri
   const out: TodayBooking[] = [];
   for (const booking of bookings) {
     if (!booking.starts_at) continue;
-    const labels = LABELS[booking.type] ?? GENERIC;
+    const labels = labelsFor(booking.type);
     const start = new Date(booking.starts_at);
     const end = booking.ends_at ? new Date(booking.ends_at) : null;
     const startDate = localDate(start, timeZone);

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { type PlaceResult, placeSearchQuery } from "../api";
@@ -14,6 +15,7 @@ interface Props {
 
 /** Search a place and add it to the day. */
 export function AddStop({ near, onPick, onAddToVote }: Props) {
+  const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const id = useId();
@@ -30,28 +32,28 @@ export function AddStop({ near, onPick, onAddToVote }: Props) {
   return (
     <div className="add-stop">
       <label htmlFor={id} className="add-stop__label">
-        Add a stop
+        {t("add.label")}
       </label>
       <input
         id={id}
         type="search"
         className="add-stop__input"
-        aria-label="Search places"
-        placeholder="Search a place"
+        aria-label={t("add.search")}
+        placeholder={t("add.placeholder")}
         value={text}
         onChange={(e) => setText(e.target.value)}
         autoComplete="off"
         disabled={!online}
       />
-      {!online && <p className="day-sheet__hint">Place search needs a connection.</p>}
+      {!online && <p className="day-sheet__hint">{t("add.needsConnection")}</p>}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
           {results.error instanceof ApiError && results.error.status === 503
-            ? "Place search is not set up."
-            : "Place search failed."}
+            ? t("add.notSetUp")
+            : t("add.failed")}
         </p>
       )}
-      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">No places found.</p>}
+      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}
       <div className="add-stop__results">
         {enabled &&
           results.data?.map((p) => (
@@ -59,7 +61,7 @@ export function AddStop({ near, onPick, onAddToVote }: Props) {
               <button
                 type="button"
                 className="add-stop__result"
-                aria-label={`Add ${p.name}`}
+                aria-label={t("add.addPlace", { name: p.name })}
                 onClick={() => {
                   onPick(p);
                   setText("");
@@ -76,10 +78,10 @@ export function AddStop({ near, onPick, onAddToVote }: Props) {
                 <button
                   type="button"
                   className="day-sheet__text-button"
-                  aria-label={`Add ${p.name} to vote`}
+                  aria-label={t("add.addToVoteLabel", { name: p.name })}
                   onClick={() => onAddToVote(p)}
                 >
-                  Add to vote
+                  {t("add.addToVote")}
                 </button>
               )}
             </div>

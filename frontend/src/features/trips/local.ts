@@ -23,9 +23,6 @@ function dayCountFor(start: string | null | undefined, end: string | null | unde
   return Math.min(MAX_GENERATED_DAYS, Math.floor(ms / 86_400_000) + 1);
 }
 
-/** Hint shown under the date fields when the range exceeds MAX_GENERATED_DAYS. */
-export const DAY_CAP_HINT = `Only the first ${MAX_GENERATED_DAYS} days are created; you can add more days later.`;
-
 /** True when a date range covers more days than MAX_GENERATED_DAYS (only that many are created). */
 export function exceedsDayCap(start: string | null | undefined, end: string | null | undefined): boolean {
   if (!start || !end) return false;

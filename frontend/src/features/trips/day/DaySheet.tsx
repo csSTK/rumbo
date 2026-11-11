@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { type Day, type Issue, type Leg, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
@@ -94,6 +95,7 @@ export function DaySheet({
   onSnapChange,
   aboveBar,
 }: Props) {
+  const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
@@ -147,20 +149,20 @@ export function DaySheet({
 
   return (
     <GlassSheet
-      label="Day plan"
+      label={t("sheet.label")}
       onInsetChange={onInsetChange}
       snap={snap}
       onSnapChange={onSnapChange}
       aboveBar={aboveBar}
     >
-      <div className="day-sheet__pills" role="group" aria-label="Days">
+      <div className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
         <button
           type="button"
           className="day-sheet__pill"
           aria-pressed={selected === null}
           onClick={() => select(null)}
         >
-          Trip
+          {t("sheet.trip")}
         </button>
         {days.map((d, i) => (
           <button
@@ -170,14 +172,14 @@ export function DaySheet({
             aria-pressed={selected?.id === d.id}
             onClick={() => select(d.id)}
           >
-            Day {i + 1}
+            {t("sheet.day", { n: i + 1 })}
           </button>
         ))}
         {canEdit && (
           <button
             type="button"
             className="day-sheet__pill day-sheet__pill--add"
-            aria-label="Add day"
+            aria-label={t("sheet.addDay")}
             onClick={() => void edits.newDay().then((id) => id && select(id))}
           >
             <PlusIcon />
@@ -187,19 +189,19 @@ export function DaySheet({
 
       {edits.failed && (
         <p role="alert" className="day-sheet__notice">
-          Could not save that change on this device. Try again.
+          {t("sheet.saveFailed")}
         </p>
       )}
 
       {canEdit && selected && !openStop && (
-        <div className="day-sheet__manage" role="group" aria-label="Manage day">
+        <div className="day-sheet__manage" role="group" aria-label={t("sheet.manage")}>
           <button
             type="button"
             className="day-sheet__secondary"
             disabled={selectedIndex === 0}
             onClick={() => void edits.moveDay(selected.id, selectedIndex - 1)}
           >
-            Move day earlier
+            {t("sheet.moveEarlier")}
           </button>
           <button
             type="button"
@@ -207,24 +209,24 @@ export function DaySheet({
             disabled={selectedIndex === days.length - 1}
             onClick={() => void edits.moveDay(selected.id, selectedIndex + 1)}
           >
-            Move day later
+            {t("sheet.moveLater")}
           </button>
           <button type="button" className="day-sheet__danger" onClick={() => setConfirmDelete(true)}>
             <TrashIcon />
-            Delete day
+            {t("sheet.delete")}
           </button>
         </div>
       )}
 
       {confirmDelete && selected && (
         <ConfirmDialog
-          title={`Delete Day ${selectedIndex + 1}?`}
+          title={t("sheet.deleteTitle", { n: selectedIndex + 1 })}
           message={
             selected.stops.length > 0
-              ? `Its ${selected.stops.length} stop${selected.stops.length === 1 ? "" : "s"} will be removed too.`
-              : "This day has no stops."
+              ? t("sheet.deleteStops", { count: selected.stops.length })
+              : t("sheet.deleteNoStops")
           }
-          confirmLabel="Delete"
+          confirmLabel={t("sheet.deleteConfirm")}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
@@ -251,7 +253,7 @@ export function DaySheet({
           {!selected && !walking && <TollCard days={days} legs={legs} tolls={tolls} />}
           {!online && (
             <p className="day-sheet__hint">
-              Warnings and {walking ? "walking" : "drive"} times can only be refreshed online.
+              {t(walking ? "sheet.onlineOnlyWalking" : "sheet.onlineOnlyDriving")}
             </p>
           )}
           <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} tripId={tripId} role={role} />
@@ -262,9 +264,9 @@ export function DaySheet({
         <p className="day-sheet__hint">
           {days.length === 0
             ? canEdit
-              ? "No days yet. Add a day to start planning."
-              : "No days planned yet."
-            : "Pick a day to see and plan its stops."}
+              ? t("sheet.noDaysEdit")
+              : t("sheet.noDaysView")
+            : t("sheet.pickDay")}
         </p>
       )}
 
@@ -308,9 +310,9 @@ export function DaySheet({
 
       {selected && !openStop && (
         <>
-          {selected.stops.length === 0 && <p className="day-sheet__hint">No stops yet.</p>}
+          {selected.stops.length === 0 && <p className="day-sheet__hint">{t("sheet.noStops")}</p>}
           {etas.size > 0 && etaOutdated && (
-            <p className="day-sheet__hint">Times may be outdated until you are online and synced.</p>
+            <p className="day-sheet__hint">{t("sheet.timesOutdated")}</p>
           )}
           <p className="stop-row__live" aria-live="polite" aria-atomic="true" data-testid="stop-live">
             {announcement}
@@ -378,7 +380,7 @@ export function DaySheet({
             key={`polls-${selected.id}`}
             tripId={tripId}
             dayId={selected.id}
-            dayLabel={`Day ${days.findIndex((d) => d.id === selected.id) + 1}`}
+            dayLabel={t("sheet.day", { n: days.findIndex((d) => d.id === selected.id) + 1 })}
             canEdit={canEdit}
             tray={tray}
             onMarkers={onPollMarkers}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapMarker } from '../map/TripMap'
 import type { Stay } from './api'
+import { renderWithI18n } from '../../test/renderWithI18n'
 import { mergeMarkers, stayMarkers } from './mergeMarkers'
 
 const marker = (id: string, name = id, extra: Partial<MapMarker> = {}): MapMarker => ({
@@ -41,5 +42,14 @@ describe('stayMarkers', () => {
       { id: 'stay-A', name: 'Lisbon, 2 nights', lngLat: [-9.1, 38.7], destination: false, stay: true },
       { id: 'stay-B', name: 'Porto, 1 night', lngLat: [-8.6, 41.1], destination: false, stay: true },
     ])
+  })
+
+  it('names stay markers in German with nights plurals', () => {
+    renderWithI18n(<span />, { language: 'de' })
+    const stays = [
+      { id: 'A', nights: 3, place: { id: 'p1', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },
+      { id: 'B', nights: 1, place: { id: 'p2', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },
+    ] as unknown as Stay[]
+    expect(stayMarkers(stays).map((m) => m.name)).toEqual(['Porto, 3 Nächte', 'Porto, 1 Nacht'])
   })
 })
