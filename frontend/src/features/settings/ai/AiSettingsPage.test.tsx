@@ -11,12 +11,13 @@ interface P {
   hint: string | null
   base_url: string | null
   model: string | null
+  default_model: string | null
 }
 
 const empty: P[] = [
-  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null },
-  { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null },
-  { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null },
+  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null, default_model: 'claude-served-default' },
+  { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null, default_model: null },
+  { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null, default_model: null },
 ]
 
 const usage = {
@@ -55,7 +56,8 @@ function stubApi(
         status: 'valid',
         hint: 'sk-ant-…a1b2',
         base_url: body.base_url ?? null,
-        model: body.model ?? 'claude-opus-5-5',
+        model: body.model ?? 'claude-served-default',
+        default_model: providers.find((p) => p.provider === put[1])?.default_model ?? null,
       }
       providers = providers.map((p) => (p.provider === saved.provider ? saved : p))
       return Promise.resolve(Response.json(saved))
@@ -104,7 +106,7 @@ describe('AiSettingsPage', () => {
 
   it('shows only the key hint and never prefills the key field', async () => {
     stubApi({
-      providers: [{ ...empty[0], status: 'valid', hint: 'sk-ant-…a1b2', model: 'claude-opus-5-5' }, empty[1], empty[2]],
+      providers: [{ ...empty[0], status: 'valid', hint: 'sk-ant-…a1b2', model: 'claude-served-default' }, empty[1], empty[2]],
     })
     renderPage()
     const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
@@ -116,11 +118,11 @@ describe('AiSettingsPage', () => {
     expect(within(anthropic).getByText('Valid')).toBeInTheDocument()
   })
 
-  it('defaults the Anthropic model to claude-opus-5-5', async () => {
+  it('defaults the Anthropic model to the default served by the API', async () => {
     stubApi()
     renderPage()
     const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
-    expect(within(anthropic).getByLabelText('Model')).toHaveValue('claude-opus-5-5')
+    expect(within(anthropic).getByLabelText('Model')).toHaveValue('claude-served-default')
   })
 
   it('saves a key with the model, then clears the key field and shows the hint', async () => {
@@ -131,7 +133,7 @@ describe('AiSettingsPage', () => {
     await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
     await waitFor(() => expect(within(card('Anthropic')).getByText('sk-ant-…a1b2')).toBeInTheDocument())
     const [, init] = calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')[0]
-    expect(JSON.parse(init!.body as string)).toMatchObject({ api_key: 'sk-ant-secret', model: 'claude-opus-5-5' })
+    expect(JSON.parse(init!.body as string)).toMatchObject({ api_key: 'sk-ant-secret', model: 'claude-served-default' })
     expect(within(card('Anthropic')).getByLabelText('API key')).toHaveValue('')
     expect(screen.queryByText('sk-ant-secret')).not.toBeInTheDocument()
   })
@@ -225,7 +227,7 @@ describe('AiSettingsPage', () => {
     expect(within(anthropic).getByLabelText('Model')).toHaveValue('custom-model')
     await userEvent.click(within(anthropic).getByRole('button', { name: 'Remove key' }))
     expect(await within(card('Anthropic')).findByText('Key removed')).toBeInTheDocument()
-    expect(within(card('Anthropic')).getByLabelText('Model')).toHaveValue('claude-opus-5-5')
+    expect(within(card('Anthropic')).getByLabelText('Model')).toHaveValue('claude-served-default')
     await userEvent.click(within(card('OpenAI-compatible')).getByRole('button', { name: 'Remove key' }))
     await within(card('OpenAI-compatible')).findByText('Key removed')
     expect(within(card('OpenAI-compatible')).getByLabelText('Base URL')).toHaveValue('')

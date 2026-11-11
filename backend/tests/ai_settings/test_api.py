@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.auth.models import User
 from rumbo.common.crypto import get_cipher
+from rumbo.integrations.llm.anthropic import DEFAULT_MODEL
 from rumbo.integrations.llm.types import (
     LlmAuthError,
     LlmConnectionError,
@@ -43,6 +44,11 @@ async def test_get_defaults_all_not_set(make_actor) -> None:  # type: ignore[no-
         "gemini": "not_set",
     }
     assert all(p["hint"] is None for p in body["providers"])
+    assert {p["provider"]: p["default_model"] for p in body["providers"]} == {
+        "anthropic": DEFAULT_MODEL,
+        "openai_compatible": None,
+        "gemini": None,
+    }
 
 
 async def test_save_checks_connection_encrypts_and_returns_hint_only(  # type: ignore[no-untyped-def]

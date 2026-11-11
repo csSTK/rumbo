@@ -80,15 +80,24 @@ async def get_active_config(db: AsyncSession, user_id: uuid.UUID) -> UserAiProvi
     return await get_config(db, user_id, state.active_provider)
 
 
+DEFAULT_MODELS: dict[Provider, str | None] = {
+    "anthropic": ANTHROPIC_DEFAULT_MODEL,
+    "openai_compatible": None,
+    "gemini": None,
+}
+
+
 def _provider_out(provider: Provider, row: UserAiProviderConfig | None) -> ProviderOut:
+    default_model = DEFAULT_MODELS[provider]
     if row is None:
-        return ProviderOut(provider=provider, status="not_set")
+        return ProviderOut(provider=provider, status="not_set", default_model=default_model)
     return ProviderOut(
         provider=provider,
         status="valid" if row.status == "valid" else "invalid",
         hint=row.api_key_hint,
         base_url=row.base_url,
         model=row.model,
+        default_model=default_model,
         verified_at=row.verified_at,
     )
 

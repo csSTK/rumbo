@@ -22,8 +22,6 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   gemini: 'Google Gemini',
 }
 
-const DEFAULT_MODEL: Partial<Record<Provider, string>> = { anthropic: 'claude-opus-5-5' }
-
 const STATUS_LABEL: Record<ProviderStatus, string> = {
   not_set: 'Not set',
   valid: 'Valid',
@@ -158,7 +156,7 @@ function ProviderCard({
   const { provider } = state
   const [apiKey, setApiKey] = useState('')
   const [baseUrl, setBaseUrl] = useState(state.base_url ?? '')
-  const [model, setModel] = useState(state.model ?? DEFAULT_MODEL[provider] ?? '')
+  const [model, setModel] = useState(state.model ?? state.default_model ?? '')
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const id = `ai-${provider}`
@@ -198,7 +196,7 @@ function ProviderCard({
     onSuccess: () => {
       setApiKey('')
       setBaseUrl('')
-      setModel(DEFAULT_MODEL[provider] ?? '')
+      setModel(state.default_model ?? '')
       setNotice('Key removed')
       void client.invalidateQueries({ queryKey: aiSettingsQuery.queryKey })
     },

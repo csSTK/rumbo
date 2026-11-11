@@ -11,6 +11,7 @@ export interface ProviderState {
   hint: string | null
   base_url: string | null
   model: string | null
+  default_model: string | null
 }
 
 export interface AiSettings {

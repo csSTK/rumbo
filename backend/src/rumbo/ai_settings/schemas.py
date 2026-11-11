@@ -35,6 +35,7 @@ class ProviderOut(BaseModel):
     hint: str | None = None
     base_url: str | None = None
     model: str | None = None
+    default_model: str | None = None  # what the API uses when no model is given
     verified_at: datetime | None = None
 
 

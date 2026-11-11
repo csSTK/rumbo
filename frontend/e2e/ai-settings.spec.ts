@@ -1,9 +1,9 @@
 import { expect, test } from './fixtures/api'
 
 const providers = [
-  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null },
-  { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null },
-  { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null },
+  { provider: 'anthropic', status: 'not_set', hint: null, base_url: null, model: null, default_model: 'claude-opus-5-5' },
+  { provider: 'openai_compatible', status: 'not_set', hint: null, base_url: null, model: null, default_model: null },
+  { provider: 'gemini', status: 'not_set', hint: null, base_url: null, model: null, default_model: null },
 ]
 const noUsage = {
   days: 30,
