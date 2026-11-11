@@ -53,7 +53,7 @@ def transport_links(origin: str, destination: str, day: date | None) -> list[Hin
     ]
 
 
-async def _stops(session: AsyncSession, day_id: uuid.UUID) -> list[tuple[Stop, Place]]:
+async def day_stops(session: AsyncSession, day_id: uuid.UUID) -> list[tuple[Stop, Place]]:
     rows = await session.execute(
         select(Stop, Place)
         .join(Place, Place.id == Stop.place_id)
@@ -71,7 +71,7 @@ async def build_hints(
     day: Day,
 ) -> HintsOut:
     """Raises `PoiError` (nothing written) when the provider fails."""
-    stops = await _stops(session, day.id)
+    stops = await day_stops(session, day.id)
     if not stops:
         return HintsOut(anchor=None, options=[], links=[])
     anchor_stop, anchor = next(
@@ -104,7 +104,7 @@ async def build_hints(
         .limit(1)
     )
     if next_day is not None:
-        next_stops = await _stops(session, next_day.id)
+        next_stops = await day_stops(session, next_day.id)
         if next_stops:
             next_date = (
                 day_date + timedelta(days=next_day.position - day.position) if day_date else None

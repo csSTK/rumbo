@@ -12,6 +12,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
 from rumbo.main import create_app
+from tests.helpers.llm import DraftClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # Same image family as docker-compose.dev.yml. The bare `postgis/postgis:16` tag does not exist,
@@ -59,3 +60,11 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.dependency_overrides[get_session] = override_session
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
+    """Scripted fake LLM client (no network) for planner, bookings and pois tests."""
+    client = DraftClient()
+    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
+    return client

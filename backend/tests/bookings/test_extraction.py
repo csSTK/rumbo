@@ -30,8 +30,7 @@ from rumbo.jobs.booking_extraction import MAX_ATTEMPTS, extract_pending_emails
 from rumbo.jobs.registry import JOBS
 from rumbo.trips.models import Place, Trip, TripMember
 from tests.bookings.conftest import make_inbox_user
-from tests.helpers.llm import reply
-from tests.planner.conftest import DraftClient
+from tests.helpers.llm import DraftClient, reply
 
 NOW = datetime(2026, 11, 10, 12, tzinfo=UTC)
 ADDRESS = "trips@example.com"

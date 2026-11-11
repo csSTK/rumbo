@@ -5,11 +5,11 @@ from sqlalchemy import func, select
 from rumbo.ai_settings.models import AiUsage
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.llm.types import LlmAuthError, LlmProviderError
+from tests.assistant.conftest import _fresh_cipher
 from tests.helpers.llm import reply
 from tests.helpers.pois import _place, _setup, _stop
-from tests.planner.conftest import DraftClient, _fresh_cipher, llm
 
-__all__ = ["DraftClient", "_fresh_cipher", "llm"]
+__all__ = ["_fresh_cipher"]
 
 KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 HW = "https://www.hostelworld.com/search?search_keywords=Lagos"

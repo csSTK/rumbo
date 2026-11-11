@@ -6,35 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.auth.models import User
 from rumbo.config import Settings
-from rumbo.integrations.llm.types import Completed, LlmError, LlmRequest, TextDelta, TextPart
 from rumbo.main import create_app
-from tests.assistant.conftest import ScriptedClient, _fresh_cipher
+from tests.assistant.conftest import _fresh_cipher
 from tests.auth.conftest import FakeMailer, sign_in
 from tests.trips.conftest import Actor, _client, mailer, settings
 
-__all__ = ["Actor", "DraftClient", "_fresh_cipher", "llm", "mailer", "make_actor", "settings"]
-
-
-class DraftClient(ScriptedClient):
-    """Records requests without serializing them (they carry a response_schema class)."""
-
-    async def _stream(self, request: LlmRequest):  # type: ignore[no-untyped-def]
-        self.requests.append(request.model_copy(update={"messages": list(request.messages)}))
-        item = self.script.pop(0) if self.script else self.repeat
-        assert item is not None, "no scripted response left"
-        if isinstance(item, LlmError):
-            raise item
-        for part in item.content:
-            if isinstance(part, TextPart):
-                yield TextDelta(text=part.text)
-        yield Completed(response=item)
-
-
-@pytest.fixture
-def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
-    client = DraftClient()
-    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
-    return client
+__all__ = ["Actor", "_fresh_cipher", "mailer", "make_actor", "settings"]
 
 
 @pytest.fixture

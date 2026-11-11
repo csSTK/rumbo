@@ -13,7 +13,7 @@ from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.integrations.llm.base import LlmClient
 
-__all__ = ["AiAccess", "AiKeyRequired", "require_ai"]
+__all__ = ["AiAccess", "AiKeyRequired", "optional_ai", "require_ai"]
 
 
 @dataclass(frozen=True)
@@ -39,3 +39,14 @@ async def require_ai(
     if config is None or config.status != "valid":
         raise AiKeyRequired
     return AiAccess(user_id=user.id, provider=config.provider, model=config.model, config=config)
+
+
+async def optional_ai(
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+) -> AiAccess | None:
+    """The caller's own valid AI access, or None (AI problems never fail the request)."""
+    try:
+        return await require_ai(user, db)
+    except AiKeyRequired:
+        return None

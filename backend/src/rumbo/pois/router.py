@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.ai_settings.deps import AiAccess
+from rumbo.ai_settings.deps import AiAccess, optional_ai
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
@@ -26,10 +26,9 @@ from rumbo.integrations.pois import (
     PoiSource,
     get_poi_source,
 )
-from rumbo.planner.router import optional_ai
 from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import suggest_chargers
-from rumbo.pois.hints import _stops, build_hints
+from rumbo.pois.hints import build_hints, day_stops
 from rumbo.pois.schemas import (
     AiHintsOut,
     ChargingSuggestionsOut,
@@ -321,7 +320,7 @@ async def day_hints_ai(
     )
     if day is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
-    stops = [p.name for _, p in await _stops(session, day.id)]
+    stops = [p.name for _, p in await day_stops(session, day.id)]
     if not stops or ai is None:
         return await ai_hints(
             session,

@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
-from rumbo.ai_settings.deps import AiAccess, AiKeyRequired, require_ai
+from rumbo.ai_settings.deps import AiAccess, optional_ai, require_ai
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
@@ -65,14 +65,6 @@ async def day_schedule(
     if out is None:
         raise HTTPException(404, "Not Found")
     return out
-
-
-async def optional_ai(user: Annotated[User, Depends(current_user)], db: Db) -> AiAccess | None:
-    """The caller's own valid AI access, or None (AI problems never fail the request)."""
-    try:
-        return await require_ai(user, db)
-    except AiKeyRequired:
-        return None
 
 
 @router.post("/feasibility/explain")
