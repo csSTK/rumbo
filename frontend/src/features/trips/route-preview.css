@@ -4,7 +4,7 @@
   aspect-ratio: 2 / 1;
   overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-map-land);
+  background: var(--color-preview-land);
 }
 
 .route-preview svg {
@@ -14,7 +14,7 @@
 }
 
 .route-preview__land {
-  fill: var(--color-map-land);
+  fill: var(--color-preview-land);
 }
 
 .route-preview__line {
@@ -27,13 +27,13 @@
 
 .route-preview__start {
   fill: var(--color-accent);
-  stroke: var(--color-map-land);
+  stroke: var(--color-preview-land);
   stroke-width: 2;
 }
 
 .route-preview__end {
   fill: var(--color-pop);
-  stroke: var(--color-map-land);
+  stroke: var(--color-preview-land);
   stroke-width: 2;
 }
 

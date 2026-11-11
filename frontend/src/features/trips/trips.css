@@ -1,4 +1,5 @@
 .trips {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-7);
@@ -9,42 +10,9 @@
     calc(var(--size-touch) + var(--space-10) + var(--space-9));
 }
 
-.trips__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.trips__empty {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-9);
-  border: thin solid var(--color-glass-border);
-  border-radius: var(--radius-sheet);
-  background: var(--color-surface-glass);
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
-  box-shadow: var(--shadow-float);
-}
-
-.trips__empty-title {
-  margin: 0;
-  font-size: var(--text-title-size);
-  font-weight: var(--text-title-weight);
-  letter-spacing: var(--text-title-tracking);
-  line-height: var(--text-title-leading);
-  color: var(--color-ink);
-}
-
-.trips__empty-text {
-  margin: 0;
-  font-size: var(--text-body-size);
-  line-height: var(--text-body-leading);
-  color: var(--color-ink-muted);
+/* Start screen on desktop: wide centered column (HomePage sets data-layout). */
+.trips:has(.home[data-layout='desktop']) {
+  max-width: var(--content-wide);
 }
 
 .trips__notice {
@@ -56,34 +24,6 @@
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
   line-height: var(--text-label-leading);
-}
-
-.trips__new {
-  position: fixed;
-  bottom: max(var(--space-9), env(safe-area-inset-bottom));
-  left: 50%;
-  translate: -50% 0;
-  min-height: var(--size-touch);
-  padding: 0 var(--space-10);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  box-shadow: var(--shadow-float);
-  font: inherit;
-  font-size: var(--text-body-size);
-  font-weight: var(--text-title-weight);
-  cursor: pointer;
-  transition: transform var(--duration-press) var(--ease-out);
-}
-
-.trips__new:active {
-  transform: scale(var(--press-scale));
-}
-
-.trips__new:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
 }
 
 .trip-card {

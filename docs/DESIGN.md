@@ -31,6 +31,7 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | `--color-bar` | `rgba(15,37,48,0.92)` + `blur(20px)` | bottom tab bar |
 | `--color-map-land` / `--color-map-water` / `--color-map-road` | `#E4EEE6` / `#BFDDE6` / `#FFFFFF` | MapLibre style base |
 | `--color-map-label` / `--color-map-label-halo` | `#34505C` / `#EEF4F1` (dark `#C3D4DA` / `#0F1B20`) | MapLibre place and road name labels |
+| `--color-preview-land` | `#E4EEE6` light / `#1D3A47` dark | route-preview inset on cards, distinct from the card surface |
 | `--color-warning-bg` / `--color-warning-ink` | `#FFF1E0` / `#6B3A0E` | feasibility warnings |
 | `--color-danger-bg` / `--color-danger-ink` | `#FFE6DF` / `#A33A1E` | blocking issues, destructive actions |
 | `--color-success-bg` / `--color-success-ink` | `#DCEFE6` / `#0F5A3E` | booked, settled |
@@ -83,10 +84,10 @@ Decided 2026-11-11. Mock: direction B, phone "B · Start" and desktop "B · Star
 
 - **Greeting:** a small line with the user's `display_name`; the name is omitted when it is empty.
 - **Headline:** big display type "Find your course.", followed by the subline "Plan road trips, backpacking and city trips together, offline-ready."
-- **Next-up card:** the nearest trip whose `end_date` is today or later. It shows a route preview (the `RoutePreview` SVG line through the trip's stop coordinates from the local store, no map tiles), title, dates, stop count and a countdown: "N days to go" in tabular figures, or "Today" / "On the road" while the trip is ongoing.
+- **Next-up card:** the nearest trip whose `end_date` is today or later. It shows a route preview (the `RoutePreview` SVG line through the trip's stop coordinates from the local store, no map tiles), title, dates, style, stop count and a countdown: "N days to go" in tabular figures, or "Today" / "On the road" while the trip is ongoing.
 - **Later:** a list of the other upcoming trips. Trips without dates go into Later.
 - **Past trips:** a single entry that opens the past trips.
-- **Primary action:** "Plan a new trip", a 44 px accent button in the bottom half of the phone screen. It opens the New trip sheet.
+- **Primary action:** "Plan a new trip", a 44 px accent button (`--size-touch`) in the bottom half of the phone screen. It opens the New trip sheet.
 - **Empty state:** with no trips the Next-up card is replaced by a clear call to action to plan the first trip.
 - **Offline:** all content comes from the local store, so the screen works without a connection.
 - **Desktop (≥ 1024 px):** a centered max-width column. The headline sits left and the Next-up card right; Later is laid out as a grid.

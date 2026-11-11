@@ -78,7 +78,7 @@ test('create a trip without a place: it opens as New trip', async ({ page, api }
   await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'New trip' }).click()
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
   const dialog = page.getByRole('dialog', { name: 'Where to?' })
   await dialog.getByLabel('From', { exact: true }).fill('2027-06-01')
   await dialog.getByLabel('To', { exact: true }).fill('2027-06-07')
@@ -100,7 +100,7 @@ test('create a city trip: labelled City trip', async ({ page, api }) => {
   await blockTiles(page)
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'New trip' }).click()
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
   const dialog = page.getByRole('dialog', { name: 'Where to?' })
   await dialog.getByRole('radio', { name: 'City trip' }).click({ force: true })
   await dialog.getByRole('button', { name: 'Create trip' }).click()

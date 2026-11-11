@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../app/router";
+import { localIsoDate } from "../home/nextUp";
 import { db } from "../../shared/offline/db";
 
 vi.mock("maplibre-gl", async () => (await import("../../test/maplibre-mock")).maplibreMock);
@@ -81,7 +82,7 @@ describe("trip list", () => {
     renderAt();
     expect(await screen.findByText("No trips yet")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "New trip" }),
+      screen.getByRole("button", { name: "Plan a new trip" }),
     ).toBeInTheDocument();
   });
 
@@ -126,8 +127,68 @@ describe("trip list", () => {
     await stubApi([]);
     await db.meta.clear();
     renderAt();
-    await screen.findByRole("button", { name: "New trip" });
+    await screen.findByRole("button", { name: "Plan a new trip" });
     expect(screen.queryByText("No trips yet")).not.toBeInTheDocument();
+  });
+});
+
+function isoOffset(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return localIsoDate(d);
+}
+
+describe("start screen", () => {
+  it("shows the nearest upcoming trip as Next up with countdown and stop count, the rest under Later", async () => {
+    await stubApi([
+      { ...baseTrip, id: "t-far", title: "Far trip", start_date: isoOffset(60), end_date: isoOffset(65) },
+      { ...baseTrip, id: "t-near", title: "Near trip", start_date: isoOffset(5), end_date: isoOffset(9) },
+      { ...baseTrip, id: "t-undated", title: "Someday", start_date: null, end_date: null },
+    ]);
+    await db.days.put({ id: "d1", trip_id: "t-near", position: 1, title: null, version: 1, deleted_at: null } as never);
+    await db.places.put({ id: "p1", name: "A", longitude: 1, latitude: 1, country_code: "PT", version: 1, deleted_at: null } as never);
+    await db.stops.put({ id: "s1", day_id: "d1", position: 0, place_id: "p1", kind: "sight", version: 1, deleted_at: null } as never);
+    renderAt();
+    const next = await screen.findByRole("region", { name: "Next up" });
+    expect(within(next).getByText("Near trip")).toBeInTheDocument();
+    expect(within(next).getByText("5 days to go")).toBeInTheDocument();
+    expect(within(next).getByText("Road trip")).toBeInTheDocument();
+    expect(await within(next).findByText("1 stop")).toBeInTheDocument();
+    const later = screen.getByRole("region", { name: "Later" });
+    expect(within(later).getByText("Far trip")).toBeInTheDocument();
+    expect(within(later).getByText("Someday")).toBeInTheDocument();
+    expect(within(later).queryByText("Near trip")).not.toBeInTheDocument();
+  });
+
+  it("says On the road for an ongoing trip", async () => {
+    await stubApi([{ ...baseTrip, start_date: isoOffset(-2), end_date: isoOffset(3) }]);
+    renderAt();
+    const next = await screen.findByRole("region", { name: "Next up" });
+    expect(within(next).getByText("On the road")).toBeInTheDocument();
+  });
+
+  it("opens past trips from a Past trips entry, not in Next up or Later", async () => {
+    await stubApi([{ ...baseTrip, id: "t-old", title: "Old trip", start_date: isoOffset(-20), end_date: isoOffset(-15) }]);
+    const user = userEvent.setup();
+    renderAt();
+    const entry = await screen.findByRole("button", { name: /Past trips/ });
+    expect(screen.queryByRole("region", { name: "Next up" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Old trip")).not.toBeInTheDocument();
+    await user.click(entry);
+    expect(await screen.findByRole("link", { name: /Old trip/ })).toBeInTheDocument();
+  });
+
+  it("greets the signed-in user by name", async () => {
+    await stubApi([]);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      Promise.resolve(
+        url === "/api/auth/me"
+          ? Response.json({ id: "u1", email: "a@b.c", display_name: "Ana" })
+          : Response.json({ code: "nf", message: url }, { status: 404 }),
+      ),
+    );
+    renderAt();
+    expect(await screen.findByText("Hello, Ana")).toBeInTheDocument();
   });
 });
 
@@ -136,7 +197,7 @@ describe("create trip", () => {
     const { posts } = await stubApi([]);
     const user = userEvent.setup();
     const router = renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
+    await user.click(await screen.findByRole("button", { name: "Plan a new trip" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Where to?" });
     await user.type(within(dialog).getByLabelText("From"), "2027-06-01");
@@ -166,12 +227,12 @@ describe("create trip", () => {
     await stubApi([]);
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "New trip" }));
+    await user.click(await screen.findByRole("button", { name: "Plan a new trip" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    await user.click(screen.getByRole("button", { name: "New trip" }));
+    await user.click(screen.getByRole("button", { name: "Plan a new trip" }));
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await waitFor(() =>

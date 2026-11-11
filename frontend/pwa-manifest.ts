@@ -9,7 +9,7 @@ import type { ManifestOptions } from 'vite-plugin-pwa'
 export const manifest: Partial<ManifestOptions> = {
   name: 'Rumbo',
   short_name: 'Rumbo',
-  description: 'Plan road trips and backpacking trips together, offline-ready.',
+  description: 'Plan road trips, backpacking and city trips together, offline-ready.',
   start_url: '/',
   scope: '/',
   display: 'standalone',

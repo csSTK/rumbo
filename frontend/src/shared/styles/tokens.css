@@ -17,6 +17,8 @@
   --color-glass-border: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 12%));
   --color-bar: light-dark(rgb(15 37 48 / 92%), rgb(8 18 23 / 92%));
   --color-map-land: light-dark(#e4eee6, #0f1b20);
+  /* Route preview backdrop on the start screen; the dark value stays visible against the glass card. */
+  --color-preview-land: light-dark(#e4eee6, #1d3a47);
   --color-map-water: light-dark(#bfdde6, #0b2a35);
   --color-map-road: light-dark(#ffffff, #1e3440);
   --color-map-label: light-dark(#34505c, #c3d4da);
@@ -69,6 +71,8 @@
   --space-10: 2rem;
   --content-narrow: 32ch;
   --content-form: 24rem;
+  /* Start screen column on desktop (1024px). */
+  --content-wide: 64rem;
   --size-touch: 2.75rem;
   /* Desktop side panel width (400px); the breakpoint lives in layout.ts. */
   --size-panel: 25rem;
@@ -125,6 +129,7 @@
 @property --color-glass-border { syntax: '<color>'; inherits: true; initial-value: rgb(255 255 255 / 70%); }
 @property --color-bar { syntax: '<color>'; inherits: true; initial-value: rgb(15 37 48 / 92%); }
 @property --color-map-land { syntax: '<color>'; inherits: true; initial-value: #e4eee6; }
+@property --color-preview-land { syntax: '<color>'; inherits: true; initial-value: #e4eee6; }
 @property --color-map-water { syntax: '<color>'; inherits: true; initial-value: #bfdde6; }
 @property --color-map-road { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-map-label { syntax: '<color>'; inherits: true; initial-value: #34505c; }
