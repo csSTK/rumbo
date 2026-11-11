@@ -5,6 +5,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     Text,
     UniqueConstraint,
 )
@@ -52,6 +53,8 @@ class PollOption(IdTimestampMixin, Base):
 
     poll_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("polls.id", ondelete="CASCADE"))
     place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("places.id"), index=True)
+    # 0-based order the user entered the options in; options created together share created_at.
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class PollVote(IdTimestampMixin, Base):

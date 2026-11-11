@@ -88,7 +88,7 @@ async def _outs(db: AsyncSession, access: TripAccess, polls: list[Poll]) -> list
         await db.scalars(
             select(PollOption)
             .where(PollOption.poll_id.in_(ids))
-            .order_by(PollOption.created_at, PollOption.id)
+            .order_by(PollOption.position, PollOption.id)
             .execution_options(populate_existing=True)
         )
     )
@@ -191,7 +191,10 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
     )
     db.add(poll)
     await db.flush()
-    db.add_all(PollOption(poll_id=poll.id, place_id=pid) for pid in body.place_ids)
+    db.add_all(
+        PollOption(poll_id=poll.id, place_id=pid, position=pos)
+        for pos, pid in enumerate(body.place_ids)
+    )
     await db.commit()
     await db.refresh(poll)
     return await _out(db, access, poll)

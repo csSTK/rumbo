@@ -224,3 +224,14 @@ async def test_deleting_the_day_keeps_the_poll_unlinked(make_actor, db_session) 
     pu = f"/api/trips/{t}/polls/{poll['id']}"
     await a.post(f"{pu}/vote", {"option_id": _opt(poll, ps[0])})
     assert (await a.post(f"{pu}/close", {"add_winner_to_day": True})).status_code == 422
+
+
+async def test_options_keep_the_order_the_user_entered(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    # Options of one poll share created_at, so only the stored position can keep the entered
+    # order. Enter them in reverse id order: a (created_at, id) sort would give the opposite.
+    entered = sorted(ps, reverse=True)
+    poll = await _poll(a, t, entered)
+    assert [x["place"]["id"] for x in poll["options"]] == entered
+    got = await v.get(f"/api/trips/{t}/polls/{poll['id']}")
+    assert [x["place"]["id"] for x in got.json()["options"]] == entered
