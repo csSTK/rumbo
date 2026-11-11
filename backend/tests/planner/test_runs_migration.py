@@ -40,5 +40,5 @@ def test_planner_runs_error_code_column_is_added_and_dropped(database_url: str) 
 
     command.upgrade(config, "head")
     assert "error_code" in _planner_runs_columns(url)
-    command.downgrade(config, "0023")
+    command.downgrade(config, "0024")
     assert "error_code" not in _planner_runs_columns(url)

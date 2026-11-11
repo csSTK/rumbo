@@ -27,7 +27,7 @@ def test_position_migration_backfills_existing_options(database_url: str) -> Non
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0021")
+    command.upgrade(config, "0022")
     assert _position_state(url) == (False, False)
     uid, tid, poll_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     places = [uuid.uuid4() for _ in range(3)]

@@ -16,9 +16,9 @@ def test_one_active_link_migration_revokes_all_but_newest(database_url: str) -> 
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0022")
+    command.upgrade(config, "0023")
     tid, other = uuid.uuid4(), uuid.uuid4()
-    # Throwaway database, fixed UUID literals only. Before 0023 nothing stopped two active links.
+    # Throwaway database, fixed UUID literals only. Before 0024 nothing stopped two active links.
     statements = [
         f"INSERT INTO trips (id, title, travel_style) VALUES ('{tid}', 'T', 'road_trip')",  # noqa: S608
         f"INSERT INTO trips (id, title, travel_style) VALUES ('{other}', 'O', 'road_trip')",  # noqa: S608

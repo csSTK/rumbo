@@ -69,10 +69,10 @@ def test_migration_widens_constraint_and_downgrade_guards_rows(database_url: str
 
     # Downgrade refuses while city_trip rows exist, instead of failing obscurely.
     with pytest.raises(Exception, match="city_trip"):
-        command.downgrade(config, "-1")
+        command.downgrade(config, "0021")
 
     asyncio.run(_run(url, "DELETE FROM trips"))
-    command.downgrade(config, "-1")
+    command.downgrade(config, "0021")
     with pytest.raises(DBAPIError):
         asyncio.run(_run(url, insert))
     command.upgrade(config, "head")
