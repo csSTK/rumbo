@@ -17,6 +17,7 @@ PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineS
 User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      │
                         │      └─< RouteLeg (between consecutive stops)
+                        ├─< Stay >── Place (Day >── optional Stay)
                         ├─< Booking >── (optional) Stop
                         │      └─< TransportStatus (post-MVP)
                         ├─< Expense >── (optional) Booking
@@ -134,8 +135,21 @@ Public view (`/api/shared/{token}`) exposes only title, dates, travel style, day
 | title | text, nullable | e.g. "Coast drive" |
 | notes | text, nullable | |
 | overnight_stop_id | uuid, nullable | where you sleep (campsite, hostel) |
+| stay_id | uuid, nullable | the stay this day belongs to (city trips); FK to stays `ON DELETE SET NULL`, indexed |
 
 A day has a position instead of its own date, so moving the trip's start date shifts every day at once.
+
+### Stay
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | cascade on trip delete |
+| place_id | uuid | FK to places (restricted: a stay's place is kept by the orphan purge) |
+| position | int | 0-based, unique per trip among live stays (soft-deleted ones free it); CHECK >= 0 |
+| nights | int | CHECK >= 1; set by the user, not derived from the days |
+| notes | text, nullable | |
+
+A run of nights at one place (city trips: the destination; the first stay is backfilled from it by migration 0027). Days point at their stay through `days.stay_id`, so a stay can cover several days. Sync columns (`version`, `deleted_at`) as usual.
 
 ### Stop
 | Field | Type | Notes |

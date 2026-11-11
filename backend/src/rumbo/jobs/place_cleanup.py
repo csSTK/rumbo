@@ -1,8 +1,8 @@
 """Daily job that deletes user-created places nothing references any more.
 
 Clients can create shared places through sync (`external_ref IS NULL`); one that is never used by
-a stop, booking, poll option or trip destination would otherwise stay forever. The grace period
-lets an offline client push the stop that uses a place after the place itself.
+a stop, stay, booking, poll option or trip destination would otherwise stay forever. The grace
+period lets an offline client push the stop that uses a place after the place itself.
 """
 
 from datetime import datetime, timedelta
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.models import Booking
 from rumbo.jobs.runner import Job
 from rumbo.polls.models import PollOption
-from rumbo.trips.models import Place, Stop, Trip
+from rumbo.trips.models import Place, Stay, Stop, Trip
 
 PLACE_GRACE_DAYS = 7
 INTERVAL_SECONDS = 24 * 60 * 60
@@ -26,6 +26,7 @@ async def purge_orphan_places(session: AsyncSession, now: datetime) -> int:
     cutoff = now - timedelta(days=PLACE_GRACE_DAYS)
     used = (
         exists().where(Stop.place_id == Place.id)
+        | exists().where(Stay.place_id == Place.id)
         | exists().where(Booking.start_place_id == Place.id)
         | exists().where(Booking.end_place_id == Place.id)
         | exists().where(PollOption.place_id == Place.id)

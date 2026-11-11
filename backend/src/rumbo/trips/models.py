@@ -181,6 +181,33 @@ class Place(SyncMixin, Base):
     price_hint_currency: Mapped[str | None] = mapped_column(String(3), default=None)
 
 
+class Stay(SyncMixin, Base):
+    """A run of nights at one place within a trip (city trips: the destination). Days point at
+    their stay through `days.stay_id`; `nights` is set by the user, not derived from the days."""
+
+    __tablename__ = "stays"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position"),
+        CheckConstraint("nights >= 1", name="nights"),
+        # Soft-deleted stays free their position again.
+        Index(
+            "uq_stays_trip_id_position",
+            "trip_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("places.id"), index=True)
+    position: Mapped[int]
+    nights: Mapped[int]
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
 class Day(SyncMixin, Base):
     __tablename__ = "days"
     __table_args__ = (
@@ -203,6 +230,9 @@ class Day(SyncMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     overnight_stop_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("stops.id", ondelete="SET NULL", use_alter=True), default=None
+    )
+    stay_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stays.id", ondelete="SET NULL"), index=True, default=None
     )
 
 

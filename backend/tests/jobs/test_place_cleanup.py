@@ -7,7 +7,7 @@ from rumbo.bookings.models import Booking
 from rumbo.jobs.place_cleanup import JOB, PLACE_GRACE_DAYS, purge_orphan_places
 from rumbo.jobs.registry import JOBS
 from rumbo.polls.models import Poll, PollOption
-from rumbo.trips.models import Day, Place, Stop, Trip
+from rumbo.trips.models import Day, Place, Stay, Stop, Trip
 
 NOW = datetime(2026, 11, 10, 12, tzinfo=UTC)
 OLD = NOW - timedelta(days=PLACE_GRACE_DAYS + 1)
@@ -85,3 +85,28 @@ async def test_place_used_as_trip_destination_is_kept(db_session: AsyncSession) 
 
     assert await purge_orphan_places(db_session, NOW) == 1
     assert set(await db_session.scalars(select(Place.name))) == {"destination"}
+
+
+async def test_place_used_by_a_stay_is_kept(db_session: AsyncSession) -> None:
+    live_stay_place = _place("live stay", created_at=OLD)
+    soft_deleted_stay_place = _place("soft-deleted stay", created_at=OLD)
+    unused = _place("unused", created_at=OLD)
+    trip = Trip(title="Lisbon", travel_style="city_trip")
+    db_session.add_all([live_stay_place, soft_deleted_stay_place, unused, trip])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Stay(trip_id=trip.id, place_id=live_stay_place.id, position=0, nights=2),
+            Stay(
+                trip_id=trip.id,
+                place_id=soft_deleted_stay_place.id,
+                position=1,
+                nights=1,
+                deleted_at=NOW,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    assert await purge_orphan_places(db_session, NOW) == 1
+    assert set(await db_session.scalars(select(Place.name))) == {"live stay", "soft-deleted stay"}
