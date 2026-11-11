@@ -1,4 +1,5 @@
 import type { MapMarker } from "../map/TripMap";
+import type { Stay } from "./api";
 
 /**
  * Merges marker lists for the map. Markers are keyed by their id (the place id for search and
@@ -13,4 +14,15 @@ export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
     merged.push(marker);
   }
   return merged;
+}
+
+/** One marker per stay (the place the nights are spent at); the id is prefixed so it never clashes with a stop or place id. */
+export function stayMarkers(stays: Stay[]): MapMarker[] {
+  return stays.map((s) => ({
+    id: `stay-${s.id}`,
+    name: `${s.place.name}, ${s.nights} ${s.nights === 1 ? "night" : "nights"}`,
+    lngLat: [s.place.longitude, s.place.latitude],
+    destination: false,
+    stay: true,
+  }));
 }

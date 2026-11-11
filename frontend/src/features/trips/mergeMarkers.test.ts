@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapMarker } from '../map/TripMap'
-import { mergeMarkers } from './mergeMarkers'
+import type { Stay } from './api'
+import { mergeMarkers, stayMarkers } from './mergeMarkers'
 
 const marker = (id: string, name = id, extra: Partial<MapMarker> = {}): MapMarker => ({
   id,
@@ -27,5 +28,18 @@ describe('mergeMarkers', () => {
 
   it('returns an empty list for no markers', () => {
     expect(mergeMarkers([], [])).toEqual([])
+  })
+})
+
+describe('stayMarkers', () => {
+  it('makes one stay marker per stay, keyed apart from stop ids', () => {
+    const stays = [
+      { id: 'A', nights: 2, place: { id: 'p1', name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT' } },
+      { id: 'B', nights: 1, place: { id: 'p2', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },
+    ] as unknown as Stay[]
+    expect(stayMarkers(stays)).toEqual([
+      { id: 'stay-A', name: 'Lisbon, 2 nights', lngLat: [-9.1, 38.7], destination: false, stay: true },
+      { id: 'stay-B', name: 'Porto, 1 night', lngLat: [-8.6, 41.1], destination: false, stay: true },
+    ])
   })
 })

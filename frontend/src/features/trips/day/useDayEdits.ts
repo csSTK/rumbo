@@ -1,7 +1,18 @@
 import { useState } from "react";
 import { db } from "../../../shared/offline/db";
 import type { PlaceResult, StopKind, StopPatch } from "../api";
-import { writeAddStop, writeCreateDay, writeDeleteDay, writeDeleteStop, writeMoveDay, writePatchStop } from "../local";
+import {
+  writeAddStop,
+  writeCreateDay,
+  writeCreateStay,
+  writeDeleteDay,
+  writeDeleteStay,
+  writeDeleteStop,
+  writeMoveDay,
+  writeMoveStay,
+  writePatchStop,
+  writeSetStayNights,
+} from "../local";
 
 /**
  * Edits for the day view. Every edit is written to the local store and queued for sync, so list
@@ -37,6 +48,10 @@ export function useDayEdits(tripId: string) {
       }),
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
+    addStay: (place: PlaceResult, nights: number) => run(() => writeCreateStay(db, tripId, place, nights)),
+    setNights: (stayId: string, nights: number) => run(() => writeSetStayNights(db, stayId, nights)),
+    moveStay: (stayId: string, position: number) => run(() => writeMoveStay(db, stayId, position)),
+    removeStay: (stayId: string, deleteDays: boolean) => run(() => writeDeleteStay(db, stayId, deleteDays)),
     /** The last edit could not be written to this device. */
     failed,
   };

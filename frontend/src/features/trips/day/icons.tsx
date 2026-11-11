@@ -1,8 +1,11 @@
 import {
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   CircleAlert,
   Clock,
   GripVertical,
+  Minus,
   Plus,
   Route,
   Trash2,
@@ -15,6 +18,9 @@ const SMALL = 14;
 
 export const GripIcon = () => <GripVertical size={LARGE} strokeWidth={2} />;
 export const TrashIcon = () => <Trash2 size={LARGE} strokeWidth={2} />;
+export const MinusIcon = () => <Minus size={LARGE} strokeWidth={2} />;
+export const ChevronUpIcon = () => <ChevronUp size={LARGE} strokeWidth={2} />;
+export const ChevronDownIcon = () => <ChevronDown size={LARGE} strokeWidth={2} />;
 export const PlusIcon = () => <Plus size={LARGE} strokeWidth={2} />;
 export const ChevronLeftIcon = () => <ChevronLeft size={LARGE} strokeWidth={2} />;
 export const ClockIcon = () => <Clock size={SMALL} strokeWidth={2} />;

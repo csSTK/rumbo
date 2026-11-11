@@ -1,0 +1,76 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: '2026-12-01',
+  end_date: '2026-12-03',
+  travel_style: 'city_trip',
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+  role: 'owner',
+}
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({
+          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
+        })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+test('a two-stay trip: change the nights and the days shift', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addStay('A', TRIP_ID, 0, 'p-lisbon', 2)
+  server.addStay('B', TRIP_ID, 1, 'p-porto', 1)
+  server.addDay('d1', TRIP_ID, 0, 'A')
+  server.addDay('d2', TRIP_ID, 1, 'A')
+  server.addDay('d3', TRIP_ID, 2, 'B')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  const lisbon = sheet.getByRole('group', { name: 'Stay Lisbon' })
+  const porto = sheet.getByRole('group', { name: 'Stay Porto' })
+  await expect(lisbon.getByText('2 nights')).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 3 in Porto' })).toBeVisible()
+
+  // One more night in Lisbon: Porto's day moves from day 3 to day 4.
+  await lisbon.getByRole('button', { name: 'More nights in Lisbon' }).click()
+  await expect(lisbon.getByText('3 nights')).toBeVisible()
+  await expect(lisbon.getByRole('button', { name: 'Day 3 in Lisbon' })).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 4 in Porto' })).toBeVisible()
+  await expect(porto.getByText('Dec 4, 2026')).toBeVisible()
+  await expect.poll(() => server.stays.find((s) => s.id === 'A')?.nights).toBe(3)
+  await expect.poll(() => server.days.filter((d) => !d.deleted_at).length).toBe(4)
+
+  // One night fewer again: the added last day goes away and Porto is back on day 3.
+  await lisbon.getByRole('button', { name: 'Fewer nights in Lisbon' }).click()
+  await expect(lisbon.getByText('2 nights')).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 3 in Porto' })).toBeVisible()
+  await expect.poll(() => server.days.filter((d) => !d.deleted_at).length).toBe(3)
+
+  // Reorder: Porto first.
+  await porto.getByRole('button', { name: 'Move Porto up' }).click()
+  await expect(sheet.getByRole('group', { name: /^Stay / }).first()).toHaveAccessibleName('Stay Porto')
+  await expect.poll(() => server.liveStays(TRIP_ID).map((s) => s.id)).toEqual(['B', 'A'])
+})

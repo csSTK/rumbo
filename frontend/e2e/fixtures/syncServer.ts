@@ -1,5 +1,5 @@
 /**
- * A small in-memory stand-in for `/api/sync`: pull returns all rows, push applies trip, day and
+ * A small in-memory stand-in for `/api/sync`: pull returns all rows, push applies trip, stay, day and
  * stop changes the way the backend does (contiguous positions, tombstones, version bumps) and
  * derives route legs between consecutive stops (30 minutes, 30 km each).
  */
@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements'
+  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements'
   id: string
   base_version: number | null
   deleted: boolean
@@ -19,6 +19,7 @@ const NOW = '2026-11-09T10:00:00Z'
 
 export class FakeSyncServer {
   trips: Row[] = []
+  stays: Row[] = []
   days: Row[] = []
   stops: Row[] = []
   places: Row[] = []
@@ -51,11 +52,24 @@ export class FakeSyncServer {
     })
   }
 
-  addDay(id: string, trip_id: string, position: number) {
+  addDay(id: string, trip_id: string, position: number, stay_id: string | null = null) {
     this.days.push({
-      id, version: 1, trip_id, position, title: null, notes: null, overnight_stop_id: null,
+      id, version: 1, trip_id, position, title: null, notes: null, overnight_stop_id: null, stay_id,
       created_at: NOW, updated_at: NOW, deleted_at: null,
     })
+  }
+
+  addStay(id: string, trip_id: string, position: number, place_id: string, nights: number) {
+    this.stays.push({
+      id, version: 1, trip_id, position, place_id, nights, notes: null,
+      created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+  }
+
+  liveStays(tripId: string) {
+    return this.stays
+      .filter((s) => s.trip_id === tripId && !s.deleted_at)
+      .sort((a, b) => (a.position as number) - (b.position as number))
   }
 
   addStop(id: string, day_id: string, position: number, place_id: string, extra: Record<string, unknown> = {}) {
@@ -76,6 +90,7 @@ export class FakeSyncServer {
       cursor: `c${this.pushes.length}`,
       memberships: this.memberships,
       trips: this.trips,
+      stays: this.stays,
       days: this.days,
       stops: this.stops,
       places: this.places,
@@ -110,6 +125,11 @@ export class FakeSyncServer {
       row.deleted_at = NOW
       row.version += 1
       if (c.table === 'stops') this.resequence(row.day_id as string)
+      if (c.table === 'stays') {
+        // The server detaches the days of a deleted stay (stay_id null) and keeps the others contiguous.
+        for (const d of this.days.filter((d) => d.stay_id === row!.id)) d.stay_id = null
+        this.liveStays(row.trip_id as string).forEach((s, i) => (s.position = i))
+      }
       if (c.table === 'days') {
         this.liveDays(row.trip_id as string).forEach((d, i) => (d.position = i))
         for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
@@ -145,10 +165,12 @@ export class FakeSyncServer {
         this.memberships.push({ trip_id: c.id, role: 'owner' })
       }
       rows.push(row)
-      if (c.table === 'stops' || c.table === 'days') {
+      if (c.table === 'stops' || c.table === 'days' || c.table === 'stays') {
         const siblings = c.table === 'stops'
           ? this.liveStops(row.day_id as string).filter((s) => s !== row)
-          : this.days.filter((d) => d.trip_id === row!.trip_id && !d.deleted_at && d !== row)
+          : c.table === 'stays'
+            ? this.liveStays(row.trip_id as string).filter((s) => s !== row)
+            : this.days.filter((d) => d.trip_id === row!.trip_id && !d.deleted_at && d !== row)
         siblings.sort((a, b) => (a.position as number) - (b.position as number))
         siblings.splice(Math.min(Number(position ?? siblings.length), siblings.length), 0, row)
         siblings.forEach((s, i) => (s.position = i))
@@ -166,6 +188,11 @@ export class FakeSyncServer {
           if (s !== row) s.version += 1
         }
       })
+    }
+    if (position !== undefined && c.table === 'stays') {
+      const order = this.liveStays(row.trip_id as string).filter((s) => s !== row)
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((s, i) => (s.position = i))
     }
     if (position !== undefined && c.table === 'days') {
       const order = this.liveDays(row.trip_id as string).filter((d) => d !== row)

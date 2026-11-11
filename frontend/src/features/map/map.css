@@ -25,6 +25,14 @@
   background: var(--color-ink);
 }
 
+/* A stay's place: a larger ink dot with a glass ring, drawn under the stops. */
+.trip-map__marker[data-stay] {
+  width: var(--space-10);
+  height: var(--space-10);
+  border: var(--space-1) solid var(--color-surface-glass);
+  background: var(--color-ink);
+}
+
 /* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
 .trip-map__marker[data-proposed] {
   border: thin dashed var(--color-accent);

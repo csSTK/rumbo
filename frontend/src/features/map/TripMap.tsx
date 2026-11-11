@@ -15,6 +15,8 @@ export interface MapMarker {
   proposed?: boolean
   /** A search result (campsite, fuel, charger), drawn as a smaller marker. */
   poi?: boolean
+  /** The place of a stay (nights at one place), drawn as a larger ink marker under the stops. */
+  stay?: boolean
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }
@@ -63,6 +65,13 @@ export interface MapInset {
 }
 
 const NO_INSET: MapInset = { bottom: 0, left: 0 }
+
+/** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
+function fitMarkers(markers: MapMarker[]): MapMarker[] {
+  const placed = markers.filter((m) => !m.poi)
+  const stops = placed.filter((m) => !m.stay)
+  return stops.length > 0 ? stops : placed
+}
 
 /** Full-bleed MapLibre map with one marker per stop; fits to the markers, clear of the sheet or panel. */
 export default function TripMap({
@@ -153,6 +162,7 @@ export default function TripMap({
       if (m.destination) element.setAttribute('data-destination', '')
       if (m.proposed) element.setAttribute('data-proposed', '')
       if (m.poi) element.setAttribute('data-poi', '')
+      if (m.stay) element.setAttribute('data-stay', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     return () => placed.forEach((m) => m.remove())
@@ -162,14 +172,13 @@ export default function TripMap({
   // set of stops changes, so adding search results never moves the view.
   const markersRef = useRef(markers)
   markersRef.current = markers
-  const stopsKey = markers
-    .filter((m) => !m.poi)
+  const stopsKey = fitMarkers(markers)
     .map((m) => `${m.id}:${m.lngLat[0]},${m.lngLat[1]}`)
     .join(';')
 
   useEffect(() => {
     const map = mapRef.current
-    const stops = markersRef.current.filter((m) => !m.poi)
+    const stops = fitMarkers(markersRef.current)
     if (!map || stops.length === 0) return
     const lngs = stops.map((m) => m.lngLat[0])
     const lats = stops.map((m) => m.lngLat[1])

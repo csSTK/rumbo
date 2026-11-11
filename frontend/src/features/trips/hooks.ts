@@ -1,7 +1,7 @@
 import { db } from "../../shared/offline/db";
 import { useLive } from "../../shared/offline/useLive";
-import type { Day, Leg, Trip } from "./api";
-import { readDays, readLegs, readTrip, readTrips } from "./local";
+import type { Day, Leg, Stay, Trip } from "./api";
+import { readDays, readLegs, readStays, readTrip, readTrips } from "./local";
 
 /** Trips on this device (what sync has stored plus local edits). */
 export function useTrips(): { data: Trip[] | undefined; isPending: boolean } {
@@ -24,6 +24,11 @@ export function useTrip(id: string): { data: Trip | undefined; isPending: boolea
 
 export function useDays(tripId: string): Day[] | undefined {
   return useLive(() => readDays(db, tripId), [tripId]);
+}
+
+/** The trip's stays (nights per place) from this device, in trip order. */
+export function useStays(tripId: string): Stay[] | undefined {
+  return useLive(() => readStays(db, tripId), [tripId]);
 }
 
 export function useLegs(tripId: string): Leg[] | undefined {

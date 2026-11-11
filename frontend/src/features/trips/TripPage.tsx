@@ -15,8 +15,8 @@ import {
   scheduleKeys,
   STYLE_LABEL,
 } from "./api";
-import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
-import { mergeMarkers } from "./mergeMarkers";
+import { useDays, useLegs, usePendingChanges, useStays, useTrip } from "./hooks";
+import { mergeMarkers, stayMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
@@ -95,6 +95,7 @@ export function TripPage({
 }) {
   const { data, isPending, missing } = useTrip(tripId);
   const dayList = useDays(tripId);
+  const stayList = useStays(tripId);
   const zones = usePlaceZones(dayList);
   // Open Today once per visit, as soon as the local store has the trip; never when the user asked for the overview.
   const decided = useRef(false);
@@ -161,9 +162,10 @@ export function TripPage({
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
   );
+  const stayPins = useMemo(() => (stayList ? stayMarkers(stayList) : []), [stayList]);
   const markers = useMemo(
-    () => mergeMarkers(itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
-    [itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
+    () => mergeMarkers(stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
+    [stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(

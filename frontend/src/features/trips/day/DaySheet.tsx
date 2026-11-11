@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery, type TravelStyle } from "../api";
-import { usePendingChanges, useTrip } from "../hooks";
+import { usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
@@ -24,6 +24,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { PlusIcon, TrashIcon } from "./icons";
 import { legsForDay, summarize } from "./stats";
 import { StopDetail } from "./StopDetail";
+import { StayList } from "./StayList";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
@@ -93,7 +94,9 @@ export function DaySheet({
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
-  const destination = useTrip(tripId).data?.destination ?? null;
+  const tripData = useTrip(tripId).data;
+  const destination = tripData?.destination ?? null;
+  const stays = useStays(tripId);
   // Place search is biased to the last stop of the day, else to the trip destination.
   const last = selected?.stops[selected.stops.length - 1];
   const near: [number, number] | null = last
@@ -256,6 +259,18 @@ export function DaySheet({
               : "No days planned yet."
             : "Pick a day to see and plan its stops."}
         </p>
+      )}
+
+      {!selected && stays && (stays.length > 0 || canEdit) && (
+        <StayList
+          stays={stays}
+          days={days}
+          startDate={tripData?.start_date ?? null}
+          canEdit={canEdit}
+          edits={edits}
+          near={destination ? [destination.longitude, destination.latitude] : null}
+          onSelectDay={select}
+        />
       )}
 
       {!selected && (

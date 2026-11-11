@@ -40,6 +40,7 @@
 }
 
 .day-sheet__pill:active:not(:disabled),
+.stay__icon:active:not(:disabled),
 .day-sheet__primary:active,
 .day-sheet__secondary:active,
 .day-sheet__danger:active,
@@ -51,6 +52,7 @@
 }
 
 .day-sheet__pill:focus-visible,
+.stay__icon:focus-visible,
 .day-sheet__primary:focus-visible,
 .day-sheet__secondary:focus-visible,
 .day-sheet__danger:focus-visible,
@@ -388,6 +390,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .day-sheet__pill:active:not(:disabled),
+  .stay__icon:active:not(:disabled),
   .day-sheet__primary:active,
   .day-sheet__secondary:active,
   .day-sheet__danger:active,
@@ -611,4 +614,107 @@
   .fix-suggestion__button:active {
     transform: none;
   }
+}
+
+/* Stays: days grouped under the place they are spent at. */
+.stay-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-bottom: var(--space-5);
+}
+
+.stay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.stay__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.stay__text {
+  min-width: 0;
+}
+
+.stay__name {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  overflow-wrap: anywhere;
+}
+
+.stay__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stay__controls {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.stay__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-accent);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.stay__icon:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.stay__icon--danger {
+  color: var(--color-danger-ink);
+}
+
+.stay__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.stay__days .day-sheet__pill {
+  background: var(--color-surface-glass-soft);
+}
+
+.stay__add {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.stay__nights {
+  flex: none;
+  width: calc(var(--size-touch) * 2);
+  font-variant-numeric: tabular-nums;
+}
+
+.stay__dialog-actions {
+  flex-direction: column;
 }

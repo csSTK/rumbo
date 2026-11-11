@@ -1,0 +1,211 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../../shared/offline/db";
+import { readDays, readStays } from "../local";
+import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
+import { DaySheet } from "./DaySheet";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const T = "11111111-1111-4111-8111-111111111111";
+const NOW = "2026-11-09T10:00:00Z";
+const trip = {
+  id: T,
+  title: "Portugal",
+  start_date: "2026-12-01",
+  end_date: "2026-12-03",
+  travel_style: "city_trip",
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
+const stop = (id: string, position: number): SeedStop => ({
+  id,
+  position,
+  place_id: `p-${id}`,
+  place: { id: `p-${id}`, name: `Spot ${id}`, longitude: -9, latitude: 38, country_code: "PT" },
+  kind: "sight",
+  planned_arrival: null,
+  planned_departure: null,
+  duration_minutes: null,
+  notes: null,
+  source: "manual",
+  version: 1,
+});
+
+const day = (id: string, position: number, stay: string | null, stops: SeedStop[] = []): SeedDay =>
+  ({ id, trip_id: T, position, title: null, notes: null, overnight_stop_id: null, stay_id: stay, version: 1, stops }) as SeedDay;
+
+const place = (id: string, name: string) => ({
+  id, version: 1, deleted_at: null, name, longitude: -9, latitude: 38, address: null, country_code: "PT", timezone: null, category: "city",
+});
+const stayRow = (id: string, place_id: string, position: number, nights: number) => ({
+  id, version: 1, trip_id: T, place_id, position, nights, notes: null, deleted_at: null,
+});
+
+/** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean } = {}) {
+  await seedItinerary(trip, role, [
+    day("d1", 0, "A"),
+    day("d2", 1, "A", [stop("s2", 0)]),
+    day("d3", 2, "B"),
+    day("d4", 3, null),
+  ]);
+  await db.places.bulkPut([place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
+  await db.stays.bulkPut([stayRow("A", "p-lisbon", 0, 2), stayRow("B", "p-porto", 1, 1)] as never[]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (url.startsWith("/api/places/search"))
+        return Promise.resolve(
+          Response.json([{ id: "p-faro", name: "Faro", longitude: -7.9, latitude: 37, address: null, country_code: "PT", timezone: null, category: "city" }]),
+        );
+      return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
+    }),
+  );
+  const onSelect = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DaySheet
+        tripId={T}
+        days={await readDays(db, T)}
+        selectedId={null}
+        onSelect={onSelect}
+        canEdit={role !== "viewer"}
+        role={role}
+        legs={[]}
+        travelStyle="city_trip"
+        issues={[]}
+        dailyBudget={null}
+        onRetryLegs={vi.fn()}
+        retryingLegs={false}
+        onPoiMarkers={vi.fn()}
+        onChargerMarkers={vi.fn()}
+        onPollMarkers={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  return { onSelect };
+}
+
+const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` });
+const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
+
+describe("stays in the day view", () => {
+  it("groups days under stay headers with place, nights and date range", async () => {
+    await setup();
+    const lisbon = await header("Lisbon");
+    expect(within(lisbon).getByText("2 nights")).toBeInTheDocument();
+    expect(within(lisbon).getByText("Dec 1 – Dec 2, 2026")).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 1 in Lisbon" })).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 2 in Lisbon" })).toBeInTheDocument();
+    const porto = await header("Porto");
+    expect(within(porto).getByText("1 night")).toBeInTheDocument();
+    expect(within(porto).getByRole("button", { name: "Day 3 in Porto" })).toBeInTheDocument();
+  });
+
+  it("selects a day from its stay group", async () => {
+    const { onSelect } = await setup();
+    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Day 3 in Porto" }));
+    expect(onSelect).toHaveBeenCalledWith("d3");
+  });
+
+  it("+ raises the nights at once through the local write", async () => {
+    await setup();
+    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" }));
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]));
+  });
+
+  it("- on a day without stops lowers the nights without asking", async () => {
+    await setup();
+    await db.days.update("d2", { stay_id: "A" });
+    await db.stops.clear();
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 1, 1], ["Porto", 1, 1]]));
+  });
+
+  it("- asks first when the removed day has stops, and does nothing on Cancel", async () => {
+    await setup();
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/1 stop will be removed/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 1, 1], ["Porto", 1, 1]]));
+  });
+
+  it("disables - at one night", async () => {
+    await setup();
+    expect(within(await header("Porto")).getByRole("button", { name: "Fewer nights in Porto" })).toBeDisabled();
+  });
+
+  it("moves a stay up and down with its days", async () => {
+    await setup();
+    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Move Porto up" }));
+    await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]));
+    expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d3", "d1", "d2", "d4"]);
+    expect(within(await header("Porto")).getByRole("button", { name: "Move Porto up" })).toBeDisabled();
+    expect(within(await header("Lisbon")).getByRole("button", { name: "Move Lisbon down" })).toBeDisabled();
+  });
+
+  it("adds a stay from a place search with a number of nights", async () => {
+    await setup();
+    const nights = await screen.findByRole("spinbutton", { name: "Nights" });
+    await userEvent.clear(nights);
+    await userEvent.type(nights, "3");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "faro");
+    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }));
+    await vi.waitFor(async () =>
+      expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1], ["Faro", 3, 3]]),
+    );
+  });
+
+  it("delete stay can keep the days", async () => {
+    await setup();
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Delete stay Lisbon" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto"]));
+    expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2", "d3", "d4"]);
+  });
+
+  it("delete stay can delete the days too", async () => {
+    await setup();
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Delete stay Lisbon" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete days too" }));
+    await vi.waitFor(async () => expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d3", "d4"]));
+  });
+
+  it("shows the structure to a viewer without controls", async () => {
+    await setup("viewer");
+    const lisbon = await header("Lisbon");
+    expect(within(lisbon).getByText("2 nights")).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 1 in Lisbon" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /More nights|Fewer nights|Move Lisbon|Delete stay/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: "Search a place to stay" })).not.toBeInTheDocument();
+  });
+
+  it("keeps days of a stay whose place is not on this device reachable", async () => {
+    await setup("owner", { hidePortoPlace: true });
+    await header("Lisbon");
+    expect(screen.queryByRole("group", { name: "Stay Porto" })).not.toBeInTheDocument();
+    const other = await screen.findByRole("group", { name: "Other days" });
+    expect(within(other).getByRole("button", { name: "Day 3, no stay" })).toBeInTheDocument();
+    expect(within(other).getByRole("button", { name: "Day 4, no stay" })).toBeInTheDocument();
+  });
+});

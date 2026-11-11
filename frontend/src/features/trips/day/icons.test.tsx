@@ -1,10 +1,13 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
+  ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronUpIcon,
   ClockIcon,
   ErrorIcon,
   GripIcon,
+  MinusIcon,
   PlusIcon,
   RouteIcon,
   TrashIcon,
@@ -16,6 +19,9 @@ const ICONS = [
   ["TrashIcon", TrashIcon, "20"],
   ["PlusIcon", PlusIcon, "20"],
   ["ChevronLeftIcon", ChevronLeftIcon, "20"],
+  ["MinusIcon", MinusIcon, "20"],
+  ["ChevronUpIcon", ChevronUpIcon, "20"],
+  ["ChevronDownIcon", ChevronDownIcon, "20"],
   ["ClockIcon", ClockIcon, "14"],
   ["RouteIcon", RouteIcon, "14"],
   ["WarningIcon", WarningIcon, "14"],
