@@ -92,3 +92,11 @@ The public share page `/shared/<token>` is served by whatever serves the fronten
 ## Email booking import
 
 The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Back up that directory together with the database and the secret key.
+
+## Self-hosting: persistent storage
+
+`RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments and raw inbound booking mail (`inbound_mail/`). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.
+
+The API (backend) and the background worker both read and write this directory, so they must use the same persistent path. Mount one persistent volume (for example a named docker volume) at the same absolute path in both services and set `RUMBO_STORAGE_DIR` to that path in `.env`, e.g. `RUMBO_STORAGE_DIR=/var/lib/rumbo/storage`. If the two services point at different paths or the directory is not persistent, uploads are split between them or lost when containers are recreated, and the worker's mail purge cannot see what the API stored. The dev compose file only starts the database, Mailpit and the optional worker, and bind-mounts `./backend`; with the backend on the host, the default path is shared through that mount.
+
+Back up the storage directory together with the database and `RUMBO_SECRET_KEY`, because the stored files are encrypted with that key.
