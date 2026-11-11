@@ -18,6 +18,8 @@
   --color-map-land: light-dark(#e4eee6, #0f1b20);
   --color-map-water: light-dark(#bfdde6, #0b2a35);
   --color-map-road: light-dark(#ffffff, #1e3440);
+  --color-map-label: light-dark(#34505c, #c3d4da);
+  --color-map-label-halo: light-dark(#eef4f1, #0f1b20);
   --color-warning-bg: light-dark(#fff1e0, #3a2a14);
   --color-warning-ink: light-dark(#6b3a0e, #f2c88f);
   --color-danger-bg: light-dark(#ffe6df, #3d1f18);
@@ -119,6 +121,8 @@
 @property --color-map-land { syntax: '<color>'; inherits: true; initial-value: #e4eee6; }
 @property --color-map-water { syntax: '<color>'; inherits: true; initial-value: #bfdde6; }
 @property --color-map-road { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-map-label { syntax: '<color>'; inherits: true; initial-value: #34505c; }
+@property --color-map-label-halo { syntax: '<color>'; inherits: true; initial-value: #eef4f1; }
 @property --color-warning-bg { syntax: '<color>'; inherits: true; initial-value: #fff1e0; }
 @property --color-warning-ink { syntax: '<color>'; inherits: true; initial-value: #6b3a0e; }
 @property --color-danger-bg { syntax: '<color>'; inherits: true; initial-value: #ffe6df; }

@@ -143,6 +143,8 @@ const lightExpected: Record<string, string> = {
   '--color-map-land': '#e4eee6',
   '--color-map-water': '#bfdde6',
   '--color-map-road': '#ffffff',
+  '--color-map-label': '#34505c',
+  '--color-map-label-halo': '#eef4f1',
   '--color-warning-bg': '#fff1e0',
   '--color-warning-ink': '#6b3a0e',
   '--color-danger-bg': '#ffe6df',
@@ -190,6 +192,8 @@ const darkExpected: Record<string, string> = {
   '--color-map-land': '#0f1b20',
   '--color-map-water': '#0b2a35',
   '--color-map-road': '#1e3440',
+  '--color-map-label': '#c3d4da',
+  '--color-map-label-halo': '#0f1b20',
   '--color-scrim': 'rgb(0 0 0 / 45%)',
 }
 

@@ -4,6 +4,9 @@ export interface MapColors {
   land: string
   water: string
   road: string
+  /** Place and road name text, and its halo. */
+  label: string
+  labelHalo: string
   /** Computed route lines. */
   route: string
   /** Straight-line estimate where no route is known. */
@@ -13,6 +16,10 @@ export interface MapColors {
 const SOURCE = 'openfreemap'
 /** TileJSON of the keyless OpenFreeMap vector tiles (also what offline download reads). */
 export const TILEJSON_URL = 'https://tiles.openfreemap.org/planet'
+/** OpenFreeMap glyph PBFs (same host as the tiles; fetched on demand, so labels are absent offline). */
+export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
+const FONT = ['Noto Sans Regular']
+const FONT_BOLD = ['Noto Sans Bold']
 
 /** Read the Glass Coast map colors from the active theme's CSS variables. */
 export function readMapColors(): MapColors {
@@ -22,6 +29,8 @@ export function readMapColors(): MapColors {
     land: read('--color-map-land'),
     water: read('--color-map-water'),
     road: read('--color-map-road'),
+    label: read('--color-map-label'),
+    labelHalo: read('--color-map-label-halo'),
     route: read('--color-accent'),
     routeEstimate: read('--color-ink-muted'),
   }
@@ -29,11 +38,12 @@ export function readMapColors(): MapColors {
 
 /**
  * Minimal Glass Coast base style over OpenFreeMap's keyless OpenMapTiles vector tiles:
- * land, water and roads only (no labels yet). Colors come in, none are hardcoded here.
+ * land, water, roads and place/road name labels. Colors come in, none are hardcoded here.
  */
 export function buildMapStyle(colors: MapColors): StyleSpecification {
   return {
     version: 8,
+    glyphs: GLYPHS_URL,
     sources: {
       [SOURCE]: { type: 'vector', url: TILEJSON_URL },
     },
@@ -58,8 +68,41 @@ export function buildMapStyle(colors: MapColors): StyleSpecification {
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.5, 10, 1.5, 15, 5],
         },
       },
+      {
+        id: 'road-label',
+        type: 'symbol',
+        source: SOURCE,
+        'source-layer': 'transportation_name',
+        minzoom: 11,
+        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'],
+        layout: {
+          'symbol-placement': 'line',
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': FONT,
+          'text-size': 11,
+        },
+        paint: labelPaint(colors),
+      },
+      {
+        id: 'place-label',
+        type: 'symbol',
+        source: SOURCE,
+        'source-layer': 'place',
+        filter: ['in', 'class', 'country', 'state', 'city', 'town', 'village', 'suburb'],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': FONT_BOLD,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 10, 14, 15, 16],
+          'text-max-width': 8,
+        },
+        paint: labelPaint(colors),
+      },
     ],
   }
+}
+
+function labelPaint(colors: MapColors) {
+  return { 'text-color': colors.label, 'text-halo-color': colors.labelHalo, 'text-halo-width': 1.5 }
 }
 
 export const ROUTE_SOURCE = 'route'

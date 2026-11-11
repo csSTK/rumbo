@@ -30,6 +30,7 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | `--color-surface-tint` | `#E6F1F4` | chips, stop time tiles |
 | `--color-bar` | `rgba(15,37,48,0.92)` + `blur(20px)` | bottom tab bar |
 | `--color-map-land` / `--color-map-water` / `--color-map-road` | `#E4EEE6` / `#BFDDE6` / `#FFFFFF` | MapLibre style base |
+| `--color-map-label` / `--color-map-label-halo` | `#34505C` / `#EEF4F1` (dark `#C3D4DA` / `#0F1B20`) | MapLibre place and road name labels |
 | `--color-warning-bg` / `--color-warning-ink` | `#FFF1E0` / `#6B3A0E` | feasibility warnings |
 | `--color-danger-bg` / `--color-danger-ink` | `#FFE6DF` / `#A33A1E` | blocking issues, destructive actions |
 | `--color-success-bg` / `--color-success-ink` | `#DCEFE6` / `#0F5A3E` | booked, settled |
