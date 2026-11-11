@@ -7,7 +7,7 @@ import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
-import { writeCreateTripWithStop } from "./local";
+import { writeCreateTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 import "./new-trip-sheet.css";
 
@@ -70,7 +70,7 @@ export function NewTripSheet({
     setFailed(false);
     setSaving(true);
     const id = tripId;
-    writeCreateTripWithStop(
+    writeCreateTripWithDestination(
       db,
       {
         id,

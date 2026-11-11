@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { RumboDb } from '../../shared/offline/db'
+import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
   ForbiddenError,
+  MAX_GENERATED_DAYS,
   readDays,
   readLegs,
   readTrip,
@@ -9,7 +10,7 @@ import {
   writeAddStop,
   writeCreateDay,
   writeCreateTrip,
-  writeCreateTripWithStop,
+  writeCreateTripWithDestination,
   writeDeleteDay,
   writeDeleteStop,
   writeDeleteTrip,
@@ -161,31 +162,90 @@ describe('writing', () => {
     expect(trip?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 
-  it('creates a trip with Day 1 and the picked place as first stop, all queued', async () => {
-    const place = {
-      id: 'p-lis', name: 'Lisbon', longitude: -9.1, latitude: 38.7, address: null,
-      country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
-    }
-    await writeCreateTripWithStop(db, { id: 'wp', title: 'Lisbon', travel_style: 'city_trip' }, place)
-    const days = await readDays(db, 'wp')
-    expect(days).toHaveLength(1)
-    expect(days[0].stops.map((s) => s.place.name)).toEqual(['Lisbon'])
-    const keys = (await db.outbox.toArray()).map((e) => e.table)
-    expect(keys).toContain('trips')
-    expect(keys).toContain('days')
-    expect(keys).toContain('stops')
+  const lisbon = {
+    id: 'p-lis', name: 'Lisbon', longitude: -9.1, latitude: 38.7, address: null,
+    country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
+  }
+  const dates = { start_date: '2026-12-01', end_date: '2026-12-04' }
+
+  it('city trip with 4 dates: 4 days, destination set, no stop, place not queued', async () => {
+    await writeCreateTripWithDestination(db, { id: 'ct', title: 'Lisbon', travel_style: 'city_trip', ...dates }, lisbon)
+    const days = await readDays(db, 'ct')
+    expect(days).toHaveLength(4)
+    expect(days.every((d) => d.stops.length === 0)).toBe(true)
+    const { trip } = await readTrip(db, 'ct')
+    expect(trip).toMatchObject({ destination_place_id: 'p-lis', destination: { id: 'p-lis', name: 'Lisbon' } })
+    expect((await readTrips(db)).trips.find((t) => t.id === 'ct')?.destination?.name).toBe('Lisbon')
     const outbox = await db.outbox.toArray()
-    const day = outbox.find((e) => e.table === 'days')!
-    expect(day.data.trip_id).toBe('wp')
-    expect(outbox.find((e) => e.table === 'stops')!.data.day_id).toBe(day.id)
+    expect(outbox.some((e) => e.table === 'places')).toBe(false)
+    expect(outbox.some((e) => e.table === 'stops')).toBe(false)
+    expect(outbox.find((e) => e.table === 'trips')!.data.destination_place_id).toBe('p-lis')
   })
 
-  it('creates a trip with Day 1 and no stop when no place is given', async () => {
-    await writeCreateTripWithStop(db, { id: 'np', title: 'New trip', travel_style: 'road_trip' }, null)
+  it('road trip with 4 dates: 4 days and the place as Day 1 first stop, queued trip -> days -> stop', async () => {
+    await writeCreateTripWithDestination(db, { id: 'rt', title: 'Lisbon', travel_style: 'road_trip', ...dates }, lisbon)
+    const days = await readDays(db, 'rt')
+    expect(days).toHaveLength(4)
+    expect(days[0].stops.map((s) => s.place.name)).toEqual(['Lisbon'])
+    expect(days.slice(1).every((d) => d.stops.length === 0)).toBe(true)
+    const outbox = await db.outbox.toArray()
+    // The engine pushes in SYNC_TABLES order (trips, places, days, stops), so parents precede children.
+    const order = outbox.map((e) => e.table).sort((a, b) => SYNC_TABLES.indexOf(a) - SYNC_TABLES.indexOf(b))
+    expect(order[0]).toBe('trips')
+    expect(order.lastIndexOf('days')).toBeLessThan(order.indexOf('stops'))
+    expect(order.filter((t) => t === 'days')).toHaveLength(4)
+    expect(outbox.find((e) => e.table === 'stops')!.data.day_id).toBe(days[0].id)
+  })
+
+  it('creates one day without dates and no stop without a place', async () => {
+    await writeCreateTripWithDestination(db, { id: 'np', title: 'New trip', travel_style: 'road_trip' }, null)
     const days = await readDays(db, 'np')
     expect(days).toHaveLength(1)
     expect(days[0].stops).toHaveLength(0)
-    expect((await db.outbox.toArray()).some((e) => e.table === 'stops' && e.data.day_id === days[0].id)).toBe(false)
+    expect((await readTrip(db, 'np')).trip?.destination).toBeNull()
+    expect((await db.outbox.toArray()).some((e) => e.table === 'stops')).toBe(false)
+  })
+
+  it('caps generated days at MAX_GENERATED_DAYS', async () => {
+    await writeCreateTripWithDestination(
+      db,
+      { id: 'long', title: 'Long', travel_style: 'city_trip', start_date: '2026-01-01', end_date: '2026-12-31' },
+      lisbon,
+    )
+    expect(await readDays(db, 'long')).toHaveLength(MAX_GENERATED_DAYS)
+    expect(MAX_GENERATED_DAYS).toBe(60)
+  })
+
+  it('appends missing days when the end date is extended, and never deletes when shortened', async () => {
+    await writeCreateTripWithDestination(db, { id: 'ext', title: 'X', travel_style: 'city_trip', ...dates }, lisbon)
+    await writePatchTrip(db, 'ext', { end_date: '2026-12-06' })
+    let days = await readDays(db, 'ext')
+    expect(days).toHaveLength(6)
+    expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3, 4, 5])
+    await writePatchTrip(db, 'ext', { end_date: '2026-12-02' })
+    days = await readDays(db, 'ext')
+    expect(days).toHaveLength(6)
+  })
+
+  it('moving the start earlier without an end shifts the end like the server: no extra days', async () => {
+    await writeCreateTripWithDestination(db, { id: 'sh', title: 'X', travel_style: 'city_trip', ...dates }, lisbon)
+    await writePatchTrip(db, 'sh', { start_date: '2026-11-29' })
+    expect(await readDays(db, 'sh')).toHaveLength(4)
+    expect((await readTrip(db, 'sh')).trip).toMatchObject({ start_date: '2026-11-29', end_date: '2026-12-02' })
+    expect((await db.outbox.get('trips:sh'))?.data).toMatchObject({ start_date: '2026-11-29', end_date: '2026-12-02' })
+  })
+
+  it('moving the start later without an end keeps the day count', async () => {
+    await writeCreateTripWithDestination(db, { id: 'sl', title: 'X', travel_style: 'city_trip', ...dates }, lisbon)
+    await writePatchTrip(db, 'sl', { start_date: '2026-12-10' })
+    expect(await readDays(db, 'sl')).toHaveLength(4)
+    expect((await readTrip(db, 'sl')).trip?.end_date).toBe('2026-12-13')
+  })
+
+  it('refuses a viewer extending dates', async () => {
+    await db.trips.put(trip('v', { start_date: '2026-12-01', end_date: '2026-12-02' }))
+    await db.memberships.put({ trip_id: 'v', role: 'viewer' })
+    await expect(writePatchTrip(db, 'v', { end_date: '2026-12-09' })).rejects.toBeInstanceOf(ForbiddenError)
   })
 
   it('creates a day at the end', async () => {

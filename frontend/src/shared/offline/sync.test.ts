@@ -4,6 +4,7 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
+import { readTrip, writeCreateTripWithDestination } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
 import { onUnauthorized } from '../api/unauthorized'
 import { clearSyncErrors, getSyncErrors } from './syncState'
@@ -920,5 +921,74 @@ describe('navigator offline', () => {
     window.dispatchEvent(new Event('online'))
     await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
+  })
+})
+
+describe('trip destination', () => {
+  const PL = '00000000-0000-4000-8000-0000000000a1'
+  const place = {
+    id: PL, name: 'Lisbon', longitude: -9.1, latitude: 38.7, address: null,
+    country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
+  }
+  // Columns of the backend's sync TripRow (backend/src/rumbo/sync/schemas.py); created_at is ignored by the server.
+  const TRIP_COLUMNS = [
+    'title', 'start_date', 'end_date', 'travel_style', 'vehicle_profile', 'max_drive_minutes_per_day',
+    'ev_range_km', 'daily_budget_minor', 'daily_budget_currency', 'cover_image_url', 'destination_place_id',
+    'created_at',
+  ]
+  const DAY_COLUMNS = ['trip_id', 'position', 'title', 'notes', 'overnight_stop_id']
+
+  async function pushCreated(style: 'city_trip' | 'road_trip') {
+    await writeCreateTripWithDestination(
+      db,
+      { id: T1, title: 'Lisbon', travel_style: style, start_date: '2026-12-01', end_date: '2026-12-03' },
+      place,
+    )
+    let changes: Record<string, unknown>[] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [] })),
+      post: (body) => {
+        changes = body.changes
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+        })
+      },
+    })
+    await engine.syncNow()
+    return changes
+  }
+
+  it('pushes a city trip created offline: trip with destination, days, no place, no stop', async () => {
+    const changes = await pushCreated('city_trip')
+    expect(changes.map((c) => c.table)).toEqual(['trips', 'days', 'days', 'days'])
+    const trip = changes[0].data as Record<string, unknown>
+    expect(trip.destination_place_id).toBe(PL)
+    expect(Object.keys(trip).every((k) => TRIP_COLUMNS.includes(k))).toBe(true)
+    for (const d of changes.slice(1)) {
+      expect(Object.keys(d.data as object).sort()).toEqual([...DAY_COLUMNS].sort())
+      expect((d.data as Record<string, unknown>).trip_id).toBe(T1)
+    }
+    expect(changes.some((c) => c.table === 'places')).toBe(false)
+  })
+
+  it('pushes a road trip with its first stop after the days, still no place', async () => {
+    const changes = await pushCreated('road_trip')
+    expect(changes.map((c) => c.table)).toEqual(['trips', 'days', 'days', 'days', 'stops'])
+    expect((changes[4].data as Record<string, unknown>).place_id).toBe(PL)
+  })
+
+  it('stores a pulled trip with destination_place_id and joins the destination', async () => {
+    route({
+      get: () =>
+        Response.json(
+          pullBody({
+            trips: [tripRow({ destination_place_id: PL })],
+            places: [{ id: PL, version: 1, deleted_at: null, name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT', timezone: 'Europe/Lisbon' }],
+          }),
+        ),
+    })
+    await engine.syncNow()
+    expect((await db.trips.get(T1))?.destination_place_id).toBe(PL)
+    expect((await readTrip(db, T1)).trip?.destination).toMatchObject({ id: PL, name: 'Lisbon' })
   })
 })

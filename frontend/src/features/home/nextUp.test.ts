@@ -15,6 +15,8 @@ function trip(id: string, start: string | null, end: string | null): Trip {
     daily_budget_minor: null,
     daily_budget_currency: null,
     cover_image_url: null,
+    destination_place_id: null,
+    destination: null,
     version: 1,
     created_at: '',
     updated_at: '',

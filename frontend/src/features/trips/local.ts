@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
-import type { Day, Leg, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Day, Leg, PlaceBrief, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -12,13 +12,35 @@ import type { Day, Leg, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate
 const live = (row: SyncedRow) => !row.deleted_at;
 const CURSOR_KEY = "cursor";
 
+/** Most days generated from a date range (a typo like 2026..2062 must not create thousands of rows). */
+export const MAX_GENERATED_DAYS = 60;
+
+/** Days a date range covers (inclusive); 1 when either date is missing or the range is invalid. */
+function dayCountFor(start: string | null | undefined, end: string | null | undefined): number {
+  if (!start || !end) return 1;
+  const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`);
+  if (!Number.isFinite(ms) || ms < 0) return 1;
+  return Math.min(MAX_GENERATED_DAYS, Math.floor(ms / 86_400_000) + 1);
+}
+
+function toPlaceBrief(p: SyncedRow): PlaceBrief {
+  return {
+    id: p.id,
+    name: p.name as string,
+    longitude: p.longitude as number,
+    latitude: p.latitude as number,
+    country_code: p.country_code as string,
+    timezone: (p.timezone as string | null | undefined) ?? null,
+  };
+}
+
 export interface TripsState {
   trips: Trip[];
   /** False until the first pull has finished (an empty store then does not mean "no trips"). */
   synced: boolean;
 }
 
-function toTrip(row: SyncedRow, role: Trip["role"]): Trip {
+function toTrip(row: SyncedRow, role: Trip["role"], destination: PlaceBrief | null = null): Trip {
   const { deleted_at: _tombstone, ...rest } = row;
   const r = rest as unknown as Partial<Trip> & { id: string; version: number };
   return {
@@ -32,9 +54,11 @@ function toTrip(row: SyncedRow, role: Trip["role"]): Trip {
     daily_budget_minor: null,
     daily_budget_currency: null,
     cover_image_url: null,
+    destination_place_id: null,
     created_at: "",
     updated_at: "",
     ...r,
+    destination,
     role,
   };
 }
@@ -78,10 +102,21 @@ function byStartThenNewest(a: Trip, b: Trip): number {
   return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
 }
 
+async function destinationsOf(db: RumboDb, rows: SyncedRow[]): Promise<Map<string, PlaceBrief>> {
+  const ids = [...new Set(rows.map((r) => r.destination_place_id as string | null | undefined))].filter(
+    (id): id is string => typeof id === "string",
+  );
+  const places = (await db.places.bulkGet(ids)).filter((p): p is SyncedRow => p !== undefined && live(p));
+  return new Map(places.map((p) => [p.id, toPlaceBrief(p)]));
+}
+
 export async function readTrips(db: RumboDb): Promise<TripsState> {
   const rows = (await db.trips.toArray()).filter(live);
   const roles = new Map((await db.memberships.toArray()).map((m) => [m.trip_id, m.role]));
-  const trips = rows.map((r) => toTrip(r, roles.get(r.id) ?? "viewer")).sort(byStartThenNewest);
+  const destinations = await destinationsOf(db, rows);
+  const trips = rows
+    .map((r) => toTrip(r, roles.get(r.id) ?? "viewer", destinations.get(r.destination_place_id as string) ?? null))
+    .sort(byStartThenNewest);
   return { trips, synced: (await db.getMeta(CURSOR_KEY)) !== undefined };
 }
 
@@ -92,7 +127,8 @@ export async function readTrip(
   const row = await db.trips.get(id);
   const synced = (await db.getMeta(CURSOR_KEY)) !== undefined;
   if (!row || !live(row)) return { trip: null, synced };
-  return { trip: toTrip(row, await roleOf(db, id)), synced };
+  const destination = (await destinationsOf(db, [row])).get(row.destination_place_id as string) ?? null;
+  return { trip: toTrip(row, await roleOf(db, id), destination), synced };
 }
 
 export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
@@ -115,14 +151,7 @@ export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
         const p = places.get(s.place_id as string)!;
         return {
           ...(s as unknown as Stop),
-          place: {
-            id: p.id,
-            name: p.name as string,
-            longitude: p.longitude as number,
-            latitude: p.latitude as number,
-            country_code: p.country_code as string,
-            timezone: (p.timezone as string | null | undefined) ?? null,
-          },
+          place: toPlaceBrief(p),
         };
       });
     return {
@@ -210,23 +239,27 @@ export async function writeAddStop(
   return addStop(db, dayId, place, kind);
 }
 
+/** Caches a searched place locally; it exists on the server already, so it is not queued. */
+async function cachePlace(db: RumboDb, place: PlaceResult): Promise<void> {
+  if (await db.places.get(place.id)) return;
+  await db.places.put({
+    id: place.id,
+    version: 1,
+    name: place.name,
+    longitude: place.longitude,
+    latitude: place.latitude,
+    address: place.address,
+    country_code: place.country_code,
+    timezone: place.timezone,
+    category: place.category,
+    deleted_at: null,
+  });
+}
+
 async function addStop(db: RumboDb, dayId: string, place: PlaceResult, kind: StopKind): Promise<string> {
   const id = crypto.randomUUID();
   const position = (await liveStops(db, dayId)).length;
-  if (!(await db.places.get(place.id))) {
-    await db.places.put({
-      id: place.id,
-      version: 1,
-      name: place.name,
-      longitude: place.longitude,
-      latitude: place.latitude,
-      address: place.address,
-      country_code: place.country_code,
-      timezone: place.timezone,
-      category: place.category,
-      deleted_at: null,
-    });
-  }
+  await cachePlace(db, place);
   await enqueueChange(db, "stops", id, {
     day_id: dayId,
     place_id: place.id,
@@ -242,10 +275,12 @@ async function addStop(db: RumboDb, dayId: string, place: PlaceResult, kind: Sto
 }
 
 /**
- * Creates a trip with Day 1 and, when a place was picked, that place as its first stop. Everything
- * is queued in order (trip, day, stop), so it works offline and syncs later.
+ * Creates a trip. The picked place becomes its destination (cached locally, not queued: it came from
+ * search and exists on the server), one day is created per date in the range (one without dates,
+ * at most MAX_GENERATED_DAYS), and the place is also Day 1's first stop unless it is a city trip
+ * (there the destination is the city, not a stop). Queued in order trip, days, stop.
  */
-export async function writeCreateTripWithStop(
+export async function writeCreateTripWithDestination(
   db: RumboDb,
   body: TripCreate,
   place: PlaceResult | null,
@@ -254,9 +289,15 @@ export async function writeCreateTripWithStop(
   // The role guards are skipped: the trip is new and this device is its owner. (The guards are
   // async helpers; awaiting them inside this transaction commits it too early in real IndexedDB.)
   await db.transaction("rw", [...db.tables], async () => {
-    await writeCreateTrip(db, body);
-    const dayId = await addDay(db, body.id);
-    if (place) await addStop(db, dayId, place, "other");
+    if (place) await cachePlace(db, place);
+    await writeCreateTrip(db, place ? { ...body, destination_place_id: place.id } : body);
+    const count = dayCountFor(body.start_date, body.end_date);
+    let firstDay: string | null = null;
+    for (let i = 0; i < count; i++) {
+      const dayId = await addDay(db, body.id);
+      firstDay ??= dayId;
+    }
+    if (place && body.travel_style !== "city_trip" && firstDay) await addStop(db, firstDay, place, "other");
   });
 }
 
@@ -300,7 +341,26 @@ export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPat
   await requireRole(db, tripId);
   const trip = await db.trips.get(tripId);
   if (!trip || !live(trip)) return;
-  await enqueueChange(db, "trips", tripId, { ...patch });
+  const storedStart = (trip.start_date as string | null | undefined) ?? null;
+  const storedEnd = (trip.end_date as string | null | undefined) ?? null;
+  const changes: TripPatch = { ...patch };
+  // Like the server: moving the start without sending an end shifts the end by the same amount.
+  if ("start_date" in changes && !("end_date" in changes) && changes.start_date && storedStart && storedEnd) {
+    const delta = Date.parse(`${changes.start_date}T00:00:00Z`) - Date.parse(`${storedStart}T00:00:00Z`);
+    if (Number.isFinite(delta)) {
+      changes.end_date = new Date(Date.parse(`${storedEnd}T00:00:00Z`) + delta).toISOString().slice(0, 10);
+    }
+  }
+  await db.transaction("rw", [...db.tables], async () => {
+    await enqueueChange(db, "trips", tripId, changes);
+    // Longer date range: append the missing empty days. Shorter ranges never delete days.
+    if ("start_date" in changes || "end_date" in changes) {
+      const start = "start_date" in changes ? changes.start_date : storedStart;
+      const end = "end_date" in changes ? changes.end_date : storedEnd;
+      const missing = dayCountFor(start, end) - (await liveDays(db, tripId)).length;
+      for (let i = 0; i < missing; i++) await addDay(db, tripId);
+    }
+  });
 }
 
 /** Deletes a trip (tombstone; the server only accepts it from an owner). Days and stops hide with it. */

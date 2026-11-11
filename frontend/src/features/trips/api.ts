@@ -18,6 +18,10 @@ export interface Trip {
   daily_budget_minor: number | null;
   daily_budget_currency: string | null;
   cover_image_url: string | null;
+  /** The trip's headline place (city trips: the city); null when none was chosen. */
+  destination_place_id: string | null;
+  /** The destination place joined from the local store; null when none or not synced yet. */
+  destination: PlaceBrief | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -34,6 +38,7 @@ export interface TripCreate {
   vehicle_profile?: VehicleProfile | null;
   daily_budget_minor?: number | null;
   daily_budget_currency?: string | null;
+  destination_place_id?: string | null;
 }
 
 /** Changed trip fields; the server rejects null for title and travel_style. */
@@ -47,6 +52,7 @@ export type TripPatch = Partial<
     | "vehicle_profile"
     | "daily_budget_minor"
     | "daily_budget_currency"
+    | "destination_place_id"
   >
 >;
 
