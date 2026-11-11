@@ -231,6 +231,50 @@ async def test_stored_leg_lists_only_countries_with_tolls(make_actor, db_session
         assert legs[-1]["toll_countries"] == expected, countries
 
 
+async def test_successful_route_clears_the_unroutable_cooldown(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    legs_module._unroutable_until.clear()
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.unroutable = True
+    await _stop(a, t, d["id"], place)  # the pair is remembered as unroutable
+    assert legs_module._unroutable_until
+    # The pair becomes routable: a successful route (here a profile change) clears its cooldown.
+    router.unroutable = False
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "camper"})).status_code == 200
+    assert [leg["status"] for leg in await _legs(a, t)] == ["computed"]
+    assert legs_module._unroutable_until == {}
+    # Once the leg is gone and routing fails, a recompute must retry the pair, not skip it.
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": None})).status_code == 200
+    router.error = RoutingError("x")
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "car"})).status_code == 200
+    assert [leg["status"] for leg in await _legs(a, t)] == ["uncomputed"]
+    router.error = None
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert [leg["status"] for leg in r.json()] == ["computed"]
+    assert len(router.calls) == 1
+
+
+async def test_viewer_403_on_recompute_does_not_consume_the_rate_limit(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.common.ratelimit import RateLimiter
+
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    viewer = await make_actor("v@example.com")
+    _use(viewer, router)
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
+    a.app.state.recompute_limiter = RateLimiter(1, 60.0)
+    for _ in range(3):
+        assert (await viewer.post(f"/api/trips/{t}/legs/recompute")).status_code == 403
+    # The single allowed recompute of the window is still available to the owner.
+    assert (await a.post(f"/api/trips/{t}/legs/recompute")).status_code == 200
+    assert (await a.post(f"/api/trips/{t}/legs/recompute")).status_code == 429
+
+
 async def test_recompute_is_capped_per_call_and_reports_rest_as_uncomputed(  # type: ignore[no-untyped-def]
     make_actor, db_session, monkeypatch
 ) -> None:

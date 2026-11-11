@@ -190,6 +190,7 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
             continue
         if isinstance(routed, RoutedLeg):
             results.append((pair, routed))
+            _unroutable_until.pop(_cooldown_key(pair), None)  # routable now: no stale cooldown
         else:
             _remember_unroutable(pair)
     if not results:
