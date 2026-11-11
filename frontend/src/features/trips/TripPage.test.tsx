@@ -695,6 +695,30 @@ describe('route lines, stats and warnings', () => {
     expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
   })
 
+  it('says walk instead of drive and hides tolls for a city trip', async () => {
+    const tolls = [{ country_code: 'PT', toll_type: 'distance', info_url: 'https://example.test/pt' }]
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], tolls }, { travel_style: 'city_trip' }, [
+      leg('s1', 's2', { mode: 'walk', toll_countries: ['PT'] }),
+    ])
+    renderPage()
+    expect(await screen.findByRole('group', { name: 'Trip stats' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Tolls and vignettes' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+    const stats = await screen.findByRole('group', { name: 'Day stats' })
+    expect(within(stats).getByText('45 min')).toBeInTheDocument()
+    expect(within(stats).queryByText(/Add a vehicle|Drive time/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Tolls:/)).not.toBeInTheDocument()
+  })
+
+  it('says walking time unknown for an uncomputed city trip leg, not "add a vehicle"', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Walking time unknown')).toBeInTheDocument()
+    expect(screen.queryByText(/Add a vehicle/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Drive time unknown')).not.toBeInTheDocument()
+  })
+
   it('shows a forecast chip only on days with weather data', async () => {
     const weather = [
       { day_id: 'd1', date: '2026-11-10', weather_code: 0, temp_max: 21.4, temp_min: 12.1, precipitation_mm: 0,

@@ -109,3 +109,12 @@ describe("CreateTripSheet dialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("CreateTripSheet vehicle field", () => {
+  it("shows the vehicle for road trips and hides it for city trips", async () => {
+    renderSheet({ edit: trip });
+    expect(screen.getByLabelText("Vehicle")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "City trip" }));
+    expect(screen.queryByLabelText("Vehicle")).not.toBeInTheDocument();
+  });
+});

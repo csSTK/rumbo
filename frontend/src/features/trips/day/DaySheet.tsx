@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
-import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
+import { type Day, type Issue, type Leg, scheduleQuery, type TravelStyle } from "../api";
 import { usePendingChanges } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
@@ -36,6 +36,8 @@ interface Props {
   canEdit: boolean;
   role: "owner" | "editor" | "viewer";
   legs: Leg[];
+  /** City trips walk: "walking" wording, no toll card. */
+  travelStyle?: TravelStyle;
   issues: Issue[];
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
@@ -64,6 +66,7 @@ export function DaySheet({
   canEdit,
   role,
   legs,
+  travelStyle,
   issues,
   dailyBudget,
   onRetryLegs,
@@ -76,6 +79,7 @@ export function DaySheet({
   onSnapChange,
   aboveBar,
 }: Props) {
+  const walking = travelStyle === "city_trip";
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
   const weather = useDayWeather(tripId, selectedId);
@@ -227,11 +231,12 @@ export function DaySheet({
             onRetry={onRetryLegs}
             tolls={tolls}
             weather={weather}
+            walking={walking}
           />
-          {!selected && <TollCard days={days} legs={legs} tolls={tolls} />}
+          {!selected && !walking && <TollCard days={days} legs={legs} tolls={tolls} />}
           {!online && (
             <p className="day-sheet__hint">
-              Warnings and drive times can only be refreshed online.
+              Warnings and {walking ? "walking" : "drive"} times can only be refreshed online.
             </p>
           )}
           <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} tripId={tripId} role={role} />

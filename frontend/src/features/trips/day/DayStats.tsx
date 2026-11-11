@@ -13,6 +13,8 @@ interface Props {
   /** Days covered when `scope` is Trip (budget is per day); null for one day. */
   dayCount: number | null;
   canEdit: boolean;
+  /** City trip: legs are walked, so wording says walk and no toll hint is shown. */
+  walking?: boolean;
   retrying: boolean;
   /** The cached toll table; unset until known. */
   tolls?: TollInfo[];
@@ -21,11 +23,12 @@ interface Props {
   onRetry: () => void;
 }
 
-/** Stat chips: drive time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
-export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, tolls, weather }: Props) {
+/** Stat chips: drive (or walk) time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, tolls, weather, walking = false }: Props) {
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
-  const tollText = tollBadgeText(summary.tollCountries, tolls);
+  const tollText = walking ? "" : tollBadgeText(summary.tollCountries, tolls);
+  const noun = walking ? "Walking" : "Drive";
   const known = summary.count - summary.unknown > 0;
   if (!showDrive && !budget && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
   return (
@@ -47,7 +50,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
       )}
       {showDrive && summary.unknown > 0 && (
         <span className="day-stats__chip day-stats__chip--muted">
-          Drive time unknown
+          {noun} time unknown
           {canEdit && (
             <button type="button" className="day-stats__retry" disabled={retrying || !online}
               title={online ? undefined : "Needs a connection"}

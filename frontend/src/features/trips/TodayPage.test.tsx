@@ -100,6 +100,16 @@ describe('TodayPage', () => {
     expect(next).toHaveTextContent('95 km')
   })
 
+  it('says walking time for a city trip whose next leg is not computed yet', async () => {
+    await seedItinerary({ ...trip, travel_style: 'city_trip', vehicle_profile: null }, 'owner', days(), [])
+    await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    renderToday()
+    const next = await screen.findByRole('region', { name: 'Next leg' })
+    expect(next).toHaveTextContent('Walking time not available yet')
+    expect(next).not.toHaveTextContent('Drive')
+  })
+
   it('offers an open-in-maps link built from the next stop coordinates only', async () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))

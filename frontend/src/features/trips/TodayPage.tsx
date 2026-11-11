@@ -40,7 +40,7 @@ function Empty({ title, text, tripId }: { title: string; text: string; tripId: s
   );
 }
 
-function NextLeg({ leg, stop }: { leg: Leg | undefined; stop: Stop }) {
+function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; walking: boolean }) {
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
   const known = leg?.status === "computed" && leg.duration_s !== null;
   return (
@@ -52,7 +52,7 @@ function NextLeg({ leg, stop }: { leg: Leg | undefined; stop: Stop }) {
           ? [formatDuration(leg.duration_s as number), leg.distance_m !== null ? formatDistance(leg.distance_m) : null]
               .filter(Boolean)
               .join(" · ")
-          : "Drive time not available yet"}
+          : `${walking ? "Walking" : "Drive"} time not available yet`}
       </p>
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
@@ -81,8 +81,8 @@ export function TodayPage({ tripId }: { tripId: string }) {
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
   const legs = useMemo(
-    () => (days && syncedLegs ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null) : []),
-    [days, syncedLegs, trip?.vehicle_profile],
+    () => (days && syncedLegs ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null || trip?.travel_style === "city_trip") : []),
+    [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   );
 
   const back = (
@@ -145,7 +145,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
         {next === null ? (
           <p className="today__done">All done for today.</p>
         ) : (
-          <NextLeg leg={legByTo.get(stops[next].id)} stop={stops[next]} />
+          <NextLeg leg={legByTo.get(stops[next].id)} stop={stops[next]} walking={trip?.travel_style === "city_trip"} />
         )}
         <ol className="today__stops" aria-label="Today's stops">
           {stops.map((s, i) => (

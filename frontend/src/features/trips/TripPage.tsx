@@ -127,9 +127,9 @@ export function TripPage({
   const legs = useMemo(
     () =>
       dayList && syncedLegs
-        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null)
+        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null || data?.travel_style === "city_trip")
         : NO_LEGS,
-    [dayList, syncedLegs, data?.vehicle_profile],
+    [dayList, syncedLegs, data?.vehicle_profile, data?.travel_style],
   );
   const client = useQueryClient();
   // Local edits reach the server through sync; once none are pending, the warnings are stale.
@@ -317,6 +317,7 @@ export function TripPage({
           canEdit={data?.role !== "viewer" && data !== undefined}
           role={data.role}
           legs={legs}
+          travelStyle={data.travel_style}
           issues={issuesResult.data ?? []}
           dailyBudget={
             data && data.daily_budget_minor !== null && data.daily_budget_currency
