@@ -1,0 +1,6 @@
+{
+  "gpx": {
+    "tripFallback": "Reise",
+    "stopFallback": "Stopp"
+  }
+}

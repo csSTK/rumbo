@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import type { Day, Leg, Stop, Trip } from '../trips/api'
+import { buildGpx } from './gpx'
+
+const NOW = new Date('2027-05-01T10:00:00Z')
+
+function stop(id: string, day_id: string, position: number, name: string, lon: number, lat: number, notes: string | null = null): Stop {
+  return {
+    id,
+    day_id,
+    position,
+    place_id: `p-${id}`,
+    place: { id: `p-${id}`, name, longitude: lon, latitude: lat, country_code: 'ES', timezone: null },
+    kind: 'sight',
+    planned_arrival: null,
+    planned_departure: null,
+    duration_minutes: null,
+    notes,
+    source: 'manual',
+    version: 1,
+  }
+}
+
+function day(id: string, position: number, stops: Stop[]): Day {
+  return { id, trip_id: 't1', position, title: null, notes: null, overnight_stop_id: null, version: 1, stops }
+}
+
+function leg(from: string, to: string, geometry: [number, number][] | null): Leg {
+  return {
+    from_stop_id: from,
+    to_stop_id: to,
+    status: 'computed',
+    mode: 'drive',
+    distance_m: 1000,
+    duration_s: 600,
+    geometry,
+    toll_countries: [],
+  }
+}
+
+const trip = { id: 't1', title: 'Spain & "Portugal" <2027>' } as Trip
+
+const d1 = day('d1', 0, [stop('a', 'd1', 0, 'Café <A>', -3.7, 40.4, "Tom's & Jerry"), stop('b', 'd1', 1, 'B', -3.6, 40.5)])
+const d2 = day('d2', 1, [stop('c', 'd2', 0, 'C', -2.0, 41.0), stop('d', 'd2', 1, 'D', -1.0, 42.0)])
+const d3 = day('d3', 2, [])
+const legs = [
+  leg('a', 'b', [[-3.7, 40.4], [-3.65, 40.45], [-3.6, 40.5]]),
+  leg('b', 'c', [[-3.6, 40.5], [-2.0, 41.0]]),
+  leg('c', 'd', [[-2.0, 41.0], [-1.0, 42.0]]),
+]
+
+function parse(xml: string): Document {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  expect(doc.getElementsByTagName('parsererror')).toHaveLength(0)
+  return doc
+}
+
+describe('buildGpx', () => {
+  it('produces a well-formed GPX 1.1 document', () => {
+    const doc = parse(buildGpx(trip, [d1, d2, d3], legs, { now: NOW }))
+    const root = doc.documentElement
+    expect(root.tagName).toBe('gpx')
+    expect(root.getAttribute('version')).toBe('1.1')
+    expect(root.getAttribute('creator')).toBeTruthy()
+    expect(root.namespaceURI).toBe('http://www.topografix.com/GPX/1/1')
+    expect(root.getElementsByTagName('time')[0].textContent).toBe('2027-05-01T10:00:00.000Z')
+  })
+
+  it('escapes & < > and quotes in names and notes and round-trips them', () => {
+    const xml = buildGpx(trip, [d1], legs, { now: NOW })
+    expect(xml).not.toContain('<A>')
+    expect(xml).toContain('&amp;')
+    const doc = parse(xml)
+    expect(doc.getElementsByTagName('metadata')[0].getElementsByTagName('name')[0].textContent).toBe(trip.title)
+    const wpt = doc.getElementsByTagName('wpt')[0]
+    expect(wpt.getElementsByTagName('name')[0].textContent).toBe('Café <A>')
+    expect(wpt.getElementsByTagName('desc')[0].textContent).toBe("Tom's & Jerry")
+  })
+
+  it('writes waypoints in day then stop order with lat/lon', () => {
+    const doc = parse(buildGpx(trip, [d2, d1], legs, { now: NOW }))
+    const wpts = Array.from(doc.getElementsByTagName('wpt'))
+    expect(wpts.map((w) => w.getElementsByTagName('name')[0].textContent)).toEqual(['Café <A>', 'B', 'C', 'D'])
+    expect(wpts[0].getAttribute('lat')).toBe('40.4')
+    expect(wpts[0].getAttribute('lon')).toBe('-3.7')
+    expect(wpts[1].getElementsByTagName('desc')).toHaveLength(0)
+  })
+
+  it('writes one trk per leg with a trkseg of lon/lat points', () => {
+    const doc = parse(buildGpx(trip, [d1, d2], legs, { now: NOW }))
+    const trks = Array.from(doc.getElementsByTagName('trk'))
+    expect(trks).toHaveLength(3)
+    const pts = trks[0].getElementsByTagName('trkpt')
+    expect(pts).toHaveLength(3)
+    expect(pts[1].getAttribute('lat')).toBe('40.45')
+    expect(pts[1].getAttribute('lon')).toBe('-3.65')
+    expect(trks[0].getElementsByTagName('trkseg')).toHaveLength(1)
+  })
+
+  it('skips legs without geometry', () => {
+    const doc = parse(buildGpx(trip, [d1, d2], [leg('a', 'b', null), legs[1], leg('c', 'd', [])], { now: NOW }))
+    expect(doc.getElementsByTagName('trk')).toHaveLength(1)
+  })
+
+  it('filters to one day: its stops and legs between its own stops', () => {
+    const doc = parse(buildGpx(trip, [d1, d2, d3], legs, { dayId: 'd2', now: NOW }))
+    expect(Array.from(doc.getElementsByTagName('wpt')).map((w) => w.getElementsByTagName('name')[0].textContent)).toEqual(['C', 'D'])
+    expect(doc.getElementsByTagName('trk')).toHaveLength(1)
+  })
+
+  it('a day without stops produces no output', () => {
+    const doc = parse(buildGpx(trip, [d3], legs, { dayId: 'd3', now: NOW }))
+    expect(doc.getElementsByTagName('wpt')).toHaveLength(0)
+    expect(doc.getElementsByTagName('trk')).toHaveLength(0)
+  })
+
+  it('an empty trip is a valid GPX with no wpt', () => {
+    const doc = parse(buildGpx(trip, [], [], { now: NOW }))
+    expect(doc.documentElement.tagName).toBe('gpx')
+    expect(doc.getElementsByTagName('wpt')).toHaveLength(0)
+    expect(doc.getElementsByTagName('trk')).toHaveLength(0)
+  })
+
+  it('uses a translated fallback when the trip title or a stop name is empty', () => {
+    const d = day('dx', 0, [stop('x', 'dx', 0, '', 1, 2)])
+    const doc = parse(buildGpx({ ...trip, title: '' }, [d], [], { now: NOW }))
+    expect(doc.getElementsByTagName('metadata')[0].getElementsByTagName('name')[0].textContent).toBe('Trip')
+    expect(doc.getElementsByTagName('wpt')[0].getElementsByTagName('name')[0].textContent).toBe('Stop')
+  })
+})
