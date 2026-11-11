@@ -23,8 +23,18 @@ from rumbo.integrations.country import country_for_point, normalize_country
         (20.46, 44.82, "RS"),  # Belgrade
         (21.90, 43.32, "RS"),  # Nis
         (19.84, 45.25, "RS"),  # Novi Sad
-        (21.17, 42.66, None),  # Pristina: Kosovo has no zone of its own, never RS
-        (20.89, 42.21, None),  # Prizren
+        (21.17, 42.66, "XK"),  # Pristina: Kosovo shares Serbia's time zone
+        (20.74, 42.21, "XK"),  # Prizren
+        (20.87, 42.89, "XK"),  # Mitrovica
+        (20.29, 42.66, "XK"),  # Peja
+        (20.43, 42.38, "XK"),  # Gjakova
+        (21.47, 42.37, "XK"),  # Gjilan
+        (20.51, 43.14, "RS"),  # Novi Pazar
+        (20.34, 42.99, "RS"),  # Tutin
+        (21.27, 43.14, "RS"),  # Kursumlija
+        (20.63, 43.29, "RS"),  # Raska
+        (21.65, 42.31, "RS"),  # Presevo
+        (21.90, 42.55, "RS"),  # Vranje
         (7.42, 43.73, "MC"),  # Monaco
         (12.453, 41.903, "VA"),  # Vatican
         (-30.0, 30.0, None),  # open ocean
@@ -48,3 +58,10 @@ def test_country_for_point(lon: float, lat: float, expected: str | None) -> None
 )
 def test_normalize_country(value: object, expected: str | None) -> None:
     assert normalize_country(value) == expected
+
+
+def test_xk_polygon_data_is_small_and_closed() -> None:
+    from rumbo.integrations.country import _XK_RINGS
+
+    assert _XK_RINGS and all(len(ring) >= 4 for ring in _XK_RINGS)
+    assert sum(len(ring) for ring in _XK_RINGS) < 500
