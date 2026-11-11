@@ -155,6 +155,14 @@
   font-weight: var(--text-label-weight);
 }
 
+/*
+ * The prompt hint stays a real, mounted live region. Empty, it cancels the flex gap of
+ * .planner__form above it (it is never the first child of the form) so it adds no space.
+ */
+.planner__hint:empty {
+  margin-block-start: calc(-1 * var(--space-3));
+}
+
 .planner__assumptions {
   padding-left: var(--space-8);
 }
