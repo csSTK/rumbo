@@ -15,7 +15,7 @@ from datetime import date
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -428,3 +428,25 @@ async def delete_settlement(db: AsyncSession, access: TripAccess, id: uuid.UUID)
     if row.deleted_at is None:
         row.deleted_at = func.now()
         await db.commit()
+
+
+async def member_has_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Any expense paid, share held or settlement of this member in the trip, soft-deleted rows
+    included: they keep referencing the membership (composite FKs). Used by the trips service
+    to block removing a member who still has budget rows."""
+    return bool(
+        await db.scalar(
+            select(
+                or_(
+                    exists().where(Expense.trip_id == trip_id, Expense.paid_by_user_id == user_id),
+                    exists().where(
+                        ExpenseShare.trip_id == trip_id, ExpenseShare.user_id == user_id
+                    ),
+                    exists().where(
+                        Settlement.trip_id == trip_id,
+                        or_(Settlement.from_user_id == user_id, Settlement.to_user_id == user_id),
+                    ),
+                )
+            )
+        )
+    )

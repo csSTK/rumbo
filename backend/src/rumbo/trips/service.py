@@ -2,13 +2,13 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import exists, or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
-from rumbo.budget.models import Expense, ExpenseShare, Settlement
+from rumbo.budget.service import member_has_entries
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
 from rumbo.trips import legs
@@ -33,27 +33,6 @@ class _MemberHasBudgetEntries(CodedHTTPException):
             "member_has_budget_entries",
             "Settle or reassign this member's expenses first.",
         )
-
-
-async def _has_budget_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    """Any expense paid, share held or settlement of this member in the trip, soft-deleted rows
-    included: they keep referencing the membership (composite FKs)."""
-    return bool(
-        await db.scalar(
-            select(
-                or_(
-                    exists().where(Expense.trip_id == trip_id, Expense.paid_by_user_id == user_id),
-                    exists().where(
-                        ExpenseShare.trip_id == trip_id, ExpenseShare.user_id == user_id
-                    ),
-                    exists().where(
-                        Settlement.trip_id == trip_id,
-                        or_(Settlement.from_user_id == user_id, Settlement.to_user_id == user_id),
-                    ),
-                )
-            )
-        )
-    )
 
 
 async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
@@ -188,7 +167,7 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     if member.role == "owner" and owners <= 1:
         raise conflict("A trip needs at least one owner")
-    if await _has_budget_entries(db, access.trip.id, user_id):
+    if await member_has_entries(db, access.trip.id, user_id):
         raise _MemberHasBudgetEntries()
     await db.delete(member)
     await db.commit()
