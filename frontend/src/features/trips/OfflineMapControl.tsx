@@ -124,7 +124,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       : empty
       ? 'Add a stop to make this trip’s map available offline.'
       : tooLarge
-        ? `This trip’s area is too large to store (${plan.count.toLocaleString('en')} tiles, limit ${MAX_TILES.toLocaleString('en')}). Shorten the route or split it into trips.`
+        ? `This trip’s area is too large to store (more than ${MAX_TILES.toLocaleString('en')} tiles). Shorten the route or split it into trips.`
         : null
 
   return (

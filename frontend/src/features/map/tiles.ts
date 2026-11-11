@@ -90,9 +90,14 @@ export interface CorridorPlan {
   overCap: boolean
 }
 
-/** Tiles within a buffer around each route line and a radius around each stop, zoom 6-15. */
+/**
+ * Tiles within a buffer around each route line and a radius around each stop, zoom 6-15.
+ * Planning stops as soon as the unique tile count exceeds `MAX_TILES`: the plan is then over-cap,
+ * `count` is the number reached so far (a lower bound) and `tiles` is empty.
+ */
 export function planCorridor(lines: LngLat[][], stops: LngLat[]): CorridorPlan {
   const keys = new Set<string>()
+  const over = () => keys.size > MAX_TILES
   // Zoom 15 is drawn from the zoom 14 tiles, so planning stops at the source maximum.
   for (let z = MIN_ZOOM; z <= Math.min(MAX_ZOOM, SOURCE_MAX_ZOOM); z++) {
     const buffer = ROUTE_BUFFER_KM[z]
@@ -106,10 +111,14 @@ export function planCorridor(lines: LngLat[][], stops: LngLat[]): CorridorPlan {
         for (let k = 0; k <= parts; k++) {
           const f = k / parts
           addAround(keys, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], buffer, z)
+          if (over()) return overCapPlan(keys.size)
         }
       }
     }
-    for (const stop of stops) addAround(keys, stop, STOP_RADIUS_KM[z], z)
+    for (const stop of stops) {
+      addAround(keys, stop, STOP_RADIUS_KM[z], z)
+      if (over()) return overCapPlan(keys.size)
+    }
   }
   const tiles = sourceTiles([...keys].map(fromKey))
   return {
@@ -118,6 +127,10 @@ export function planCorridor(lines: LngLat[][], stops: LngLat[]): CorridorPlan {
     estimatedBytes: tiles.length * ESTIMATED_TILE_BYTES,
     overCap: tiles.length > MAX_TILES,
   }
+}
+
+function overCapPlan(count: number): CorridorPlan {
+  return { tiles: [], count, estimatedBytes: count * ESTIMATED_TILE_BYTES, overCap: true }
 }
 
 export function tileUrl(template: string, t: Tile): string {

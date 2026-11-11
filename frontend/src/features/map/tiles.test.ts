@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   MAX_TILES,
   lngLatToTile,
@@ -78,6 +78,21 @@ describe('planCorridor', () => {
     )
     expect(huge.count).toBeGreaterThan(MAX_TILES)
     expect(huge.overCap).toBe(true)
+  })
+
+  it('stops planning early once over the cap, without building the full set', () => {
+    const long: [number, number][] = Array.from({ length: 200 }, (_, i) => [-9 + i * 0.5, 37 + i * 0.1])
+    const add = vi.spyOn(Set.prototype, 'add')
+    let plan
+    try {
+      plan = planCorridor([long], [])
+      expect(plan.overCap).toBe(true)
+      expect(plan.count).toBeGreaterThan(MAX_TILES)
+      expect(plan.tiles).toEqual([])
+      expect(add.mock.calls.length).toBeLessThan(MAX_TILES * 10)
+    } finally {
+      add.mockRestore()
+    }
   })
 
   it('handles a single stop and nothing at all', () => {
