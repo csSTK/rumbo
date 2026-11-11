@@ -1,0 +1,46 @@
+.route-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-map-land);
+}
+
+.route-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.route-preview__land {
+  fill: var(--color-map-land);
+}
+
+.route-preview__line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route-preview__start {
+  fill: var(--color-accent);
+  stroke: var(--color-map-land);
+  stroke-width: 2;
+}
+
+.route-preview__end {
+  fill: var(--color-pop);
+  stroke: var(--color-map-land);
+  stroke-width: 2;
+}
+
+.route-preview__hint {
+  fill: none;
+  stroke: var(--color-map-road);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 8;
+}
