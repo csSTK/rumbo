@@ -1,7 +1,10 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Stop, StopEta } from "../api";
 import { STOP_KIND_LABEL, type StopKind } from "../api";
 import { GripIcon, TrashIcon } from "./icons";
+import { animateSpring } from "./sheetSnap";
+
+const SETTLE_SPRING = { response: 0.35, damping: 0.8 };
 
 export function timeLabel(t: string | null): string | null {
   return t ? t.slice(0, 5) : null;
@@ -38,51 +41,185 @@ interface Props {
   /** Row elements of the whole list, to find the drop index while dragging. */
   rows: React.RefObject<HTMLElement[]>;
   count: number;
+  /** Reports a reorder to the list's single live region. */
+  onAnnounce: (message: string) => void;
 }
 
-function centerOf(el: HTMLElement): number {
-  const box = el.getBoundingClientRect();
-  return box.top + box.height / 2;
+const EDGE_PX = 48;
+const SCROLL_STEP_PX = 12;
+
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
 }
 
-export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count }: Props) {
+interface DragState {
+  startY: number;
+  dy: number;
+  scroller: HTMLElement | null;
+  startScroll: number;
+  /** Untransformed row centres and heights at drag start. */
+  centers: number[];
+  heights: number[];
+  gap: number;
+  own: number;
+  to: number;
+  raf: number | null;
+  pointerY: number;
+}
+
+export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce }: Props) {
   const item = useRef<HTMLLIElement>(null);
-  const drag = useRef<{ startY: number } | null>(null);
+  const drag = useRef<DragState | null>(null);
+  const settle = useRef<(() => void) | null>(null);
+
+  // Stop the auto-scroll frame and the settle spring if the row unmounts mid-gesture.
+  useEffect(
+    () => () => {
+      const d = drag.current;
+      if (d?.raf != null) cancelAnimationFrame(d.raf);
+      drag.current = null;
+      settle.current?.();
+    },
+    [],
+  );
+
+  function announce(to: number) {
+    onAnnounce(`Moved ${stop.place.name} to position ${to + 1} of ${count}`);
+  }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowUp" && index > 0) onMove(index - 1);
-    else if (e.key === "ArrowDown" && index < count - 1) onMove(index + 1);
+    let to: number;
+    if (e.key === "ArrowUp" && index > 0) to = index - 1;
+    else if (e.key === "ArrowDown" && index < count - 1) to = index + 1;
     else return;
     e.preventDefault();
+    onMove(to);
+    announce(to);
+  }
+
+  /** Move the dragged row with the pointer (plus scrolled distance) and shift the rows it passes. */
+  function update(d: DragState) {
+    const el = item.current;
+    if (!el || drag.current !== d) return;
+    const scrolled = d.scroller ? d.scroller.scrollTop - d.startScroll : 0;
+    d.dy = d.pointerY - d.startY + scrolled;
+    el.style.transform = `translateY(${d.dy}px)`;
+    const dragged = d.centers[d.own] + d.dy;
+    d.to = d.centers.filter((c, i) => i !== d.own && c < dragged).length;
+    const shift = d.heights[d.own] + d.gap;
+    rows.current.slice(0, count).forEach((r, i) => {
+      if (i === d.own) return;
+      const passed = (i > d.own && i <= d.to) ? -shift : (i < d.own && i >= d.to) ? shift : 0;
+      r.style.transform = passed ? `translateY(${passed}px)` : "";
+    });
+  }
+
+  function autoScroll() {
+    const d = drag.current;
+    if (!d) return;
+    d.raf = null;
+    if (!d.scroller) return;
+    const box = d.scroller.getBoundingClientRect();
+    let step = 0;
+    if (d.pointerY < box.top + EDGE_PX) step = -SCROLL_STEP_PX;
+    else if (d.pointerY > box.bottom - EDGE_PX) step = SCROLL_STEP_PX;
+    if (!step) return;
+    d.scroller.scrollTop += step;
+    update(d);
+    d.raf = requestAnimationFrame(autoScroll);
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    const el = item.current;
+    if (!el) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { startY: e.clientY };
-    item.current?.setAttribute("data-dragging", "");
+    const all = rows.current.slice(0, count);
+    const scroller = scrollParent(el);
+    const parent = el.parentElement;
+    const gap = parent ? parseFloat(getComputedStyle(parent).rowGap) || 0 : 0;
+    drag.current = {
+      startY: e.clientY,
+      pointerY: e.clientY,
+      dy: 0,
+      scroller,
+      startScroll: scroller?.scrollTop ?? 0,
+      centers: all.map((r) => {
+        const box = r.getBoundingClientRect();
+        return box.top + box.height / 2;
+      }),
+      heights: all.map((r) => r.getBoundingClientRect().height),
+      gap,
+      own: all.indexOf(el),
+      to: all.indexOf(el),
+      raf: null,
+    };
+    el.setAttribute("data-dragging", "");
+    all.forEach((r) => {
+      if (r !== el) r.setAttribute("data-displacing", "");
+    });
   }
 
   function onPointerMove(e: React.PointerEvent) {
     const d = drag.current;
-    if (!d || !item.current) return;
-    // 1:1 with the finger
-    item.current.style.transform = `translateY(${e.clientY - d.startY}px)`;
+    if (!d) return;
+    d.pointerY = e.clientY;
+    update(d);
+    if (d.raf === null) d.raf = requestAnimationFrame(autoScroll);
   }
 
-  function finish(e: React.PointerEvent, commit: boolean) {
+  function finish(commit: boolean) {
     const d = drag.current;
     drag.current = null;
     const el = item.current;
     if (!d || !el) return;
+    if (d.raf !== null) cancelAnimationFrame(d.raf);
     el.removeAttribute("data-dragging");
-    el.style.transform = "";
-    if (!commit) return;
-    const all = rows.current.slice(0, count);
-    const own = all.indexOf(el);
-    const dragged = centerOf(el) + (e.clientY - d.startY);
-    // target index = number of other rows whose centre lies above the dragged row
-    const to = all.filter((r, i) => i !== own && centerOf(r) < dragged).length;
-    if (to !== own) onMove(to);
+    const to = commit ? d.to : d.own;
+    // Other rows land in their new slots with the reorder; clear their displacement.
+    rows.current.slice(0, count).forEach((r) => {
+      r.removeAttribute("data-displacing");
+      if (r !== el) r.style.transform = "";
+    });
+    // Distance the dragged row's layout slot moves; the remainder settles with a spring-like ease.
+    let slot = 0;
+    for (let i = d.own + 1; i <= to; i++) slot += d.heights[i] + d.gap;
+    for (let i = to; i < d.own; i++) slot -= d.heights[i] + d.gap;
+    const residual = commit ? d.dy - slot : d.dy;
+    if (commit && to !== d.own) {
+      onMove(to);
+      announce(to);
+    }
+    settle.current?.();
+    el.style.transform = residual ? `translateY(${residual}px)` : "";
+    if (!residual) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      el.style.transform = "";
+      return;
+    }
+    el.setAttribute("data-settling", "");
+    const end = () => {
+      el.style.transform = "";
+      el.removeAttribute("data-settling");
+      settle.current = null;
+    };
+    const cancel = animateSpring(
+      residual,
+      0,
+      0,
+      SETTLE_SPRING,
+      (value) => {
+        el.style.transform = `translateY(${value}px)`;
+      },
+      end,
+    );
+    settle.current = () => {
+      cancel();
+      end();
+    };
   }
 
   const time = timeLabel(stop.planned_arrival);
@@ -90,6 +227,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
   return (
     <li
       ref={(el) => {
+        item.current = el;
         if (el) rows.current[index] = el;
       }}
       className="stop-row"
@@ -102,8 +240,8 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
           onKeyDown={onKeyDown}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={(e) => finish(e, true)}
-          onPointerCancel={(e) => finish(e, false)}
+          onPointerUp={() => finish(true)}
+          onPointerCancel={() => finish(false)}
         >
           <GripIcon />
         </button>

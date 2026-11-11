@@ -72,6 +72,7 @@ export function DaySheet({
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rows = useRef<HTMLElement[]>([]);
+  const [announcement, setAnnouncement] = useState("");
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
@@ -249,6 +250,9 @@ export function DaySheet({
           {etas.size > 0 && etaOutdated && (
             <p className="day-sheet__hint">Times may be outdated until you are online and synced.</p>
           )}
+          <p className="stop-row__live" aria-live="polite" aria-atomic="true" data-testid="stop-live">
+            {announcement}
+          </p>
           <ul className="day-sheet__stops">
             {selected.stops.map((s, i) => (
               <StopRow
@@ -258,6 +262,7 @@ export function DaySheet({
                 index={i}
                 count={selected.stops.length}
                 rows={rows}
+                onAnnounce={(m) => setAnnouncement((prev) => (prev === m ? `${m}\u00a0` : m))}
                 overnight={
                   selected.overnight_stop_id
                     ? s.id === selected.overnight_stop_id

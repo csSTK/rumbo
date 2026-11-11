@@ -113,6 +113,24 @@
   box-shadow: var(--shadow-float);
 }
 
+.stop-row[data-displacing] {
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.stop-row[data-settling] {
+  position: relative;
+  z-index: 1;
+}
+
+.stop-row__live {
+  position: absolute;
+  width: var(--space-1);
+  height: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .stop-row__main {
   flex: 1;
   min-width: 0;
