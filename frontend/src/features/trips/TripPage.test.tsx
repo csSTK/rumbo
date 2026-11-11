@@ -147,6 +147,8 @@ interface Routing {
   hints?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
   charging?: unknown
+  /** Answer of GET /places/nearby; unset: NEARBY. */
+  nearby?: unknown
 }
 
 /**
@@ -181,7 +183,7 @@ async function setup(
           : json(routing.charging ?? CHARGING)
       }
       if (url.startsWith('/api/places/search')) return json(SEARCH_RESULTS)
-      if (url.startsWith('/api/places/nearby')) return json(NEARBY)
+      if (url.startsWith('/api/places/nearby')) return json(routing.nearby ?? NEARBY)
       if (url === `/api/trips/${TRIP_ID}/legs/recompute`) {
         calls.push(`${method} ${url}`)
         return json([])
@@ -933,6 +935,17 @@ describe('suggest chargers for EV range warnings', () => {
       expect(stops.map((s) => s.place_id)).toEqual(['p-s1', 'p-s2', 'poi-ionity', 'p-s3'])
       expect(stops[2].kind).toBe('charging')
     })
+  })
+
+  it('shows a charger that is in both the charger and place search lists once', async () => {
+    const ionityAsPlace = { ...CHARGING.targets[0].chargers[0], id: 'poi-ionity', name: 'Ionity Sintra', category: 'charging' }
+    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], nearby: [ionityAsPlace] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
+    await openWarning()
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
+    expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Campsites' }))
+    expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: 'Ionity Sintra' })).toHaveLength(1)
   })
 
   it('allows only one pick per warning', async () => {

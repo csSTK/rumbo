@@ -16,6 +16,7 @@ import {
   STYLE_LABEL,
 } from "./api";
 import { useDays, useLegs, usePendingChanges, useTrip } from "./hooks";
+import { mergeMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
@@ -154,7 +155,7 @@ export function TripPage({
     [dayList, selected],
   );
   const markers = useMemo(
-    () => [...itineraryMarkers, ...proposed, ...poiMarkers, ...pollMarkers, ...chargerMarkers],
+    () => mergeMarkers(itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
     [itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
