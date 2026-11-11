@@ -275,3 +275,10 @@ describe('self-hosted font', () => {
     expect(read(join(src, 'index.css'))).toContain('fonts.css')
   })
 })
+
+describe('box-sizing reset', () => {
+  it('sets border-box globally in base.css and no feature css overrides it', () => {
+    expect(base).toMatch(/\*,\s*\*::before,\s*\*::after\s*\{[^}]*box-sizing:\s*border-box;/)
+    for (const file of cssFiles(join(src, 'features'))) expect(read(file), file).not.toContain('box-sizing')
+  })
+})
