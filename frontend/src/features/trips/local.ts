@@ -180,6 +180,10 @@ async function liveStops(db: RumboDb, dayId: string): Promise<SyncedRow[]> {
 /** Appends a day; returns its id. */
 export async function writeCreateDay(db: RumboDb, tripId: string): Promise<string> {
   await requireRole(db, tripId);
+  return addDay(db, tripId);
+}
+
+async function addDay(db: RumboDb, tripId: string): Promise<string> {
   const id = crypto.randomUUID();
   const position = (await liveDays(db, tripId)).length;
   await enqueueChange(db, "days", id, {
@@ -203,6 +207,10 @@ export async function writeAddStop(
   kind: StopKind = "other",
 ): Promise<string> {
   await requireRole(db, await tripOfDay(db, dayId));
+  return addStop(db, dayId, place, kind);
+}
+
+async function addStop(db: RumboDb, dayId: string, place: PlaceResult, kind: StopKind): Promise<string> {
   const id = crypto.randomUUID();
   const position = (await liveStops(db, dayId)).length;
   if (!(await db.places.get(place.id))) {
@@ -243,10 +251,12 @@ export async function writeCreateTripWithStop(
   place: PlaceResult | null,
 ): Promise<void> {
   // One transaction: a failed write leaves nothing behind, so a retry with the same id is safe.
+  // The role guards are skipped: the trip is new and this device is its owner. (The guards are
+  // async helpers; awaiting them inside this transaction commits it too early in real IndexedDB.)
   await db.transaction("rw", [...db.tables], async () => {
     await writeCreateTrip(db, body);
-    const dayId = await writeCreateDay(db, body.id);
-    if (place) await writeAddStop(db, dayId, place);
+    const dayId = await addDay(db, body.id);
+    if (place) await addStop(db, dayId, place, "other");
   });
 }
 
