@@ -52,6 +52,26 @@ describe('TripMap', () => {
     ])
   })
 
+  it('keeps the view when POI search results are added to the stops', () => {
+    const poi: MapMarker = { id: 'p', name: 'Campsite', lngLat: [-20, 60], destination: false, poi: true }
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} />)
+    const map = MockMap.instances[0]
+    const callsBefore = map.fitBounds.mock.calls.length
+    const boundsBefore = map.fitBounds.mock.calls.at(-1)![0]
+
+    rerender(<TripMap markers={[lisbon, faro, poi]} />)
+
+    expect(screen.getByRole('img', { name: 'Campsite' })).toHaveAttribute('data-poi')
+    expect(map.fitBounds.mock.calls).toHaveLength(callsBefore)
+    expect(map.fitBounds.mock.calls.at(-1)![0]).toEqual(boundsBefore)
+  })
+
+  it('does not move the view for POI results alone', () => {
+    const poi: MapMarker = { id: 'p', name: 'Campsite', lngLat: [-20, 60], destination: false, poi: true }
+    render(<TripMap markers={[poi]} />)
+    expect(MockMap.instances[0].fitBounds).not.toHaveBeenCalled()
+  })
+
   it('builds the style from the map color tokens and rebuilds it when the theme changes', async () => {
     render(<TripMap markers={[lisbon]} />)
     const map = MockMap.instances[0]

@@ -111,19 +111,32 @@ export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapM
       if (m.poi) element.setAttribute('data-poi', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
-    if (markers.length > 0) {
-      const lngs = markers.map((m) => m.lngLat[0])
-      const lats = markers.map((m) => m.lngLat[1])
-      map.fitBounds(
-        [
-          [Math.min(...lngs), Math.min(...lats)],
-          [Math.max(...lngs), Math.max(...lats)],
-        ],
-        { padding: FIT_PADDING, maxZoom: SINGLE_POINT_ZOOM, animate: !prefersReducedMotion() },
-      )
-    }
     return () => placed.forEach((m) => m.remove())
   }, [markers])
+
+  // Fit only to itinerary stops (not POI search results), and only when the
+  // set of stops changes, so adding search results never moves the view.
+  const markersRef = useRef(markers)
+  markersRef.current = markers
+  const stopsKey = markers
+    .filter((m) => !m.poi)
+    .map((m) => `${m.id}:${m.lngLat[0]},${m.lngLat[1]}`)
+    .join(';')
+
+  useEffect(() => {
+    const map = mapRef.current
+    const stops = markersRef.current.filter((m) => !m.poi)
+    if (!map || stops.length === 0) return
+    const lngs = stops.map((m) => m.lngLat[0])
+    const lats = stops.map((m) => m.lngLat[1])
+    map.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)],
+        [Math.max(...lngs), Math.max(...lats)],
+      ],
+      { padding: FIT_PADDING, maxZoom: SINGLE_POINT_ZOOM, animate: !prefersReducedMotion() },
+    )
+  }, [stopsKey])
 
   return <div ref={container} className="trip-map" />
 }
