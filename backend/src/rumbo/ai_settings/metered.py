@@ -95,15 +95,36 @@ async def metered_client(
     check_limit: bool = True,
     reservation: uuid.UUID | None = None,
 ) -> AsyncIterator[MeteredClient]:
-    """Yield the user's client. Entering commits the caller's session (reservation, usage row).
+    """Yield the user's client and settle the usage of the calls made through it.
 
-    Pass ``check_limit=False`` when the caller already checked the limit (chat, until
-    rumbo-11y.37), or ``reservation=`` (from ``service.reserve_usage``) to settle a reservation
-    made earlier, e.g. in the request handler of a background run.
+    Two modes:
 
-    Accepted orphan cases: if the process dies after the reservation is made, or ``finish_usage``
-    / ``release_usage`` fails (logged and swallowed), the empty reservation row stays and counts
-    as one call against the daily limit."""
+    - Default (``check_limit=True``, no ``reservation``): entering checks the feature's daily
+      limit and reserves one call atomically (``service.reserve_usage``, which commits the
+      caller's session). Used by one-shot calls made inside a request (extraction, hints,
+      feasibility text, fix).
+    - ``check_limit=False`` with ``reservation=<id>``: the caller reserved the call earlier
+      (``service.reserve_usage``) and this context only settles that reservation. Entering
+      checks nothing and commits nothing. Callers: chat (``assistant/router.py``, reserved before
+      the stream starts) and planner drafts/reflows (``planner/router.py`` reserves in the
+      request, ``planner/draft.py:run_draft`` settles it in the background run). Do not pass
+      ``reservation`` with ``check_limit=True``: a new reservation is made and the passed id is
+      silently dropped, so it is left as an orphan.
+      ``check_limit=False`` without a reservation records usage on exit without any limit check
+      (no caller does this today).
+
+    Settling on exit, in both modes, always shielded so a dropped stream still settles: if at
+    least one provider call was made, the summed usage goes to the reservation
+    (``finish_usage``), or to a new usage row when there is no reservation (``record_usage``).
+    If no call was made, the reservation is released (``release_usage``). A provider 401 marks
+    the config ``invalid``. If building the client fails after a reservation was made, the
+    reservation is released before the error is re-raised.
+
+    Accepted orphan cases: if the process dies after a reservation is made but before it is
+    settled (for example a planner run whose background task never starts, or a chat process
+    that dies before the response's cleanup releases an unstarted reservation), or
+    ``finish_usage`` / ``release_usage`` fails (logged and swallowed), the empty reservation row
+    stays and counts as one call against the daily limit."""
     if check_limit:
         # Atomic check + reserve: concurrent runs cannot overshoot the daily limit.
         reservation = await service.reserve_usage(
