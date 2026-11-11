@@ -1,6 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { ApiError, apiFetch } from '../../shared/api/apiFetch'
-import { reportUnauthorized } from '../../shared/api/unauthorized'
+import { apiFetch, apiFetchBytes } from '../../shared/api/apiFetch'
 
 export type DocumentKind = 'passport' | 'visa' | 'insurance' | 'id_card' | 'other'
 
@@ -27,18 +26,6 @@ export const documentsQuery = queryOptions({
   queryFn: () => apiFetch<VaultDocument[]>('/documents'),
 })
 
-async function failure(response: Response): Promise<ApiError> {
-  if (response.status === 401) reportUnauthorized('/documents')
-  const body: unknown = await response.json().catch(() => null)
-  const b = body as { code?: unknown; message?: unknown } | null
-  return new ApiError(
-    response.status,
-    typeof b?.code === 'string' && typeof b.message === 'string'
-      ? { code: b.code, message: b.message }
-      : { code: 'unknown_error', message: response.statusText || 'Request failed' },
-  )
-}
-
 /** Multipart upload. apiFetch leaves the multipart Content-Type to the browser for FormData. */
 export function uploadDocument(input: UploadInput): Promise<VaultDocument> {
   const form = new FormData()
@@ -54,8 +41,6 @@ export function deleteDocument(id: string): Promise<void> {
 }
 
 /** The decrypted file bytes (needs a connection). */
-export async function fetchDocumentFile(id: string): Promise<ArrayBuffer> {
-  const response = await fetch(`/api/documents/${id}/file`, { credentials: 'include' })
-  if (!response.ok) throw await failure(response)
-  return response.arrayBuffer()
+export function fetchDocumentFile(id: string): Promise<ArrayBuffer> {
+  return apiFetchBytes(`/documents/${id}/file`)
 }

@@ -1,6 +1,5 @@
-import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { apiErrorFromResponse, apiFetch } from '../../shared/api/apiFetch'
 import { readCsrfToken } from '../../shared/api/csrf'
-import { reportUnauthorized } from '../../shared/api/unauthorized'
 import { readSse } from './sse'
 
 export interface ChatSession {
@@ -100,15 +99,7 @@ export async function* sendMessage(
     signal,
     body: JSON.stringify(view && Object.keys(view).length ? { text, view } : { text }),
   })
-  if (!response.ok || !response.body) {
-    if (response.status === 401) reportUnauthorized('/chat-sessions')
-    const body: unknown = await response.json().catch(() => null)
-    const b = body as { code?: unknown; message?: unknown } | null
-    throw new ApiError(response.status, {
-      code: typeof b?.code === 'string' ? b.code : 'unknown_error',
-      message: typeof b?.message === 'string' ? b.message : response.statusText || 'Request failed',
-    })
-  }
+  if (!response.ok || !response.body) throw await apiErrorFromResponse(response, '/chat-sessions')
   for await (const { event, data } of readSse(response.body)) {
     const parsed = asEvent(event, data)
     if (parsed) yield parsed

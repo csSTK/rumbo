@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { uploadDocument } from './api'
+import { fetchDocumentFile, uploadDocument } from './api'
+import { onUnauthorized } from '../../shared/api/unauthorized'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -60,5 +61,48 @@ describe('uploadDocument', () => {
       code: 'file_too_large',
       message: 'File is too large',
     })
+  })
+})
+
+describe('fetchDocumentFile', () => {
+  it('returns the decrypted bytes from /api/documents/:id/file', async () => {
+    const fn = vi.fn().mockResolvedValue(new Response(new Uint8Array([37, 80, 68, 70])))
+    vi.stubGlobal('fetch', fn)
+
+    const bytes = await fetchDocumentFile('d1')
+
+    expect(bytes).toBeInstanceOf(ArrayBuffer)
+    expect(Array.from(new Uint8Array(bytes))).toEqual([37, 80, 68, 70])
+    expect(fn.mock.calls[0][0]).toBe('/api/documents/d1/file')
+    expect((fn.mock.calls[0][1] as RequestInit).credentials).toBe('include')
+  })
+
+  it('throws ApiError with the typed error shape on a failed download', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ code: 'not_found', message: 'No such document' }, { status: 404 })),
+    )
+
+    await expect(fetchDocumentFile('d1')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 404,
+      code: 'not_found',
+      message: 'No such document',
+    })
+  })
+
+  it('reports a 401 to the unauthorized handler', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized', message: 'Sign in' }, { status: 401 })),
+    )
+    const handler = vi.fn()
+    const unregister = onUnauthorized(handler)
+    try {
+      await expect(fetchDocumentFile('d1')).rejects.toMatchObject({ status: 401 })
+      expect(handler).toHaveBeenCalledWith('/documents/d1/file')
+    } finally {
+      unregister()
+    }
   })
 })

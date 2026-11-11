@@ -1,5 +1,4 @@
-import { apiFetch, ApiError } from '../../shared/api/apiFetch'
-import { reportUnauthorized } from '../../shared/api/unauthorized'
+import { apiErrorFromResponse, apiFetch } from '../../shared/api/apiFetch'
 
 export const BOOKING_TYPES = [
   'accommodation',
@@ -150,13 +149,6 @@ export function deleteAttachment(tripId: string, bookingId: string): Promise<voi
 /** The attached file (a PDF or an image) as a blob. */
 export async function fetchAttachment(tripId: string, bookingId: string): Promise<Blob> {
   const response = await fetch(`/api${attachmentPath(tripId, bookingId)}`, { credentials: 'include' })
-  if (!response.ok) {
-    if (response.status === 401) reportUnauthorized('/bookings')
-    const body: { code?: string; message?: string } | null = await response.json().catch(() => null)
-    throw new ApiError(response.status, {
-      code: body?.code ?? 'unknown_error',
-      message: body?.message ?? 'Could not load the ticket',
-    })
-  }
+  if (!response.ok) throw await apiErrorFromResponse(response, '/bookings', 'Could not load the ticket')
   return response.blob()
 }

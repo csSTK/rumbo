@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiFetch } from './apiFetch'
+import { ApiError, apiFetch, apiFetchBytes } from './apiFetch'
+import { onUnauthorized } from './unauthorized'
 
 function mockFetch(response: Response) {
   const fn = vi.fn().mockResolvedValue(response)
@@ -109,5 +110,51 @@ describe('apiFetch CSRF', () => {
     const fn = mockFetch(new Response(null, { status: 204 }))
     await apiFetch('/auth/link', { method: 'POST', body: '{}' })
     expect(sentHeaders(fn).has('X-CSRF-Token')).toBe(false)
+  })
+})
+
+describe('apiFetchBytes', () => {
+  it('returns the response bytes as an ArrayBuffer from /api', async () => {
+    const fn = mockFetch(new Response(new Uint8Array([37, 80, 68, 70])))
+    const bytes = await apiFetchBytes('/documents/d1/file')
+    expect(bytes).toBeInstanceOf(ArrayBuffer)
+    expect(Array.from(new Uint8Array(bytes))).toEqual([37, 80, 68, 70])
+    expect(fn.mock.calls[0][0]).toBe('/api/documents/d1/file')
+    expect((fn.mock.calls[0][1] as RequestInit).credentials).toBe('include')
+  })
+
+  it('throws ApiError with the typed error shape on a JSON error response', async () => {
+    mockFetch(Response.json({ code: 'not_found', message: 'No such document' }, { status: 404 }))
+    const error = await apiFetchBytes('/documents/d1/file').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 404, code: 'not_found', message: 'No such document' })
+  })
+
+  it('falls back to a generic error when the error body is not JSON', async () => {
+    mockFetch(new Response('boom', { status: 500 }))
+    await expect(apiFetchBytes('/documents/d1/file')).rejects.toMatchObject({
+      status: 500,
+      code: 'unknown_error',
+    })
+  })
+
+  it('reports a 401 to the unauthorized handler and still throws ApiError', async () => {
+    mockFetch(Response.json({ code: 'unauthorized', message: 'Sign in' }, { status: 401 }))
+    const handler = vi.fn()
+    const unregister = onUnauthorized(handler)
+    try {
+      await expect(apiFetchBytes('/documents/d1/file')).rejects.toMatchObject({ status: 401 })
+      expect(handler).toHaveBeenCalledWith('/documents/d1/file')
+    } finally {
+      unregister()
+    }
+  })
+
+  it('sends X-CSRF-Token on non-GET requests', async () => {
+    document.cookie = 'rumbo_csrf=csrf-bytes'
+    const fn = mockFetch(new Response(new Uint8Array([1])))
+    await apiFetchBytes('/documents/d1/file', { method: 'POST' })
+    expect(new Headers((fn.mock.calls[0][1] as RequestInit).headers).get('X-CSRF-Token')).toBe('csrf-bytes')
+    document.cookie = 'rumbo_csrf=; max-age=0'
   })
 })

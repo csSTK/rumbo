@@ -47,10 +47,10 @@ function isDegradedHealthBody(value: unknown): value is { status: 'degraded'; da
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
- * Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx.
- * Non-GET requests carry the CSRF token from the rumbo_csrf cookie in X-CSRF-Token.
+ * Builds the request headers for /api calls: JSON Content-Type for bodies (FormData keeps the
+ * browser's multipart Content-Type), and the CSRF token on non-GET requests.
  */
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+function requestHeaders(init: RequestInit): Headers {
   const headers = new Headers(init.headers)
   // FormData gets its multipart Content-Type (with boundary) from the browser.
   if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -60,26 +60,60 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const csrf = readCsrfToken()
     if (csrf !== null && !headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', csrf)
   }
-  const response = await fetch(`/api${path}`, { credentials: 'include', ...init, headers })
+  return headers
+}
 
-  if (!response.ok) {
-    if (response.status === 401) reportUnauthorized(path)
-    const body: unknown = await response.json().catch(() => null)
-    if (response.status === 503 && isDegradedHealthBody(body)) {
-      throw new ApiError(
-        503,
-        { code: 'degraded', message: `Service degraded (database: ${body.database})` },
-        body,
-      )
-    }
-    throw new ApiError(
-      response.status,
-      isApiErrorBody(body)
-        ? body
-        : { code: 'unknown_error', message: response.statusText || 'Request failed' },
+/**
+ * The ApiError for a non-2xx /api response. Reports a 401 to the unauthorized handler and parses
+ * the body when it is JSON. Shared by apiFetch, apiFetchBytes and the streaming and blob callers
+ * that cannot go through apiFetch. `path` is the API path without the /api prefix. `fallbackMessage`
+ * replaces the status text when the body carries no message.
+ */
+export async function apiErrorFromResponse(
+  response: Response,
+  path: string,
+  fallbackMessage?: string,
+): Promise<ApiError> {
+  if (response.status === 401) reportUnauthorized(path)
+  const body: unknown = await response.json().catch(() => null)
+  if (response.status === 503 && isDegradedHealthBody(body)) {
+    return new ApiError(
+      503,
+      { code: 'degraded', message: `Service degraded (database: ${body.database})` },
       body,
     )
   }
+  return new ApiError(
+    response.status,
+    isApiErrorBody(body)
+      ? body
+      : { code: 'unknown_error', message: fallbackMessage ?? (response.statusText || 'Request failed') },
+    body,
+  )
+}
+
+/**
+ * Fetch wrapper for the backend: prefixes /api, parses JSON, throws ApiError on non-2xx.
+ * Non-GET requests carry the CSRF token from the rumbo_csrf cookie in X-CSRF-Token.
+ */
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    credentials: 'include',
+    ...init,
+    headers: requestHeaders(init),
+  })
+  if (!response.ok) throw await apiErrorFromResponse(response, path)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+/** Like apiFetch for binary responses (a file download): the same CSRF and error handling, returns the bytes. */
+export async function apiFetchBytes(path: string, init: RequestInit = {}): Promise<ArrayBuffer> {
+  const response = await fetch(`/api${path}`, {
+    credentials: 'include',
+    ...init,
+    headers: requestHeaders(init),
+  })
+  if (!response.ok) throw await apiErrorFromResponse(response, path)
+  return response.arrayBuffer()
 }
