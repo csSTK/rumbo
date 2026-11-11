@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice } from '../bookings/api'
+import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { BalancesSection } from './BalancesSection'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
@@ -19,6 +20,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const expenses = useExpenses(tripId, currency)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Expense | null>(null)
+  const [deleting, setDeleting] = useState<Expense | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const budget = trip.data?.daily_budget_minor ?? null
@@ -49,7 +51,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       {expenses === undefined && !trip.missing && <div aria-busy="true" />}
       {expenses?.length === 0 && <p className="budget__empty">No expenses yet.</p>}
       {groups.map((g) => {
-        const spend = dailySpendLabel(g.spentMinor, budget, currency)
+        const spend = dailySpendLabel(g.spentMinor, g.tripDay ? budget : null, currency)
         return (
           <section key={g.key} className="budget__group" aria-labelledby={`day-${g.key}`}>
             <div className="budget__group-head">
@@ -92,7 +94,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
                           type="button"
                           className="budget__button budget__button--quiet"
                           aria-label={`Delete ${label}`}
-                          onClick={() => void writeDeleteExpense(db, e.id)}
+                          onClick={() => setDeleting(e)}
                         >
                           Delete
                         </button>
@@ -107,6 +109,19 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       })}
       {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
       {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this expense?"
+          message={`"${deleting.note ?? categoryLabel(deleting.category)}" is removed for everyone on the trip.`}
+          confirmLabel="Delete"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            const id = deleting.id
+            setDeleting(null)
+            void writeDeleteExpense(db, id)
+          }}
+        />
+      )}
       {editing && (
         <AddExpenseSheet
           key={editing.id}

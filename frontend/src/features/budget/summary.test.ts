@@ -21,6 +21,7 @@ describe('groupExpenses', () => {
     expect(groups[0].label).toMatch(/^Day 1 · /)
     expect(groups[1].label).toMatch(/^Day 3 · /)
     expect(groups[2].label).not.toMatch(/^Day/)
+    expect(groups.map((g) => g.tripDay)).toEqual([true, true, false])
     expect(groups[0].spentMinor).toBe(1250)
     expect(groups[0].expenses.map((e) => e.id)).toEqual(['a', 'b'])
   })

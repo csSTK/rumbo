@@ -91,6 +91,10 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
   const originalPeople = expense?.split_method === 'equal' && expense.shares.length > 0 ? expense.shares : null
   const isIncluded = (id: string) => included[id] ?? (originalPeople ? originalPeople.some((s) => s.user_id === id) : true)
 
+  // Editing a shares split starts members it left out at weight 0.
+  const weightOf = (id: string) =>
+    weights[id] ?? (expense?.split_method === 'shares' && expense.shares.length > 0 ? '0' : '1')
+
   function buildShares(total: number, list: Member[], code: string): ShareInput[] | string {
     if (method === 'none') return []
     if (method === 'equal') {
@@ -100,13 +104,14 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     if (method === 'shares') {
       const shares: ShareInput[] = []
       for (const m of list) {
-        const weight = Number(weights[m.user_id] ?? '1')
-        if (!Number.isInteger(weight) || weight < 1 || weight > 1000) {
-          return `The weight of ${name(m)} must be a whole number from 1 to 1000.`
+        const weight = Number(weightOf(m.user_id))
+        if (!Number.isInteger(weight) || weight < 0 || weight > 1000) {
+          return `The weight of ${name(m)} must be a whole number from 0 to 1000 (0 leaves them out).`
         }
-        shares.push({ user_id: m.user_id, weight })
+        // The server needs weights >= 1, so a member left out simply has no share.
+        if (weight > 0) shares.push({ user_id: m.user_id, weight })
       }
-      return shares
+      return shares.length > 0 ? shares : 'Give at least one person a weight above 0.'
     }
     const shares: ShareInput[] = []
     for (const m of list) {
@@ -265,7 +270,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                         <input
                           className="budget-sheet__input"
                           inputMode="numeric"
-                          value={weights[m.user_id] ?? '1'}
+                          value={weightOf(m.user_id)}
                           onChange={(e) => setWeights({ ...weights, [m.user_id]: e.target.value })}
                         />
                       </label>

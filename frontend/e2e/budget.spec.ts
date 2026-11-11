@@ -77,6 +77,7 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   expect(server.expenses.find((x) => x.note === 'Diesel')?.shares).toHaveLength(2)
 
   await day1.getByRole('button', { name: 'Delete Diesel' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(day1.getByText('Diesel')).toBeHidden()
   await expect.poll(() => server.expenses.find((x) => x.note === 'Diesel')?.deleted_at).toBeTruthy()
 })

@@ -4,6 +4,8 @@ import type { Expense } from './api'
 export interface ExpenseGroup {
   key: string
   label: string
+  /** Whether the date falls on one of the trip's days (only those have a daily budget). */
+  tripDay: boolean
   expenses: Expense[]
   /** Sum of the known trip-currency amounts. */
   spentMinor: number
@@ -47,6 +49,7 @@ export function groupExpenses(expenses: Expense[], dayCount: number, tripStart: 
     const n = dayNumber.get(date)
     return {
       key: date,
+      tripDay: n !== undefined,
       label: n ? `Day ${n} · ${dateLabel(date)}` : dateLabel(date),
       expenses: list,
       ...spendOf(list),

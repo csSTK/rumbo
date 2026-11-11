@@ -102,10 +102,31 @@ describe('budget list', () => {
     expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
   })
 
-  it('queues a delete', async () => {
+  it('marks no budget on dates outside the trip days', async () => {
+    await setup('owner', [expense('e1', { spent_on: '2026-11-20', amount_minor: 7000, amount_trip_minor: 7000 })])
+    renderAt(PATH)
+    const group = await screen.findByRole('region', { name: /20/ })
+    expect(within(group).queryByText(/of.*60/)).not.toBeInTheDocument()
+    expect(within(group).queryByText(/over budget/i)).not.toBeInTheDocument()
+    expect(within(group).getAllByText(/70/).length).toBeGreaterThan(0)
+  })
+
+  it('asks before deleting and keeps the expense on cancel', async () => {
     await setup('owner', [expense('e1')])
     renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Dinner' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Dinner')).toBeInTheDocument()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('queues a delete after confirming', async () => {
+    await setup('owner', [expense('e1')])
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Dinner' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(async () => expect(await db.outbox.get('expenses:e1')).toMatchObject({ deleted: true }))
     await waitFor(() => expect(screen.queryByText('Dinner')).not.toBeInTheDocument())
   })
@@ -165,6 +186,14 @@ describe('edit expense', () => {
     await waitFor(async () =>
       expect((await db.outbox.get('expenses:e1'))?.data).toMatchObject({ split_method: 'equal', shares: [{ user_id: 'u1' }] }),
     )
+  })
+
+  it('shows a member left out of a shares split with weight 0', async () => {
+    const shares = [{ user_id: 'u1', share_minor: 4200, weight: 1 }]
+    await setup('owner', [expense('e1', { split_method: 'shares', shares })])
+    const sheet = await openEdit()
+    expect(await within(sheet).findByLabelText('Weight of Bo')).toHaveValue('0')
+    expect(within(sheet).getByLabelText('Weight of Ada')).toHaveValue('1')
   })
 
   it('rejects a bad amount without saving', async () => {
@@ -229,6 +258,34 @@ describe('add expense sheet', () => {
       split_method: 'shares',
       shares: [{ user_id: 'u1', weight: 1 }, { user_id: 'u2', weight: 2 }],
     })
+  })
+
+  it('leaves a member out of a shares split with weight 0', async () => {
+    await setup('owner')
+    const sheet = await open()
+    await userEvent.type(within(sheet).getByLabelText('Amount'), '90')
+    await userEvent.click(await within(sheet).findByLabelText('By shares'))
+    await userEvent.clear(await within(sheet).findByLabelText('Weight of Bo'))
+    await userEvent.type(within(sheet).getByLabelText('Weight of Bo'), '0')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+    const [entry] = await db.outbox.toArray()
+    expect(entry.data).toMatchObject({ split_method: 'shares', shares: [{ user_id: 'u1', weight: 1 }] })
+    expect((entry.data as { shares: unknown[] }).shares).toHaveLength(1)
+  })
+
+  it('needs at least one member with a weight in a shares split', async () => {
+    await setup('owner')
+    const sheet = await open()
+    await userEvent.type(within(sheet).getByLabelText('Amount'), '90')
+    await userEvent.click(await within(sheet).findByLabelText('By shares'))
+    await userEvent.clear(await within(sheet).findByLabelText('Weight of Bo'))
+    await userEvent.type(within(sheet).getByLabelText('Weight of Bo'), '0')
+    await userEvent.clear(within(sheet).getByLabelText('Weight of Ada'))
+    await userEvent.type(within(sheet).getByLabelText('Weight of Ada'), '0')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/at least one/i)
+    expect(await db.outbox.count()).toBe(0)
   })
 
   it('refuses exact amounts that do not add up to the total', async () => {
