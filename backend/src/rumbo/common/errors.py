@@ -2,7 +2,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, cast
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -20,7 +20,7 @@ _STATUS_CODES = {
 }
 
 
-class CodedHTTPException(StarletteHTTPException):
+class CodedHTTPException(HTTPException):
     """HTTP error that carries its own machine-readable code (e.g. AI_KEY_REQUIRED)."""
 
     def __init__(self, status_code: int, code: str, message: str) -> None:

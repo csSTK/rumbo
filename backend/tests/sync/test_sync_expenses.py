@@ -273,3 +273,12 @@ async def test_foreign_booking_id_is_rejected_cleanly(make_actor, db_session) ->
     r = await push(a, expense_change(_id(), t, uid, booking_id=booking["id"]))
     res = r.json()["results"][0]
     assert res["status"] == "rejected" and res["code"] == "invalid", res
+
+
+async def test_unknown_currency_is_rejected_with_its_code_not_500(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    r = await push(a, expense_change(_id(), t, uid, currency="AED"))
+    assert r.status_code == 200, r.text
+    res = r.json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "UNKNOWN_CURRENCY", res

@@ -107,3 +107,12 @@ async def test_converted_feature_errors_keep_their_codes_through_the_handler() -
             response = await client.get(f"/{name}")
             assert response.status_code == status
             assert response.json()["code"] == code
+
+
+def test_coded_errors_are_fastapi_http_exceptions() -> None:
+    # Handlers across the app catch fastapi.HTTPException; coded errors must be caught too.
+    from rumbo.budget.fx import UnknownCurrencyError
+
+    assert issubclass(CodedHTTPException, HTTPException)
+    assert isinstance(UnknownCurrencyError("ZZZ"), HTTPException)
+    assert issubclass(AiError, HTTPException)
