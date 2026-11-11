@@ -81,6 +81,26 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   await expect.poll(() => server.expenses.find((x) => x.note === 'Diesel')?.deleted_at).toBeTruthy()
 })
 
+test('edits an expense and syncs the change', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  const day1 = page.getByRole('region', { name: /^Day 1/ })
+  await day1.getByRole('button', { name: 'Edit Dinner' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Edit expense' })
+  await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeInViewport() // sheet has slid up
+  await expect(sheet.getByLabel('Amount', { exact: true })).toHaveValue('42.00')
+  await sheet.getByLabel('Amount', { exact: true }).fill('55')
+  await sheet.getByLabel('Category').selectOption('activities')
+  await sheet.getByLabel('Note').fill('Museum')
+  await sheet.getByRole('button', { name: 'Save expense' }).click()
+
+  await expect(day1.getByText('Museum')).toBeVisible()
+  await expect(day1.getByText('Dinner')).toBeHidden()
+  await expect.poll(() => server.expenses.find((x) => x.id === 'x-dinner')?.amount_minor).toBe(5500)
+  expect(server.expenses.find((x) => x.id === 'x-dinner')).toMatchObject({ category: 'activities', note: 'Museum' })
+})
+
 test('rejects exact amounts that do not add up', async ({ page, api }) => {
   api.signedIn()
   backend(api)
@@ -95,13 +115,14 @@ test('rejects exact amounts that do not add up', async ({ page, api }) => {
   await expect(sheet.getByRole('alert')).toContainText('add up')
 })
 
-test('viewers see the expenses but cannot add or delete', async ({ page, api }) => {
+test('viewers see the expenses but cannot add, edit or delete', async ({ page, api }) => {
   api.signedIn()
   backend(api, 'viewer')
   await page.goto(`/trips/${TRIP_ID}/budget`)
   await expect(page.getByText('Dinner')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add expense' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(0)
 })
 
 function splitExpense(server: FakeSyncServer) {

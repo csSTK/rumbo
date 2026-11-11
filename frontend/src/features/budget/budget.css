@@ -134,9 +134,10 @@
   display: none;
 }
 
-.budget__delete {
+.budget__actions {
   grid-column: 1 / -1;
-  justify-self: start;
+  display: flex;
+  gap: var(--space-5);
 }
 
 .budget__button {

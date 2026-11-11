@@ -64,3 +64,13 @@ export async function writeDeleteExpense(db: RumboDb, id: string): Promise<void>
   if (!(await db.expenses.get(id))) return
   await enqueueChange(db, 'expenses', id, {}, { deleted: true })
 }
+
+/**
+ * Queues changes to an expense (only the given columns). The server's conversion belongs to the old
+ * amount, so it is dropped locally until the next sync; it is never sent.
+ */
+export async function writeUpdateExpense(db: RumboDb, id: string, changes: Partial<ExpenseInput>): Promise<void> {
+  if (!(await db.expenses.get(id))) return
+  await enqueueChange(db, 'expenses', id, changes)
+  await db.expenses.update(id, { amount_trip_minor: null, fx_rate: null })
+}

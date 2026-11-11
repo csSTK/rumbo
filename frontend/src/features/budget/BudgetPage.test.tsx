@@ -111,6 +111,72 @@ describe('budget list', () => {
   })
 })
 
+describe('edit expense', () => {
+  async function openEdit(label = 'Edit Dinner') {
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+    return screen.findByRole('dialog', { name: 'Edit expense' })
+  }
+
+  it('hides Edit for viewers', async () => {
+    await setup('viewer', [expense('e1')])
+    renderAt(PATH)
+    await screen.findByText('Dinner')
+    expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument()
+  })
+
+  it('prefills the sheet from the expense', async () => {
+    await setup('owner', [expense('e1', { category: 'fuel', note: 'Diesel', amount_minor: 1250, amount_trip_minor: 1250 })])
+    const sheet = await openEdit('Edit Diesel')
+    expect(within(sheet).getByLabelText('Amount')).toHaveValue('12.50')
+    expect(within(sheet).getByLabelText('Currency')).toHaveValue('EUR')
+    expect(within(sheet).getByLabelText('Category')).toHaveValue('fuel')
+    expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-10')
+    expect(within(sheet).getByLabelText('Note')).toHaveValue('Diesel')
+  })
+
+  it('saves changes to the outbox as an update and shows them', async () => {
+    await setup('owner', [expense('e1', { version: 4 })])
+    const sheet = await openEdit()
+    const amount = within(sheet).getByLabelText('Amount')
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '20')
+    await userEvent.selectOptions(within(sheet).getByLabelText('Category'), 'activities')
+    const note = within(sheet).getByLabelText('Note')
+    await userEvent.clear(note)
+    await userEvent.type(note, 'Museum')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const entry = await db.outbox.get('expenses:e1')
+    expect(entry).toMatchObject({ base_version: 4, deleted: false })
+    expect(entry?.data).toMatchObject({ amount_minor: 2000, category: 'activities', note: 'Museum', currency: 'EUR', spent_on: '2026-11-10' })
+    expect(entry?.data).not.toHaveProperty('trip_id')
+    expect(await screen.findByText('Museum')).toBeInTheDocument()
+    expect(screen.queryByText('Dinner')).not.toBeInTheDocument()
+  })
+
+  it('changes the split of a split expense', async () => {
+    const shares = [{ user_id: 'u1', share_minor: 2100, weight: null }, { user_id: 'u2', share_minor: 2100, weight: null }]
+    await setup('owner', [expense('e1', { split_method: 'equal', shares })])
+    const sheet = await openEdit()
+    expect(await within(sheet).findByLabelText('Equally')).toBeChecked()
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Bo' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () =>
+      expect((await db.outbox.get('expenses:e1'))?.data).toMatchObject({ split_method: 'equal', shares: [{ user_id: 'u1' }] }),
+    )
+  })
+
+  it('rejects a bad amount without saving', async () => {
+    await setup('owner', [expense('e1')])
+    const sheet = await openEdit()
+    await userEvent.clear(within(sheet).getByLabelText('Amount'))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/amount/i)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
 describe('add expense sheet', () => {
   async function open() {
     renderAt(PATH)

@@ -1,12 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { meQuery } from '../auth/api'
-import { parsePrice } from '../bookings/api'
+import { parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
-import { CATEGORIES, CATEGORY_LABEL, type Category, type ShareInput, type SplitMethod } from './api'
-import { writeCreateExpense } from './local'
+import { useDialogFocus } from '../../shared/ui/useDialogFocus'
+import {
+  CATEGORIES,
+  CATEGORY_LABEL,
+  isCategory,
+  sharesToInput,
+  type Category,
+  type Expense,
+  type ShareInput,
+  type SplitMethod,
+} from './api'
+import { writeCreateExpense, writeUpdateExpense } from './local'
 import { dayIdForDate, today } from './summary'
 import './budget.css'
 
@@ -24,11 +34,15 @@ interface Props {
   tripCurrency: string
   /** Starts the date field on this day (YYYY-MM-DD) instead of the device's today. */
   date?: string
+  /** Edits this expense instead of adding a new one. */
+  expense?: Expense
   onClose: () => void
 }
 
-/** Adds an expense to the local store; the sync engine converts and splits it on the server. */
-export function AddExpenseSheet({ tripId, tripCurrency, date, onClose }: Props) {
+/** Adds or edits an expense in the local store; the sync engine converts and splits it on the server. */
+export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }: Props) {
+  const editing = expense !== undefined
+  const dialogRef = useRef<HTMLFormElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
   const trip = useTrip(tripId).data
   const days = useDays(tripId)
@@ -37,38 +51,45 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, onClose }: Props) 
   const members = useQuery(membersQuery(tripId)).data
 
   const inRange = (d: string) => !trip?.start_date || !trip.end_date || (d >= trip.start_date && d <= trip.end_date)
-  const [amount, setAmount] = useState('')
-  const [currency, setCurrency] = useState(tripCurrency)
-  const [category, setCategory] = useState<Category>('food')
-  const [spentOn, setSpentOn] = useState(() => date ?? today())
-  const [note, setNote] = useState('')
-  const [paidBy, setPaidBy] = useState('')
-  const [method, setMethod] = useState<SplitMethod>('none')
+  const [amount, setAmount] = useState(() => (expense ? priceInputValue(expense.amount_minor, expense.currency) : ''))
+  const [currency, setCurrency] = useState(expense?.currency ?? tripCurrency)
+  const [category, setCategory] = useState<Category>(() =>
+    expense && isCategory(expense.category) ? expense.category : 'food',
+  )
+  const [spentOn, setSpentOn] = useState(() => expense?.spent_on || (date ?? today()))
+  const [note, setNote] = useState(expense?.note ?? '')
+  const [paidBy, setPaidBy] = useState(expense?.paid_by_user_id ?? '')
+  const [method, setMethod] = useState<SplitMethod>(() => {
+    const m = expense?.split_method
+    return m === 'equal' || m === 'shares' || m === 'exact' ? m : 'none'
+  })
   const [included, setIncluded] = useState<Record<string, boolean>>({})
-  const [weights, setWeights] = useState<Record<string, string>>({})
-  const [exact, setExact] = useState<Record<string, string>>({})
+  const [weights, setWeights] = useState<Record<string, string>>(() =>
+    expense?.split_method === 'shares'
+      ? Object.fromEntries(expense.shares.map((s) => [s.user_id, String(s.weight ?? 1)]))
+      : {},
+  )
+  const [exact, setExact] = useState<Record<string, string>>(() =>
+    expense?.split_method === 'exact'
+      ? Object.fromEntries(
+          sharesToInput(expense).map((s) => [s.user_id, priceInputValue(s.amount_minor ?? 0, expense.currency)]),
+        )
+      : {},
+  )
   const [problem, setProblem] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
-  // Focus once on mount; Escape calls the latest onClose without re-running the effect.
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-  useEffect(() => {
-    amountRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  useDialogFocus(dialogRef, { onClose, initialFocus: amountRef })
 
   // A trip that does not include today starts the date field on its first day.
   useEffect(() => {
-    if (trip?.start_date && !inRange(spentOn)) setSpentOn(trip.start_date)
+    if (!editing && trip?.start_date && !inRange(spentOn)) setSpentOn(trip.start_date)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip?.start_date])
 
-  const isIncluded = (id: string) => included[id] ?? true
+  // Editing an equal split starts with exactly the people it was split with.
+  const originalPeople = expense?.split_method === 'equal' && expense.shares.length > 0 ? expense.shares : null
+  const isIncluded = (id: string) => included[id] ?? (originalPeople ? originalPeople.some((s) => s.user_id === id) : true)
 
   function buildShares(total: number, list: Member[], code: string): ShareInput[] | string {
     if (method === 'none') return []
@@ -110,6 +131,20 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, onClose }: Props) 
     const shares = buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
     setProblem(null)
+    if (expense) {
+      // Without the member list (offline) the payer and split stay as they are.
+      const split = members && members.length > 0 ? { paid_by_user_id: paidBy || me?.id || null, split_method: method, shares } : {}
+      writeUpdateExpense(db, expense.id, {
+        day_id: dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null),
+        category,
+        amount_minor: total,
+        currency: code,
+        spent_on: spentOn,
+        note: note.trim() || null,
+        ...split,
+      }).then(onClose, () => setFailed(true))
+      return
+    }
     writeCreateExpense(db, tripId, {
       day_id: dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null),
       booking_id: null,
@@ -132,12 +167,13 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, onClose }: Props) 
         className="budget-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label="Add expense"
+        aria-label={editing ? 'Edit expense' : 'Add expense'}
+        ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
         onSubmit={onSubmit}
         noValidate
       >
-        <h2 className="budget-sheet__title">Add expense</h2>
+        <h2 className="budget-sheet__title">{editing ? 'Edit expense' : 'Add expense'}</h2>
         <div className="budget-sheet__row">
           <label className="budget-sheet__field budget-sheet__field--grow">
             <span className="budget-sheet__label">Amount</span>

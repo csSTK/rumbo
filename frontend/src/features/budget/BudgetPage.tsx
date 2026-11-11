@@ -5,7 +5,7 @@ import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice } from '../bookings/api'
 import { BalancesSection } from './BalancesSection'
 import { AddExpenseSheet } from './AddExpenseSheet'
-import { categoryLabel } from './api'
+import { categoryLabel, type Expense } from './api'
 import { useExpenses, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
 import { dailySpendLabel, groupExpenses, totalSpent } from './summary'
@@ -18,6 +18,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const currency = useTripCurrency(tripId)
   const expenses = useExpenses(tripId, currency)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<Expense | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const budget = trip.data?.daily_budget_minor ?? null
@@ -78,14 +79,24 @@ export function BudgetPage({ tripId }: { tripId: string }) {
                           : ''}
                     </span>
                     {canEdit && (
-                      <button
-                        type="button"
-                        className="budget__button budget__button--quiet budget__delete"
-                        aria-label={`Delete ${label}`}
-                        onClick={() => void writeDeleteExpense(db, e.id)}
-                      >
-                        Delete
-                      </button>
+                      <div className="budget__actions">
+                        <button
+                          type="button"
+                          className="budget__button budget__button--quiet"
+                          aria-label={`Edit ${label}`}
+                          onClick={() => setEditing(e)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="budget__button budget__button--quiet"
+                          aria-label={`Delete ${label}`}
+                          onClick={() => void writeDeleteExpense(db, e.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     )}
                   </li>
                 )
@@ -96,6 +107,15 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       })}
       {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
       {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
+      {editing && (
+        <AddExpenseSheet
+          key={editing.id}
+          tripId={tripId}
+          tripCurrency={currency}
+          expense={editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
   )
 }

@@ -68,3 +68,24 @@ export interface ExpenseInput {
   split_method: SplitMethod
   shares: ShareInput[]
 }
+
+/** Shares of an expense as input for editing: weights stay, exact amounts go back to the expense currency. */
+export function sharesToInput(expense: Expense): ShareInput[] {
+  if (expense.split_method === 'shares') {
+    return expense.shares.map((s) => ({ user_id: s.user_id, weight: s.weight ?? 1 }))
+  }
+  if (expense.split_method !== 'exact') return expense.shares.map((s) => ({ user_id: s.user_id }))
+  const trip = expense.amount_trip_minor
+  if (trip === null || trip <= 0 || expense.shares.some((s) => s.share_minor === null)) return []
+  const out = expense.shares.map((s) => ({
+    user_id: s.user_id,
+    amount_minor: Math.round(((s.share_minor ?? 0) * expense.amount_minor) / trip),
+  }))
+  // Rounding must not break the sum: the largest share absorbs the difference.
+  const diff = expense.amount_minor - out.reduce((sum, s) => sum + s.amount_minor, 0)
+  if (diff !== 0 && out.length > 0) {
+    const biggest = out.reduce((a, b) => (b.amount_minor > a.amount_minor ? b : a))
+    biggest.amount_minor += diff
+  }
+  return out
+}

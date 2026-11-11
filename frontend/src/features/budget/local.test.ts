@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
-import { readExpenses, writeCreateExpense, writeDeleteExpense } from './local'
+import { readExpenses, writeCreateExpense, writeDeleteExpense, writeUpdateExpense } from './local'
 import type { ExpenseInput } from './api'
 
 const T1 = '11111111-1111-4111-8111-111111111111'
@@ -54,5 +54,39 @@ describe('expenses local store', () => {
     expect((await readExpenses(db, T1, 'EUR')).map((e) => e.id)).toEqual([a])
     await db.trips.update(T1, { deleted_at: 'x' })
     expect(await readExpenses(db, T1, 'EUR')).toEqual([])
+  })
+})
+
+describe('updating an expense locally', () => {
+  const synced = { id: 'x', version: 3, deleted_at: null, ...input, trip_id: T1, amount_trip_minor: 1250, fx_rate: '1' }
+
+  it('queues only the given fields against the synced version and applies them locally', async () => {
+    await db.expenses.put(synced)
+    await writeUpdateExpense(db, 'x', { amount_minor: 2000, note: 'Lunch' })
+    expect(await db.outbox.get('expenses:x')).toMatchObject({
+      base_version: 3, deleted: false, data: { amount_minor: 2000, note: 'Lunch' },
+    })
+    const [e] = await readExpenses(db, T1, 'EUR')
+    expect(e).toMatchObject({ amount_minor: 2000, note: 'Lunch', category: 'food' })
+  })
+
+  it('drops the stale converted amount until the server converts again', async () => {
+    await db.expenses.put({ ...synced, currency: 'NOK', amount_trip_minor: 110 })
+    await writeUpdateExpense(db, 'x', { amount_minor: 3000 })
+    const [e] = await readExpenses(db, T1, 'EUR')
+    expect(e.amount_trip_minor).toBeNull()
+    expect((await db.outbox.get('expenses:x'))?.data).not.toHaveProperty('amount_trip_minor')
+  })
+
+  it('shows the new amount in the trip currency right away', async () => {
+    await db.expenses.put(synced)
+    await writeUpdateExpense(db, 'x', { amount_minor: 2000 })
+    const [e] = await readExpenses(db, T1, 'EUR')
+    expect(e.amount_trip_minor).toBe(2000)
+  })
+
+  it('does nothing for an unknown expense', async () => {
+    await writeUpdateExpense(db, 'nope', { note: 'x' })
+    expect(await db.outbox.count()).toBe(0)
   })
 })
