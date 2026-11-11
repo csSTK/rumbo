@@ -47,6 +47,7 @@ class TripCreate(BaseModel):
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    destination_place_id: uuid.UUID | None = None
 
     _check_url = field_validator("cover_image_url")(_http_url)
 
@@ -69,6 +70,7 @@ class TripUpdate(BaseModel):
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    destination_place_id: uuid.UUID | None = None
 
     _check_url = field_validator("cover_image_url")(_http_url)
 
@@ -93,6 +95,7 @@ class TripOut(BaseModel):
     daily_budget_minor: int | None
     daily_budget_currency: str | None
     cover_image_url: str | None
+    destination_place_id: uuid.UUID | None
     version: int
     created_at: datetime
     updated_at: datetime

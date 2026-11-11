@@ -124,12 +124,26 @@ async def _live_itinerary(
 async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
     itinerary = await _live_itinerary(db, trip.id)
     computed = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
+    destination = (
+        await db.get(Place, trip.destination_place_id)
+        if trip.destination_place_id is not None
+        else None
+    )
     return SharedTripOut(
         trip=SharedTripInfo(
             title=trip.title,
             start_date=trip.start_date,
             end_date=trip.end_date,
             travel_style=trip.travel_style,
+            destination=(
+                SharedPlace(
+                    name=destination.name,
+                    longitude=destination.location[0],
+                    latitude=destination.location[1],
+                )
+                if destination is not None and destination.deleted_at is None
+                else None
+            ),
         ),
         days=[
             SharedDay(
@@ -207,12 +221,21 @@ async def copy_trip(
         ev_range_km=source.ev_range_km,
     )
     try:
+        source_destination = (
+            await db.get(Place, source.destination_place_id)
+            if source.destination_place_id is not None
+            else None
+        )
+        place_map: dict[uuid.UUID, uuid.UUID] = {}
+        if source_destination is not None and source_destination.deleted_at is None:
+            # Shared with the stops below, so a stop and the destination use one clone.
+            place_map[source_destination.id] = await _place_for_copy(db, source_destination)
+            trip.destination_place_id = place_map[source_destination.id]
         db.add(trip)
         await db.flush()
         db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
         await db.flush()
         access = TripAccess(trip=trip, user=user, role="owner")
-        place_map: dict[uuid.UUID, uuid.UUID] = {}
         for day, stops in itinerary:
             new_day = await itinerary_service.create_day(
                 db, access, None, DayCreate(title=day.title), commit=False

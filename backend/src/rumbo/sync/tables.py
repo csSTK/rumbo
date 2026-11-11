@@ -217,7 +217,12 @@ async def _delete_stop(ctx: Ctx, row: Stop, access: TripAccess) -> None:
 
 
 def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
-    return Place.id.in_(select(Stop.place_id).where(Stop.day_id.in_(_days_of(_member_trips(uid)))))
+    used = select(Stop.place_id).where(Stop.day_id.in_(_days_of(_member_trips(uid))))
+    # A trip's destination travels with the trip even before any stop uses it.
+    destination = select(Trip.destination_place_id).where(
+        Trip.id.in_(_member_trips(uid)), Trip.destination_place_id.is_not(None)
+    )
+    return or_(Place.id.in_(used), Place.id.in_(destination))
 
 
 def _place_changed(
@@ -227,7 +232,15 @@ def _place_changed(
     newly_used = select(Stop.place_id).where(
         or_(Stop.updated_at > lo if lo is not None else true(), Stop.day_id.in_(_days_of(full)))
     )
-    return and_(_place_visible(uid), _fresh(Place, lo, Place.id.in_(newly_used)))
+    # Same for a destination set or changed since the last pull, or on a trip sent whole.
+    newly_destined = select(Trip.destination_place_id).where(
+        or_(Trip.updated_at > lo if lo is not None else true(), Trip.id.in_(full)),
+        Trip.destination_place_id.is_not(None),
+    )
+    return and_(
+        _place_visible(uid),
+        _fresh(Place, lo, or_(Place.id.in_(newly_used), Place.id.in_(newly_destined))),
+    )
 
 
 def _place_row(place: Place) -> PlaceRow:

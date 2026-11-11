@@ -25,17 +25,18 @@ class ShareLinkStatus(BaseModel):
     created_at: datetime | None
 
 
+class SharedPlace(BaseModel):
+    name: str
+    longitude: float
+    latitude: float
+
+
 class SharedTripInfo(BaseModel):
     title: str
     start_date: date | None
     end_date: date | None
     travel_style: str
-
-
-class SharedPlace(BaseModel):
-    name: str
-    longitude: float
-    latitude: float
+    destination: SharedPlace | None
 
 
 class SharedStop(BaseModel):

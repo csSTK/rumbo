@@ -14,6 +14,7 @@ from rumbo.integrations.routing import Router
 from rumbo.trips import legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Trip, TripMember
+from rumbo.trips.places import usable_in_trip
 from rumbo.trips.schemas import MemberOut, TripCreate, TripOut, TripUpdate
 
 
@@ -45,8 +46,16 @@ async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
     return [_out(trip, role) for trip, role in rows.all()]
 
 
+async def _check_destination(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
+    if not await usable_in_trip(db, trip_id, place_id):
+        raise HTTPException(422, "destination_place_id: unknown or unusable place")
+
+
 async def create_trip(db: AsyncSession, user: User, body: TripCreate) -> TripOut:
     values = body.model_dump(exclude_none=True)
+    if body.destination_place_id is not None:
+        # A new trip has no stops yet, so only shared-cache places pass.
+        await _check_destination(db, body.id or uuid.uuid4(), body.destination_place_id)
     trip = Trip(**values)
     db.add(trip)
     try:
@@ -78,6 +87,9 @@ async def update_trip(
         and trip.end_date is not None
     ):
         changes["end_date"] = trip.end_date + (changes["start_date"] - trip.start_date)
+    new_destination = changes.get("destination_place_id")
+    if new_destination is not None and new_destination != trip.destination_place_id:
+        await _check_destination(db, trip.id, changes["destination_place_id"])
     start = changes.get("start_date", trip.start_date)
     end = changes.get("end_date", trip.end_date)
     if start is not None and end is not None and end < start:

@@ -141,6 +141,7 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "trip.start_date",
         "trip.end_date",
         "trip.travel_style",
+        "trip.destination",
         "days",
         "days[].position",
         "days[].title",
