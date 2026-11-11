@@ -13,6 +13,9 @@ export default defineConfig({
       includeAssets: ['apple-touch-icon.png'],
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,png,woff2}'],
+        // Workbox silently drops precache entries above this cap (default 2 MiB), which would break
+        // offline trip screens. Keep it above chunkSizeWarningLimit so no chunk can be dropped silently.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
         // /api is never cached: no runtimeCaching for it, and navigations to it skip the shell fallback.
         navigateFallbackDenylist: [/^\/api\//],
@@ -35,6 +38,14 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // MapLibre lives in the lazily imported TripMap chunk (~1.1 MB, loaded only on trip screens, never
+    // parsed on login/home). That chunk stays in the Workbox precache on purpose: offline mode is a
+    // core feature, so the map must be available right after install without a warm-up. The size
+    // warning is therefore raised consciously (kB) just above the TripMap chunk instead of excluding
+    // it. The entry chunk shares this limit. See the precache size cap in the workbox config below.
+    chunkSizeWarningLimit: 1100,
+  },
   // MapLibre spawns its worker from its own bundle; pre-bundling breaks that URL in dev.
   optimizeDeps: { exclude: ['maplibre-gl'] },
   server: {
