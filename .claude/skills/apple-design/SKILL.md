@@ -308,7 +308,7 @@ Tactical rules that serve these:
 Applies to all Rumbo UI. The approved direction is **Glass Coast**, specified in `docs/DESIGN.md` (principles, components, screens): the map is the app, content floats on frosted glass, ocean-blue accent, coral only for the one thing that matters. Tokens live in `frontend/src/shared/styles/tokens.css`, element defaults and the reduced-motion collapse in `base.css`; both are imported by `frontend/src/index.css`. **Feature CSS uses `var(--token)` only: no hex/rgb colors, no raw px/rem sizes, radii, shadows, durations or easing curves** (`tokens.test.ts` rejects them in `src/features` and `src/app`).
 
 **Tokens** (values in `tokens.css`, light default, dark via `prefers-color-scheme`, `[data-theme='light'|'dark']` on `<html>` overrides)
-- Color: `--color-bg` (plain background without map), `--color-ink`, `--color-ink-muted`, `--color-ink-inverse-muted`, `--color-accent` + `--color-on-accent`, `--color-pop`, `--color-surface-glass`, `--color-surface-glass-soft`, `--color-surface-tint`, `--color-glass-border`, `--color-bar`, `--color-map-{land,water,road}`, `--color-{warning,danger,success}-{bg,ink}`. `base.css` sets body background and text color, so never hardcode a gray next to a token surface.
+- Color: `--color-bg` (plain background without map), `--color-ink`, `--color-ink-muted`, `--color-ink-inverse-muted`, `--color-accent` + `--color-on-accent`, `--color-pop`, `--color-surface-glass`, `--color-surface-glass-soft`, `--color-surface-tint`, `--color-glass-border`, `--color-bar`, `--color-map-{land,water,road}`, `--color-{warning,danger,success}-{bg,ink}`, `--color-scrim` (modal backdrop), `--color-qr-surface` (white behind QR codes in both themes). `base.css` sets body background and text color, so never hardcode a gray next to a token surface.
 - Glass: pair `--color-surface-glass` (sheets, cards), `--color-surface-glass-soft` (small controls) or `--color-bar` with `backdrop-filter: var(--blur-glass | --blur-glass-soft | --blur-bar)`, a `--color-glass-border` hairline and `--shadow-float`. No hard borders between sections; use spacing.
 - Type: `--font-sans` (Plus Jakarta Sans first, self-hosted via @fontsource in shared/styles/fonts.css, precached; system fallback), `--font-mono`; steps `--text-<display|title|body|label|caption>-{size,weight,tracking,leading}` (display 26/800/-0.03em, title 20/700, body 15/500, label 13/600, caption 12/600). Tabular figures for numbers in stats.
 - Space: `--space-1..10` = 4, 6, 8, 10, 12, 14, 16, 18, 24, 32 px (in rem); `--content-narrow`.
@@ -323,9 +323,9 @@ Applies to all Rumbo UI. The approved direction is **Glass Coast**, specified in
 - `--color-surface-tint` for chips and time tiles; avoid saturated large areas.
 - Text on a semantic background uses its `-ink` token (`--color-warning-ink` on `--color-warning-bg`).
 
-**Density and layout**: sheets padded `--space-9`, gaps `--space-5`; touch targets at least 44px. Prefer fewer, larger targets over compact grids.
+**Density and layout**: sheets padded `--space-9`, gaps `--space-5`; touch targets at least `--size-touch` (44px). Prefer fewer, larger targets over compact grids.
 
-**Icons**: one line-icon set at one stroke weight, 16px inline with text / 20px in nav and buttons, colored with `currentColor`; icon-only buttons need `aria-label`. Use an icon next to a status color so state is not color-only.
+**Icons**: one stroke icon set (Lucide, per `docs/DESIGN.md`), 2px stroke, 20px, colored with `currentColor`; never emoji. Icon-only buttons need `aria-label`. Use an icon next to a status color so state is not color-only.
 
 **Tables**: no heavy grid lines, spacing instead of lines (hairline `--color-glass-border` at most); header in caption size, `--color-ink-muted`, medium weight; row hover `--color-surface-tint`; numbers right-aligned and tabular; IDs in mono; status as badge; row actions grouped on the right, secondary ones in a menu; empty, loading (skeleton) and error (with Retry) states are always designed.
 
@@ -334,7 +334,7 @@ Applies to all Rumbo UI. The approved direction is **Glass Coast**, specified in
 **Hard floor** (adapted from the Hallmark design skill; the rules above cover colors, fonts, focus and reduced motion, these are the additions):
 - Never `transition: all`; list the properties. Never animate `width`, `height`, `top` or `left`; use `transform` and `opacity`.
 - No `100vw` for layout (it includes the scrollbar and causes horizontal scroll). Grid tracks that hold images, tables or long text use `minmax(0, 1fr)`; long headings and names carry `overflow-wrap: break-word; min-width: 0`.
-- No card inside a card; nest with spacing or a `--color-surface-sunken` area instead.
+- No card inside a card; nest with spacing instead.
 - No emoji as icons; use the icon set. No purple-to-blue gradients.
 - Never invent numbers, testimonials or sample data that looks real in shipped UI; empty states say what is missing.
 - Focus rings appear instantly (no transition on `:focus-visible`).
