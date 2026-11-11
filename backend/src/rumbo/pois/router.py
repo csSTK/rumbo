@@ -22,6 +22,7 @@ from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
     PoiError,
+    PoiRateLimitedError,
     PoiResult,
     PoiSource,
     get_poi_source,
@@ -225,6 +226,17 @@ async def _get_leg(session: AsyncSession, access: TripAccess, leg_id: uuid.UUID)
     return leg
 
 
+def _provider_failure(exc: PoiError) -> HTTPException:
+    """A provider rate limit is a 429 (with Retry-After when the provider gave one); any other
+    provider failure is a 502."""
+    if isinstance(exc, PoiRateLimitedError):
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        return HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "POI provider is busy, try again shortly", headers
+        )
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed")
+
+
 def _line(leg: RouteLeg) -> list[LonLat]:
     line = leg.geometry
     if not line or len(line) < 2:
@@ -257,8 +269,8 @@ async def charging_suggestions(
             targets = await suggest_chargers(
                 session, source, cache, line, range_km, round(radius_km * 1000)
             )
-    except PoiError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    except PoiError as exc:
+        raise _provider_failure(exc) from None
     except ValueError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
     if not targets:
@@ -297,8 +309,8 @@ async def day_hints(
             hints = await build_hints(
                 session, _ChargedSource(source, charge), cache, access.trip, day
             )
-    except PoiError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    except PoiError as exc:
+        raise _provider_failure(exc) from None
     await session.commit()
     return hints
 
@@ -358,8 +370,8 @@ async def _run(
 ) -> list[PoiOut]:
     try:
         pois = await find_pois(session, source, cache, categories, cache_key=key, search=search)
-    except PoiError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed") from None
+    except PoiError as exc:
+        raise _provider_failure(exc) from None
     await session.commit()
     return pois
 
