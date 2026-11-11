@@ -1,8 +1,8 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Request, Response, status
+from fastapi import APIRouter, Depends, FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from rumbo.budget.router import router as budget_router
 from rumbo.common.db import dispose_engine, get_session
 from rumbo.common.errors import register_error_handlers
 from rumbo.common.log_redaction import install_access_log_redaction
+from rumbo.common.security_headers import ReferrerPolicyMiddleware, with_referrer_policy
 from rumbo.documents.router import router as documents_router
 from rumbo.planner.router import router as planner_router
 from rumbo.pois.router import router as places_router
@@ -51,14 +52,10 @@ def create_app() -> FastAPI:
     install_access_log_redaction()
     app.state.place_quota = new_place_quota()
 
-    @app.middleware("http")
-    async def no_referrer(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        # Share tokens live in URLs; never leak them via Referer from API responses.
-        response = await call_next(request)
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        return response
+    # Share tokens live in URLs; never leak them via Referer. Unhandled 500s are built
+    # outside user middleware, so their handler gets the header too.
+    app.add_middleware(ReferrerPolicyMiddleware)
+    app.add_exception_handler(Exception, with_referrer_policy(app.exception_handlers[Exception]))
 
     api = APIRouter(prefix="/api")
 

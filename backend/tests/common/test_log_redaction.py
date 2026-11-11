@@ -1,9 +1,10 @@
 import logging
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from rumbo.common.log_redaction import AccessLogRedactor, redact_path
+from rumbo.main import create_app
 
 
 def _access_record(path: str) -> logging.LogRecord:
@@ -49,3 +50,31 @@ async def test_shared_api_sends_no_referrer(
         await client.get("/api/health"),
     ):
         assert resp.headers["referrer-policy"] == "no-referrer"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/rumbo/api/shared/SECRET123", "/rumbo/api/shared/[redacted]"),
+        ("/rumbo/shared/SECRET123", "/rumbo/shared/[redacted]"),
+        ("/proxy/prefix/api/shared/SECRET123/copy", "/proxy/prefix/api/shared/[redacted]/copy"),
+        ("/a/b/c/shared/SECRET123", "/a/b/c/shared/[redacted]"),
+        ("/rumbo/api/trips/abc", "/rumbo/api/trips/abc"),
+    ],
+)
+def test_redact_path_shared_after_any_prefix(path: str, expected: str) -> None:
+    assert redact_path(path) == expected
+
+
+async def test_unhandled_500_sends_referrer_policy() -> None:
+    app = create_app()
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        resp = await c.get("/boom")
+    assert resp.status_code == 500
+    assert resp.headers["referrer-policy"] == "no-referrer"

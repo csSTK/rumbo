@@ -3,7 +3,8 @@
 import logging
 import re
 
-_PATH_TOKEN = re.compile(r"^(/(?:api/)?shared/)[^/?#\s]+")
+# Matches after any prefix (uvicorn --root-path, path-prefixing proxies): /x/api/shared/TOKEN
+_PATH_TOKEN = re.compile(r"(/(?:[^/?#\s]+/)*?(?:api/)?shared/)[^/?#\s]+")
 _QUERY_TOKEN = re.compile(r"([?&]token=)[^&#\s]*")
 _REDACTED = "[redacted]"
 
