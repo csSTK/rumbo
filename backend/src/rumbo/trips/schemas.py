@@ -2,7 +2,15 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    PositiveInt,
+    StringConstraints,
+    field_validator,
+)
 
 from rumbo.auth.schemas import CurrencyCode
 
@@ -34,7 +42,7 @@ class TripCreate(BaseModel):
     end_date: date | None = None
     travel_style: TravelStyle
     vehicle_profile: VehicleProfile | None = None
-    max_drive_minutes_per_day: NonNegInt | None = None
+    max_drive_minutes_per_day: PositiveInt | None = None
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
@@ -56,7 +64,7 @@ class TripUpdate(BaseModel):
     end_date: date | None = None
     travel_style: TravelStyle | None = None
     vehicle_profile: VehicleProfile | None = None
-    max_drive_minutes_per_day: NonNegInt | None = None
+    max_drive_minutes_per_day: PositiveInt | None = None
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
