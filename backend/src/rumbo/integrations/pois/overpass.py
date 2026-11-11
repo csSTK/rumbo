@@ -26,13 +26,34 @@ MAX_CORRIDOR_POINTS = 80
 MAX_RADIUS_M = 50_000
 
 # Overpass selectors per category (nodes and ways via `nw`; relations are not used).
-_SELECTORS: dict[PoiCategory, str] = {
-    PoiCategory.CAMPSITE: '["tourism"~"^(camp_site|caravan_site)$"]',
-    PoiCategory.FUEL: '["amenity"="fuel"]',
-    PoiCategory.CHARGING: '["amenity"="charging_station"]',
-    PoiCategory.HOSTEL: '["tourism"="hostel"]',
-    PoiCategory.GUEST_HOUSE: '["tourism"="guest_house"]',
+# A category may need several selectors (Overpass cannot OR different keys in one filter).
+_SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
+    PoiCategory.CAMPSITE: ('["tourism"~"^(camp_site|caravan_site)$"]',),
+    PoiCategory.FUEL: ('["amenity"="fuel"]',),
+    PoiCategory.CHARGING: ('["amenity"="charging_station"]',),
+    PoiCategory.HOSTEL: ('["tourism"="hostel"]',),
+    PoiCategory.GUEST_HOUSE: ('["tourism"="guest_house"]',),
+    PoiCategory.SIGHT: (
+        '["tourism"~"^(attraction|viewpoint)$"]',
+        '["historic"~"^(monument|memorial|castle|ruins|archaeological_site)$"]',
+    ),
+    PoiCategory.MUSEUM: ('["tourism"~"^(museum|gallery)$"]',),
+    PoiCategory.FOOD: ('["amenity"~"^(restaurant|fast_food)$"]',),
+    PoiCategory.CAFE: ('["amenity"="cafe"]',),
+    PoiCategory.BAR: ('["amenity"~"^(bar|pub)$"]',),
+    PoiCategory.PARK: ('["leisure"~"^(park|garden)$"]',),
 }
+# City categories are only useful with a name; the others get a generic fallback name.
+_NAME_REQUIRED = frozenset(
+    {
+        PoiCategory.SIGHT,
+        PoiCategory.MUSEUM,
+        PoiCategory.FOOD,
+        PoiCategory.CAFE,
+        PoiCategory.BAR,
+        PoiCategory.PARK,
+    }
+)
 _DETAIL_PREFIXES = ("socket:",)
 _DETAIL_KEYS = ("capacity",)
 
@@ -84,7 +105,11 @@ class OverpassClient:
         if not categories:
             return PoiResults()
         cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
-        parts = "".join(f"nw{_SELECTORS[c]}(around:{around});" for c in dict.fromkeys(categories))
+        parts = "".join(
+            f"nw{selector}(around:{around});"
+            for c in dict.fromkeys(categories)
+            for selector in _SELECTORS[c]
+        )
         query = f"[out:json][timeout:{self._query_timeout}];({parts});out center {cap};"
         try:
             async with httpx.AsyncClient(
@@ -158,6 +183,7 @@ def _sample(line: list[LonLat], max_points: int) -> list[LonLat]:
 
 def _category(tags: dict[str, Any]) -> PoiCategory | None:
     tourism, amenity = tags.get("tourism"), tags.get("amenity")
+    historic, leisure = tags.get("historic"), tags.get("leisure")
     if tourism in ("camp_site", "caravan_site"):
         return PoiCategory.CAMPSITE
     if tourism == "hostel":
@@ -168,6 +194,24 @@ def _category(tags: dict[str, Any]) -> PoiCategory | None:
         return PoiCategory.FUEL
     if amenity == "charging_station":
         return PoiCategory.CHARGING
+    if tourism in ("museum", "gallery"):
+        return PoiCategory.MUSEUM
+    if tourism in ("attraction", "viewpoint") or historic in (
+        "monument",
+        "memorial",
+        "castle",
+        "ruins",
+        "archaeological_site",
+    ):
+        return PoiCategory.SIGHT
+    if amenity in ("restaurant", "fast_food"):
+        return PoiCategory.FOOD
+    if amenity == "cafe":
+        return PoiCategory.CAFE
+    if amenity in ("bar", "pub"):
+        return PoiCategory.BAR
+    if leisure in ("park", "garden"):
+        return PoiCategory.PARK
     return None
 
 
@@ -190,6 +234,8 @@ def _parse_element(element: Any) -> PoiResult | None:
         name = next(
             (str(tags[k]).strip() for k in ("name", "brand", "operator") if tags.get(k)), ""
         )
+        if not name and category in _NAME_REQUIRED:
+            return None
         hours = tags.get("opening_hours")
         details = {
             str(k)[:50]: str(v)[:100]

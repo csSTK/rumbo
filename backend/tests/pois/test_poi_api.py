@@ -359,3 +359,21 @@ async def test_changed_provider_hours_refresh_the_stored_place(  # type: ignore[
     place = await db_session.scalar(select(Place).where(Place.external_ref == "osm:node/1"))
     assert place is not None
     assert place.opening_hours == "Mo-Fr 09:00-17:00"
+
+
+async def test_city_category_returns_places_and_hits_cache(
+    alice, source, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    source.by_category[PoiCategory.MUSEUM] = [_poi("node/9", PoiCategory.MUSEUM)]
+    url = f"{NEARBY}?near=-9.1,38.7&category=museum"
+    first = await alice.get(url)
+    assert first.status_code == 200
+    assert [(i["name"], i["category"]) for i in first.json()] == [("POI node/9", "museum")]
+    assert (await alice.get(url)).json() == first.json()
+    assert len(source.calls) == 1
+    assert source.calls[0][3] == [PoiCategory.MUSEUM]
+
+
+@pytest.mark.parametrize("category", ["sight", "museum", "food", "cafe", "bar", "park"])
+async def test_every_city_category_is_accepted(alice, source, category: str) -> None:  # type: ignore[no-untyped-def]
+    assert (await alice.get(f"{NEARBY}?near=-9.1,38.7&category={category}")).status_code == 200

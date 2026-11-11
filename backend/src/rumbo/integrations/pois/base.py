@@ -11,6 +11,13 @@ class PoiCategory(StrEnum):
     CHARGING = "charging"
     HOSTEL = "hostel"
     GUEST_HOUSE = "guest_house"
+    # City sights; unnamed features are dropped by the Overpass adapter.
+    SIGHT = "sight"
+    MUSEUM = "museum"
+    FOOD = "food"
+    CAFE = "cafe"
+    BAR = "bar"
+    PARK = "park"
 
 
 class PoiError(Exception):

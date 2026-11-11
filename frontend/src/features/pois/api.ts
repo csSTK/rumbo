@@ -2,14 +2,32 @@ import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
 import type { PlaceResult, StopKind } from "../trips/api";
 
-export type PoiCategory = "campsite" | "fuel" | "charging";
+export type CityPoiCategory = "sight" | "museum" | "food" | "cafe" | "bar" | "park";
+export type PoiCategory = "campsite" | "fuel" | "charging" | CityPoiCategory;
 
+/** Road-trip categories offered as chips in the day view. */
 export const POI_CATEGORIES: PoiCategory[] = ["campsite", "fuel", "charging"];
+
+/** City-trip categories (the backend accepts them on the same endpoints). */
+export const CITY_POI_CATEGORIES: CityPoiCategory[] = [
+  "sight",
+  "museum",
+  "food",
+  "cafe",
+  "bar",
+  "park",
+];
 
 export const POI_CHIP_LABEL: Record<PoiCategory, string> = {
   campsite: "Campsites",
   fuel: "Fuel",
   charging: "Chargers",
+  sight: "Sights",
+  museum: "Museums",
+  food: "Food",
+  cafe: "Cafes",
+  bar: "Bars",
+  park: "Parks",
 };
 
 /** The stop kind a POI category becomes when added to a day. */
@@ -17,6 +35,12 @@ export const POI_STOP_KIND: Record<PoiCategory, StopKind> = {
   campsite: "sleep",
   fuel: "fuel",
   charging: "charging",
+  sight: "sight",
+  museum: "sight",
+  food: "food",
+  cafe: "food",
+  bar: "food",
+  park: "sight",
 };
 
 export interface Poi extends PlaceResult {

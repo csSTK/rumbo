@@ -95,6 +95,12 @@ _FALLBACK_NAMES = {
     PoiCategory.CHARGING: "Charging station",
     PoiCategory.HOSTEL: "Hostel",
     PoiCategory.GUEST_HOUSE: "Guest house",
+    PoiCategory.SIGHT: "Sight",
+    PoiCategory.MUSEUM: "Museum",
+    PoiCategory.FOOD: "Restaurant",
+    PoiCategory.CAFE: "Cafe",
+    PoiCategory.BAR: "Bar",
+    PoiCategory.PARK: "Park",
 }
 
 PoiCache = TtlCache[list[PoiResult]]

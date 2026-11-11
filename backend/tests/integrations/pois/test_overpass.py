@@ -312,3 +312,62 @@ async def test_addr_country_tag_is_passed_through_normalized() -> None:
         (-9.1, 38.7), 5000, [PoiCategory.CAMPSITE]
     )
     assert [r.country_code for r in out] == ["FR", None, None]
+
+
+@pytest.mark.parametrize(
+    ("category", "needles"),
+    [
+        (
+            PoiCategory.SIGHT,
+            [
+                '["tourism"~"^(attraction|viewpoint)$"]',
+                '["historic"~"^(monument|memorial|castle|ruins|archaeological_site)$"]',
+            ],
+        ),
+        (PoiCategory.MUSEUM, ['["tourism"~"^(museum|gallery)$"]']),
+        (PoiCategory.FOOD, ['["amenity"~"^(restaurant|fast_food)$"]']),
+        (PoiCategory.CAFE, ['["amenity"="cafe"]']),
+        (PoiCategory.BAR, ['["amenity"~"^(bar|pub)$"]']),
+        (PoiCategory.PARK, ['["leisure"~"^(park|garden)$"]']),
+    ],
+)
+async def test_city_category_selectors(category: PoiCategory, needles: list[str]) -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_around((0, 0), 1000, [category])
+    q = _query(seen[0])
+    for needle in needles:
+        assert f"nw{needle}(around:1000,0.0,0.0);" in q
+
+
+@pytest.mark.parametrize(
+    ("tags", "category"),
+    [
+        ({"tourism": "viewpoint"}, PoiCategory.SIGHT),
+        ({"tourism": "attraction"}, PoiCategory.SIGHT),
+        ({"historic": "castle"}, PoiCategory.SIGHT),
+        ({"historic": "archaeological_site"}, PoiCategory.SIGHT),
+        ({"tourism": "museum"}, PoiCategory.MUSEUM),
+        ({"tourism": "gallery"}, PoiCategory.MUSEUM),
+        ({"amenity": "restaurant"}, PoiCategory.FOOD),
+        ({"amenity": "fast_food"}, PoiCategory.FOOD),
+        ({"amenity": "cafe"}, PoiCategory.CAFE),
+        ({"amenity": "pub"}, PoiCategory.BAR),
+        ({"amenity": "bar"}, PoiCategory.BAR),
+        ({"leisure": "garden"}, PoiCategory.PARK),
+        ({"leisure": "park"}, PoiCategory.PARK),
+    ],
+)
+async def test_city_elements_are_categorised(tags: dict[str, str], category: PoiCategory) -> None:
+    element = {"type": "node", "id": 5, "lat": 1, "lon": 2, "tags": {**tags, "name": "Somewhere"}}
+    out = await _client(_ok([element])).search_around((0, 0), 1000, [category])
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/5", "Somewhere", category)]
+
+
+async def test_unnamed_city_features_are_dropped_but_old_categories_keep_fallbacks() -> None:
+    elements = [
+        {"type": "node", "id": 1, "lat": 1, "lon": 2, "tags": {"tourism": "museum"}},
+        {"type": "node", "id": 2, "lat": 1, "lon": 2, "tags": {"leisure": "park", "name": " "}},
+        {"type": "node", "id": 3, "lat": 1, "lon": 2, "tags": {"amenity": "fuel"}},
+    ]
+    out = await _client(_ok(elements)).search_around((0, 0), 1000, list(PoiCategory))
+    assert [(r.osm_id, r.name) for r in out] == [("node/3", None)]
