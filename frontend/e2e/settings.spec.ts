@@ -27,6 +27,8 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   expect(request.postDataJSON()).toEqual({ theme: 'dark' })
   expect(request.headers()['x-csrf-token']).toBe('csrf-123')
 
+  // The server now stores the saved theme and returns it from /auth/me on the next session load.
+  api.mock('GET', '/api/auth/me', { body: { ...me, theme: 'dark' } })
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
