@@ -39,6 +39,7 @@ User ─< ChatSession >── Trip
 | display_name | text | |
 | home_currency | char(3) | default for new trips, e.g. `EUR` |
 | locale | text | `de`, `en` |
+| theme | text | `system` (default), `light`, `dark` |
 | inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
 
 Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
