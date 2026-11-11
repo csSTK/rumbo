@@ -1,5 +1,6 @@
+import json
 from collections.abc import Mapping
-from typing import cast
+from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -32,11 +33,18 @@ def _error(
     )
 
 
+def _detail_message(detail: Any) -> str:
+    # Text details pass through; structured ones become readable JSON, not a Python repr.
+    if isinstance(detail, str):
+        return detail
+    return json.dumps(detail, ensure_ascii=False, default=str)
+
+
 async def _http_exception_handler(_: Request, error: Exception) -> JSONResponse:
     exc = cast(StarletteHTTPException, error)
     # An exception may carry its own machine code (e.g. AI_KEY_REQUIRED).
     code = getattr(exc, "code", None) or _STATUS_CODES.get(exc.status_code, "error")
-    return _error(exc.status_code, code, str(exc.detail), exc.headers)
+    return _error(exc.status_code, code, _detail_message(exc.detail), exc.headers)
 
 
 async def _validation_handler(_: Request, error: Exception) -> JSONResponse:
