@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { meQuery } from "../auth/api";
 import { fromMinor, toMinor } from "../../shared/money";
 import { db } from "../../shared/offline/db";
-import { useDialogFocus } from "../../shared/ui/useDialogFocus";
+import { Sheet } from "../../shared/ui/Sheet";
 import {
   STYLE_LABEL,
   VEHICLE_LABEL,
@@ -44,9 +44,6 @@ export function CreateTripSheet({
   const [typedCurrency, setTypedCurrency] = useState<string | null>(null);
   const currency = typedCurrency ?? trip?.daily_budget_currency ?? home ?? "EUR";
   const [problem, setProblem] = useState<string | null>(null);
-
-  const dialogRef = useRef<HTMLFormElement>(null);
-  useDialogFocus(dialogRef, { onClose, initialFocus: titleRef });
 
   const [failed, setFailed] = useState(false);
 
@@ -95,18 +92,13 @@ export function CreateTripSheet({
     (failed ? "Could not save the trip on this device. Try again." : null);
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <form
-        ref={dialogRef}
-        className="sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-trip-title"
-        noValidate
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={onSubmit}
-      >
-        <h2 id="create-trip-title" className="sheet__title">
+    <Sheet
+      label={trip ? "Edit trip" : "New trip"}
+      onClose={onClose}
+      initialFocus={titleRef}
+    >
+      <form className="sheet__form" noValidate onSubmit={onSubmit}>
+        <h2 className="sheet__title">
           {trip ? "Edit trip" : "New trip"}
         </h2>
 
@@ -251,6 +243,6 @@ export function CreateTripSheet({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }

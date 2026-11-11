@@ -1,0 +1,23 @@
+/* Grabber strip of the shared Sheet; the panel and backdrop styles live in
+   features/trips/create-trip-sheet.css (.sheet, .sheet-backdrop are shared with the dialogs). */
+.sheet__grabber {
+  flex: none;
+  align-self: center;
+  width: 100%;
+  min-height: var(--size-touch);
+  margin: calc(-1 * var(--space-7)) 0 calc(-1 * var(--space-7));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet__grabber::before {
+  content: "";
+  width: var(--size-touch);
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  opacity: 0.4;
+}

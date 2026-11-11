@@ -1,0 +1,99 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Sheet } from './Sheet'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function stubReducedMotion() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('reduce'),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}
+
+function Host({ onClosed }: { onClosed?: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Open</button>
+      {open && (
+        <Sheet
+          label="Demo sheet"
+          onClose={() => {
+            onClosed?.()
+            setOpen(false)
+          }}
+        >
+          <input aria-label="One" />
+          <button>Two</button>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+function drag(handle: HTMLElement, from: number, to: number) {
+  fireEvent.pointerDown(handle, { pointerId: 1, clientY: from })
+  fireEvent.pointerMove(handle, { pointerId: 1, clientY: to })
+  fireEvent.pointerUp(handle, { pointerId: 1, clientY: to })
+}
+
+describe('Sheet', () => {
+  it('is a labelled modal dialog', async () => {
+    render(<Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = screen.getByRole('dialog', { name: 'Demo sheet' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+  })
+
+  it('moves focus in, traps Tab and restores focus on close', async () => {
+    const user = userEvent.setup()
+    render(<Host />)
+    const opener = screen.getByRole('button', { name: 'Open' })
+    await user.click(opener)
+    expect(screen.getByLabelText('One')).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Two' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByLabelText('One')).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  it('closes on a backdrop click but not on a click inside', async () => {
+    const onClosed = vi.fn()
+    const user = userEvent.setup()
+    render(<Host onClosed={onClosed} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.click(screen.getByLabelText('One'))
+    expect(onClosed).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('dialog').parentElement!)
+    expect(onClosed).toHaveBeenCalledTimes(1)
+  })
+
+  it('dismisses when the grabber is dragged down far enough', async () => {
+    stubReducedMotion()
+    const onClosed = vi.fn()
+    render(<Host onClosed={onClosed} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+    drag(screen.getByTestId('sheet-grabber'), 100, 400)
+    expect(onClosed).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays open after a small drag', async () => {
+    stubReducedMotion()
+    const onClosed = vi.fn()
+    render(<Host onClosed={onClosed} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = screen.getByRole('dialog')
+    Object.defineProperty(dialog, 'offsetHeight', { value: 600 })
+    drag(screen.getByTestId('sheet-grabber'), 100, 110)
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})

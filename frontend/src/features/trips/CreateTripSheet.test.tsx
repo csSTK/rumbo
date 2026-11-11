@@ -84,3 +84,21 @@ describe("CreateTripSheet currency", () => {
     expect(currencyInput()).toHaveValue("CHF");
   });
 });
+
+describe("CreateTripSheet dialog", () => {
+  it("is the shared sheet: named dialog, title focused, Escape closes", async () => {
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    render(
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("dialog", { name: "New trip" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+    expect(screen.getByTestId("sheet-grabber")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalled();
+  });
+});
