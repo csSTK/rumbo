@@ -69,6 +69,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15 (built 2026-11-09: on-demand 'Make available offline', z15 overzoomed from z14 source tiles; 2026-11-10: no auto-refresh, an "outdated" hint with an Update button when the corridor changes, evicted tiles are detected and resumed).
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
+- **Trip navigation (2026-11-11):** phones get the floating tab bar (Plan = day sheet expanded, Map = sheet at its peek, Budget, Bookings); All trips, Today, Members and Share stay in the header. Desktop keeps header links and has no tab bar. See `docs/DESIGN.md`.
 - **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version ships the label and AI context only; walking legs, hidden POI chips and no driving warnings are deferred. The tagline and start-page subline stay unchanged.
 
 ## Next step
