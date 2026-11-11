@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
-import type { Day, Leg, PlaceBrief, PlaceResult, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Day, Leg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -171,10 +171,38 @@ export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
       title: (d.title as string | null) ?? null,
       notes: (d.notes as string | null) ?? null,
       overnight_stop_id: (d.overnight_stop_id as string | null) ?? null,
+      stay_id: (d.stay_id as string | null | undefined) ?? null,
       version: d.version,
       stops,
     };
   });
+}
+
+/** The trip's stays in position order, each with its place and its days (a stay whose place is not cached is hidden). */
+export async function readStays(db: RumboDb, tripId: string): Promise<Stay[]> {
+  const days = await readDays(db, tripId);
+  if (days.length === 0 && !(await db.trips.get(tripId))) return [];
+  const rows = (await db.stays.where("trip_id").equals(tripId).toArray())
+    .filter(live)
+    .sort((a, b) => (a.position as number) - (b.position as number));
+  const places = new Map(
+    (await db.places.bulkGet(rows.map((s) => s.place_id as string)))
+      .filter((p): p is SyncedRow => p !== undefined && live(p))
+      .map((p) => [p.id, p]),
+  );
+  return rows
+    .filter((s) => places.has(s.place_id as string))
+    .map((s) => ({
+      id: s.id,
+      trip_id: tripId,
+      place_id: s.place_id as string,
+      place: toPlaceBrief(places.get(s.place_id as string)!),
+      position: s.position as number,
+      nights: s.nights as number,
+      notes: (s.notes as string | null) ?? null,
+      version: s.version,
+      days: days.filter((d) => d.stay_id === s.id),
+    }));
 }
 
 /** Computed legs between stops that still exist; the server derives them, they arrive by sync. */
@@ -222,15 +250,16 @@ export async function writeCreateDay(db: RumboDb, tripId: string): Promise<strin
   return addDay(db, tripId);
 }
 
-async function addDay(db: RumboDb, tripId: string): Promise<string> {
+async function addDay(db: RumboDb, tripId: string, stayId?: string, at?: number): Promise<string> {
   const id = crypto.randomUUID();
-  const position = (await liveDays(db, tripId)).length;
+  const position = at ?? (await liveDays(db, tripId)).length;
   await enqueueChange(db, "days", id, {
     trip_id: tripId,
     position,
     title: null,
     notes: null,
     overnight_stop_id: null,
+    ...(stayId === undefined ? {} : { stay_id: stayId }),
   });
   return id;
 }
@@ -302,9 +331,20 @@ export async function writeCreateTripWithDestination(
     if (place) await cachePlace(db, place);
     await writeCreateTrip(db, place ? { ...body, destination_place_id: place.id } : body);
     const count = dayCountFor(body.start_date, body.end_date);
+    // A city trip with a destination starts as one stay in that city covering the generated days.
+    const stayId = place && body.travel_style === "city_trip" ? crypto.randomUUID() : undefined;
+    if (place && stayId) {
+      await enqueueChange(db, "stays", stayId, {
+        trip_id: body.id,
+        place_id: place.id,
+        position: 0,
+        nights: count,
+        notes: null,
+      });
+    }
     let firstDay: string | null = null;
     for (let i = 0; i < count; i++) {
-      const dayId = await addDay(db, body.id);
+      const dayId = await addDay(db, body.id, stayId);
       firstDay ??= dayId;
     }
     if (place && body.travel_style !== "city_trip" && firstDay) await addStop(db, firstDay, place, "other");
@@ -368,7 +408,13 @@ export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPat
       const start = "start_date" in changes ? changes.start_date : storedStart;
       const end = "end_date" in changes ? changes.end_date : storedEnd;
       const missing = dayCountFor(start, end) - (await liveDays(db, tripId)).length;
-      for (let i = 0; i < missing; i++) await addDay(db, tripId);
+      const last = (await liveStays(db, tripId)).at(-1);
+      if (missing > 0 && last) {
+        // A stay of N nights owns N consecutive days: raise its nights by the appended days.
+        await enqueueChange(db, "stays", last.id, { nights: (last.nights as number) + missing });
+        await insertStayDays(db, tripId, last, missing);
+      }
+      else for (let i = 0; i < missing; i++) await addDay(db, tripId);
     }
   });
 }
@@ -415,7 +461,17 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
   await requireRole(db, await tripOfDay(db, dayId));
   const day = await db.days.get(dayId);
   if (!day) return;
-  // Stops the server never saw must not be pushed into a day that is gone.
+  await removeDay(db, dayId);
+  const rest = (await liveDays(db, day.trip_id as string)).sort(
+    (a, b) => (a.position as number) - (b.position as number),
+  );
+  for (const [i, d] of rest.entries()) {
+    if (d.position !== i) await db.days.update(d.id, { position: i });
+  }
+}
+
+/** Tombstones a day. Stops the server never saw must not be pushed into a day that is gone. */
+async function removeDay(db: RumboDb, dayId: string): Promise<void> {
   for (const stop of await liveStops(db, dayId)) {
     const queuedStop = await db.outbox.get(outboxKey("stops", stop.id));
     if (queuedStop && queuedStop.base_version === null) {
@@ -423,10 +479,160 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
     }
   }
   await enqueueChange(db, "days", dayId, {}, { deleted: true });
-  const rest = (await liveDays(db, day.trip_id as string)).sort(
-    (a, b) => (a.position as number) - (b.position as number),
-  );
-  for (const [i, d] of rest.entries()) {
-    if (d.position !== i) await db.days.update(d.id, { position: i });
+}
+
+// ---- stays -------------------------------------------------------------------------------
+//
+// The server stores a stay row only; the days (new, removed, shifted) and the trip end date are
+// the client's own changes, queued here. The engine pushes stays before days, deletes first and
+// positions ascending (see sync.ts), so the server ends with the same order as the local store.
+
+const byPosition = (a: SyncedRow, b: SyncedRow) => (a.position as number) - (b.position as number);
+
+async function liveStays(db: RumboDb, tripId: string): Promise<SyncedRow[]> {
+  return (await db.stays.where("trip_id").equals(tripId).toArray()).filter(live).sort(byPosition);
+}
+
+async function orderedDays(db: RumboDb, tripId: string): Promise<SyncedRow[]> {
+  return (await liveDays(db, tripId)).sort(byPosition);
+}
+
+async function tripOfStay(db: RumboDb, stayId: string): Promise<string | undefined> {
+  return (await db.stays.get(stayId))?.trip_id as string | undefined;
+}
+
+/** Where a stay's days go among `days` (which exclude them): before the first day of the next stay that has days, else the end. */
+function blockIndex(following: SyncedRow[], days: SyncedRow[]): number {
+  for (const stay of following) {
+    const i = days.findIndex((d) => d.stay_id === stay.id);
+    if (i >= 0) return i;
   }
+  return days.length;
+}
+
+/** Queues the position of every day whose slot in `order` differs from its stored one. */
+async function numberDays(db: RumboDb, order: SyncedRow[]): Promise<void> {
+  for (const [i, d] of order.entries()) {
+    if (d.position !== i) await enqueueChange(db, "days", d.id, { position: i });
+  }
+}
+
+/** Queues the final position of every stay whose slot in `order` differs (like days), so the push ends in the local order. `except` is written by the caller. */
+async function numberStays(db: RumboDb, order: SyncedRow[], except?: string): Promise<void> {
+  for (const [i, s] of order.entries()) {
+    if (s.id !== except && s.position !== i) await enqueueChange(db, "stays", s.id, { position: i });
+  }
+}
+
+/** Trip with a start date: end date = start + live day count - 1 (queued when it changes). */
+async function syncEndDate(db: RumboDb, tripId: string): Promise<void> {
+  const trip = await db.trips.get(tripId);
+  const start = (trip?.start_date as string | null | undefined) ?? null;
+  if (!trip || !live(trip) || !start) return;
+  const count = Math.max((await liveDays(db, tripId)).length, 1);
+  const end = new Date(Date.parse(`${start}T00:00:00Z`) + (count - 1) * 86_400_000).toISOString().slice(0, 10);
+  if (trip.end_date !== end) await enqueueChange(db, "trips", tripId, { end_date: end });
+}
+
+/** Adds `count` new days to a stay (after its last day, else before the next stay that has days) and shifts the later days. */
+async function insertStayDays(db: RumboDb, tripId: string, stay: SyncedRow, count: number): Promise<void> {
+  const days = await orderedDays(db, tripId);
+  const own = days.filter((d) => d.stay_id === stay.id);
+  const following = (await liveStays(db, tripId)).filter((s) => (s.position as number) > (stay.position as number));
+  const index = own.length > 0 ? days.indexOf(own[own.length - 1]) + 1 : blockIndex(following, days);
+  for (let k = 0; k < count; k++) await addDay(db, tripId, stay.id, index + k);
+  for (const [i, d] of days.entries()) {
+    const target = i < index ? i : i + count;
+    if (d.position !== target) await enqueueChange(db, "days", d.id, { position: target });
+  }
+}
+
+/** Creates a stay at `position` (default: last) with `nights` new days; returns its id. The place is cached like a destination. */
+export async function writeCreateStay(
+  db: RumboDb,
+  tripId: string,
+  place: PlaceResult,
+  nights: number,
+  position?: number,
+): Promise<string> {
+  await requireRole(db, tripId);
+  if (!Number.isInteger(nights) || nights < 1) throw new RangeError("A stay needs at least one night.");
+  const id = crypto.randomUUID();
+  await db.transaction("rw", [...db.tables], async () => {
+    await cachePlace(db, place);
+    const stays = await liveStays(db, tripId);
+    const at = Math.max(0, Math.min(position ?? stays.length, stays.length));
+    const placeholder: SyncedRow = { id, version: 0, position: -1 };
+    await numberStays(db, [...stays.slice(0, at), placeholder, ...stays.slice(at)], id);
+    await enqueueChange(db, "stays", id, { trip_id: tripId, place_id: place.id, position: at, nights, notes: null });
+    await insertStayDays(db, tripId, (await db.stays.get(id))!, nights);
+    await syncEndDate(db, tripId);
+  });
+  return id;
+}
+
+/** Sets a stay's nights: adds days after its last day, or removes its last days (and their stops). */
+export async function writeSetStayNights(db: RumboDb, stayId: string, nights: number): Promise<void> {
+  await requireRole(db, await tripOfStay(db, stayId));
+  const stay = await db.stays.get(stayId);
+  if (!stay || !live(stay)) return;
+  if (!Number.isInteger(nights) || nights < 1) throw new RangeError("A stay needs at least one night.");
+  const tripId = stay.trip_id as string;
+  await db.transaction("rw", [...db.tables], async () => {
+    const days = await orderedDays(db, tripId);
+    const own = days.filter((d) => d.stay_id === stayId);
+    const diff = nights - own.length;
+    await enqueueChange(db, "stays", stayId, { nights });
+    if (diff > 0) {
+      await insertStayDays(db, tripId, stay, diff);
+    } else if (diff < 0) {
+      const gone = new Set(own.slice(diff).map((d) => d.id));
+      for (const id of gone) await removeDay(db, id);
+      await numberDays(db, days.filter((d) => !gone.has(d.id)));
+    }
+    await syncEndDate(db, tripId);
+  });
+}
+
+/** Moves a stay to `position` together with its block of days; positions stay contiguous. */
+export async function writeMoveStay(db: RumboDb, stayId: string, position: number): Promise<void> {
+  await requireRole(db, await tripOfStay(db, stayId));
+  const stay = await db.stays.get(stayId);
+  if (!stay || !live(stay)) return;
+  const tripId = stay.trip_id as string;
+  await db.transaction("rw", [...db.tables], async () => {
+    const order = (await liveStays(db, tripId)).filter((s) => s.id !== stayId);
+    const at = Math.max(0, Math.min(position, order.length));
+    order.splice(at, 0, stay);
+    const days = await orderedDays(db, tripId);
+    const block = days.filter((d) => d.stay_id === stayId);
+    const rest = days.filter((d) => d.stay_id !== stayId);
+    const index = blockIndex(order.slice(at + 1), rest);
+    await numberStays(db, order, stayId);
+    await enqueueChange(db, "stays", stayId, { position: at });
+    await numberDays(db, [...rest.slice(0, index), ...block, ...rest.slice(index)]);
+  });
+}
+
+/** Deletes a stay (tombstone). Its days are detached, or deleted with their stops when `deleteDays`. */
+export async function writeDeleteStay(db: RumboDb, stayId: string, deleteDays = false): Promise<void> {
+  await requireRole(db, await tripOfStay(db, stayId));
+  const stay = await db.stays.get(stayId);
+  if (!stay) return;
+  const tripId = stay.trip_id as string;
+  await db.transaction("rw", [...db.tables], async () => {
+    const days = await orderedDays(db, tripId);
+    const own = days.filter((d) => d.stay_id === stayId);
+    await enqueueChange(db, "stays", stayId, {}, { deleted: true });
+    for (const d of own) {
+      if (deleteDays) await removeDay(db, d.id);
+      else await enqueueChange(db, "days", d.id, { stay_id: null });
+    }
+    await numberStays(db, (await liveStays(db, tripId)).filter((s) => s.id !== stayId));
+    if (deleteDays) {
+      const gone = new Set(own.map((d) => d.id));
+      await numberDays(db, days.filter((d) => !gone.has(d.id)));
+      await syncEndDate(db, tripId);
+    }
+  });
 }

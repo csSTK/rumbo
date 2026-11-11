@@ -119,3 +119,34 @@ describe('RumboDb attachments', () => {
     await db.delete()
   })
 })
+
+describe('RumboDb upgrade from v6', () => {
+  it('adds the stays table, keeps existing data and drops the cursor', async () => {
+    const name = `upgrade6-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(2).stores({ document_files: 'id' })
+    old.version(3).stores({ bookings: 'id, trip_id' })
+    old.version(4).stores({ offline_trips: 'trip_id', attachments: 'booking_id, trip_id', attachment_files: 'booking_id' })
+    old.version(5).stores({ expenses: 'id, trip_id' })
+    old.version(6).stores({ settlements: 'id, trip_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c9' })
+    await old.table('days').put({ id: 'd1', trip_id: 't1', version: 1 })
+    await old.table('settlements').put({ id: 's1', trip_id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.days.count()).toBe(1)
+    expect(await db.settlements.count()).toBe(1)
+    expect(await db.stays.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.stays.put({ id: 'y1', version: 1, trip_id: 't1' })
+    expect(await db.stays.where('trip_id').equals('t1').count()).toBe(1)
+    await db.clearAll()
+    expect(await db.stays.count()).toBe(0)
+    await db.delete()
+  })
+})

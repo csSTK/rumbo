@@ -27,6 +27,7 @@ interface PullResponse {
   memberships: Membership[]
   trips: SyncedRow[]
   days: SyncedRow[]
+  stays?: SyncedRow[]
   stops: SyncedRow[]
   places: SyncedRow[]
   bookings?: SyncedRow[]
@@ -42,6 +43,27 @@ interface ChangeResult {
   row?: SyncedRow | null
   code?: string | null
   message?: string | null
+}
+
+/**
+ * Within days and stays the server places each row at its `position` and shifts the others, so a
+ * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
+ * changes without a position, then position writes ascending (each lands after the final prefix).
+ */
+function positionRank(e: OutboxEntry): number {
+  if (e.table !== 'days' && e.table !== 'stays') return 0
+  if (e.deleted) return -2
+  return typeof e.data.position === 'number' ? e.data.position : -1
+}
+
+/**
+ * Table order of a push: SYNC_TABLES, except a stay delete goes after the days. The server detaches
+ * the stay's live days (and bumps their version), so the client's own day changes (deletes,
+ * `stay_id: null`) must land first or they would conflict on the old base version.
+ */
+function tableRank(e: OutboxEntry): number {
+  const table = e.table === 'stays' && e.deleted ? 'days' : e.table
+  return SYNC_TABLES.indexOf(table) + (table !== e.table ? 0.5 : 0)
 }
 
 /** `ok`: in sync; `retry`: network/server trouble, retry scheduled; `stopped`: signed out, no retry. */
@@ -191,7 +213,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function push(): Promise<boolean> {
     const pending = (await db.outbox.toArray())
       .filter((e) => !e.conflict && !e.quarantined)
-      .sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table))
+      .sort((a, b) => tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b))
     let followUps = false
     let failure: ApiError | null = null
     for (let i = 0; i < pending.length; i += MAX_CHANGES) {
@@ -272,7 +294,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -287,6 +309,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
         const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
@@ -295,6 +318,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.bookings.bulkDelete(bookingIds)
         await db.expenses.bulkDelete(expenseIds)
         await db.settlements.bulkDelete(settlementIds)
+        await db.stays.bulkDelete(stayIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),
           ...dayIds.map((id) => `days:${id}`),
@@ -303,6 +327,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...bookingIds.map((id) => `bookings:${id}`),
           ...expenseIds.map((id) => `expenses:${id}`),
           ...settlementIds.map((id) => `settlements:${id}`),
+          ...stayIds.map((id) => `stays:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }

@@ -88,8 +88,23 @@ export interface Day {
   title: string | null;
   notes: string | null;
   overnight_stop_id: string | null;
+  /** The stay (nights at one place) the day belongs to; null for a day outside any stay. */
+  stay_id?: string | null;
   version: number;
   stops: Stop[];
+}
+
+/** A run of nights at one place, with its days (in trip order) joined from the local store. */
+export interface Stay {
+  id: string;
+  trip_id: string;
+  place_id: string;
+  place: PlaceBrief;
+  position: number;
+  nights: number;
+  notes: string | null;
+  version: number;
+  days: Day[];
 }
 
 export const STYLE_LABEL: Record<TravelStyle, string> = {

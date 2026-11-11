@@ -19,6 +19,11 @@ import {
   writePatchTrip,
   writePatchTripWithDestination,
   exceedsDayCap,
+  readStays,
+  writeCreateStay,
+  writeDeleteStay,
+  writeMoveStay,
+  writeSetStayNights,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -412,5 +417,207 @@ describe('exceedsDayCap', () => {
     expect(exceedsDayCap('2026-01-01', '2026-03-01')).toBe(false)
     expect(exceedsDayCap('2026-01-01', '2026-03-02')).toBe(true)
     expect(exceedsDayCap('2026-01-01', null)).toBe(false)
+  })
+})
+
+describe('stays', () => {
+  const sPlace = (id: string, name: string) => ({
+    id, name, longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
+  })
+  const stay = (id: string, place_id: string, position: number, nights: number) => ({
+    id, version: 1, trip_id: T, place_id, position, nights, notes: null, deleted_at: null,
+  })
+
+  /** Stays A (d1, d2) and B (d3), then a detached day d4. Trip has dates 4 days. */
+  async function seedStays() {
+    await db.trips.update(T, { start_date: '2026-12-01', end_date: '2026-12-04' })
+    await db.days.clear()
+    await db.stops.clear()
+    await db.days.bulkPut([
+      day('d1', 0, { stay_id: 'A' }), day('d2', 1, { stay_id: 'A' }),
+      day('d3', 2, { stay_id: 'B' }), day('d4', 3, { stay_id: null }),
+    ])
+    await db.stays.bulkPut([stay('A', 'p-s1', 0, 2), stay('B', 'p-s2', 1, 1)])
+    await db.stops.bulkPut([stop('s1', 'd1', 0), stop('s2', 'd2', 0), stop('s3', 'd3', 0)])
+  }
+  const order = async () => (await readDays(db, T)).map((d) => [d.id, d.position, d.stay_id])
+  const tableOrder = async () =>
+    (await db.outbox.toArray()).map((e) => e.table).sort((a, b) => SYNC_TABLES.indexOf(a) - SYNC_TABLES.indexOf(b))
+
+  it('reads stays with place and their days, in position order, hiding tombstones', async () => {
+    await seedStays()
+    await db.stays.put({ ...stay('C', 'p-s3', 2, 1), deleted_at: NOW })
+    const stays = await readStays(db, T)
+    expect(stays.map((s) => [s.id, s.place.name, s.nights, s.days.map((d) => d.id)])).toEqual([
+      ['A', 'Lisbon', 2, ['d1', 'd2']],
+      ['B', 'Sintra', 1, ['d3']],
+    ])
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null])
+  })
+
+  it('creates a stay in the middle: new days sit before the next stay, positions stay contiguous, end date follows', async () => {
+    await seedStays()
+    const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 2, 1)
+    const stays = await readStays(db, T)
+    expect(stays.map((s) => [s.id === id ? 'new' : s.id, s.position])).toEqual([['A', 0], ['new', 1], ['B', 2]])
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', id, id, 'B', null])
+    expect(await db.outbox.get(`stays:${id}`)).toMatchObject({
+      base_version: null, data: { trip_id: T, place_id: 'p-faro', position: 1, nights: 2 },
+    })
+    expect(await db.places.get('p-faro')).toBeDefined()
+    expect(await db.outbox.get('places:p-faro')).toBeUndefined()
+    expect((await db.outbox.get(`days:d3`))?.data).toEqual({ position: 4 })
+    expect((await db.outbox.get('trips:' + T))?.data).toEqual({ end_date: '2026-12-06' })
+    const tables = await tableOrder()
+    expect(tables.indexOf('stays')).toBeLessThan(tables.indexOf('days'))
+  })
+
+  it('creates a stay at the end: its days go before the first day of a following stay, else at the end', async () => {
+    await seedStays()
+    const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1)
+    expect((await readStays(db, T)).map((s) => s.position)).toEqual([0, 1, 2])
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null, id])
+  })
+
+  it('nights + adds days after the stay last day; nights - removes its last days with their unsynced stops', async () => {
+    await seedStays()
+    await writeSetStayNights(db, 'A', 3)
+    let days = await readDays(db, T)
+    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', 'A', 'B', null])
+    expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3, 4])
+    expect((await readStays(db, T))[0].nights).toBe(3)
+    expect((await db.outbox.get('stays:A'))?.data).toEqual({ nights: 3 })
+    expect((await db.outbox.get('trips:' + T))?.data).toEqual({ end_date: '2026-12-05' })
+
+    const newDay = days[2].id
+    const stopId = await writeAddStop(db, newDay, sPlace('p-x', 'X'))
+    await writeSetStayNights(db, 'A', 1)
+    days = await readDays(db, T)
+    expect(days.map((d) => [d.id, d.position])).toEqual([['d1', 0], ['d3', 1], ['d4', 2]])
+    // The unsynced day and its unsynced stop were never pushed.
+    expect(await db.outbox.get(`days:${newDay}`)).toBeUndefined()
+    expect(await db.outbox.get(`stops:${stopId}`)).toBeUndefined()
+    // The synced day d2 (with its stop s2) is deleted; the server removes its stops itself.
+    expect(await db.outbox.get('days:d2')).toMatchObject({ deleted: true })
+    expect((await db.outbox.get('days:d3'))?.data).toEqual({ position: 1 })
+    expect((await db.outbox.get('trips:' + T))?.data).toEqual({ end_date: '2026-12-03' })
+    expect((await readStays(db, T))[0].days.map((d) => d.id)).toEqual(['d1'])
+  })
+
+  it('nights + on a stay without days puts them before the next stay with days', async () => {
+    await seedStays()
+    await db.stays.put(stay('E', 'p-s3', 1, 1))
+    await db.stays.update('B', { position: 2 })
+    await writeSetStayNights(db, 'E', 2)
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'E', 'E', 'B', null])
+  })
+
+  it('moving a stay moves its whole day block and renumbers', async () => {
+    await seedStays()
+    await writeMoveStay(db, 'B', 0)
+    expect((await readStays(db, T)).map((s) => [s.id, s.position])).toEqual([['B', 0], ['A', 1]])
+    expect(await order()).toEqual([['d3', 0, 'B'], ['d1', 1, 'A'], ['d2', 2, 'A'], ['d4', 3, null]])
+    expect((await db.outbox.get('stays:B'))?.data).toEqual({ position: 0 })
+    expect((await db.outbox.get('stays:A'))?.data).toEqual({ position: 1 })
+    await writeMoveStay(db, 'B', 1)
+    // B's block goes before the next stay's days, else at the end (after the detached d4), like the server.
+    expect((await order()).map((r) => r[0])).toEqual(['d1', 'd2', 'd4', 'd3'])
+  })
+
+  it('deleting a stay without its days detaches them', async () => {
+    await seedStays()
+    await writeDeleteStay(db, 'A', false)
+    expect((await readStays(db, T)).map((s) => [s.id, s.position])).toEqual([['B', 0]])
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual([null, null, 'B', null])
+    expect(await db.outbox.get('stays:A')).toMatchObject({ deleted: true })
+    expect((await db.outbox.get('days:d1'))?.data).toEqual({ stay_id: null })
+    expect(await db.outbox.get('days:d1')).toMatchObject({ deleted: false })
+  })
+
+  it('deleting a stay with its days removes the days and shifts the rest', async () => {
+    await seedStays()
+    await writeDeleteStay(db, 'A', true)
+    expect(await order()).toEqual([['d3', 0, 'B'], ['d4', 1, null]])
+    expect(await db.outbox.get('days:d1')).toMatchObject({ deleted: true })
+    expect(await db.outbox.get('days:d2')).toMatchObject({ deleted: true })
+    expect((await db.outbox.get('trips:' + T))?.data).toEqual({ end_date: '2026-12-02' })
+    expect((await readStays(db, T)).map((s) => [s.id, s.position])).toEqual([['B', 0]])
+  })
+
+  it('deleting a never-synced stay with its days leaves nothing queued', async () => {
+    await seedStays()
+    const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 2)
+    await writeDeleteStay(db, id, true)
+    expect(await db.outbox.get(`stays:${id}`)).toBeUndefined()
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'days' && e.base_version === null)).toEqual([])
+    expect((await readDays(db, T)).map((d) => d.position)).toEqual([0, 1, 2, 3])
+  })
+
+  it('deleting a never-synced stay without days keeps its days with stay_id null in their create', async () => {
+    await seedStays()
+    const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1)
+    const dayId = (await readStays(db, T)).find((s) => s.id === id)!.days[0].id
+    await writeDeleteStay(db, id, false)
+    expect(await db.outbox.get(`stays:${id}`)).toBeUndefined()
+    expect((await db.outbox.get(`days:${dayId}`))?.data.stay_id).toBeNull()
+  })
+
+  it('city trip creation makes a first stay covering the generated days; extending dates appends to the last stay', async () => {
+    const lisbon = sPlace('p-lis', 'Lisbon')
+    await writeCreateTripWithDestination(
+      db, { id: 'ct', title: 'L', travel_style: 'city_trip', start_date: '2026-12-01', end_date: '2026-12-04' }, lisbon,
+    )
+    const stays = await readStays(db, 'ct')
+    expect(stays).toHaveLength(1)
+    expect(stays[0]).toMatchObject({ place_id: 'p-lis', nights: 4, position: 0 })
+    expect(stays[0].days).toHaveLength(4)
+    const outbox = await db.outbox.toArray()
+    expect(outbox.find((e) => e.table === 'stays')!.data).toMatchObject({ trip_id: 'ct', place_id: 'p-lis', nights: 4 })
+    await writePatchTrip(db, 'ct', { end_date: '2026-12-06' })
+    const after = (await readStays(db, 'ct'))[0]
+    expect(after.days).toHaveLength(6)
+    expect(after.nights).toBe(6)
+    expect(after.nights).toBe(after.days.length)
+    expect((await db.outbox.get(`stays:${after.id}`))?.data).toMatchObject({ nights: 6 })
+  })
+
+  it('road trips get no stay on creation', async () => {
+    await writeCreateTripWithDestination(
+      db, { id: 'rt2', title: 'R', travel_style: 'road_trip', start_date: '2026-12-01', end_date: '2026-12-02' }, sPlace('p-lis', 'Lisbon'),
+    )
+    expect(await readStays(db, 'rt2')).toEqual([])
+  })
+
+  it('rejects fewer than one night, or a fraction, before writing anything', async () => {
+    await seedStays()
+    for (const n of [0, -1, 1.5, Number.NaN]) {
+      await expect(writeCreateStay(db, T, sPlace('p-faro', 'Faro'), n)).rejects.toBeInstanceOf(RangeError)
+    }
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.places.get('p-faro')).toBeUndefined()
+  })
+
+  it('queues the final position of every stay that shifted', async () => {
+    await seedStays()
+    const x = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1, 1)
+    const y = await writeCreateStay(db, T, sPlace('p-oporto', 'Porto'), 1, 0)
+    expect((await readStays(db, T)).map((s) => s.id)).toEqual([y, 'A', x, 'B'])
+    expect((await db.outbox.get(`stays:${x}`))?.data.position).toBe(2)
+    expect((await db.outbox.get(`stays:${y}`))?.data.position).toBe(0)
+    expect((await db.outbox.get('stays:A'))?.data).toEqual({ position: 1 })
+    expect((await db.outbox.get('stays:B'))?.data).toEqual({ position: 3 })
+  })
+
+  it('refuses a viewer for every stay write', async () => {
+    await seedStays()
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    await expect(writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1)).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(writeSetStayNights(db, 'A', 3)).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(writeMoveStay(db, 'B', 0)).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(writeDeleteStay(db, 'A', true)).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await db.outbox.count()).toBe(0)
   })
 })

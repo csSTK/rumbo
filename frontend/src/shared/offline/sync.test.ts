@@ -4,7 +4,16 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
-import { readTrip, writeCreateTripWithDestination } from '../../features/trips/local'
+import {
+  readDays,
+  readStays,
+  readTrip,
+  writeCreateStay,
+  writeCreateTripWithDestination,
+  writeDeleteStay,
+  writeMoveStay,
+  writeSetStayNights,
+} from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
 import { onUnauthorized } from '../api/unauthorized'
 import { clearSyncErrors, getSyncErrors } from './syncState'
@@ -151,6 +160,190 @@ describe('pull', () => {
     route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
     await engine.syncNow()
     expect(await db.settlements.count()).toBe(0)
+  })
+
+  it('stay order round trip: creates at non-append positions and a move push the final local positions', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.setMeta('cursor', 'c')
+    await db.places.put({ id: 'p1', version: 1, name: 'X', longitude: 0, latitude: 0, country_code: 'PT', deleted_at: null })
+    await db.stays.bulkPut(
+      ['S0', 'S1'].map((id, i) => ({ id, version: 1, trip_id: T1, place_id: 'p1', position: i, nights: 1, notes: null, deleted_at: null })),
+    )
+    await db.days.bulkPut(
+      ['S0', 'S1'].map((id, i) => ({ id: `d${id}`, version: 1, trip_id: T1, position: i, stay_id: id, title: null, notes: null, overnight_stop_id: null, deleted_at: null })),
+    )
+    const server = fakeServer([{ id: 'dS0', stay: 'S0' }, { id: 'dS1', stay: 'S1' }])
+    server.stays.push({ id: 'S0', version: 1 }, { id: 'S1', version: 1 })
+    const place = { id: 'p1', name: 'X', longitude: 0, latitude: 0, address: null, country_code: 'PT', timezone: null, category: null }
+    await writeCreateStay(db, T1, place, 1, 1)
+    await writeCreateStay(db, T1, place, 2, 0)
+    await writeCreateStay(db, T1, place, 1, 0)
+    await writeMoveStay(db, 'S1', 0)
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => server.post(body),
+    })
+    await engine.syncNow()
+    const local = (await readStays(db, T1)).map((s) => s.id)
+    expect(local).toHaveLength(5)
+    expect(server.stays.map((s) => s.id)).toEqual(local)
+    expect(server.days.map((d) => d.id)).toEqual((await readDays(db, T1)).map((d) => d.id))
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('stores pulled stays and day stay_ids, and drops stays with their trip', async () => {
+    const stay = { id: 'y1', trip_id: T1, place_id: 'p1', position: 0, nights: 2, notes: null, version: 1, deleted_at: null }
+    const dayRow = { id: D1, trip_id: T1, position: 0, stay_id: 'y1', version: 1, deleted_at: null }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], stays: [stay], days: [dayRow] })) })
+    await engine.syncNow()
+    expect(await db.stays.get('y1')).toMatchObject({ nights: 2 })
+    expect(await db.days.get(D1)).toMatchObject({ stay_id: 'y1' })
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.stays.count()).toBe(0)
+  })
+
+  it('keeps a trip whose only pending create is a stay', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'stays', 'y1', { trip_id: T1, place_id: 'p1', position: 0, nights: 1 })
+    route({ get: () => Response.json(pullBody({ memberships: [] })), post: () => new Response('down', { status: 503 }) })
+    // The pull runs first (no membership for the trip yet); the pending stay create keeps it.
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toBeDefined()
+  })
+
+  /**
+   * A server that applies changes like the backend: insert-and-shift positions, deletes close gaps,
+   * every applied change bumps the row version, a stale base_version is a conflict, and a stay
+   * delete detaches its live days (bumping their version).
+   */
+  function fakeServer(initial: { id: string; stay: string | null }[], initialStays: string[] = []) {
+    const days = initial.map((d) => ({ ...d, version: 1 }))
+    const stays = initialStays.map((id) => ({ id, version: 1 }))
+    const conflicts: string[] = []
+    type Ent = { id: string; version: number; stay?: string | null }
+    const place = (list: Ent[], cur: Ent, data: Record<string, unknown>, at: number) => {
+      const pos = typeof data.position === 'number' ? Math.min(data.position, list.length) : at >= 0 ? at : list.length
+      list.splice(pos, 0, cur)
+    }
+    const row = (c: Record<string, unknown>, e: Ent) => ({ id: c.id, trip_id: T1, place_id: 'p1', ...(c.data as object), version: e.version, deleted_at: c.deleted ? NOW : null })
+    return {
+      days,
+      stays,
+      conflicts,
+      post: (body: { changes: Record<string, unknown>[] }) => {
+        const results = body.changes.map((c) => {
+          const data = c.data as Record<string, unknown>
+          if (c.table !== 'stays' && c.table !== 'days') {
+            return { table: c.table, id: c.id, status: 'applied', row: row(c, { id: c.id as string, version: 2 }) }
+          }
+          const list: Ent[] = c.table === 'stays' ? stays : days
+          const at = list.findIndex((d) => d.id === c.id)
+          if (at >= 0 && c.base_version !== null && list[at].version !== c.base_version) {
+            conflicts.push(`${c.table}:${c.id}`)
+            return { table: c.table, id: c.id, status: 'conflict', row: row(c, list[at]) }
+          }
+          const cur = at >= 0 ? list.splice(at, 1)[0] : { id: c.id as string, version: 0, stay: null }
+          cur.version += 1
+          if (c.deleted) {
+            if (c.table === 'stays') {
+              for (const d of days) if (d.stay === c.id) { d.stay = null; d.version += 1 }
+            }
+            return { table: c.table, id: c.id, status: 'applied', row: row(c, cur) }
+          }
+          if (c.table === 'days' && 'stay_id' in data) cur.stay = data.stay_id as string | null
+          place(list, cur, data, at)
+          return { table: c.table, id: c.id, status: 'applied', row: row(c, cur) }
+        })
+        return Response.json({ results })
+      },
+    }
+  }
+
+  async function seedTwoStays() {
+    const ids = ['a1', 'a2', 'b1', 'b2']
+    await db.trips.put(tripRow({ start_date: '2026-12-01', end_date: '2026-12-04' }) as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.setMeta('cursor', 'c')
+    await db.places.put({ id: 'p1', version: 1, name: 'X', longitude: 0, latitude: 0, country_code: 'PT', deleted_at: null })
+    await db.stays.bulkPut(
+      ['A', 'B'].map((id, i) => ({ id, version: 1, trip_id: T1, place_id: 'p1', position: i, nights: 2, notes: null, deleted_at: null })),
+    )
+    await db.days.bulkPut(
+      ids.map((id, i) => ({ id, version: 1, trip_id: T1, position: i, stay_id: i < 2 ? 'A' : 'B', title: null, notes: null, overnight_stop_id: null, deleted_at: null })),
+    )
+    const server = fakeServer(ids.map((id, i) => ({ id, stay: i < 2 ? 'A' : 'B' })), ['A', 'B'])
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => server.post(body),
+    })
+    return server
+  }
+
+  it('deleting a synced stay with its days pushes the day deletes first: no conflicts, nothing left', async () => {
+    const server = await seedTwoStays()
+    await writeDeleteStay(db, 'A', true)
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(server.stays.map((s) => s.id)).toEqual(['B'])
+    expect(server.days.map((d) => d.id)).toEqual(['b1', 'b2'])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('deleting a synced stay without its days detaches them: no conflicts, days kept with stay_id null', async () => {
+    const server = await seedTwoStays()
+    await writeDeleteStay(db, 'A', false)
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(server.days.map((d) => [d.id, d.stay])).toEqual([['a1', null], ['a2', null], ['b1', 'B'], ['b2', 'B']])
+    expect((await readDays(db, T1)).map((d) => d.stay_id)).toEqual([null, null, 'B', 'B'])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('shrinking nights and deleting the stay in one batch does not conflict', async () => {
+    const server = await seedTwoStays()
+    await writeSetStayNights(db, 'A', 1)
+    await writeDeleteStay(db, 'A', false)
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(server.days.map((d) => [d.id, d.stay])).toEqual([['a1', null], ['b1', 'B'], ['b2', 'B']])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('offline stay edits round trip: pushes stays before days, deletes first, days ascending; server order equals local order', async () => {
+    const server = await seedTwoStays()
+    const place = { id: 'p2', name: 'Y', longitude: 1, latitude: 1, address: null, country_code: 'PT', timezone: null, category: null }
+    await writeSetStayNights(db, 'A', 4)
+    await writeMoveStay(db, 'B', 0)
+    const created = await writeCreateStay(db, T1, place, 2, 1)
+    await writeSetStayNights(db, 'B', 1)
+    await writeDeleteStay(db, 'A', true)
+    void created
+    let order: string[] = []
+    let pushedDays: { deleted: boolean; position?: number }[] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => {
+        order = body.changes.map((c) => `${c.table}${c.deleted ? '-' : ''}`)
+        pushedDays = body.changes.filter((c) => c.table === 'days').map((c) => ({ deleted: c.deleted as boolean, position: (c.data as { position?: number }).position }))
+        return server.post(body)
+      },
+    })
+    await engine.syncNow()
+    expect(order.indexOf('stays')).toBeLessThan(order.indexOf('days'))
+    expect(order.indexOf('stays-')).toBeGreaterThan(order.lastIndexOf('days-'))
+    expect(order.indexOf('stays-')).toBeGreaterThan(order.lastIndexOf('days'))
+    const dayChanges = pushedDays
+    const firstLive = dayChanges.findIndex((c) => !c.deleted)
+    expect(dayChanges.slice(0, firstLive).every((c) => c.deleted)).toBe(true)
+    expect(dayChanges.slice(firstLive).some((c) => c.deleted)).toBe(false)
+    const positions = dayChanges.filter((c) => !c.deleted && typeof c.position === 'number').map((c) => c.position as number)
+    expect(positions).toEqual([...positions].sort((x, y) => x - y))
+    const local = (await readDays(db, T1)).map((d) => d.id)
+    expect(server.days.map((d) => d.id)).toEqual(local)
+    expect(await db.outbox.count()).toBe(0)
+    expect((await readStays(db, T1)).map((s) => s.position)).toEqual([0, 1])
   })
 
   it('pushes a settlement create after the expenses', async () => {
@@ -958,15 +1151,19 @@ describe('trip destination', () => {
     return changes
   }
 
-  it('pushes a city trip created offline: trip with destination, days, no place, no stop', async () => {
+  it('pushes a city trip created offline: trip with destination, its first stay, days in it, no place, no stop', async () => {
     const changes = await pushCreated('city_trip')
-    expect(changes.map((c) => c.table)).toEqual(['trips', 'days', 'days', 'days'])
+    expect(changes.map((c) => c.table)).toEqual(['trips', 'stays', 'days', 'days', 'days'])
     const trip = changes[0].data as Record<string, unknown>
     expect(trip.destination_place_id).toBe(PL)
     expect(Object.keys(trip).every((k) => TRIP_COLUMNS.includes(k))).toBe(true)
-    for (const d of changes.slice(1)) {
-      expect(Object.keys(d.data as object).sort()).toEqual([...DAY_COLUMNS].sort())
+    const stay = changes[1].data as Record<string, unknown>
+    expect(Object.keys(stay).sort()).toEqual(['nights', 'notes', 'place_id', 'position', 'trip_id'])
+    expect(stay).toMatchObject({ trip_id: T1, place_id: PL, position: 0, nights: 3 })
+    for (const d of changes.slice(2)) {
+      expect(Object.keys(d.data as object).sort()).toEqual([...DAY_COLUMNS, 'stay_id'].sort())
       expect((d.data as Record<string, unknown>).trip_id).toBe(T1)
+      expect((d.data as Record<string, unknown>).stay_id).toBe(changes[1].id)
     }
     expect(changes.some((c) => c.table === 'places')).toBe(false)
   })
