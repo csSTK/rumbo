@@ -82,7 +82,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | id | uuid | |
 | title | text | |
 | start_date / end_date | date, nullable | null while still a rough idea |
-| travel_style | enum | `road_trip`, `backpacking` |
+| travel_style | enum | `road_trip`, `backpacking`, `city_trip` |
 | vehicle_profile | enum, nullable | `car`, `camper`, `ev`, `motorbike` (road trips only) |
 | max_drive_minutes_per_day | int, nullable | feasibility check threshold |
 | ev_range_km | int, nullable | for charging-stop planning |

@@ -1,11 +1,12 @@
 # Rumbo — Project Handoff
 
-_Last updated: 2026-11-08_
+_Last updated: 2026-11-11_
 
 ## What is Rumbo?
-A trip-planning app (inspired by stippl.io) focused on two niches:
+A trip-planning app (inspired by stippl.io) focused on three niches:
 1. **Road trippers** (car/van/EV)
 2. **Budget backpackers**
+3. **City trips**
 
 Name: **Rumbo** (Spanish for "course/direction"). Short, multilingual, brandable.
 Tagline: **"Find your course."** Start page subline: "Plan road trips and backpacking trips together, offline-ready."
@@ -38,6 +39,10 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 
 - Cheap accommodation/transport hints
 
+**City trips**
+- First version: label and AI context
+- Deferred: walking legs, hidden POI chips, no driving warnings
+
 ## Later ideas (post-MVP)
 - Group travel: voting on options, per-person views
 - Live flight/train status + delay alerts (Web Push). No free flight API; free train APIs only cover DE/CH. Modeled in `docs/DATA_MODEL.md`
@@ -64,6 +69,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15 (built 2026-11-09: on-demand 'Make available offline', z15 overzoomed from z14 source tiles; 2026-11-10: no auto-refresh, an "outdated" hint with an Update button when the corridor changes, evicted tiles are detected and resumed).
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
+- **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version ships the label and AI context only; walking legs, hidden POI chips and no driving warnings are deferred. The tagline and start-page subline stay unchanged.
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
