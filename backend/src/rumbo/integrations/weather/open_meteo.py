@@ -8,6 +8,7 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Depends
 
+from rumbo.common.ttl_cache import TtlCache
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.weather.base import (
     DailyForecast,
@@ -16,7 +17,6 @@ from rumbo.integrations.weather.base import (
     WeatherRateLimitedError,
     WeatherTimeoutError,
 )
-from rumbo.integrations.weather.cache import TtlCache
 
 logger = logging.getLogger(__name__)
 

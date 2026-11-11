@@ -5,10 +5,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tzfpy import get_tz
 
+from rumbo.common.ttl_cache import TtlCache
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
-from rumbo.pois.cache import TtlCache
 from rumbo.pois.schemas import PlaceOut, PoiOut
 from rumbo.trips.models import Place
 
