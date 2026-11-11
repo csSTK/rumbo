@@ -165,6 +165,60 @@ describe('draft review', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
   })
 
+  it('disables Confirm offline', async () => {
+    await setup([email('e1')])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt('/inbox')
+    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeDisabled()
+  })
+
+  it('shows a 403 on confirm as a permission message', async () => {
+    await setup([email('e1')], (c) =>
+      c.method === 'POST' ? Response.json({ code: 'FORBIDDEN', message: 'no' }, { status: 403 }) : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can only add bookings to trips you can edit.')
+  })
+
+  it('shows a 404 on confirm as a missing email or trip', async () => {
+    await setup([email('e1')], (c) =>
+      c.method === 'POST' ? Response.json({ code: 'NOT_FOUND', message: 'no' }, { status: 404 }) : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This email or trip no longer exists.')
+  })
+
+  it('renders subject and extracted notes as plain text, never markup', async () => {
+    await setup([
+      email('e1', {
+        subject: '<b>Bold</b> ticket',
+        drafts: [draft(0, { notes: ['<img src="x" alt="note">'] })],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findByText('<b>Bold</b> ticket')).toBeInTheDocument()
+    expect(screen.getByText('<img src="x" alt="note">')).toBeInTheDocument()
+    expect(document.querySelector('b')).toBeNull()
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('renders repeated notes without duplicate-key warnings', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await setup([email('e1', { drafts: [draft(0, { notes: ['Bring passport', 'Bring passport'] })] })])
+    renderAt('/inbox')
+    expect(await screen.findAllByText('Bring passport')).toHaveLength(2)
+    expect(errors.mock.calls.some((args) => String(args[0]).includes('same key'))).toBe(false)
+  })
+
+  it('says which draft details are not saved for the chosen type', async () => {
+    await setup([email('e1', { drafts: [draft(0, { details: { seat: '12A', gate: 'B3' } })] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('Not saved with this booking: gate')).toBeInTheDocument()
+    expect(screen.queryByText(/Not saved with this booking:.*seat/)).toBeNull()
+  })
+
   it('dismisses a draft and ignores an email', async () => {
     const { calls } = await setup([email('e1'), email('e2')], (c) =>
       c.method === 'POST' ? Response.json(email('e1', { status: 'ignored', drafts: [] })) : undefined,

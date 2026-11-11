@@ -40,10 +40,22 @@ interface Props {
   hideStop?: boolean
   /** Extra buttons next to the submit button. */
   actions?: ReactNode
+  /** Disable the submit button (e.g. offline). */
+  submitDisabled?: boolean
 }
 
 /** Create or edit a booking; the details fields follow the chosen type. */
-export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCancel, submitLabel = 'Save booking', hideStop, actions }: Props) {
+export function BookingForm({
+  tripId,
+  initial,
+  defaultCurrency,
+  onSubmit,
+  onCancel,
+  submitLabel = 'Save booking',
+  hideStop,
+  actions,
+  submitDisabled,
+}: Props) {
   const days = useDays(tripId)
   const [type, setType] = useState<BookingType>(initial?.type && isBookingType(initial.type) ? initial.type : 'accommodation')
   const [provider, setProvider] = useState(initial?.provider ?? '')
@@ -62,6 +74,8 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
 
   const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: `Day ${d.position + 1} · ${s.place.name}` })))
   const fields = DETAIL_FIELDS[type]
+  // details the chosen type has no field for: kept in state but never sent, so say so
+  const unsaved = Object.keys(details).filter((k) => !fields.some((f) => f.key === k))
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -182,6 +196,9 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
             )}
           </label>
         ))}
+        {unsaved.length > 0 && (
+          <p className="bookings__hint">Not saved with this booking: {unsaved.join(', ')}</p>
+        )}
       </fieldset>
       {error && (
         <p role="alert" className="bookings__notice">
@@ -195,7 +212,7 @@ export function BookingForm({ tripId, initial, defaultCurrency, onSubmit, onCanc
           </button>
         )}
         {actions}
-        <button type="submit" className="bookings__button">
+        <button type="submit" className="bookings__button" disabled={submitDisabled}>
           {submitLabel}
         </button>
       </div>

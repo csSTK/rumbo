@@ -98,6 +98,16 @@
   cursor: default;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .settings__button {
+    transition: none;
+  }
+
+  .settings__button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 .settings__segments {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

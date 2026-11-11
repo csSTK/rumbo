@@ -192,8 +192,8 @@ function DraftReview({
         {places && ` · ${places}`}
         {price && ` · ${price}`}
       </p>
-      {draft.notes.map((n) => (
-        <p key={n} className="bookings__hint">
+      {draft.notes.map((n, i) => (
+        <p key={`${i}-${n}`} className="bookings__hint">
           {n}
         </p>
       ))}
@@ -222,6 +222,7 @@ function DraftReview({
           details: draft.details,
         }}
         submitLabel="Confirm"
+        submitDisabled={!online}
         onSubmit={(input) => {
           if (!tripId) return setError('Choose a trip first.')
           setError(null)

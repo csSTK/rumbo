@@ -60,3 +60,21 @@ test('settings shows the forwarding address; the inbox confirms an edited draft 
   await page.goto(`/trips/${TRIP_ID}/bookings`)
   await expect(page.getByText('CP Alfa Pendular')).toBeVisible()
 })
+
+test('the inbox disables Confirm while offline', async ({ page, api }) => {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip })
+  serveSync(api, server)
+  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
+  api.mock('GET', '/api/inbox/emails', {
+    respond: () => [
+      { id: 'e1', received_at: NOW, subject: 'Your train ticket', sender: 'noreply@cp.example', status: 'needs_review', error: null, raw_available: true, drafts: [draft] },
+    ],
+  })
+
+  await page.goto('/inbox')
+  await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled()
+  await page.context().setOffline(true)
+  await expect(page.getByText(/needs a connection/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+})
