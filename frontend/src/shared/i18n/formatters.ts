@@ -1,0 +1,40 @@
+import type { Language } from './languages'
+
+/** Intl-based formatters for one language. Dates are plain YYYY-MM-DD, shown without time zone shifts. */
+export function createFormatters(language: Language) {
+  const utc = (iso: string) => new Date(`${iso}T00:00:00Z`)
+  const date = new Intl.DateTimeFormat(language, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
+  const dayMonth = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const dayMonthYear = new Intl.DateTimeFormat(language, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  const number = new Intl.NumberFormat(language)
+
+  function formatCurrency(amount: number, currency: string): string {
+    try {
+      return new Intl.NumberFormat(language, { style: 'currency', currency }).format(amount)
+    } catch {
+      return `${number.format(amount)} ${currency}`
+    }
+  }
+
+  return {
+    language,
+    /** 11.11.2026 (de), 11/11/2026 (en). */
+    formatDate: (iso: string) => date.format(utc(iso)),
+    /** "May 1 – May 8, 2027" (en), "1. Mai – 8. Mai 2027" (de). */
+    formatDateRange(start: string | null, end: string | null): string | null {
+      if (!start) return null
+      if (!end || end === start) return dayMonthYear.format(utc(start))
+      return `${dayMonth.format(utc(start))} – ${dayMonthYear.format(utc(end))}`
+    },
+    formatNumber: (n: number) => number.format(n),
+    /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". */
+    formatCurrency,
+  }
+}
+
+export type Formatters = ReturnType<typeof createFormatters>

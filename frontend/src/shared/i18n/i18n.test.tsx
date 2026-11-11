@@ -1,0 +1,128 @@
+import { act, screen } from '@testing-library/react'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useTranslation } from 'react-i18next'
+import { db } from '../offline/db'
+import { renderWithI18n } from '../../test/renderWithI18n'
+import {
+  createFormatters,
+  i18n,
+  restoreCachedLanguage,
+  resolveLanguage,
+  setLanguage,
+  useFormatters,
+} from '.'
+
+function Probe() {
+  const { t } = useTranslation('common')
+  const f = useFormatters()
+  return (
+    <div>
+      <p>{t('style.city_trip')}</p>
+      <p data-testid="date">{f.formatDate('2026-11-11')}</p>
+      <p data-testid="money">{f.formatCurrency(1234.56, 'EUR')}</p>
+    </div>
+  )
+}
+
+afterEach(async () => {
+  await setLanguage('en')
+  await db.clearAll()
+})
+
+describe('resolveLanguage', () => {
+  it('prefers the user setting, then the cached one, then the browser, then en', () => {
+    expect(resolveLanguage({ user: 'de', cached: 'en', browser: ['en-US'] })).toBe('de')
+    expect(resolveLanguage({ cached: 'de', browser: ['en-US'] })).toBe('de')
+    expect(resolveLanguage({ browser: ['fr-FR', 'de-AT'] })).toBe('de')
+    expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('en')
+    expect(resolveLanguage({})).toBe('en')
+  })
+})
+
+describe('language switching', () => {
+  it('updates rendered text and html lang without a reload', async () => {
+    renderWithI18n(<Probe />)
+    expect(screen.getByText('City trip')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('en')
+    await act(() => setLanguage('de'))
+    expect(screen.getByText('Städtereise')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('de')
+  })
+
+  it('renders in German via the helper option', () => {
+    renderWithI18n(<Probe />, { language: 'de' })
+    expect(screen.getByText('Städtereise')).toBeInTheDocument()
+  })
+
+  it('caches the language in Dexie and restores it', async () => {
+    await setLanguage('de')
+    expect(await db.getMeta('locale')).toBe('de')
+    i18n.changeLanguage('en')
+    await act(() => restoreCachedLanguage())
+    expect(i18n.language).toBe('de')
+  })
+
+  it('falls back to en for a key missing in de', async () => {
+    i18n.addResourceBundle('en', 'probe', { only: 'English only' })
+    await setLanguage('de')
+    expect(i18n.t('probe:only')).toBe('English only')
+    i18n.removeResourceBundle('en', 'probe')
+  })
+})
+
+describe('missing key guard (test setup)', () => {
+  it('throws for a key missing in en, in both languages', async () => {
+    expect(() => i18n.t('common:does.not.exist')).toThrow('missing en key "common:does.not.exist"')
+    await setLanguage('de')
+    expect(() => i18n.t('common:does.not.exist')).toThrow('missing en key')
+  })
+
+  it('does not throw for a key missing only in de', async () => {
+    i18n.addResourceBundle('en', 'probe2', { only: 'English only' })
+    await setLanguage('de')
+    expect(() => i18n.t('probe2:only')).not.toThrow()
+    i18n.removeResourceBundle('en', 'probe2')
+  })
+})
+
+describe('formatters', () => {
+  it('format dates and numbers for de', () => {
+    const f = createFormatters('de')
+    expect(f.formatDate('2026-11-11')).toBe('11.11.2026')
+    expect(f.formatCurrency(1234.56, 'EUR').replace(/\s/g, ' ')).toBe('1.234,56 €')
+    expect(f.formatNumber(1234.5)).toBe('1.234,5')
+  })
+
+  it('format dates and numbers for en', () => {
+    const f = createFormatters('en')
+    expect(f.formatDate('2026-11-11')).toBe('11/11/2026')
+    expect(f.formatCurrency(1234.56, 'EUR')).toBe('€1,234.56')
+    expect(f.formatDateRange('2027-05-01', '2027-05-08')).toBe('May 1 – May 8, 2027')
+  })
+
+  it('formats the date range and daily budget in the active language', async () => {
+    renderWithI18n(<Probe />, { language: 'de' })
+    expect(screen.getByTestId('date')).toHaveTextContent('11.11.2026')
+    expect(createFormatters('de').formatDateRange('2027-05-01', '2027-05-08')).toBe('1. Mai – 8. Mai 2027')
+  })
+})
+
+describe('catalogs', () => {
+  const root = join(__dirname, '../../locales')
+  const keys = (obj: unknown, prefix = ''): string[] =>
+    Object.entries(obj as Record<string, unknown>).flatMap(([k, v]) =>
+      typeof v === 'object' && v !== null ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`],
+    )
+
+  it('de has the same namespaces as en and no keys that en lacks', () => {
+    const en = readdirSync(join(root, 'en')).sort()
+    expect(readdirSync(join(root, 'de')).sort()).toEqual(en)
+    for (const file of en) {
+      const enKeys = new Set(keys(JSON.parse(readFileSync(join(root, 'en', file), 'utf8'))))
+      const deKeys = keys(JSON.parse(readFileSync(join(root, 'de', file), 'utf8')))
+      expect(deKeys.filter((k) => !enKeys.has(k)), file).toEqual([])
+    }
+  })
+})

@@ -106,6 +106,10 @@ Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · N
 - **Edit is unchanged:** editing a trip keeps the full form (`CreateTripSheet` in edit mode). Budget, vehicle and members are set after creation, not in this sheet.
 - **Focus and dismissal:** focus is handled with `useDialogFocus`; Escape closes the sheet.
 
+## Copy tone (German)
+
+German UI copy uses the informal du-form ("Deine Reisen", "Speichere deine Route"), never Sie. Keep it short and direct like the English: verbs on buttons ("Speichern", "Reise planen"), no filler, no exclamation marks. Use `Reise`/`Reisen` for trips, `Etappe` or `Stopp` for stops, and keep brand and technical terms (Rumbo, Roadtrip, Backpacking) as is. Dates, numbers and currency come from `useFormatters()`, never hand-written.
+
 ## Screens in scope (MVP)
 
 Start page (see Start screen; tagline "Find your course."), new-trip sheet (see New trip), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.

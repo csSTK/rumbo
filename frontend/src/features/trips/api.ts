@@ -2,6 +2,7 @@ import { fromMinor } from "../../shared/money";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
+import { currentFormatters, i18n } from "../../shared/i18n";
 
 export type TravelStyle = "road_trip" | "backpacking" | "city_trip";
 export type VehicleProfile = "car" | "camper" | "ev" | "motorbike";
@@ -107,40 +108,25 @@ export interface Stay {
   days: Day[];
 }
 
-export const STYLE_LABEL: Record<TravelStyle, string> = {
-  road_trip: "Road trip",
-  backpacking: "Backpacking",
-  city_trip: "City trip",
-};
+/** Locale-aware label maps: enumerable getters over the common catalog (Object.keys lists the values). */
+function labels<K extends string>(prefix: string, keys: readonly K[]): Record<K, string> {
+  const out = {} as Record<K, string>;
+  for (const key of keys) {
+    Object.defineProperty(out, key, { enumerable: true, get: () => i18n.t(`common:${prefix}.${key}` as string) });
+  }
+  return out;
+}
 
-export const VEHICLE_LABEL: Record<VehicleProfile, string> = {
-  car: "Car",
-  camper: "Camper",
-  ev: "Electric car",
-  motorbike: "Motorbike",
-};
+export const STYLE_LABEL = labels<TravelStyle>("style", ["road_trip", "backpacking", "city_trip"]);
 
-const dateFormat = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-const dateYearFormat = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
+export const VEHICLE_LABEL = labels<VehicleProfile>("vehicle", ["car", "camper", "ev", "motorbike"]);
 
-/** "May 1 – May 8, 2027"; dates are plain YYYY-MM-DD, shown without time zone shifts. */
+/** "May 1 – May 8, 2027" / "1. Mai – 8. Mai 2027" in the active language; dates are plain YYYY-MM-DD. */
 export function formatDateRange(
   start: string | null,
   end: string | null,
 ): string | null {
-  if (!start) return null;
-  const from = new Date(`${start}T00:00:00Z`);
-  if (!end || end === start) return dateYearFormat.format(from);
-  return `${dateFormat.format(from)} – ${dateYearFormat.format(new Date(`${end}T00:00:00Z`))}`;
+  return currentFormatters().formatDateRange(start, end);
 }
 
 export function formatDailyBudget(
@@ -148,26 +134,15 @@ export function formatDailyBudget(
   currency: string | null,
 ): string | null {
   if (minor === null || !currency) return null;
-  try {
-    return `${new Intl.NumberFormat("en", { style: "currency", currency }).format(fromMinor(minor, currency))} / day`;
-  } catch {
-    return `${fromMinor(minor, currency)} ${currency} / day`;
-  }
+  const amount = currentFormatters().formatCurrency(fromMinor(minor, currency), currency);
+  return i18n.t("common:perDay", { amount });
 }
 
 export type StopKind = "sight" | "food" | "sleep" | "fuel" | "charging" | "transport" | "other";
 
 export const STOP_KINDS: StopKind[] = ["sight", "food", "sleep", "fuel", "charging", "transport", "other"];
 
-export const STOP_KIND_LABEL: Record<StopKind, string> = {
-  sight: "Sight",
-  food: "Food",
-  sleep: "Sleep",
-  fuel: "Fuel",
-  charging: "Charging",
-  transport: "Transport",
-  other: "Other",
-};
+export const STOP_KIND_LABEL = labels<StopKind>("stopKind", STOP_KINDS);
 
 export interface PlaceResult {
   id: string;

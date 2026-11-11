@@ -1,0 +1,27 @@
+{
+  "style": {
+    "road_trip": "Road trip",
+    "backpacking": "Backpacking",
+    "city_trip": "City trip"
+  },
+  "vehicle": {
+    "car": "Car",
+    "camper": "Camper",
+    "ev": "Electric car",
+    "motorbike": "Motorbike"
+  },
+  "stopKind": {
+    "sight": "Sight",
+    "food": "Food",
+    "sleep": "Sleep",
+    "fuel": "Fuel",
+    "charging": "Charging",
+    "transport": "Transport",
+    "other": "Other"
+  },
+  "perDay": "{{amount}} / day",
+  "language": {
+    "en": "English",
+    "de": "Deutsch"
+  }
+}
