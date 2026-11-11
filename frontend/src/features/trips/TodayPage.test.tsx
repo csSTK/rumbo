@@ -226,4 +226,22 @@ describe('TodayPage', () => {
     await screen.findByRole('heading', { name: /Day 2/ })
     expect(document.querySelector('[data-today-section="extensions"]')).not.toBeNull()
   })
+
+  it("shows the current stay and the night number, e.g. 'Night 2 of 3'", async () => {
+    await seed()
+    await db.places.put({ id: 'p-porto', version: 1, deleted_at: null, name: 'Porto', longitude: -8.61, latitude: 41.15, country_code: 'PT', timezone: 'Europe/Lisbon' })
+    await db.stays.put({ id: 'st1', trip_id: TRIP_ID, place_id: 'p-porto', position: 0, nights: 3, notes: null, version: 1, deleted_at: null })
+    for (const id of ['d0', 'd1', 'd2']) await db.days.update(id, { stay_id: 'st1' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z')) // Lisbon 10:00, day 2 = second night of the stay
+    renderToday()
+    expect(await screen.findByText('Porto · Night 2 of 3')).toBeInTheDocument()
+  })
+
+  it('shows no stay line for a day outside any stay', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(screen.queryByText(/Night \d+ of \d+/)).not.toBeInTheDocument()
+  })
 })

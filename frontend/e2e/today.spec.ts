@@ -18,7 +18,7 @@ async function blockTiles(page: Page) {
   )
 }
 
-function backend(api: ApiMock) {
+function backend(api: ApiMock, withStay = false) {
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)
@@ -29,6 +29,11 @@ function backend(api: ApiMock) {
   server.addStop('s2', 'd2', 0, 'p-s2', { planned_arrival: '09:30:00' })
   server.addStop('s3', 'd2', 1, 'p-s3', { planned_arrival: '12:30:00' })
   server.addBooking('b1', TRIP_ID, { type: 'accommodation', provider: 'Hotel Sol', starts_at: '2027-07-13T14:00:00Z', ends_at: '2027-07-15T10:00:00Z' })
+  if (withStay) {
+    server.addStay('st1', TRIP_ID, 0, 'p-s2', 2)
+    server.days.find((d) => d.id === 'd1')!.stay_id = 'st1'
+    server.days.find((d) => d.id === 'd2')!.stay_id = 'st1'
+  }
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
@@ -78,4 +83,14 @@ test('outside the trip dates the trip opens on the overview and Today shows an e
   await expect(page).not.toHaveURL(/today/)
   await page.getByRole('link', { name: 'Today' }).click()
   await expect(page.getByText(/starts in 41 days/)).toBeVisible()
+})
+
+test('Today names the current stay and the night number', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, true)
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-13T08:00:00Z') // Lisbon 09:00, day 2 = second night at Sintra
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  await expect(page.getByRole('heading', { name: /Day 2/ })).toBeVisible()
+  await expect(page.getByText('Sintra · Night 2 of 2')).toBeVisible()
 })

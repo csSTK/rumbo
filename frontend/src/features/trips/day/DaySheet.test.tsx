@@ -62,11 +62,29 @@ function day(id: string, position: number, stops: SeedStop[]): SeedDay {
 
 let nearby: string[] = [];
 
+/** A stay at Porto (nights 3) that holds the given day ids. */
+const PORTO = { lng: -8.61, lat: 41.15 };
+async function seedStay(dayIds: string[]) {
+  await db.places.put({
+    id: "p-porto",
+    version: 1,
+    deleted_at: null,
+    name: "Porto",
+    longitude: PORTO.lng,
+    latitude: PORTO.lat,
+    country_code: "PT",
+    timezone: "Europe/Lisbon",
+  });
+  await db.stays.put({ id: "st1", trip_id: TRIP_ID, place_id: "p-porto", position: 0, nights: 3, notes: null, version: 1, deleted_at: null });
+  for (const id of dayIds) await db.days.update(id, { stay_id: "st1" });
+}
+
 /** Stores the trip (optionally with a destination place) and days, then renders the day view on day `d1`. */
 async function setup(
   days: SeedDay[],
   destination: { lng: number; lat: number } | null,
   style: "city_trip" | "road_trip" = "city_trip",
+  stayDayIds: string[] | null = null,
 ) {
   await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, "owner", structuredClone(days));
   if (destination) {
@@ -81,6 +99,7 @@ async function setup(
       timezone: "Europe/Lisbon",
     });
   }
+  if (stayDayIds) await seedStay(stayDayIds);
   const searches: string[] = [];
   nearby = [];
   vi.stubGlobal(
@@ -156,6 +175,23 @@ describe("DaySheet add-stop search bias", () => {
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await expectSearchNear(searches, null);
   });
+
+  it("biases an empty day in the Porto stay to Porto, not the trip destination", async () => {
+    const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", ["d1"]);
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await expectSearchNear(searches, "-8.61,41.15");
+  });
+
+  it("biases to the last stop of a day in a stay rather than the stay place", async () => {
+    const searches = await setup(
+      [day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])],
+      { lng: -9.14, lat: 38.72 },
+      "city_trip",
+      ["d1"],
+    );
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await expectSearchNear(searches, "-9.2,38.69");
+  });
 });
 
 describe("DaySheet place discovery", () => {
@@ -171,6 +207,12 @@ describe("DaySheet place discovery", () => {
     await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], { lng: -9.14, lat: 38.72 });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
     await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-9.2%2C38.69&category=museum&radius_km=1.5"));
+  });
+
+  it("anchors Explore nearby to the stay place on an empty day in a stay", async () => {
+    await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", ["d1"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
+    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-8.61%2C41.15&category=museum"));
   });
 
   it("keeps Find along the way on a road trip", async () => {

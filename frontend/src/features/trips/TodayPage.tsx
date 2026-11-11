@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQuery, STOP_KIND_LABEL, type StopKind } from "./api";
-import { useDays, useLegs, useTrip } from "./hooks";
+import { useDays, useLegs, useStays, useTrip } from "./hooks";
 import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from "./day/stats";
 import { etaLabel } from "./day/StopRow";
 import { localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
@@ -77,6 +77,10 @@ export function TodayPage({ tripId }: { tripId: string }) {
     [trip, days, zones, now],
   );
   const day: Day | null = pick?.status === "today" ? pick.day : null;
+  const stays = useStays(tripId);
+  const stay = day ? stays?.find((s) => s.id === day.stay_id) : undefined;
+  const nightIndex = stay && day ? stay.days.findIndex((d) => d.id === day.id) : -1;
+  const stayLine = stay && nightIndex >= 0 ? `${stay.place.name} · Night ${nightIndex + 1} of ${stay.nights}` : null;
   const schedule = useQuery({ ...scheduleQuery(tripId, day?.id ?? ""), enabled: online && day !== null });
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
@@ -168,6 +172,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     <section className="today">
       {back}
       <h1 className="today__title">{trip.title}</h1>
+      {stayLine && <p className="today__stay">{stayLine}</p>}
       {body}
     </section>
   );

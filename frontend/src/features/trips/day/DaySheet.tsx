@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
-import { type Day, type Issue, type Leg, scheduleQuery, type TravelStyle } from "../api";
+import { type Day, type Issue, type Leg, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
@@ -59,6 +59,19 @@ interface Props {
   aboveBar?: boolean;
 }
 
+/** Search anchor [lng, lat]: the day's last stop, else the day's stay place, else the trip destination. */
+function anchorOf(
+  day: Day | null | undefined,
+  stay: Stay | undefined,
+  destination: { longitude: number; latitude: number } | null,
+): [number, number] | null {
+  const last = day?.stops[day.stops.length - 1];
+  if (last) return [last.place.longitude, last.place.latitude];
+  if (stay) return [stay.place.longitude, stay.place.latitude];
+  if (destination) return [destination.longitude, destination.latitude];
+  return null;
+}
+
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
 export function DaySheet({
   tripId,
@@ -97,13 +110,7 @@ export function DaySheet({
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
   const stays = useStays(tripId);
-  // Place search is biased to the last stop of the day, else to the trip destination.
-  const last = selected?.stops[selected.stops.length - 1];
-  const near: [number, number] | null = last
-    ? [last.place.longitude, last.place.latitude]
-    : destination
-      ? [destination.longitude, destination.latitude]
-      : null;
+  const near = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination);
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();

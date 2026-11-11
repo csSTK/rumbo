@@ -8,7 +8,7 @@ import { CITY_POI_CATEGORIES, type CityPoiCategory, POI_CHIP_LABEL, type Poi, po
 import "./pois.css";
 
 export interface CityExploreProps {
-  /** Search anchor [lng, lat]: the day's last stop, else the trip destination. */
+  /** Search anchor [lng, lat]: the day's last stop, else its stay place, else the trip destination (DaySheet). */
   near: [number, number] | null;
   canEdit: boolean;
   onAdd: (poi: Poi, category: CityPoiCategory) => void;
