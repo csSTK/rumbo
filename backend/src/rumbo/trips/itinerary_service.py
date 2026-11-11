@@ -18,6 +18,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.integrations.routing import Router
 from rumbo.trips import legs
+from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import (
     DayCreate,
@@ -284,10 +285,8 @@ async def delete_day(
     await _finish(db, access, routing, before, commit=commit)
 
 
-async def _require_place(db: AsyncSession, place_id: uuid.UUID) -> None:
-    live = select(Place.id).where(Place.id == place_id, Place.deleted_at.is_(None))
-    found = await db.scalar(live)
-    if found is None:
+async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
+    if not await place_rules.stop_place_allowed(db, trip_id, place_id):
         raise _invalid("place_id does not exist")
 
 
@@ -304,7 +303,7 @@ async def create_stop(
     await _lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
-    await _require_place(db, body.place_id)
+    await _require_place(db, trip_id, body.place_id)
     stops = await _live_stops(db, day.id)
     if body.id is not None and await db.get(Stop, body.id) is not None:
         raise _conflict("A stop with this id already exists")
@@ -342,7 +341,7 @@ async def update_stop(
     target_day_id = changes.pop("day_id", None) or stop.day_id
     position = changes.pop("position", None)
     if "place_id" in changes:
-        await _require_place(db, changes["place_id"])
+        await _require_place(db, trip_id, changes["place_id"])
     old_day = await _get_day(db, trip_id, stop.day_id)
     target_day = await _get_day(db, trip_id, target_day_id)
     for field, value in changes.items():
