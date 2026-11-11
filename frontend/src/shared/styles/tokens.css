@@ -2,32 +2,32 @@
 :root {
   color-scheme: light dark;
 
-  /* Color, light (default) */
-  --color-bg: #f3f7f8;
-  --color-ink: #0f2530;
-  --color-ink-muted: #4a6470;
-  --color-ink-inverse-muted: #a9bec7;
-  --color-accent: #0b6e8f;
-  --color-on-accent: #ffffff;
-  --color-pop: #ff6b4a;
-  --color-surface-glass: rgb(255 255 255 / 86%);
-  --color-surface-glass-soft: rgb(255 255 255 / 72%);
-  --color-surface-tint: #e6f1f4;
-  --color-glass-border: rgb(255 255 255 / 70%);
-  --color-bar: rgb(15 37 48 / 92%);
-  --color-map-land: #e4eee6;
-  --color-map-water: #bfdde6;
-  --color-map-road: #ffffff;
-  --color-warning-bg: #fff1e0;
-  --color-warning-ink: #6b3a0e;
-  --color-danger-bg: #ffe6df;
-  --color-danger-ink: #a33a1e;
-  --color-success-bg: #dcefe6;
-  --color-success-ink: #0f5a3e;
-  --color-scrim: rgb(15 37 48 / 32%);
+  /* Color: light-dark(light, dark), resolved by color-scheme (OS, or data-theme below) */
+  --color-bg: light-dark(#f3f7f8, #0c161b);
+  --color-ink: light-dark(#0f2530, #e8f1f4);
+  --color-ink-muted: light-dark(#4a6470, #9db3bc);
+  --color-ink-inverse-muted: light-dark(#a9bec7, #9db3bc);
+  --color-accent: light-dark(#0b6e8f, #4fb3d4);
+  --color-on-accent: light-dark(#ffffff, #0c161b);
+  --color-pop: light-dark(#ff6b4a, #ff8466);
+  --color-surface-glass: light-dark(rgb(255 255 255 / 86%), rgb(16 30 38 / 82%));
+  --color-surface-glass-soft: light-dark(rgb(255 255 255 / 72%), rgb(16 30 38 / 70%));
+  --color-surface-tint: light-dark(#e6f1f4, #16303b);
+  --color-glass-border: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 12%));
+  --color-bar: light-dark(rgb(15 37 48 / 92%), rgb(8 18 23 / 92%));
+  --color-map-land: light-dark(#e4eee6, #0f1b20);
+  --color-map-water: light-dark(#bfdde6, #0b2a35);
+  --color-map-road: light-dark(#ffffff, #1e3440);
+  --color-warning-bg: light-dark(#fff1e0, #3a2a14);
+  --color-warning-ink: light-dark(#6b3a0e, #f2c88f);
+  --color-danger-bg: light-dark(#ffe6df, #3d1f18);
+  --color-danger-ink: light-dark(#a33a1e, #ff9d86);
+  --color-success-bg: light-dark(#dcefe6, #14392c);
+  --color-success-ink: light-dark(#0f5a3e, #8fd6b6);
+  --color-scrim: light-dark(rgb(15 37 48 / 32%), rgb(0 0 0 / 45%));
   --color-qr-surface: #ffffff;
-  --shadow-float: 0 1.25rem 2.5rem rgb(15 37 48 / 12%);
-  --shadow-focus: 0 0 0 0.1875rem rgb(11 110 143 / 40%);
+  --shadow-float: 0 1.25rem 2.5rem light-dark(rgb(15 37 48 / 12%), rgb(0 0 0 / 45%));
+  --shadow-focus: 0 0 0 0.1875rem light-dark(rgb(11 110 143 / 40%), rgb(79 179 212 / 50%));
 
   /* Type */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
@@ -93,63 +93,36 @@
   --enter-offset: 0.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --color-bg: #0c161b;
-    --color-ink: #e8f1f4;
-    --color-ink-muted: #9db3bc;
-    --color-ink-inverse-muted: #9db3bc;
-    --color-accent: #4fb3d4;
-    --color-on-accent: #0c161b;
-    --color-pop: #ff8466;
-    --color-surface-glass: rgb(16 30 38 / 82%);
-    --color-surface-glass-soft: rgb(16 30 38 / 70%);
-    --color-surface-tint: #16303b;
-    --color-glass-border: rgb(255 255 255 / 12%);
-    --color-bar: rgb(8 18 23 / 92%);
-    --color-map-land: #0f1b20;
-    --color-map-water: #0b2a35;
-    --color-map-road: #1e3440;
-    --color-warning-bg: #3a2a14;
-    --color-warning-ink: #f2c88f;
-    --color-danger-bg: #3d1f18;
-    --color-danger-ink: #ff9d86;
-    --color-success-bg: #14392c;
-    --color-success-ink: #8fd6b6;
-    --color-scrim: rgb(0 0 0 / 45%);
-    --color-qr-surface: #ffffff;
-    --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
-    --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
-  }
-}
+/* Color tokens declared with light-dark() are registered as <color>, so scripts that read them
+   with getPropertyValue (MapLibre style in features/map/mapStyle.ts) get a resolved color, not the
+   light-dark() text. Keep this list in step with the light-dark() color tokens above. */
+@property --color-bg { syntax: '<color>'; inherits: true; initial-value: #f3f7f8; }
+@property --color-ink { syntax: '<color>'; inherits: true; initial-value: #0f2530; }
+@property --color-ink-muted { syntax: '<color>'; inherits: true; initial-value: #4a6470; }
+@property --color-ink-inverse-muted { syntax: '<color>'; inherits: true; initial-value: #a9bec7; }
+@property --color-accent { syntax: '<color>'; inherits: true; initial-value: #0b6e8f; }
+@property --color-on-accent { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-pop { syntax: '<color>'; inherits: true; initial-value: #ff6b4a; }
+@property --color-surface-glass { syntax: '<color>'; inherits: true; initial-value: rgb(255 255 255 / 86%); }
+@property --color-surface-glass-soft { syntax: '<color>'; inherits: true; initial-value: rgb(255 255 255 / 72%); }
+@property --color-surface-tint { syntax: '<color>'; inherits: true; initial-value: #e6f1f4; }
+@property --color-glass-border { syntax: '<color>'; inherits: true; initial-value: rgb(255 255 255 / 70%); }
+@property --color-bar { syntax: '<color>'; inherits: true; initial-value: rgb(15 37 48 / 92%); }
+@property --color-map-land { syntax: '<color>'; inherits: true; initial-value: #e4eee6; }
+@property --color-map-water { syntax: '<color>'; inherits: true; initial-value: #bfdde6; }
+@property --color-map-road { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-warning-bg { syntax: '<color>'; inherits: true; initial-value: #fff1e0; }
+@property --color-warning-ink { syntax: '<color>'; inherits: true; initial-value: #6b3a0e; }
+@property --color-danger-bg { syntax: '<color>'; inherits: true; initial-value: #ffe6df; }
+@property --color-danger-ink { syntax: '<color>'; inherits: true; initial-value: #a33a1e; }
+@property --color-success-bg { syntax: '<color>'; inherits: true; initial-value: #dcefe6; }
+@property --color-success-ink { syntax: '<color>'; inherits: true; initial-value: #0f5a3e; }
+@property --color-scrim { syntax: '<color>'; inherits: true; initial-value: rgb(15 37 48 / 32%); }
 
+/* Manual theme: data-theme sets color-scheme, which picks the light-dark() side above.
+   Without data-theme, the OS preference decides through :root's color-scheme: light dark. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #0c161b;
-  --color-ink: #e8f1f4;
-  --color-ink-muted: #9db3bc;
-  --color-ink-inverse-muted: #9db3bc;
-  --color-accent: #4fb3d4;
-  --color-on-accent: #0c161b;
-  --color-pop: #ff8466;
-  --color-surface-glass: rgb(16 30 38 / 82%);
-  --color-surface-glass-soft: rgb(16 30 38 / 70%);
-  --color-surface-tint: #16303b;
-  --color-glass-border: rgb(255 255 255 / 12%);
-  --color-bar: rgb(8 18 23 / 92%);
-  --color-map-land: #0f1b20;
-  --color-map-water: #0b2a35;
-  --color-map-road: #1e3440;
-  --color-warning-bg: #3a2a14;
-  --color-warning-ink: #f2c88f;
-  --color-danger-bg: #3d1f18;
-  --color-danger-ink: #ff9d86;
-  --color-success-bg: #14392c;
-  --color-success-ink: #8fd6b6;
-  --color-scrim: rgb(0 0 0 / 45%);
-  --color-qr-surface: #ffffff;
-  --shadow-float: 0 1.25rem 2.5rem rgb(0 0 0 / 45%);
-  --shadow-focus: 0 0 0 0.1875rem rgb(79 179 212 / 50%);
 }
 
 :root[data-theme='light'] {

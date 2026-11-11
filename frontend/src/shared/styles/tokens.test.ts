@@ -26,7 +26,8 @@ describe('design tokens', () => {
   it('defines light and dark color tokens', () => {
     expect(tokens).toContain('--color-bg:')
     expect(tokens).toContain('--color-ink:')
-    expect(tokens).toMatch(/prefers-color-scheme:\s*dark/)
+    expect(tokens).toMatch(/color-scheme:\s*light dark;/)
+    expect(tokens).toContain('light-dark(')
   })
 
   it('puts Plus Jakarta Sans first in the font stack', () => {
@@ -76,9 +77,19 @@ function block(css: string, open: RegExp): Record<string, string> {
   return out
 }
 
-const light = block(tokens, /:root\s*\{/)
-const dark = block(tokens, /:root\[data-theme='dark'\]\s*\{/)
-const darkMedia = block(tokens, /:root:not\(\[data-theme='light'\]\)\s*\{/)
+// Color tokens are light-dark(light, dark) pairs on :root. Resolve them for one scheme.
+const LIGHT_DARK = /light-dark\((rgb\([^)]*\)|#[0-9a-fA-F]+)\s*,\s*(rgb\([^)]*\)|#[0-9a-fA-F]+)\)/g
+function resolved(raw: Record<string, string>, scheme: 'light' | 'dark'): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(raw)) {
+    out[name] = value.replace(LIGHT_DARK, (_m, light: string, dark: string) => (scheme === 'light' ? light : dark))
+  }
+  return out
+}
+
+const root = block(tokens, /:root\s*\{/)
+const light = resolved(root, 'light')
+const dark = resolved(root, 'dark')
 
 // Values listed in docs/DESIGN.md (alpha colors as rgb(r g b / a%)).
 const lightExpected: Record<string, string> = {
@@ -149,15 +160,33 @@ describe('design token values (docs/DESIGN.md)', () => {
     for (const [name, value] of Object.entries(lightExpected)) expect(light[name], name).toBe(value)
   })
 
-  it('dark values match, in the media query and the manual override', () => {
-    for (const [name, value] of Object.entries(darkExpected)) {
-      expect(dark[name], `data-theme=dark ${name}`).toBe(value)
-      expect(darkMedia[name], `media ${name}`).toBe(value)
+  it('dark values match (resolved from light-dark)', () => {
+    for (const [name, value] of Object.entries(darkExpected)) expect(dark[name], `dark ${name}`).toBe(value)
+  })
+
+  it('declares each dark-varying token once, not once per dark selector', () => {
+    for (const name of ['--color-bg', '--color-ink', '--color-pop', '--color-scrim', '--shadow-float', '--shadow-focus']) {
+      expect(tokens.match(new RegExp(`${name}:`, 'g'))?.length ?? 0, name).toBe(1)
     }
   })
 
-  it('dark overrides define the same tokens in both places', () => {
-    expect(Object.keys(darkMedia).sort()).toEqual(Object.keys(dark).sort())
+  it('OS scheme and data-theme both work through color-scheme, with no duplicated palette', () => {
+    expect(tokens).toMatch(/:root\s*\{\s*color-scheme:\s*light dark;/)
+    expect(tokens).toMatch(/:root\[data-theme='dark'\]\s*\{\s*color-scheme:\s*dark;\s*\}/)
+    expect(tokens).toMatch(/:root\[data-theme='light'\]\s*\{\s*color-scheme:\s*light;\s*\}/)
+    expect(tokens).not.toMatch(/prefers-color-scheme/)
+  })
+
+  it('registers every light-dark color token as <color>, so scripts read a resolved color', () => {
+    const colorTokens = Object.entries(root)
+      .filter(([name, value]) => name.startsWith('--color-') && value.includes('light-dark('))
+      .map(([name]) => name)
+    expect(colorTokens).toContain('--color-map-land')
+    expect(colorTokens).toContain('--color-accent')
+    expect(colorTokens).toContain('--color-ink-muted')
+    for (const name of colorTokens) {
+      expect(tokens, name).toMatch(new RegExp(`@property ${name} \\{\\s*syntax: '<color>';\\s*inherits: true;`))
+    }
   })
 
   it('glass tokens exist with blur', () => {
@@ -191,7 +220,7 @@ describe('start page contrast', () => {
   ])('%s has at least 4.5:1 against the background in light and dark', (_n, selector) => {
     const token = colorOf(selector)
     expect(token).toBeTruthy()
-    for (const theme of [light, { ...light, ...dark }]) {
+    for (const theme of [light, dark]) {
       expect(contrast(theme[token!], theme['--color-bg'])).toBeGreaterThanOrEqual(4.5)
     }
   })

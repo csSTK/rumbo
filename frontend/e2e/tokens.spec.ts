@@ -90,6 +90,22 @@ test('data-theme=light overrides a dark system scheme', async ({ page, api }) =>
   expect(await titleColor(page)).toBe(LIGHT.ink)
 })
 
+// Scripts such as the MapLibre style (features/map/mapStyle.ts) read tokens with getPropertyValue,
+// not through a probe element. Color tokens must come back as a plain resolved color, not light-dark().
+const rawColorTokens = (page: Page) =>
+  page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement)
+    return { land: cs.getPropertyValue('--color-map-land').trim(), accent: cs.getPropertyValue('--color-accent').trim() }
+  })
+
+test('getPropertyValue on color tokens returns a resolved color in light and dark', async ({ page, api }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await startPage(page, api)
+  expect(await rawColorTokens(page)).toEqual({ land: 'rgb(228, 238, 230)', accent: 'rgb(11, 110, 143)' })
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  expect(await rawColorTokens(page)).toEqual({ land: 'rgb(15, 27, 32)', accent: 'rgb(79, 179, 212)' })
+})
+
 test('reduced motion collapses duration tokens, transitions and animations', async ({ page, api }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await startPage(page, api)

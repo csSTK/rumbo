@@ -163,7 +163,7 @@ One line per file or folder: `path: what it is`.
 - frontend/src/app/App.tsx: QueryClientProvider + OfflineBanner + RouterProvider + SyncRunner/conflict warning/update prompt
 - frontend/src/app/sessionExpiry.ts (+ test): `installSessionExpiry` (mounted in App): on a reported 401 re-checks /auth/me, and when it is 401 wipes local data, drops cached queries and navigates to /login (no-op on /login; one check at a time)
 - frontend/src/app/router.tsx: TanStack Router code-based routes (/ trip list, /trips/$tripId, /trips/$tripId/members, /settings and /settings/ai guarded, public /shared/$token, /login; `/` returns to a remembered shared page after sign-in) and root layout; createAppRouter(queryClient, history?); also `/trips/$tripId/budget` (BudgetPage).
-- frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark (incl. scrim), type, space, radii, glass, shadow, motion, `--size-panel` (desktop side panel width)
+- frontend/src/shared/styles/tokens.css: design tokens, Glass Coast (docs/DESIGN.md): color light/dark as `light-dark()` pairs on :root (OS scheme or data-theme picks via color-scheme; each dark value defined once), color tokens registered with `@property` `<color>` so runtime reads get resolved colors, type, space, radii, glass, shadow, motion, `--size-panel` (desktop side panel width)
 - frontend/src/shared/styles/base.css: element defaults (body bg/color from tokens), reduced-motion collapse
 - frontend/src/shared/styles/fonts.css: self-hosted Plus Jakarta Sans 400-800 @font-face (latin woff2 from @fontsource, font-display swap, precached)
 - frontend/src/shared/styles/tokens.test.ts: checks token names and values (light/dark), start page text contrast 4.5:1, font-face, and that feature, app and shared CSS (except shared/styles) has no hardcoded values
@@ -258,7 +258,7 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e-config/visual-docker.sh: runs the visual projects in the official Playwright Docker image matching @playwright/test (linux/amd64, mounts only frontend/, sets E2E_VISUAL=1; used by pnpm e2e:visual and CI job `visual`)
 - frontend/e2e/home.spec.ts: start page (tagline) smoke test (by role/text)
 - frontend/e2e/fonts.spec.ts: asserts Plus Jakarta Sans loads with no request leaving the app origin; e2e/pwa-fonts.spec.ts: font works offline from precache
-- frontend/e2e/tokens.spec.ts: computed-style check of ink/accent/pop and start page colors in light, dark, data-theme overrides, and reduced-motion duration/animation collapse (emulateMedia)
+- frontend/e2e/tokens.spec.ts: computed-style check of ink/accent/pop and start page colors in light, dark, data-theme overrides; getPropertyValue on map/accent color tokens returns a resolved color; reduced-motion duration/animation collapse (emulateMedia)
 - frontend/e2e/pwa.spec.ts: installability (manifest, icons, SW), offline app shell, /api never cached; runs against the built app
 
 ## Root and tooling

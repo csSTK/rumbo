@@ -6,12 +6,14 @@ import { manifest } from './pwa-manifest'
 
 const tokens = readFileSync(join(process.cwd(), 'src/shared/styles/tokens.css'), 'utf8')
 const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8')
-const darkRoot = tokens.slice(tokens.indexOf("[data-theme='dark']"))
 const metaColor = (scheme: 'light' | 'dark') =>
   new RegExp(`<meta name="theme-color" content="(#[0-9a-fA-F]{6})" media="\\(prefers-color-scheme: ${scheme}\\)"`).exec(html)?.[1]?.toLowerCase()
-const lightRoot = tokens.slice(0, tokens.indexOf('@media'))
-const tokenIn = (root: string, name: string) => new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(root)?.[1]?.toLowerCase()
-const token = (name: string) => tokenIn(lightRoot, name)
+// Color tokens are light-dark(#light, #dark) on :root.
+const lightDark = (name: string, side: 'light' | 'dark') =>
+  side === 'light'
+    ? new RegExp(`${name}:\\s*light-dark\\((#[0-9a-fA-F]{6}),`).exec(tokens)?.[1]?.toLowerCase()
+    : new RegExp(`${name}:\\s*light-dark\\(#[0-9a-fA-F]{6},\\s*(#[0-9a-fA-F]{6})\\)`).exec(tokens)?.[1]?.toLowerCase()
+const token = (name: string) => lightDark(name, 'light')
 
 describe('web manifest', () => {
   it('has the installable fields', () => {
@@ -36,6 +38,6 @@ describe('web manifest', () => {
 
   it('index.html theme-color metas match the light accent and dark background tokens', () => {
     expect(metaColor('light')).toBe(token('--color-accent'))
-    expect(metaColor('dark')).toBe(tokenIn(darkRoot, '--color-bg'))
+    expect(metaColor('dark')).toBe(lightDark('--color-bg', 'dark'))
   })
 })
