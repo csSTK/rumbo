@@ -180,7 +180,23 @@ async def _ensure_key_unchanged(db: AsyncSession, job: DraftJob) -> None:
         raise AiKeyChanged
 
 
-def _failure_message(exc: LlmError) -> str:
+# Kind-specific wording for the model-output failures, keyed by `DraftJob.feature`.
+_OUTPUT_FAILURE_TEXT: dict[str, dict[str, str]] = {
+    "draft": {
+        "refusal": "The model declined to draft this trip. Try rephrasing your request.",
+        "truncated": "The draft was too long for the model to finish. Try fewer days.",
+        "invalid": "The model did not return a valid draft. Try again.",
+    },
+    "reflow": {
+        "refusal": "The model declined to plan this day. Try rephrasing your request.",
+        "truncated": "The day plan was too long for the model to finish. Try fewer stops.",
+        "invalid": "The model did not return a valid day plan. Try again.",
+    },
+}
+
+
+def _failure_message(exc: LlmError, feature: str = "draft") -> str:
+    texts = _OUTPUT_FAILURE_TEXT.get(feature, _OUTPUT_FAILURE_TEXT["draft"])
     if isinstance(exc, LlmAuthError):
         return "Your AI provider rejected the API key. Update it in the AI settings."
     if isinstance(exc, LlmQuotaError):
@@ -188,11 +204,11 @@ def _failure_message(exc: LlmError) -> str:
     if isinstance(exc, LlmRateLimitError):
         return "Your AI provider is rate limiting requests. Try again in a few minutes."
     if isinstance(exc, LlmRefusalError):
-        return "The model declined to draft this trip. Try rephrasing your request."
+        return texts["refusal"]
     if isinstance(exc, LlmTruncatedError):
-        return "The draft was too long for the model to finish. Try fewer days."
+        return texts["truncated"]
     if isinstance(exc, LlmOutputError):
-        return "The model did not return a valid draft. Try again."
+        return texts["invalid"]
     return "The AI provider could not be reached or failed. Try again later."
 
 
@@ -576,7 +592,7 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
         logger.error("draft pipeline timed out run=%s", job.run_id)
         error = "The draft took too long. Try again."
     except LlmError as exc:
-        error = _failure_message(exc)
+        error = _failure_message(exc, job.feature)
     except Exception as exc:
         logger.error("draft pipeline failed run=%s error=%s", job.run_id, type(exc).__name__)
         error = "The draft failed unexpectedly. Try again."

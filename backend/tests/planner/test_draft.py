@@ -10,6 +10,7 @@ from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
 from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
 from rumbo.integrations.llm.types import (
     LlmAuthError,
+    LlmOutputError,
     LlmRefusalError,
     LlmTruncatedError,
 )
@@ -255,6 +256,27 @@ async def test_refusal_stop_reason_fails_the_run(make_actor, db_session, llm) ->
     llm.script = [reply("", stop="refusal")]
     run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
     assert run.status == "failed" and len(llm.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [LlmRefusalError("x"), LlmTruncatedError("x"), LlmOutputError("x")],
+    ids=["refusal", "truncated", "invalid"],
+)
+async def test_reflow_failure_messages_do_not_say_draft(make_actor, db_session, llm, error) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm)
+    job = dataclasses.replace(job, feature="reflow")  # same pipeline, one-day run
+    llm.script = [error, error]
+    run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    assert run.status == "failed" and run.error
+    assert "draft" not in run.error.lower(), run.error
+
+
+async def test_draft_failure_messages_still_say_draft(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.script = [LlmRefusalError("x")]
+    run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    assert run.error and "draft" in run.error.lower(), run.error
 
 
 async def test_auth_error_fails_and_invalidates_key(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
