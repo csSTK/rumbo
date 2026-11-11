@@ -135,7 +135,7 @@ Public view (`/api/shared/{token}`) exposes only title, dates, travel style, day
 | title | text, nullable | e.g. "Coast drive" |
 | notes | text, nullable | |
 | overnight_stop_id | uuid, nullable | where you sleep (campsite, hostel) |
-| stay_id | uuid, nullable | the stay this day belongs to (city trips); FK to stays `ON DELETE SET NULL`, indexed |
+| stay_id | uuid, nullable | the stay this day belongs to (any travel style; null = travel day or no stay); FK to stays `ON DELETE SET NULL`, indexed |
 
 A day has a position instead of its own date, so moving the trip's start date shifts every day at once.
 
@@ -149,7 +149,7 @@ A day has a position instead of its own date, so moving the trip's start date sh
 | nights | int | CHECK >= 1; set by the user, not derived from the days |
 | notes | text, nullable | |
 
-A run of nights at one place (city trips: the destination; the first stay is backfilled from it by migration 0027). Days point at their stay through `days.stay_id`, so a stay can cover several days. Sync columns (`version`, `deleted_at`) as usual.
+A run of nights at one place, for any travel style (existing city trips got one stay at their destination, backfilled by migration 0027). Days point at their stay through `days.stay_id`, so a stay can cover several days. Sync columns (`version`, `deleted_at`) as usual.
 
 ### Stop
 | Field | Type | Notes |
