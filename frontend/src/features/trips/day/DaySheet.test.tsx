@@ -212,7 +212,7 @@ describe("DaySheet place discovery", () => {
   it("anchors Explore nearby to the stay place on an empty day in a stay", async () => {
     await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", ["d1"]);
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
-    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-8.61%2C41.15&category=museum"));
+    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-8.61%2C41.15&category=museum&radius_km=1.5"));
   });
 
   it("keeps Find along the way on a road trip", async () => {
