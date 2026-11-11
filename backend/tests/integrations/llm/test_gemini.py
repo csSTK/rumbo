@@ -301,3 +301,13 @@ async def test_each_client_owns_its_http_client_by_default() -> None:
     assert a._http is not b._http  # noqa: SLF001
     await a.aclose()
     await b.aclose()
+
+
+async def test_aclose_closes_the_sdk_sync_client_and_the_async_client() -> None:
+    client = GeminiClient(api_key="k", model=MODEL)
+    sync_http = client._sdk._api_client._httpx_client  # noqa: SLF001
+    assert sync_http is not None
+    assert not sync_http.is_closed
+    await client.aclose()
+    assert sync_http.is_closed
+    assert client._http.is_closed  # noqa: SLF001

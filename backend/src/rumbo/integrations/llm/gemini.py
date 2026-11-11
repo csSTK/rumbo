@@ -91,6 +91,8 @@ class GeminiClient(LlmClient):
         return f"GeminiClient(model={self.model!r})"
 
     async def aclose(self) -> None:
+        # The SDK builds its own sync httpx client eagerly and only the SDK closes it.
+        self._sdk.close()
         await self._http.aclose()
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
