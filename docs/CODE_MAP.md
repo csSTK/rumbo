@@ -275,7 +275,7 @@ One line per file or folder: `path: what it is`.
 - frontend/e2e/pwa-offline-trip.spec.ts: built app + service worker: offline cold start opens the trip from Dexie, edit offline, pushed after reconnect
 - frontend/e2e/offline.spec.ts: trip opens and edits offline (banner, online-only actions disabled), edit pushed via POST /api/sync when back online
 - frontend/e2e/api.spec.ts: proves mocked calls work and unmocked /api calls fail the test
-- frontend/e2e/visual.spec.ts: screenshot tests (toHaveScreenshot) of login, trip list, trip detail, day planning with warnings, chat sheet, draft review, settings, AI settings at phone and desktop size; dark mode for login and trip list; fixed clock, map canvas hidden; trip views also assert no horizontal overflow and that the AI button does not cover the nav links
+- frontend/e2e/visual.spec.ts: screenshot tests (toHaveScreenshot) of login, trip list, trip detail, day planning with warnings, chat sheet, draft review, settings, AI settings at phone and desktop size; dark mode for login and trip list; fixed clock, map canvas hidden; trip views also assert no horizontal overflow and that neither floating button (assistant, planner) covers the header nav, title or meta (also checked at 360 to 460px)
 - frontend/e2e/fixtures/visual.css: stylePath for visual screenshots (hides the WebGL map canvas)
 - frontend/e2e/__screenshots__/: committed visual baselines, one folder per project (visual-phone, visual-desktop); re-generate with pnpm e2e:visual:update
 - frontend/e2e-config/visual-docker.sh: runs the visual projects in the official Playwright Docker image matching @playwright/test (linux/amd64, mounts only frontend/, sets E2E_VISUAL=1; used by pnpm e2e:visual and CI job `visual`)

@@ -88,13 +88,26 @@ async function expectNoOverflow(page: Page) {
       if (members && members.right > b.left && members.left < b.right && members.bottom > b.top && members.top < b.bottom)
         out.push('AI button covers Members')
     }
+    // Neither floating button (assistant, planner) may cover the header's title, meta or nav.
+    const hit = (a: DOMRect, b: DOMRect) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
+    for (const btn of document.querySelectorAll('.sparkle-button, .planner-button')) {
+      const b = btn.getBoundingClientRect()
+      for (const part of document.querySelectorAll('.trip-page__header > *')) {
+        // Measure the text itself, not the block: range rects of the element's contents.
+        const range = document.createRange()
+        range.selectNodeContents(part)
+        for (const r of range.getClientRects()) {
+          if (r.width > 0 && hit(r, b)) out.push(`${btn.className} covers ${part.className || part.tagName}`)
+        }
+      }
+    }
     return out
   })
   expect(bad).toEqual([])
 }
 
-function tripServer() {
-  const server = new FakeSyncServer({ trip, role: 'owner' })
+function tripServer(role = 'owner', title = trip.title) {
+  const server = new FakeSyncServer({ trip: { ...trip, title }, role })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)
   server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
@@ -117,9 +130,9 @@ function aiConfig(api: ApiMock, status: 'valid' | 'not_set') {
   })
 }
 
-async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = []) {
+async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = [], role = 'owner', title = trip.title) {
   api.signedIn()
-  serveSync(api, tripServer())
+  serveSync(api, tripServer(role, title))
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: feasibility })
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
@@ -178,13 +191,33 @@ test.describe('trip list', () => {
 
 test.describe('trip', () => {
   test('trip detail with map and day view', async ({ page, api }) => {
+    // AI configured: both floating buttons (assistant, planner) show and must clear the header.
+    aiConfig(api, 'valid')
+    api.mock('GET', `/api/trips/${TRIP_ID}/planner-runs`, { body: [] })
+    api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
     await openTrip(page, api)
+    await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeVisible()
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await expect(sheet.getByRole('listitem')).toHaveCount(3)
     await expectNoOverflow(page)
     await shot(page, 'trip-detail')
   })
+
+  for (const role of ['owner', 'editor']) {
+    test(`floating buttons clear the header at phone widths (${role}, long title)`, async ({ page, api }, info) => {
+      test.skip(info.project.name !== 'visual-phone', 'phone layout only')
+      aiConfig(api, 'valid')
+      api.mock('GET', `/api/trips/${TRIP_ID}/planner-runs`, { body: [] })
+      api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+      await openTrip(page, api, [], role, 'Grand autumn road trip along the Portuguese coast and beyond')
+      await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeVisible()
+      for (const width of [360, 390, 430, 440, 450, 460, 467]) {
+        await page.setViewportSize({ width, height: 844 })
+        await expectNoOverflow(page)
+      }
+    })
+  }
 
   test('day planning with route warnings', async ({ page, api }) => {
     await openTrip(page, api, [
