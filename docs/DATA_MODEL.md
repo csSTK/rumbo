@@ -120,7 +120,7 @@ Unique pending invite per `(trip_id, email)` (partial unique index where `status
 | trip_id | uuid | FK trips, cascade |
 | token_hash | text, unique | SHA-256 of the random link token; the token is shown once and never stored |
 | created_by_user_id | uuid, nullable | FK users, set null |
-| revoked_at | timestamptz, nullable | at most one unrevoked link per trip (enforced by the service) |
+| revoked_at | timestamptz, nullable | at most one unrevoked link per trip (enforced by the service and by the partial unique index `uq_trip_share_links_one_active` on `trip_id` where `revoked_at IS NULL`) |
 
 Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines.
 
