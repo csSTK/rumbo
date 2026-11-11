@@ -1,4 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
+import { meQuery } from "../auth/api";
 import { fromMinor, toMinor } from "../../shared/money";
 import { db } from "../../shared/offline/db";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
@@ -36,7 +38,11 @@ export function CreateTripSheet({
       ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
       : "",
   );
-  const [currency, setCurrency] = useState(trip?.daily_budget_currency ?? "EUR");
+  // Until the user types a currency, the field follows the trip's currency or the user's home
+  // currency (EUR while the user is not loaded), so a late-arriving user never overwrites input.
+  const home = useQuery(meQuery).data?.home_currency;
+  const [typedCurrency, setTypedCurrency] = useState<string | null>(null);
+  const currency = typedCurrency ?? trip?.daily_budget_currency ?? home ?? "EUR";
   const [problem, setProblem] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLFormElement>(null);
@@ -212,7 +218,7 @@ export function CreateTripSheet({
               autoCapitalize="characters"
               autoComplete="off"
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => setTypedCurrency(e.target.value)}
             />
           </div>
         </div>
