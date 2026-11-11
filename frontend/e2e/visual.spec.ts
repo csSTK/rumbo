@@ -138,8 +138,9 @@ function aiConfig(api: ApiMock, status: 'valid' | 'not_set') {
   })
 }
 
-async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = [], role = 'owner', title = trip.title) {
+async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = [], role = 'owner', title = trip.title, locale = 'en') {
   api.signedIn()
+  if (locale !== 'en') api.mock('GET', '/api/auth/me', { body: { ...me, locale } })
   serveSync(api, tripServer(role, title))
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: feasibility })
   await page.goto(`/trips/${TRIP_ID}`)
@@ -346,5 +347,30 @@ test.describe('settings', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
     await expect(page.getByText('sk-ant-…a1b2')).toBeVisible()
     await shot(page, 'ai-settings')
+  })
+})
+
+// German baselines (locale from the user's setting): home with trips and the trip page.
+test.describe('German', () => {
+  test('home with trips (de)', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/auth/me', { body: { ...me, locale: 'de' } })
+    const server = tripServer()
+    server.trips.push({ deleted_at: null, ...otherTrip })
+    server.memberships.push({ trip_id: OTHER_TRIP_ID, role: 'editor' })
+    serveSync(api, server)
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1, name: 'Finde deinen Kurs.' })).toBeVisible()
+    await expect(page.getByText('Interrail Balkans')).toBeVisible()
+    await shot(page, 'de-home')
+  })
+
+  test('trip detail with map and day view (de)', async ({ page, api }) => {
+    await openTrip(page, api, [], 'owner', trip.title, 'de')
+    const sheet = page.getByRole('region', { name: 'Tagesplan' })
+    await sheet.getByRole('button', { name: 'Tag 1', exact: true }).click()
+    await expect(sheet.getByRole('listitem')).toHaveCount(3)
+    await expectNoOverflow(page)
+    await shot(page, 'de-trip-detail')
   })
 })
