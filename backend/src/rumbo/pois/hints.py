@@ -97,19 +97,24 @@ async def build_hints(
     links = accommodation_links(
         anchor.name, day_date, day_date + timedelta(days=1) if day_date else None
     )
+    # Next later day with stops (empty days are skipped); none means no transport link.
     next_day = await session.scalar(
         select(Day)
-        .where(Day.trip_id == trip.id, Day.position > day.position, Day.deleted_at.is_(None))
+        .where(
+            Day.trip_id == trip.id,
+            Day.position > day.position,
+            Day.deleted_at.is_(None),
+            select(Stop.id).where(Stop.day_id == Day.id, Stop.deleted_at.is_(None)).exists(),
+        )
         .order_by(Day.position)
         .limit(1)
     )
     if next_day is not None:
         next_stops = await day_stops(session, next_day.id)
-        if next_stops:
-            next_date = (
-                day_date + timedelta(days=next_day.position - day.position) if day_date else None
-            )
-            links += transport_links(anchor.name, next_stops[0][1].name, next_date)
+        next_date = (
+            day_date + timedelta(days=next_day.position - day.position) if day_date else None
+        )
+        links += transport_links(anchor.name, next_stops[0][1].name, next_date)
     return HintsOut(
         anchor=HintAnchorOut(name=anchor.name, longitude=lon, latitude=lat),
         options=options,
