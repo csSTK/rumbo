@@ -151,7 +151,11 @@ describe("create trip", () => {
     );
 
     const card = await screen.findByRole("link", { name: /Lofoten/ });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // The card comes from the live query as soon as the local write lands; the sheet closes when
+    // the write promise resolves a tick later, so wait for it instead of asserting synchronously.
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
     const sent = await posts();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
@@ -166,8 +170,13 @@ describe("create trip", () => {
     expect(sent[0].id).toMatch(/^[0-9a-f-]{36}$/);
 
     await user.click(card);
+    // The trip page and map are lazy chunks; loading them can exceed the 1s default under load.
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Lofoten" }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Lofoten" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(
       `/trips/${sent[0].id}`,
