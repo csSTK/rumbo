@@ -92,3 +92,26 @@
   font-weight: var(--text-label-weight);
   color: var(--color-ink-muted);
 }
+
+.city-explore__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.city-explore__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-radius: var(--radius-control);
+}
+
+.city-explore__item[aria-current] {
+  background: var(--color-surface-tint);
+}
+
+.city-explore__add {
+  width: 100%;
+}

@@ -60,8 +60,14 @@ function day(id: string, position: number, stops: SeedStop[]): SeedDay {
   };
 }
 
+let nearby: string[] = [];
+
 /** Stores the trip (optionally with a destination place) and days, then renders the day view on day `d1`. */
-async function setup(days: SeedDay[], destination: { lng: number; lat: number } | null) {
+async function setup(
+  days: SeedDay[],
+  destination: { lng: number; lat: number } | null,
+  style: "city_trip" | "road_trip" = "city_trip",
+) {
   await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, "owner", structuredClone(days));
   if (destination) {
     await db.places.put({
@@ -76,11 +82,16 @@ async function setup(days: SeedDay[], destination: { lng: number; lat: number } 
     });
   }
   const searches: string[] = [];
+  nearby = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
       if (url.startsWith("/api/places/search")) {
         searches.push(url);
+        return Promise.resolve(Response.json([]));
+      }
+      if (url.startsWith("/api/places/nearby")) {
+        nearby.push(url);
         return Promise.resolve(Response.json([]));
       }
       return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
@@ -97,7 +108,7 @@ async function setup(days: SeedDay[], destination: { lng: number; lat: number } 
         canEdit
         role="owner"
         legs={await readLegs(db, TRIP_ID)}
-        travelStyle="city_trip"
+        travelStyle={style}
         issues={[]}
         dailyBudget={null}
         onRetryLegs={vi.fn()}
@@ -144,5 +155,27 @@ describe("DaySheet add-stop search bias", () => {
     const searches = await setup([day("d1", 0, [])], null);
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await expectSearchNear(searches, null);
+  });
+});
+
+describe("DaySheet place discovery", () => {
+  it("offers Explore nearby with the city chips on a city trip", async () => {
+    await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 });
+    expect(await screen.findByRole("heading", { name: "Explore nearby" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Museums" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Campsites" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Find along the way" })).not.toBeInTheDocument();
+  });
+
+  it("anchors Explore nearby to the last stop of the day", async () => {
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], { lng: -9.14, lat: 38.72 });
+    await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
+    await vi.waitFor(() => expect(nearby).toContain("/api/places/nearby?near=-9.2%2C38.69&category=museum"));
+  });
+
+  it("keeps Find along the way on a road trip", async () => {
+    await setup([day("d1", 0, [])], null, "road_trip");
+    expect(await screen.findByRole("heading", { name: "Find along the way" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Explore nearby" })).not.toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
 import { useDayWeather } from "../../weather/api";
 import { BudgetIdeas } from "../../hints/BudgetIdeas";
+import { CityExplore } from "../../pois/CityExplore";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
 import { PollsSection } from "../../polls/PollsSection";
@@ -329,17 +330,28 @@ export function DaySheet({
             canEdit={canEdit}
             onAdd={(poi, kind) => void edits.add(selected.id, poi, kind)}
           />
-          <PoiSearch
-            key={`poi-${selected.id}`}
-            tripId={tripId}
-            days={days}
-            selected={selected}
-            legs={legs}
-            canEdit={canEdit}
-            onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
-            onAddToVote={tray.add}
-            onMarkers={onPoiMarkers}
-          />
+          {walking ? (
+            <CityExplore
+              key={`explore-${selected.id}`}
+              near={near}
+              canEdit={canEdit}
+              onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
+              onAddToVote={tray.add}
+              onMarkers={onPoiMarkers}
+            />
+          ) : (
+            <PoiSearch
+              key={`poi-${selected.id}`}
+              tripId={tripId}
+              days={days}
+              selected={selected}
+              legs={legs}
+              canEdit={canEdit}
+              onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
+              onAddToVote={tray.add}
+              onMarkers={onPoiMarkers}
+            />
+          )}
           <PollsSection
             key={`polls-${selected.id}`}
             tripId={tripId}

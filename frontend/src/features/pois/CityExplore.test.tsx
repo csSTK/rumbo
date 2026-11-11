@@ -1,0 +1,137 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CityExplore } from './CityExplore'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const museum = {
+  id: 'poi-1',
+  name: 'Gulbenkian',
+  longitude: -9.15,
+  latitude: 38.73,
+  address: 'Av. de Berna',
+  country_code: 'PT',
+  timezone: 'Europe/Lisbon',
+  category: 'museum',
+  opening_hours: 'Tu-Su 10:00-18:00',
+  details: {},
+}
+
+function stubApi(pois: unknown[] = [museum]) {
+  const urls: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      urls.push(url)
+      return Promise.resolve(Response.json(pois))
+    }),
+  )
+  return urls
+}
+
+function setOnline(online: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
+}
+
+function renderExplore(props: Partial<React.ComponentProps<typeof CityExplore>> = {}) {
+  const onAdd = vi.fn()
+  const onAddToVote = vi.fn()
+  const onMarkers = vi.fn()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <CityExplore
+        near={[-9.14, 38.72]}
+        canEdit
+        onAdd={onAdd}
+        onAddToVote={onAddToVote}
+        onMarkers={onMarkers}
+        {...props}
+      />
+    </QueryClientProvider>,
+  )
+  return { onAdd, onAddToVote, onMarkers }
+}
+
+describe('CityExplore', () => {
+  it('shows the six city chips and no road-trip chips', () => {
+    stubApi()
+    renderExplore()
+    for (const name of ['Sights', 'Museums', 'Food', 'Cafes', 'Bars', 'Parks']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+    for (const name of ['Campsites', 'Fuel', 'Chargers']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.getByRole('heading', { name: 'Explore nearby' })).toBeInTheDocument()
+  })
+
+  it('lists results around the anchor and draws them as map markers', async () => {
+    const urls = stubApi()
+    const { onMarkers } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await waitFor(() => expect(urls).toContain('/api/places/nearby?near=-9.14%2C38.72&category=museum'))
+    expect(await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'poi-1', poi: true })]),
+    )
+  })
+
+  it('adds the tapped result as a stop with its category', async () => {
+    stubApi()
+    const { onAdd } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Gulbenkian as stop' }))
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }), 'museum')
+    expect(screen.getByRole('status')).toHaveTextContent('Added Gulbenkian.')
+  })
+
+  it('collects a result for a vote', async () => {
+    stubApi()
+    const { onAddToVote } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Gulbenkian to vote' }))
+    expect(onAddToVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
+  })
+
+  it('shows results without add buttons to a viewer', async () => {
+    stubApi()
+    renderExplore({ canEdit: false })
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    expect(await screen.findByText('Gulbenkian')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add Gulbenkian/ })).not.toBeInTheDocument()
+  })
+
+  it('disables the chips and shows the hint offline', () => {
+    stubApi()
+    setOnline(false)
+    renderExplore()
+    expect(screen.getByRole('button', { name: 'Museums' })).toBeDisabled()
+    expect(screen.getByText('Searching places needs a connection.')).toBeInTheDocument()
+  })
+
+  it('asks for a stop or destination when there is no anchor', () => {
+    stubApi()
+    renderExplore({ near: null })
+    expect(screen.getByText('Add a stop or set a destination to explore nearby.')).toBeInTheDocument()
+  })
+
+  it('clears the map markers on unmount', () => {
+    stubApi()
+    const client = new QueryClient()
+    const onMarkers = vi.fn()
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <CityExplore near={null} canEdit onAdd={vi.fn()} onMarkers={onMarkers} />
+      </QueryClientProvider>,
+    )
+    unmount()
+    expect(onMarkers).toHaveBeenLastCalledWith([])
+  })
+})
