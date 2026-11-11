@@ -63,7 +63,7 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 - **Stat chips:** drive time, distance, budget (`€42 of €60`) as tint chips.
 - **Warning chip:** warning colors, one line, tappable for details and suggested fix.
 - **Primary action:** 44 px accent square-round button; the AI assistant button uses the sparkle icon and only appears when the user has an AI key.
-- **Tab bar:** floating dark glass bar, 64 px high, 12 px from the edges: Plan, Map, Budget, Bookings.
+- **Tab bar:** floating dark glass bar, 64 px high, 12 px from the edges: Plan, Map, Budget, Bookings. Phone layout only (below 1024 px); on desktop there is no bar and Budget/Bookings stay header links. Plan = the day sheet expanded over the map, Map = the sheet collapsed to its peek (map full-screen); Budget and Bookings open their screens, which show the bar too. The phone header keeps a slim row: All trips, Today, Members, Share (decided 2026-11-11).
 - **Icons:** one stroke icon set (Lucide), 2 px stroke, 20 px; never emoji.
 
 ## Desktop layout

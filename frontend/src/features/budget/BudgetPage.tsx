@@ -4,6 +4,8 @@ import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice } from '../bookings/api'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
+import { TabBar } from '../trips/TabBar'
+import { useDesktopLayout } from '../../shared/styles/layout'
 import { BalancesSection } from './BalancesSection'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
@@ -14,6 +16,7 @@ import './budget.css'
 
 /** Expenses of a trip: spent vs the daily budget per day, the list by day and category. */
 export function BudgetPage({ tripId }: { tripId: string }) {
+  const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const days = useDays(tripId)
   const currency = useTripCurrency(tripId)
@@ -27,7 +30,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null) : []
 
   return (
-    <section className="budget">
+    <section className="budget" data-bar={desktop ? undefined : 'true'}>
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
         Back to trip
       </Link>
@@ -131,6 +134,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           onClose={() => setEditing(null)}
         />
       )}
+      <TabBar tripId={tripId} active="budget" />
     </section>
   )
 }

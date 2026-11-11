@@ -249,8 +249,9 @@
 
 /* The floating AI button sits over the header's top-right corner while the header spans the
    phone width: pad the nav by exactly the overlap (button width + gap), none once the header is
-   narrower than the viewport (no media query, so no hardcoded breakpoint). */
-.trip-page__nav {
+   narrower than the viewport (no media query, so no hardcoded breakpoint). The assistant and
+   draft buttons are stacked, so every header row (not only the nav) keeps clear of them. */
+.trip-page__header > * {
   padding-right: clamp(
     calc(var(--space-1) * 0),
     calc(var(--content-form) + var(--space-7) * 2 + var(--size-touch) + var(--space-3) - 100vw),

@@ -210,7 +210,7 @@ function setOnline(online: boolean) {
   act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')))
 }
 
-function renderPage(props: { onOpenToday?: () => void; overview?: boolean } = {}) {
+function renderPage(props: { onOpenToday?: () => void; overview?: boolean; view?: 'map' } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -274,6 +274,58 @@ describe('TripPage opens Today', () => {
     await setup([])
     renderPage()
     expect(await screen.findByRole('link', { name: 'Today' })).toHaveAttribute('href', '/trips/$tripId/today')
+  })
+})
+
+describe('TripPage tab bar', () => {
+  it('moves Budget and Bookings from the header into the tab bar on phones', async () => {
+    await setup([])
+    renderPage()
+    const bar = await screen.findByRole('navigation', { name: 'Trip' })
+    expect(within(bar).getByRole('link', { name: 'Budget' })).toHaveAttribute('href', '/trips/$tripId/budget')
+    expect(within(bar).getByRole('link', { name: 'Bookings' })).toHaveAttribute('href', '/trips/$tripId/bookings')
+    expect(screen.getAllByRole('link', { name: 'Budget' })).toHaveLength(1)
+    expect(screen.getAllByRole('link', { name: 'Bookings' })).toHaveLength(1)
+  })
+
+  it('keeps Budget and Bookings in the header and has no tab bar on desktop', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([])
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Budget' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Bookings' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Trip' })).not.toBeInTheDocument()
+  })
+
+  it('Map collapses the day sheet to its peek, Plan expands it again', async () => {
+    await setup([])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    const bar = screen.getByRole('navigation', { name: 'Trip' })
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+    expect(within(bar).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(within(bar).getByRole('button', { name: 'Map' }))
+    expect(sheet).toHaveAttribute('data-snap', 'peek')
+    expect(within(bar).getByRole('button', { name: 'Map' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(within(bar).getByRole('button', { name: 'Plan' }))
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+  })
+
+  it('follows the sheet when the user drags it to the peek', async () => {
+    await setup([])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    const handle = within(sheet).getByRole('button', { name: 'Resize sheet' })
+    handle.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(sheet).toHaveAttribute('data-snap', 'peek')
+    expect(screen.getByRole('button', { name: 'Map' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('starts on the map tab when asked to', async () => {
+    await setup([])
+    renderPage({ view: 'map' })
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'peek')
   })
 })
 

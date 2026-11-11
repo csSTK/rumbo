@@ -7,6 +7,7 @@
   --color-ink: light-dark(#0f2530, #e8f1f4);
   --color-ink-muted: light-dark(#4a6470, #9db3bc);
   --color-ink-inverse-muted: light-dark(#a9bec7, #9db3bc);
+  --color-ink-inverse: light-dark(#ffffff, #e8f1f4);
   --color-accent: light-dark(#0b6e8f, #4fb3d4);
   --color-on-accent: light-dark(#ffffff, #0c161b);
   --color-pop: light-dark(#ff6b4a, #ff8466);
@@ -71,6 +72,10 @@
   --size-touch: 2.75rem;
   /* Desktop side panel width (400px); the breakpoint lives in layout.ts. */
   --size-panel: 25rem;
+  /* Phone tab bar (docs/DESIGN.md): 64px high, --space-5 (12px) from the edges; the clearance is
+     what content above it must leave free (bar + both gaps + the home-indicator inset). */
+  --size-bar: 4rem;
+  --size-bar-clearance: calc(var(--size-bar) + var(--space-5) * 2 + env(safe-area-inset-bottom));
 
   /* Radii */
   --radius-sheet: 1.75rem;
@@ -110,6 +115,7 @@
 @property --color-ink { syntax: '<color>'; inherits: true; initial-value: #0f2530; }
 @property --color-ink-muted { syntax: '<color>'; inherits: true; initial-value: #4a6470; }
 @property --color-ink-inverse-muted { syntax: '<color>'; inherits: true; initial-value: #a9bec7; }
+@property --color-ink-inverse { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-accent { syntax: '<color>'; inherits: true; initial-value: #0b6e8f; }
 @property --color-on-accent { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-pop { syntax: '<color>'; inherits: true; initial-value: #ff6b4a; }

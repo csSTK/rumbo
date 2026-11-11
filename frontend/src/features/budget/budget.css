@@ -8,6 +8,11 @@
   padding: calc(var(--size-touch) + var(--space-10)) var(--space-7) var(--space-10);
 }
 
+/* Phone tab bar below the page: leave its space free. */
+.budget[data-bar='true'] {
+  padding-bottom: calc(var(--space-10) + var(--size-bar-clearance));
+}
+
 .budget__back {
   align-self: flex-start;
   display: inline-flex;

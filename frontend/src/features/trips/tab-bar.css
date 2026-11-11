@@ -1,0 +1,78 @@
+/* Floating dark glass tab bar (docs/DESIGN.md, "Tab bar"): phone layout only, rendered by TabBar. */
+.tab-bar {
+  position: fixed;
+  right: var(--space-5);
+  bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+  left: var(--space-5);
+  z-index: var(--z-sheet);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+  height: var(--size-bar);
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: var(--space-2);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-bar);
+  background: var(--color-bar);
+  -webkit-backdrop-filter: var(--blur-bar);
+  backdrop-filter: var(--blur-bar);
+  box-shadow: var(--shadow-float);
+}
+
+.tab-bar__tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-inverse-muted);
+  font-family: inherit;
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.tab-bar__tab[aria-current='page'] {
+  color: var(--color-ink-inverse);
+}
+
+/* Current-tab marker besides the color, so it does not rely on color alone. */
+.tab-bar__tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: currentcolor;
+}
+
+.tab-bar__tab:active {
+  transform: scale(var(--press-scale));
+}
+
+.tab-bar__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar__tab {
+    transition: none;
+  }
+}

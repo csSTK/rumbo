@@ -66,17 +66,20 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const tripRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId',
-    validateSearch: (search: Record<string, unknown>): { overview?: boolean } =>
-      search.overview === true || search.overview === 'true' ? { overview: true } : {},
+    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map' } => ({
+      ...(search.overview === true || search.overview === 'true' ? { overview: true } : {}),
+      ...(search.view === 'map' ? { view: 'map' as const } : {}),
+    }),
     beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Trip() {
       const { tripId } = tripRoute.useParams()
-      const { overview } = tripRoute.useSearch()
+      const { overview, view } = tripRoute.useSearch()
       const navigate = useNavigate()
       return (
         <TripPage
           tripId={tripId}
           overview={overview === true}
+          view={view}
           // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
           onOpenToday={() => void navigate({ to: '/trips/$tripId/today', params: { tripId }, replace: true })}
         />

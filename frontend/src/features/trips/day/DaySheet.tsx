@@ -18,6 +18,7 @@ import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
+import type { Snap } from "./sheetSnap";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { PlusIcon, TrashIcon } from "./icons";
 import { legsForDay, summarize } from "./stats";
@@ -47,6 +48,11 @@ interface Props {
   onPollMarkers: (markers: MapMarker[]) => void;
   /** Map area covered by the sheet, so the map can fit its markers clear of it. */
   onInsetChange?: (inset: MapInset) => void;
+  /** Snap point requested by the tab bar, and the sheet's resting snap point reported back. */
+  snap?: Snap;
+  onSnapChange?: (snap: Snap) => void;
+  /** The phone tab bar is shown below the sheet. */
+  aboveBar?: boolean;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -66,6 +72,9 @@ export function DaySheet({
   onChargerMarkers,
   onPollMarkers,
   onInsetChange,
+  snap,
+  onSnapChange,
+  aboveBar,
 }: Props) {
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
@@ -118,7 +127,13 @@ export function DaySheet({
   }
 
   return (
-    <GlassSheet label="Day plan" onInsetChange={onInsetChange}>
+    <GlassSheet
+      label="Day plan"
+      onInsetChange={onInsetChange}
+      snap={snap}
+      onSnapChange={onSnapChange}
+      aboveBar={aboveBar}
+    >
       <div className="day-sheet__pills" role="group" aria-label="Days">
         <button
           type="button"

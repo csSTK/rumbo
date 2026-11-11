@@ -19,6 +19,13 @@
   overflow: hidden;
 }
 
+/* Phone tab bar below: the sheet floats above it (--size-bar-clearance) as a rounded card. */
+.glass-sheet[data-bar='true'] {
+  bottom: var(--size-bar-clearance);
+  border-bottom: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+}
+
 .glass-sheet__handle {
   flex: none;
   display: flex;

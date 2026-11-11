@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { useBookings } from './hooks'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
+import { TabBar } from '../trips/TabBar'
+import { useDesktopLayout } from '../../shared/styles/layout'
 import { groupBookings } from './group'
 import './bookings.css'
 
@@ -13,6 +15,7 @@ export function timeRange(b: Booking): string | null {
 
 /** All bookings of a trip, grouped by the trip day they start on. */
 export function BookingsPage({ tripId }: { tripId: string }) {
+  const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const bookings = useBookings(tripId)
   const days = useDays(tripId)
@@ -20,7 +23,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const groups = bookings && days ? groupBookings(bookings, days.length, trip.data?.start_date ?? null) : []
 
   return (
-    <section className="bookings">
+    <section className="bookings" data-bar={desktop ? undefined : 'true'}>
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
         Back to trip
       </Link>
@@ -64,6 +67,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
           </ul>
         </section>
       ))}
+      <TabBar tripId={tripId} active="bookings" />
     </section>
   )
 }

@@ -20,6 +20,8 @@ import { mergeMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
+import type { Snap } from "./day/sheetSnap";
+import { TabBar } from "./TabBar";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -81,12 +83,15 @@ export function TripPage({
   tripId,
   onOpenToday,
   overview = false,
+  view,
 }: {
   tripId: string;
   /** Called once when today falls within the trip dates (the router opens Today). */
   onOpenToday?: () => void;
   /** Set when the user came back from Today: stay on the overview. */
   overview?: boolean;
+  /** Set when arriving from another tab-bar screen's Map tab: start with the sheet at its peek. */
+  view?: "map";
 }) {
   const { data, isPending, missing } = useTrip(tripId);
   const dayList = useDays(tripId);
@@ -103,6 +108,8 @@ export function TripPage({
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
+  // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
+  const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -203,20 +210,24 @@ export function TripPage({
               Share
             </button>
           )}
-          <Link
-            to="/trips/$tripId/bookings"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            Bookings
-          </Link>
-          <Link
-            to="/trips/$tripId/budget"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            Budget
-          </Link>
+          {desktop && (
+            <>
+              <Link
+                to="/trips/$tripId/bookings"
+                params={{ tripId }}
+                className="trip-page__back"
+              >
+                Bookings
+              </Link>
+              <Link
+                to="/trips/$tripId/budget"
+                params={{ tripId }}
+                className="trip-page__back"
+              >
+                Budget
+              </Link>
+            </>
+          )}
         </div>
         {isPending && <div aria-busy="true" />}
         {missing && (
@@ -318,6 +329,20 @@ export function TripPage({
           onChargerMarkers={setChargerMarkers}
           onPollMarkers={setPollMarkers}
           onInsetChange={setInset}
+          snap={sheetSnap}
+          onSnapChange={setSheetSnap}
+          aboveBar
+        />
+      )}
+      {!chatOpen && !plannerOpen && (
+        <TabBar
+          tripId={tripId}
+          active={sheetSnap === "peek" ? "map" : "plan"}
+          onSheetTab={(tab) => {
+            // Plan keeps a sheet the user already opened further; it only expands from the peek.
+            if (tab === "map") setSheetSnap("peek");
+            else if (sheetSnap === "peek") setSheetSnap("half");
+          }}
         />
       )}
     </section>

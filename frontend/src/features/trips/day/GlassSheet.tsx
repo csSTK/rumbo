@@ -20,15 +20,24 @@ export function GlassSheet({
   label,
   children,
   onInsetChange,
+  snap: requestedSnap,
+  onSnapChange,
+  aboveBar = false,
 }: {
   label: string
   children: ReactNode
+  /** Snap point the parent asks for (the tab bar's Plan / Map); the user can still drag elsewhere. */
+  snap?: Snap
+  /** Called whenever the resting snap point changes (drag, handle, or a requested snap). */
+  onSnapChange?: (snap: Snap) => void
+  /** Phone tab bar is shown: the sheet floats above it instead of sitting on the screen edge. */
+  aboveBar?: boolean
   /** How much of the map the sheet covers: bottom px on phones (the snap height), left px in the desktop panel. */
   onInsetChange?: (inset: { bottom: number; left: number }) => void
 }) {
   const desktop = useDesktopLayout()
   const sheet = useRef<HTMLElement>(null)
-  const [snap, setSnap] = useState<Snap>('half')
+  const [snap, setSnap] = useState<Snap>(requestedSnap ?? 'half')
   const height = useRef(snapHeights(window.innerHeight).half)
   const velocity = useRef(0)
   const cancel = useRef<(() => void) | null>(null)
@@ -79,6 +88,15 @@ export function GlassSheet({
     return () => cancel.current?.()
   }, [apply, desktop])
 
+  // A new requested snap point (tab bar) moves the sheet there, unless it is already there.
+  useEffect(() => {
+    if (requestedSnap && requestedSnap !== snapRef.current) goTo(requestedSnap)
+  }, [requestedSnap, goTo])
+
+  const reportSnap = useRef(onSnapChange)
+  reportSnap.current = onSnapChange
+  useEffect(() => reportSnap.current?.(snap), [snap])
+
   // Keep the current snap height on viewport changes, unless an animation or drag is running.
   useEffect(() => {
     const onResize = () => {
@@ -96,9 +114,11 @@ export function GlassSheet({
     if (desktop) {
       reportInset.current?.({ bottom: 0, left: Math.round(sheet.current?.getBoundingClientRect().width ?? 0) })
     } else {
-      reportInset.current?.({ bottom: Math.round(snapHeights(window.innerHeight)[snap]), left: 0 })
+      // The sheet may sit above the tab bar: the map is covered by its height plus that clearance.
+      const clearance = aboveBar && sheet.current ? Math.max(0, window.innerHeight - sheet.current.getBoundingClientRect().bottom) : 0
+      reportInset.current?.({ bottom: Math.round(snapHeights(window.innerHeight)[snap] + clearance), left: 0 })
     }
-  }, [desktop, snap])
+  }, [desktop, snap, aboveBar])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is
@@ -148,6 +168,7 @@ export function GlassSheet({
       aria-label={label}
       data-snap={desktop ? 'full' : snap}
       data-layout={desktop ? 'desktop' : 'phone'}
+      data-bar={!desktop && aboveBar ? 'true' : undefined}
     >
       {!desktop && (
         <button

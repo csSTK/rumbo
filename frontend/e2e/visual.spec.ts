@@ -101,6 +101,14 @@ async function expectNoOverflow(page: Page) {
         }
       }
     }
+    // Phone tab bar: inside the viewport, clear of the sheet and of the floating buttons.
+    const bar = document.querySelector('.tab-bar')?.getBoundingClientRect()
+    if (bar) {
+      if (bar.left < 0 || bar.right > vw + 0.5) out.push('tab bar outside viewport')
+      for (const el of document.querySelectorAll('.glass-sheet, .sparkle-button, .planner-button')) {
+        if (hit(bar, el.getBoundingClientRect())) out.push(`tab bar covers ${el.className}`)
+      }
+    }
     return out
   })
   expect(bad).toEqual([])
