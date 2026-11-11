@@ -27,14 +27,21 @@ const usage = {
 
 afterEach(() => vi.unstubAllGlobals())
 
-function stubApi(opts: { providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown } = {}) {
+function stubApi(
+  opts: { providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown; usageStatus?: number } = {},
+) {
   let providers = opts.providers ?? empty
   let active = opts.active ?? null
   const fn = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const view = () => Response.json({ active_provider: active, providers })
     if (url === '/api/ai-settings' && method === 'GET') return Promise.resolve(view())
-    if (url === '/api/ai-settings/usage') return Promise.resolve(Response.json(opts.usage ?? usage))
+    if (url === '/api/ai-settings/usage') {
+      if (opts.usageStatus) {
+        return Promise.resolve(Response.json({ code: 'x', message: 'Internal error' }, { status: opts.usageStatus }))
+      }
+      return Promise.resolve(Response.json(opts.usage ?? usage))
+    }
     const put = url.match(/^\/api\/ai-settings\/providers\/(.+)$/)
     if (put && method === 'PUT') {
       if (opts.saveStatus) {
@@ -87,8 +94,8 @@ describe('AiSettingsPage', () => {
   it('lists the three providers with their status and the strong-model hint', async () => {
     stubApi()
     renderPage()
-    expect(await screen.findByRole('heading', { level: 1, name: 'AI settings' })).toBeInTheDocument()
-    expect(card('Anthropic')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'AI settings' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Anthropic' })).toBeInTheDocument()
     expect(card('OpenAI-compatible')).toBeInTheDocument()
     expect(card('Google Gemini')).toBeInTheDocument()
     expect(within(card('Anthropic')).getByText('Not set')).toBeInTheDocument()
@@ -273,6 +280,22 @@ describe('AiSettingsPage', () => {
     expect(await within(section).findByText('Itinerary drafts')).toBeInTheDocument()
     expect(within(section).getAllByText('3').length).toBeGreaterThan(0)
     expect(within(section).getAllByText('1,200')).toHaveLength(2)
+  })
+
+  it('shows a message in the usage card when usage fails to load', async () => {
+    stubApi({ usageStatus: 500 })
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/could not load usage/i)
+    expect(within(section).queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('labels the loading state for assistive technology', async () => {
+    stubApi()
+    renderPage()
+    expect(screen.getByRole('status')).toHaveTextContent(/loading ai settings/i)
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument()
+    await screen.findByRole('group', { name: 'Anthropic' })
   })
 
   it('shows an empty usage note when nothing was used', async () => {

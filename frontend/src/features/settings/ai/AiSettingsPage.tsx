@@ -58,7 +58,16 @@ export function AiSettingsPage() {
       </section>
     )
   }
-  if (isPending) return <section className="ai-settings" aria-busy="true" />
+  if (isPending) {
+    return (
+      <section className="ai-settings" aria-busy="true">
+        <h1 className="ai-settings__title">AI settings</h1>
+        <p role="status" className="ai-settings__notice">
+          Loading AI settings…
+        </p>
+      </section>
+    )
+  }
   if (isError) {
     return (
       <section className="ai-settings">
@@ -314,13 +323,17 @@ function ProviderCard({
 }
 
 function UsageSection() {
-  const { data } = useQuery(aiUsageQuery)
+  const { data, isError } = useQuery(aiUsageQuery)
   return (
     <section className="ai-settings__card" aria-labelledby="ai-usage-title">
       <h2 id="ai-usage-title" className="ai-settings__heading">
         Usage, last 30 days
       </h2>
-      {!data ? null : data.totals.calls === 0 ? (
+      {isError ? (
+        <p role="alert" className="ai-settings__notice">
+          Could not load usage. Try again later.
+        </p>
+      ) : !data ? null : data.totals.calls === 0 ? (
         <p className="ai-settings__text">No AI usage yet.</p>
       ) : (
         <table className="ai-settings__table">
