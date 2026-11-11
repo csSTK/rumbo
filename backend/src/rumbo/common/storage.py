@@ -136,7 +136,7 @@ class FileStorage:
         if not self._root.is_dir():
             return found
         for shard in self._root.iterdir():
-            if not shard.is_dir():
+            if shard.is_symlink() or not shard.is_dir():
                 continue
             for path in shard.iterdir():
                 if _KEY_RE.fullmatch(path.name) and path.parent.name == path.name[:2]:

@@ -4,7 +4,6 @@ Rows change through the ORM so `SyncMixin` bumps `version`. `attachment_key` is 
 is only ever set by `set_attachment` with a key the storage generated.
 """
 
-import contextlib
 import logging
 import uuid
 from dataclasses import dataclass
@@ -232,8 +231,11 @@ def _context(booking_id: uuid.UUID, key: str) -> bytes:
 
 
 async def _discard(storage: FileStorage, key: str) -> None:
-    with contextlib.suppress(InvalidStorageKey, OSError):
+    try:
         await storage.delete(key)
+    except (InvalidStorageKey, OSError) as exc:
+        # The orphan sweep (jobs/storage_orphan_sweep) removes the unreferenced blob later.
+        logger.warning("attachment blob delete failed: %s", type(exc).__name__)
 
 
 async def set_attachment(

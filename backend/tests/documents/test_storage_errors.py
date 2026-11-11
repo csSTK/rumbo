@@ -28,13 +28,16 @@ async def test_failed_write_is_503_storage_unavailable(make_actor, tmp_path: Pat
     assert (await a.get(URL)).json() == []
 
 
-async def test_failed_delete_is_503_storage_unavailable(make_actor, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+async def test_failed_blob_delete_still_succeeds_after_row_delete(
+    make_actor, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    # The row is already gone; the orphan sweep removes the blob, so no 503 for a done delete.
     a = await make_actor("a@example.com")
     doc = (await upload(a)).json()
     a.app.dependency_overrides[get_storage] = lambda: FailingStorage(tmp_path)  # type: ignore[attr-defined]
     r = await a.delete(f"{URL}/{doc['id']}")
-    assert r.status_code == 503, r.text
-    assert r.json()["code"] == "storage_unavailable"
+    assert r.status_code == 204, r.text
+    assert (await a.get(f"{URL}/{doc['id']}")).status_code == 404
 
 
 async def test_failed_write_is_logged_without_leaking_to_client(
@@ -58,6 +61,6 @@ async def test_failed_delete_is_logged(
     a.app.dependency_overrides[get_storage] = lambda: FailingStorage(tmp_path)  # type: ignore[attr-defined]
     with caplog.at_level(logging.WARNING, logger="rumbo.documents.service"):
         r = await a.delete(f"{URL}/{doc['id']}")
-    assert r.status_code == 503
+    assert r.status_code == 204
     assert "Input/output error" not in r.text
     assert any("document blob delete failed" in x.getMessage() for x in caplog.records), caplog.text

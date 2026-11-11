@@ -156,5 +156,5 @@ async def delete_document(db: AsyncSession, storage: FileStorage, doc: Document)
     try:
         await storage.delete(key)
     except StorageError as exc:
+        # The row is already gone, so the delete succeeded; the orphan sweep removes the blob.
         logger.warning("document blob delete failed: %s", exc)
-        raise StorageUnavailable() from exc
