@@ -10,25 +10,31 @@ have no link. Known simplifications: Norway's AutoPASS charges per toll point an
 DISTANCE; bridge and tunnel tolls (e.g. UK Dartford, Ireland M50 barriers, Andorra's Envalira
 tunnel) are not listed.
 
-Sources for the entries checked for the 2026 correction (web search; official sites only where
-noted):
-- MK North Macedonia: DISTANCE. Motorway tolls are paid per section at toll booths, no vignette.
-  Rates are published by the Public Enterprise for State Roads, https://roads.org.mk (toll rates
-  page read; the "no vignette" statement was not on that page, it comes from secondary guides).
-- BA Bosnia and Herzegovina: DISTANCE. Tolls on the Federation A1/Corridor Vc are charged at exit
-  toll plazas by JP Autoceste FBiH, https://www.autoceste.ba (the site could not be fetched:
-  certificate error, operator name from press reports). Republika Srpska (Autoputevi RS) is not
-  linked here.
-- MD Moldova: VIGNETTE. Foreign-registered vehicles need an electronic vignette (e-vinieta) on the
-  national road network, portal https://evinieta.gov.md (National Roads Administration; the
-  portal page read did not state who must buy it, the foreign-only rule is from tolls.eu).
-- BY Belarus: DISTANCE. BelToll per-km charge with an on-board unit, for vehicles registered
-  outside the EAEU (Wikipedia, citing the decree and law summaries). Operator https://beltoll.by
-  (homepage read, no rates on it). The car rate is NOT verified: the embassy page gives EUR
-  0.040/km for vehicles up to 3.5 t (older rate); a 2026 rate change was reported for vehicles
-  above 3.5 t only.
-- AD Andorra and XK Kosovo: NONE. No motorway tolls or vignette found in travel sources; no
-  official government confirmation found. Andorra's Envalira tunnel fee is not listed (tunnel).
+Sources re-verified 2026-11-11 (official pages only; fetched with a summarising web tool):
+- MK North Macedonia: DISTANCE. The state roads enterprise decision on the toll (Одлука за
+  патарина, 2025, https://roads.org.mk/wp-content/uploads/2025/09/Одлука-патарина.pdf) sets
+  per-section tolls in denars collected at toll stations (open and electronic/tag); the roads.org.mk
+  homepage has a "Патарина" section and no vignette page. No official page states "no vignette"
+  explicitly; the absence of any vignette on the operator's site plus the section-based decision
+  is the basis.
+- BA Bosnia and Herzegovina: DISTANCE. Two operators: JP Autoceste FBiH (https://www.autoceste.ba;
+  the site still cannot be fetched, self-signed certificate error, so nothing was verified there)
+  and JP Autoputevi Republike Srpske (https://www.autoputevirs.com, read 2026-11-11: toll
+  calculator, TAG electronic collection; no prices on the page). Both links are in the table
+  (`info_url` and `extra_urls`).
+- MD Moldova: VIGNETTE. Electronic vignette portal https://evinieta.gov.md (National Roads
+  Administration; the page read did not state who must buy it, the foreign-only rule is from
+  tolls.eu, a secondary source).
+- BY Belarus: VIGNETTE for cars. https://beltoll.by/ru/pay (operator page, read 2026-11-11):
+  vehicles up to 3.5 t not registered in an EAEU state pay a flat electronic vignette, EUR 21
+  (15 days),
+  EUR 33 (30 days) or EUR 114 (calendar year), per Resolution No. 42 of the Ministry of Transport
+  and Communications dated 24 August 2026; per-km rates (EUR 0.121-0.182) apply only above 3.5 t.
+  This replaces the earlier per-km entry from secondary sources.
+- AD Andorra and XK Kosovo: NONE. No official government page confirming "no toll" was found:
+  Andorra's government pages were not located and Kosovo sources conflict (2026 aggregator guides
+  disagree on whether R6/R7 charge tolls; the Ministry of Infrastructure was not found by search).
+  Kept as NONE pending an official page. Andorra's Envalira tunnel fee is not listed (tunnel).
 """
 
 from collections.abc import Iterable
@@ -46,6 +52,7 @@ class TollType(StrEnum):
 class TollInfo:
     toll_type: TollType
     info_url: str | None  # official page; required when toll_type is not NONE
+    extra_urls: tuple[str, ...] = ()  # further official operators (e.g. both BA entities)
 
 
 _NO_TOLLS = (
@@ -64,8 +71,10 @@ COUNTRY_TOLLS: dict[str, TollInfo] = {
     "RO": TollInfo(TollType.VIGNETTE, "https://www.roviniete.ro"),
     "SI": TollInfo(TollType.VIGNETTE, "https://www.dars.si"),
     "SK": TollInfo(TollType.VIGNETTE, "https://www.eznamka.sk"),
-    "BA": TollInfo(TollType.DISTANCE, "https://www.autoceste.ba"),
-    "BY": TollInfo(TollType.DISTANCE, "https://beltoll.by"),
+    "BY": TollInfo(TollType.VIGNETTE, "https://beltoll.by"),
+    "BA": TollInfo(
+        TollType.DISTANCE, "https://www.autoceste.ba", ("https://www.autoputevirs.com",)
+    ),
     "ES": TollInfo(TollType.DISTANCE, "https://www.dgt.es"),
     "FR": TollInfo(TollType.DISTANCE, "https://www.autoroutes.fr"),
     "GR": TollInfo(TollType.DISTANCE, "https://www.gov.gr"),

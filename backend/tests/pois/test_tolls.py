@@ -65,10 +65,6 @@ def test_moldova_is_a_vignette_country() -> None:
     assert COUNTRY_TOLLS["MD"].toll_type is TollType.VIGNETTE
 
 
-def test_belarus_is_distance_tolled_for_foreign_vehicles() -> None:
-    assert COUNTRY_TOLLS["BY"].toll_type is TollType.DISTANCE
-
-
 def test_andorra_and_kosovo_have_no_toll() -> None:
     assert COUNTRY_TOLLS["AD"].toll_type is TollType.NONE
     assert COUNTRY_TOLLS["XK"].toll_type is TollType.NONE
@@ -81,3 +77,22 @@ def test_filter_includes_newly_tolled_countries() -> None:
         "MD",
         "MK",
     ]
+
+
+def test_belarus_is_a_vignette_country_for_cars() -> None:
+    # beltoll.by/ru/pay: vehicles up to 3.5 t pay a flat e-vignette (per-km only above 3.5 t).
+    assert COUNTRY_TOLLS["BY"].toll_type is TollType.VIGNETTE
+
+
+def test_bosnia_links_both_entity_operators() -> None:
+    info = COUNTRY_TOLLS["BA"]
+    assert info.info_url == "https://www.autoceste.ba"
+    assert info.extra_urls == ("https://www.autoputevirs.com",)
+
+
+def test_extra_urls_are_https_and_only_on_toll_countries() -> None:
+    for code, info in COUNTRY_TOLLS.items():
+        for url in info.extra_urls:
+            assert urlparse(url).scheme == "https", code
+        if info.toll_type is TollType.NONE:
+            assert info.extra_urls == (), code
