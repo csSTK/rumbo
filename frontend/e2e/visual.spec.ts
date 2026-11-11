@@ -213,6 +213,15 @@ test.describe('trip', () => {
     await shot(page, 'trip-detail')
   })
 
+  test('trip detail with the export menu open (phone)', async ({ page, api }, info) => {
+    test.skip(info.project.name !== 'visual-phone', 'phone layout only')
+    await openTrip(page, api)
+    await page.getByRole('button', { name: 'Export' }).click()
+    await expect(page.getByRole('menu', { name: 'Export options' })).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'trip-detail-export-menu')
+  })
+
   for (const role of ['owner', 'editor']) {
     test(`floating buttons clear the header at phone widths (${role}, long title)`, async ({ page, api }, info) => {
       test.skip(info.project.name !== 'visual-phone', 'phone layout only')

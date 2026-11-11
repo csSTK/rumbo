@@ -155,6 +155,26 @@
   color: var(--color-danger-ink);
 }
 
+/* An open export menu floats over the day sheet and the map: while it is open the header (a
+   backdrop-filter stacking context, which would otherwise stay under the sheet) rises above them. */
+/* Beats the desktop header rule (z-raised-high), and the sheet (z-sheet) that sits below it. */
+.trip-page[data-layout] .trip-page__header:has(.export-menu__panel) {
+  position: relative;
+  z-index: var(--z-dialog);
+}
+
+/* Phone: the title shares its line with the icon-only export trigger (the tools row has no room). */
+.trip-page__titlebar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.trip-page__titlebar > .trip-page__title {
+  flex: 1;
+  min-width: 0;
+}
+
 .trip-page__title {
   margin: 0;
   font-size: var(--text-display-size);

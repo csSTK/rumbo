@@ -2,5 +2,17 @@
   "gpx": {
     "tripFallback": "Reise",
     "stopFallback": "Stopp"
+  },
+  "menu": {
+    "trigger": "Exportieren",
+    "label": "Exportoptionen"
+  },
+  "items": {
+    "gpxTrip": "GPX (ganze Reise)",
+    "gpxDay": "GPX (dieser Tag)",
+    "ics": "Zum Kalender hinzufügen (.ics)"
+  },
+  "file": {
+    "day": "Tag"
   }
 }

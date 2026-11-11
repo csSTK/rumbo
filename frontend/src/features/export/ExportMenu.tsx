@@ -1,0 +1,177 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Download } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../shared/i18n'
+import { db } from '../../shared/offline/db'
+import { readBookings } from '../bookings/local'
+import type { Day, PlaceBrief, Stay } from '../trips/api'
+import { readDays, readLegs, readStays, readTrip } from '../trips/local'
+import { buildGpx } from './gpx'
+import { buildIcs } from './ics'
+import './export.css'
+
+/** The browser needs the object URL alive for the click; a short delay keeps Safari happy. */
+const REVOKE_DELAY_MS = 1000
+
+type ExportKind = 'gpxTrip' | 'gpxDay' | 'ics'
+
+/** Saves text as a file through a Blob and an object URL; the URL is revoked after the download starts. */
+function download(name: string, mime: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
+}
+
+// eslint-disable-next-line no-control-regex
+const UNSAFE_FILE_CHARS = /[\\/:*?"<>|\u0000-\u001f]+/g
+
+/** A file-name stem from the trip title: no path or control characters, dashes between words. */
+function fileStem(title: string): string {
+  const stem = title
+    .replace(UNSAFE_FILE_CHARS, ' ')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  const name = Array.from(stem).slice(0, 80).join('')
+  return name || i18n.t('export:gpx.tripFallback')
+}
+
+/** Booking places (LOCATION) by place id, from the stops and stays of the trip. */
+function placesOf(days: Day[], stays: Stay[]): Map<string, PlaceBrief> {
+  const places = new Map<string, PlaceBrief>()
+  for (const d of days) for (const s of d.stops) places.set(s.place.id, s.place)
+  for (const s of stays) places.set(s.place.id, s.place)
+  return places
+}
+
+/**
+ * Export of the trip from the local store (works offline and for viewers): GPX for the whole trip,
+ * GPX for the selected day, and an .ics calendar. Sits in the trip header.
+ */
+export function ExportMenu({
+  tripId,
+  selectedDayId,
+  compact = false,
+}: {
+  tripId: string
+  selectedDayId: string | null
+  /** Phone header: an icon-only 44 px trigger (the text stays its accessible name). */
+  compact?: boolean
+}) {
+  const { t } = useTranslation('export')
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const panelId = useId()
+
+  // Open: focus the first item. A pointer press outside closes the menu without moving focus.
+  useEffect(() => {
+    if (!open) return
+    panelRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    const onPointer = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    return () => document.removeEventListener('pointerdown', onPointer)
+  }, [open])
+
+  const close = () => {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const onRootKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (open && e.key === 'Escape') {
+      e.preventDefault()
+      close()
+    }
+  }
+
+  const onPanelKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      setOpen(false)
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    const at = items.indexOf(document.activeElement as HTMLButtonElement)
+    const step = e.key === 'ArrowDown' ? 1 : -1
+    items[(at + step + items.length) % items.length]?.focus()
+    e.preventDefault()
+  }
+
+  async function run(kind: ExportKind) {
+    close()
+    const { trip } = await readTrip(db, tripId)
+    if (!trip) return
+    const days = (await readDays(db, tripId)).sort((a, b) => a.position - b.position)
+    const legs = await readLegs(db, tripId)
+    const stays = await readStays(db, tripId)
+    const base = fileStem(trip.title)
+
+    if (kind === 'ics') {
+      const bookings = await readBookings(db, tripId)
+      const ics = buildIcs(trip, days, bookings, { places: placesOf(days, stays), stays })
+      download(`${base}.ics`, 'text/calendar', ics)
+      return
+    }
+    if (kind === 'gpxTrip') {
+      download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs))
+      return
+    }
+    const index = days.findIndex((d) => d.id === selectedDayId)
+    if (index < 0) return
+    const gpx = buildGpx(trip, days, legs, { dayId: days[index].id })
+    download(`${base}-${t('file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
+  }
+
+  return (
+    <div
+      className={compact ? 'export-menu export-menu--compact' : 'export-menu'}
+      ref={rootRef}
+      onKeyDown={onRootKeyDown}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        className={compact ? 'export-menu__trigger export-menu__trigger--icon' : 'export-menu__trigger'}
+        aria-label={compact ? t('menu.trigger') : undefined}
+        title={compact ? t('menu.trigger') : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {compact ? <Download size={20} strokeWidth={2} aria-hidden="true" /> : t('menu.trigger')}
+      </button>
+      {open && (
+        <div
+          id={panelId}
+          ref={panelRef}
+          role="menu"
+          aria-label={t('menu.label')}
+          className="export-menu__panel"
+          onKeyDown={onPanelKeyDown}
+        >
+          <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
+            {t('items.gpxTrip')}
+          </button>
+          {selectedDayId && (
+            <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
+              {t('items.gpxDay')}
+            </button>
+          )}
+          <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('ics')}>
+            {t('items.ics')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

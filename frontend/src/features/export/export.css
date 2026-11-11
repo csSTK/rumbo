@@ -1,0 +1,94 @@
+/* Export menu in the trip header: token-only styling (docs/DESIGN.md, apple-design). */
+.export-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.export-menu__trigger {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font-family: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+/* Phone, on the title line: the 44 px target keeps its size, but its layout box is cut back to the
+   title's line height (negative margins split evenly), so the header keeps its height. */
+.export-menu--compact {
+  margin-block: calc((var(--size-touch) - var(--text-display-size) * var(--text-display-leading)) / -2);
+}
+
+/* Phone: a 44 px square icon button so the tools row never wraps. */
+.export-menu__trigger--icon {
+  justify-content: center;
+  min-width: var(--size-touch);
+}
+
+.export-menu__trigger:active {
+  transform: scale(var(--press-scale));
+}
+
+/* Floats over the day sheet and map; the header rises above them while the menu is open (trips.css). */
+.export-menu__panel {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: var(--content-form);
+  padding: var(--space-3);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  animation: export-menu-in var(--duration-fast) var(--ease-out);
+}
+
+.export-menu__item {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.export-menu__item:hover {
+  background: var(--color-surface-tint);
+}
+
+.export-menu__item:active {
+  transform: scale(var(--press-scale));
+}
+
+.export-menu__item:focus-visible,
+.export-menu__trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@keyframes export-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--enter-offset) * -1));
+  }
+}

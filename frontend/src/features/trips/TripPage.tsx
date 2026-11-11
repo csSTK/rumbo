@@ -32,6 +32,7 @@ import { db } from "../../shared/offline/db";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
+import { ExportMenu } from "../export/ExportMenu";
 import "./trips.css";
 
 // MapLibre is large; load it only on trip pages.
@@ -245,7 +246,10 @@ export function TripPage({
         )}
         {data && (
           <>
-            <h1 className="trip-page__title">{data.title}</h1>
+            <div className="trip-page__titlebar">
+              <h1 className="trip-page__title">{data.title}</h1>
+              {!desktop && <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />}
+            </div>
             <p className="trip-page__meta">
               {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
                 .filter(Boolean)
@@ -256,24 +260,29 @@ export function TripPage({
                 {t("page.warningsStale")}
               </p>
             )}
-            {data.role !== "viewer" && (
+            {(data.role !== "viewer" || desktop) && (
               <div className="trip-page__tools">
-                <button
-                  type="button"
-                  className="trip-page__back trip-page__action"
-                  onClick={() => setEditOpen(true)}
-                >
-                  {t("page.edit")}
-                </button>
-                {data.role === "owner" && (
-                  <button
-                    type="button"
-                    className="trip-page__back trip-page__action trip-page__action--danger"
-                    onClick={() => setDeleteOpen(true)}
-                  >
-                    {t("page.delete")}
-                  </button>
+                {data.role !== "viewer" && (
+                  <>
+                    <button
+                      type="button"
+                      className="trip-page__back trip-page__action"
+                      onClick={() => setEditOpen(true)}
+                    >
+                      {t("page.edit")}
+                    </button>
+                    {data.role === "owner" && (
+                      <button
+                        type="button"
+                        className="trip-page__back trip-page__action trip-page__action--danger"
+                        onClick={() => setDeleteOpen(true)}
+                      >
+                        {t("page.delete")}
+                      </button>
+                    )}
+                  </>
                 )}
+                {desktop && <ExportMenu tripId={tripId} selectedDayId={selectedId} />}
               </div>
             )}
             <OfflineMapControl
