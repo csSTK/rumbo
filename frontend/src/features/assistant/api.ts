@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { readCsrfToken } from '../../shared/api/csrf'
 import { reportUnauthorized } from '../../shared/api/unauthorized'
 import { readSse } from './sse'
 
@@ -55,11 +56,6 @@ export const confirmProposal = (messageId: string) =>
 export const rejectProposal = (messageId: string) =>
   apiFetch<ChatMessage>(`/chat-messages/${messageId}/reject`, { method: 'POST' })
 
-function csrfToken(): string | null {
-  const part = document.cookie.split('; ').find((c) => c.startsWith('rumbo_csrf='))
-  return part ? decodeURIComponent(part.slice('rumbo_csrf='.length)) : null
-}
-
 function asEvent(event: string, data: unknown): StreamEvent | null {
   if (typeof data !== 'object' || data === null) return null
   const d = data as Record<string, unknown>
@@ -95,7 +91,7 @@ export async function* sendMessage(
   signal: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' })
-  const csrf = csrfToken()
+  const csrf = readCsrfToken()
   if (csrf) headers.set('X-CSRF-Token', csrf)
   const response = await fetch(`/api/chat-sessions/${sessionId}/messages`, {
     method: 'POST',
