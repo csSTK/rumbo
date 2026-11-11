@@ -55,6 +55,7 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess, get_trip_access
+from rumbo.trips.models import Place
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,14 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
         f"Dates: {trip.start_date or 'not set'} to {trip.end_date or 'not set'}",
         f"Days: {len(days)}; stops: {len(stop_by_id)}; the user's role: {access.role}",
     ]
+    if trip.destination_place_id is not None:
+        place = await db.get(Place, trip.destination_place_id)
+        if place is not None:
+            lon, lat = place.location
+            lines.append(
+                f"Destination: {untrusted(place.name)} ({place.country_code}; "
+                f"lon {lon:.4f}, lat {lat:.4f})"
+            )
     if view is not None:
         if view.day_id is not None and view.day_id not in day_by_id:
             raise HTTPException(

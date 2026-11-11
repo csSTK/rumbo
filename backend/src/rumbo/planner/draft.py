@@ -52,6 +52,7 @@ from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn
 from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStop
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
+from rumbo.trips.models import Place, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +80,28 @@ class TripSnapshot:
     ev_range_km: int | None
     daily_budget_minor: int | None
     daily_budget_currency: str | None
+    # {name, country_code, longitude, latitude} of the trip's destination place (see
+    # `load_destination`); the name is provider data, so it only travels inside <untrusted>.
+    destination: dict[str, Any] | None = None
 
     def for_prompt(self) -> dict[str, Any]:
         return {k: v for k, v in vars(self).items() if v is not None}
+
+
+async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
+    """The trip's destination place as prompt data, or None when none is set."""
+    if trip.destination_place_id is None:
+        return None
+    place = await db.get(Place, trip.destination_place_id)
+    if place is None:
+        return None
+    lon, lat = place.location
+    return {
+        "name": place.name,
+        "country_code": place.country_code,
+        "longitude": lon,
+        "latitude": lat,
+    }
 
 
 @dataclass(frozen=True)
@@ -328,6 +348,9 @@ async def _resolve(
     draft: LlmDraft,
 ) -> list[list[Resolved | None]]:
     near: LonLat | None = None
+    dest = job.trip.destination
+    if dest is not None:  # bias the first search to the destination until a stop is known
+        near = (dest["longitude"], dest["latitude"])
     out: list[list[Resolved | None]] = []
     for day in draft.days:
         row: list[Resolved | None] = []

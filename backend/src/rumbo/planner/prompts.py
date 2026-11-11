@@ -55,8 +55,13 @@ def style_guidance(style: str | None) -> str:
     return STYLE_GUIDANCE.get(style or "", "")
 
 
-def _guidance_block(style: str | None) -> str:
+DESTINATION_GUIDANCE = " The trip has a destination (see trip data): keep stops inside or near it."
+
+
+def _guidance_block(style: str | None, destination: bool = False) -> str:
     text = style_guidance(style)
+    if text and destination and style == "city_trip":
+        text += DESTINATION_GUIDANCE
     return f"Style guidance: {text}\n\n" if text else ""
 
 
@@ -67,7 +72,7 @@ def untrusted(text: str | None) -> str:
 
 def user_turn(trip: dict[str, Any], request: str) -> str:
     data = json.dumps(trip, ensure_ascii=False, separators=(",", ":"), default=str)
-    guidance = _guidance_block(trip.get("travel_style"))
+    guidance = _guidance_block(trip.get("travel_style"), "destination" in trip)
     return f"{guidance}Trip data:\n{untrusted(data)}\n\nUser request:\n{untrusted(request)}"
 
 
@@ -117,7 +122,8 @@ def reflow_turn(
         return json.dumps(x, ensure_ascii=False, separators=(",", ":"), default=str)
 
     out = (
-        f"{_guidance_block(trip.get('travel_style'))}Trip data:\n{untrusted(dump(trip))}"
+        f"{_guidance_block(trip.get('travel_style'), 'destination' in trip)}"
+        f"Trip data:\n{untrusted(dump(trip))}"
         f"\n\nCurrent day:\n{untrusted(dump(day))}"
         f"\n\nIssues now:\n{untrusted(dump(issues))}"
     )

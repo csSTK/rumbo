@@ -59,3 +59,13 @@ def test_hints_user_turn_city_trip() -> None:
 def test_chat_context_guidance_for_city_trip() -> None:
     assert chat_prompts.style_line("city_trip").endswith(prompts.style_guidance("city_trip"))
     assert "city_trip" in chat_prompts.style_line("city_trip")
+
+
+def test_destination_guidance_only_for_city_trip_with_destination() -> None:
+    dest = {"name": "Lisbon"}
+    on = prompts.user_turn({"travel_style": "city_trip", "destination": dest}, "go")
+    assert "inside or near" in on
+    assert "inside or near" not in prompts.user_turn({"travel_style": "city_trip"}, "go")
+    assert "inside or near" not in prompts.user_turn(
+        {"travel_style": "road_trip", "destination": dest}, "go"
+    )
