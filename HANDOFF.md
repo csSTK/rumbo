@@ -40,8 +40,9 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 - Cheap accommodation/transport hints
 
 **City trips**
-- First version: label and AI context
-- Deferred: walking legs, hidden POI chips, no driving warnings
+- Plan inside the city: the picked city is the trip destination, one day per date, "Explore nearby" (sights, museums, food, cafés, bars, parks) around the day's last stop or the destination
+- Walking legs (ORS foot-walking), no toll/vehicle UI, no drive-time/toll/EV warnings
+- Deferred: public transport routing, stored city bounding boxes, several destinations per trip
 
 ## Later ideas (post-MVP)
 - Group travel: voting on options, per-person views
@@ -70,8 +71,9 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
 - **Trip navigation (2026-11-11):** phones get the floating tab bar (Plan = day sheet expanded, Map = sheet at its peek, Budget, Bookings); All trips, Today, Members and Share stay in the header. Desktop keeps header links and has no tab bar. See `docs/DESIGN.md`.
-- **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version ships the label and AI context only; walking legs, hidden POI chips and no driving warnings are deferred. The tagline stays unchanged; the start-page subline was changed on 2026-11-11 (see the start-screen decision below).
-- **Start screen and new trip (2026-11-11):** the start screen is a Next-up home (nearest upcoming trip, Later list, past trips, "Plan a new trip"), mock B. "Plan a new trip" opens a "Where to?" sheet over the map (left panel on desktop), mock A. Trip title defaults to the picked place's name ("New trip" if none), editable later; the picked place becomes the first stop of Day 1; creating works offline through the outbox. The Next-up route preview is a simple SVG line through the trip's stop coordinates from the local store (no tiles). Editing a trip keeps the full form; budget, vehicle and members are set after creation. Start-page subline: "Plan road trips, backpacking and city trips together, offline-ready." Details in `docs/DESIGN.md`.
+- **City trips (2026-11-11):** third niche, added as a `city_trip` travel style. First version shipped the label and AI context; in-city planning followed the same day (see the trip destination decision below). The tagline stays unchanged; the start-page subline was changed on 2026-11-11 (see the start-screen decision below).
+- **Start screen and new trip (2026-11-11):** the start screen is a Next-up home (nearest upcoming trip, Later list, past trips, "Plan a new trip"), mock B. "Plan a new trip" opens a "Where to?" sheet over the map (left panel on desktop), mock A. Trip title defaults to the picked place's name ("New trip" if none), editable later; the picked place becomes the trip destination (and Day 1's first stop, except for city trips, see below); creating works offline through the outbox. The Next-up route preview is a simple SVG line through the trip's stop coordinates from the local store (no tiles). Editing a trip keeps the full form; budget, vehicle and members are set after creation. Start-page subline: "Plan road trips, backpacking and city trips together, offline-ready." Details in `docs/DESIGN.md`.
+- **Trip destination and in-city planning (2026-11-11):** every trip stores the place picked in "Where to?" as `trips.destination_place_id` (a shared-cache search place; area = point plus default search radius, no stored bbox); road trips and backpacking also keep it as Day 1's first stop, city trips do not. Creating a trip with dates generates one day per date (max 60); later date edits only append missing days, shortening never deletes. Add-stop search is biased to the day's last stop, else the destination. City trips get "Explore nearby" (Overpass, six categories), walking legs (ORS foot-walking) and no toll/vehicle UI or drive-time/toll/EV checks; weather, opening hours, day overfull, budget and no-overnight stay.
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
