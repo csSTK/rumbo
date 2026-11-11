@@ -108,6 +108,15 @@ describe('PlannerLauncher', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
+  it('does not pulse the draft button for a running reflow run', async () => {
+    const calls = setup({ [RUNS]: () => Response.json([run({ kind: 'reflow', status: 'running', proposal: null })]) })
+    const button = await screen.findByRole('button', { name: 'Draft an itinerary' })
+    await waitFor(() => expect(calls.some((c) => c.key === RUNS)).toBe(true))
+    await act(async () => {})
+    await new Promise((r) => setTimeout(r, 20))
+    expect(button).not.toHaveAttribute('data-state')
+  })
+
   it('shows a failed run with its error', async () => {
     setup({ [RUNS]: () => Response.json([run({ status: 'failed', proposal: null, error: 'The model returned invalid output' })]) })
     await open()

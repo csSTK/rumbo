@@ -39,7 +39,7 @@ export function PlannerLauncher({
   const runs = useQuery({ ...runsQuery(tripId), enabled: online })
   const active = ai.data?.providers.find((p) => p.provider === ai.data.active_provider)
   const canDraft = role !== 'viewer' && active?.status === 'valid'
-  const pending = (runs.data ?? []).filter(isOpenRun)
+  const pending = (runs.data ?? []).filter((r) => r.kind === 'draft' && isOpenRun(r))
 
   useEffect(() => {
     if (wasOpen.current && !open) button.current?.focus()
