@@ -25,8 +25,40 @@ function renderSheet() {
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('GlassSheet inset', () => {
+  it('reports the snap height as the bottom inset and follows the snap', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    render(
+      <GlassSheet label="Test" onInsetChange={onInset}>
+        <p>content</p>
+      </GlassSheet>,
+    )
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: heights().half, left: 0 })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Resize sheet' }), { key: 'ArrowDown' })
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: heights().peek, left: 0 })
+  })
+
+  it('reports the panel width as the left inset on desktop', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('min-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect)
+    const onInset = vi.fn()
+    render(
+      <GlassSheet label="Test" onInsetChange={onInset}>
+        <p>content</p>
+      </GlassSheet>,
+    )
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: 0, left: 400 })
+  })
 })
 
 describe('GlassSheet height', () => {

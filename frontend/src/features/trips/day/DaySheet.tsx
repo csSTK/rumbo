@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { MapMarker } from "../../map/TripMap";
+import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { type Day, type Issue, type Leg, scheduleQuery } from "../api";
 import { usePendingChanges } from "../hooks";
@@ -45,6 +45,8 @@ interface Props {
   onChargerMarkers: (markers: MapMarker[]) => void;
   /** Options of the open votes to draw on the map. */
   onPollMarkers: (markers: MapMarker[]) => void;
+  /** Map area covered by the sheet, so the map can fit its markers clear of it. */
+  onInsetChange?: (inset: MapInset) => void;
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -63,6 +65,7 @@ export function DaySheet({
   onPoiMarkers,
   onChargerMarkers,
   onPollMarkers,
+  onInsetChange,
 }: Props) {
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
@@ -115,7 +118,7 @@ export function DaySheet({
   }
 
   return (
-    <GlassSheet label="Day plan">
+    <GlassSheet label="Day plan" onInsetChange={onInsetChange}>
       <div className="day-sheet__pills" role="group" aria-label="Days">
         <button
           type="button"

@@ -16,7 +16,16 @@ function reducedMotion(): boolean {
  * at the finger's velocity toward the snap point the flick is heading for.
  * Any new touch interrupts a running animation from its current height.
  */
-export function GlassSheet({ label, children }: { label: string; children: ReactNode }) {
+export function GlassSheet({
+  label,
+  children,
+  onInsetChange,
+}: {
+  label: string
+  children: ReactNode
+  /** How much of the map the sheet covers: bottom px on phones (the snap height), left px in the desktop panel. */
+  onInsetChange?: (inset: { bottom: number; left: number }) => void
+}) {
   const desktop = useDesktopLayout()
   const sheet = useRef<HTMLElement>(null)
   const [snap, setSnap] = useState<Snap>('half')
@@ -79,6 +88,17 @@ export function GlassSheet({ label, children }: { label: string; children: React
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [apply, desktop])
+
+  // Report the resting snap height (not the animated one), so the map refits once per snap.
+  const reportInset = useRef(onInsetChange)
+  reportInset.current = onInsetChange
+  useLayoutEffect(() => {
+    if (desktop) {
+      reportInset.current?.({ bottom: 0, left: Math.round(sheet.current?.getBoundingClientRect().width ?? 0) })
+    } else {
+      reportInset.current?.({ bottom: Math.round(snapHeights(window.innerHeight)[snap]), left: 0 })
+    }
+  }, [desktop, snap])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is

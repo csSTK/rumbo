@@ -38,14 +38,40 @@ function routeData(routes: RouteLine[]) {
 
 const NO_ROUTES: RouteLine[] = []
 const FIT_PADDING = { top: 96, bottom: 96, left: 48, right: 48 }
+/** Breathing room between a marker and the edge of the glass sheet / side panel. */
+const SHEET_GAP = 24
+/** The band of map that must stay visible, so MapLibre can still fit the stops. */
+const MIN_VISIBLE = 160
+
+/** Padding for a covered edge, capped so at least MIN_VISIBLE px remain (size 0 = unmeasured: no cap). */
+function clampPadding(wanted: number, floor: number, opposite: number, size: number): number {
+  const capped = size > 0 ? Math.min(wanted, size - opposite - MIN_VISIBLE) : wanted
+  return Math.max(floor, capped)
+}
 const SINGLE_POINT_ZOOM = 11
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 }
 
-/** Full-bleed MapLibre map with one marker per stop; fits to the markers. */
-export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapMarker[]; routes?: RouteLine[] }) {
+/** Pixels of the map covered by the glass sheet (bottom on phones) or side panel (left on desktop). */
+export interface MapInset {
+  bottom: number
+  left: number
+}
+
+const NO_INSET: MapInset = { bottom: 0, left: 0 }
+
+/** Full-bleed MapLibre map with one marker per stop; fits to the markers, clear of the sheet or panel. */
+export default function TripMap({
+  markers,
+  routes = NO_ROUTES,
+  inset = NO_INSET,
+}: {
+  markers: MapMarker[]
+  routes?: RouteLine[]
+  inset?: MapInset
+}) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const routesRef = useRef(routes)
@@ -134,9 +160,27 @@ export default function TripMap({ markers, routes = NO_ROUTES }: { markers: MapM
         [Math.min(...lngs), Math.min(...lats)],
         [Math.max(...lngs), Math.max(...lats)],
       ],
-      { padding: FIT_PADDING, maxZoom: SINGLE_POINT_ZOOM, animate: !prefersReducedMotion() },
+      {
+        padding: {
+          ...FIT_PADDING,
+          bottom: clampPadding(
+            inset.bottom > 0 ? inset.bottom + SHEET_GAP : 0,
+            FIT_PADDING.bottom,
+            FIT_PADDING.top,
+            container.current?.clientHeight ?? 0,
+          ),
+          left: clampPadding(
+            FIT_PADDING.left + inset.left,
+            FIT_PADDING.left,
+            FIT_PADDING.right,
+            container.current?.clientWidth ?? 0,
+          ),
+        },
+        maxZoom: SINGLE_POINT_ZOOM, animate: !prefersReducedMotion(),
+      },
     )
-  }, [stopsKey])
+    // Refit when the stops change or the sheet moves to another snap point.
+  }, [stopsKey, inset.bottom, inset.left])
 
   return <div ref={container} className="trip-map" />
 }

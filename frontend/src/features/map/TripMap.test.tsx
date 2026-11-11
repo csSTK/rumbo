@@ -19,6 +19,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.documentElement.removeAttribute('style')
   document.documentElement.removeAttribute('data-theme')
 })
@@ -50,6 +51,33 @@ describe('TripMap', () => {
       [-9.14, 37.02],
       [-7.93, 38.72],
     ])
+  })
+
+  it('keeps markers above a bottom sheet: bottom padding follows the sheet height', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    const map = MockMap.instances[0]
+    const first = map.fitBounds.mock.calls.at(-1)![1].padding
+    expect(first.bottom).toBeGreaterThanOrEqual(300)
+    expect(first.left).toBe(48)
+
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    const second = map.fitBounds.mock.calls.at(-1)![1].padding
+    expect(second.bottom).toBeGreaterThanOrEqual(600)
+    expect(second.bottom).toBeGreaterThan(first.bottom)
+  })
+
+  it('caps the padding on a small map so a visible band remains', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+    render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 400, left: 0 }} />)
+    const { top, bottom } = MockMap.instances[0].fitBounds.mock.calls.at(-1)![1].padding
+    expect(top + bottom).toBeLessThan(500)
+  })
+
+  it('keeps markers right of the desktop side panel: left padding follows the panel width', () => {
+    render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 400 }} />)
+    const padding = MockMap.instances[0].fitBounds.mock.calls.at(-1)![1].padding
+    expect(padding.left).toBeGreaterThanOrEqual(400)
+    expect(padding.bottom).toBe(96)
   })
 
   it('keeps the view when POI search results are added to the stops', () => {

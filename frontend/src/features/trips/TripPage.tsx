@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
-import type { MapMarker, RouteLine } from "../map/TripMap";
+import type { MapInset, MapMarker, RouteLine } from "../map/TripMap";
 import {
   type Day,
   formatDailyBudget,
@@ -108,6 +108,7 @@ export function TripPage({
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const navigate = useNavigate();
+  const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
   const [pollMarkers, setPollMarkers] = useState<MapMarker[]>([]);
@@ -173,7 +174,7 @@ export function TripPage({
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
       <Suspense fallback={null}>
-        <TripMap markers={markers} routes={routes} />
+        <TripMap markers={markers} routes={routes} inset={inset} />
       </Suspense>
       <div className="trip-page__header">
         <div className="trip-page__nav">
@@ -310,6 +311,7 @@ export function TripPage({
           onPoiMarkers={setPoiMarkers}
           onChargerMarkers={setChargerMarkers}
           onPollMarkers={setPollMarkers}
+          onInsetChange={setInset}
         />
       )}
     </section>
