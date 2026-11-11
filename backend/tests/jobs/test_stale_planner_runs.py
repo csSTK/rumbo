@@ -173,3 +173,94 @@ async def test_second_pass_finds_nothing_new(
 
     assert (first, second) == (1, 0)
     assert statuses == ["failed"]
+
+
+async def test_job_discards_proposed_feasibility_runs_older_than_seven_days(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stale_planner_runs, "get_settings", lambda: _Settings())
+    user, trip = await _trip_and_user(db_session)
+    old = await _run(
+        db_session,
+        user,
+        trip,
+        kind="feasibility",
+        status="proposed",
+        created_at=NOW - timedelta(days=7, minutes=1),
+    )
+    fresh = await _run(
+        db_session,
+        user,
+        trip,
+        kind="feasibility",
+        status="proposed",
+        created_at=NOW - timedelta(days=6, hours=23),
+    )
+
+    assert await JOB.func(db_session, NOW) == 1
+
+    assert (await _reload(db_session, old)).status == "discarded"
+    assert (await _reload(db_session, fresh)).status == "proposed"
+
+
+async def test_feasibility_proposal_discard_follows_the_fake_clock(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stale_planner_runs, "get_settings", lambda: _Settings())
+    user, trip = await _trip_and_user(db_session)
+    created = NOW
+    run = await _run(
+        db_session, user, trip, kind="feasibility", status="proposed", created_at=created
+    )
+
+    assert await JOB.func(db_session, created + timedelta(days=6)) == 0
+    assert (await _reload(db_session, run)).status == "proposed"
+
+    assert await JOB.func(db_session, created + timedelta(days=7, minutes=1)) == 1
+    assert (await _reload(db_session, run)).status == "discarded"
+
+
+async def test_job_leaves_other_proposals_and_finished_feasibility_runs_alone(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stale_planner_runs, "get_settings", lambda: _Settings())
+    user, trip = await _trip_and_user(db_session)
+    old = NOW - timedelta(days=30)
+    draft = await _run(db_session, user, trip, kind="draft", status="proposed", created_at=old)
+    reflow = await _run(db_session, user, trip, kind="reflow", status="proposed", created_at=old)
+    applied = await _run(
+        db_session, user, trip, kind="feasibility", status="applied", created_at=old
+    )
+    discarded = await _run(
+        db_session, user, trip, kind="feasibility", status="discarded", created_at=old
+    )
+
+    assert await JOB.func(db_session, NOW) == 0
+
+    assert [
+        (await _reload(db_session, run)).status for run in (draft, reflow, applied, discarded)
+    ] == ["proposed", "proposed", "applied", "discarded"]
+
+
+async def test_job_still_fails_stale_running_runs_and_discards_old_proposals(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stale_planner_runs, "get_settings", lambda: _Settings())
+    user, trip = await _trip_and_user(db_session)
+    stuck = await _run(
+        db_session, user, trip, kind="draft", status="running", created_at=NOW - timedelta(days=1)
+    )
+    proposal = await _run(
+        db_session,
+        user,
+        trip,
+        kind="feasibility",
+        status="proposed",
+        created_at=NOW - timedelta(days=8),
+    )
+
+    assert await JOB.func(db_session, NOW) == 2
+
+    assert (await _reload(db_session, stuck)).status == "failed"
+    assert (await _reload(db_session, stuck)).error == STALE_ERROR
+    assert (await _reload(db_session, proposal)).status == "discarded"
