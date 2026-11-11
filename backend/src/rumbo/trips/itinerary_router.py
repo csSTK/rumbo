@@ -8,13 +8,16 @@ from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import itinerary_service as service
-from rumbo.trips import legs
+from rumbo.trips import legs, stays_service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.itinerary_schemas import (
     DayCreate,
     DayOut,
     DayUpdate,
     LegOut,
+    StayCreate,
+    StayOut,
+    StayUpdate,
     StopCreate,
     StopOut,
     StopUpdate,
@@ -78,6 +81,38 @@ async def delete_stop(
     trip_id: uuid.UUID, stop_id: uuid.UUID, access: Editor, db: Db, routing: Route
 ) -> Response:
     await service.delete_stop(db, access, routing, stop_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/stays")
+async def list_stays(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[StayOut]:
+    return await stays_service.list_stays(db, access.trip.id)
+
+
+@router.post("/stays", status_code=status.HTTP_201_CREATED)
+async def create_stay(
+    trip_id: uuid.UUID, body: StayCreate, access: Editor, db: Db, routing: Route
+) -> StayOut:
+    return await stays_service.create_stay(db, access, routing, body)
+
+
+@router.patch("/stays/{stay_id}")
+async def update_stay(
+    trip_id: uuid.UUID, stay_id: uuid.UUID, body: StayUpdate, access: Editor, db: Db, routing: Route
+) -> StayOut:
+    return await stays_service.update_stay(db, access, routing, stay_id, body)
+
+
+@router.delete("/stays/{stay_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_stay(
+    trip_id: uuid.UUID,
+    stay_id: uuid.UUID,
+    access: Editor,
+    db: Db,
+    routing: Route,
+    delete_days: bool = False,
+) -> Response:
+    await stays_service.delete_stay(db, access, routing, stay_id, delete_days=delete_days)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

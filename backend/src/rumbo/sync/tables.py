@@ -40,14 +40,23 @@ from rumbo.sync.schemas import (
     PlaceRow,
     RouteLegRow,
     SettlementRow,
+    StayRow,
     StopRow,
     TripRow,
 )
 from rumbo.trips import itinerary_service as itinerary
 from rumbo.trips import service as trip_service
+from rumbo.trips import stays_service as stays
 from rumbo.trips.access import TripAccess
-from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopUpdate
-from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
+from rumbo.trips.itinerary_schemas import (
+    DayCreate,
+    DayUpdate,
+    StayCreate,
+    StayUpdate,
+    StopCreate,
+    StopUpdate,
+)
+from rumbo.trips.models import Day, Place, RouteLeg, Stay, Stop, Trip, TripMember
 from rumbo.trips.schemas import TripCreate, TripUpdate
 
 
@@ -178,6 +187,38 @@ async def _delete_day(ctx: Ctx, row: Day, access: TripAccess) -> None:
     await itinerary.delete_day(ctx.db, access, ctx.routing, row.id)
 
 
+# --- stays (the row only: clients send the stay's days as their own rows with `stay_id`) ---
+
+
+def _stay_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Stay.trip_id.in_(_member_trips(uid))
+
+
+def _stay_changed(uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]) -> ColumnElement[bool]:
+    return and_(_stay_visible(uid), _fresh(Stay, lo, Stay.trip_id.in_(full)))
+
+
+async def _trip_id_of_stay(ctx: Ctx, row: Stay) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_stay(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await stays.create_stay(ctx.db, access, ctx.routing, StayCreate(id=id, **data), days=False)
+
+
+async def _update_stay(ctx: Ctx, row: Stay, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "A stay cannot move to another trip")
+    await stays.update_stay(ctx.db, access, ctx.routing, row.id, StayUpdate(**data), days=False)
+
+
+async def _delete_stay(ctx: Ctx, row: Stay, access: TripAccess) -> None:
+    # Days stay (detached); the client deletes the ones it wants gone as separate changes.
+    await stays.delete_stay(ctx.db, access, ctx.routing, row.id, delete_days=False)
+
+
 # --- stops ---
 
 
@@ -222,7 +263,8 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
     destination = select(Trip.destination_place_id).where(
         Trip.id.in_(_member_trips(uid)), Trip.destination_place_id.is_not(None)
     )
-    return or_(Place.id.in_(used), Place.id.in_(destination))
+    in_stays = select(Stay.place_id).where(Stay.trip_id.in_(_member_trips(uid)))
+    return or_(Place.id.in_(used), Place.id.in_(destination), Place.id.in_(in_stays))
 
 
 def _place_changed(
@@ -237,9 +279,20 @@ def _place_changed(
         or_(Trip.updated_at > lo if lo is not None else true(), Trip.id.in_(full)),
         Trip.destination_place_id.is_not(None),
     )
+    newly_stayed = select(Stay.place_id).where(
+        or_(Stay.updated_at > lo if lo is not None else true(), Stay.trip_id.in_(full))
+    )
     return and_(
         _place_visible(uid),
-        _fresh(Place, lo, or_(Place.id.in_(newly_used), Place.id.in_(newly_destined))),
+        _fresh(
+            Place,
+            lo,
+            or_(
+                Place.id.in_(newly_used),
+                Place.id.in_(newly_destined),
+                Place.id.in_(newly_stayed),
+            ),
+        ),
     )
 
 
@@ -485,6 +538,17 @@ TABLES: dict[str, SyncTable] = {
             _place_changed,
             shared=True,
             create=_create_place,
+        ),
+        SyncTable(
+            "stays",
+            Stay,
+            StayRow.model_validate,
+            _stay_visible,
+            _stay_changed,
+            trip_id_of=_trip_id_of_stay,
+            create=_create_stay,
+            update=_update_stay,
+            delete=_delete_stay,
         ),
         SyncTable(
             "days",

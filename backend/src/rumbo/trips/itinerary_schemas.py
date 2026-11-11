@@ -23,6 +23,7 @@ class DayCreate(BaseModel):
     title: DayTitle | None = None
     notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
     position: Position | None = None  # default: append; larger values are clamped
+    stay_id: uuid.UUID | None = None  # a stay of this trip
 
 
 class DayUpdate(BaseModel):
@@ -34,6 +35,7 @@ class DayUpdate(BaseModel):
     notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
     overnight_stop_id: uuid.UUID | None = None
     position: Position | None = None
+    stay_id: uuid.UUID | None = None  # a stay of this trip; null detaches the day
 
 
 class StopCreate(BaseModel):
@@ -109,10 +111,57 @@ class DayOut(BaseModel):
     title: str | None
     notes: str | None
     overnight_stop_id: uuid.UUID | None
+    stay_id: uuid.UUID | None
     version: int
     created_at: datetime
     updated_at: datetime
     stops: list[StopOut]
+
+
+Nights = Annotated[int, Field(ge=1, le=365)]
+
+
+class StayCreate(BaseModel):
+    """Creating a stay also creates its `nights` days at the stay's position."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID | None = None
+    place_id: uuid.UUID
+    nights: Nights
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    position: Position | None = None  # default: append; larger values are clamped
+
+
+class StayUpdate(BaseModel):
+    """PATCH body: only sent fields change. `nights` adds or removes days at the stay's end,
+    `position` moves the stay together with its days."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID | None = None
+    nights: Nights | None = None
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    position: Position | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("place_id", "nights", "position"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+
+
+class StayOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    place_id: uuid.UUID
+    position: int
+    nights: int
+    notes: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
 
 
 class LegOut(BaseModel):

@@ -28,7 +28,7 @@ from rumbo.trips.itinerary_schemas import (
     StopOut,
     StopUpdate,
 )
-from rumbo.trips.models import Day, Place, Stop, Trip
+from rumbo.trips.models import Day, Place, Stay, Stop, Trip
 
 PARK = 1_000_000
 
@@ -153,6 +153,7 @@ def _day_out(day: Day, stops: list[StopOut]) -> DayOut:
         title=day.title,
         notes=day.notes,
         overnight_stop_id=day.overnight_stop_id,
+        stay_id=day.stay_id,
         version=day.version,
         created_at=day.created_at,
         updated_at=day.updated_at,
@@ -189,6 +190,12 @@ async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
     return [_day_out(d, by_day[d.id]) for d in days]
 
 
+async def _require_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) -> None:
+    stay = await db.get(Stay, stay_id)
+    if stay is None or stay.trip_id != trip_id or stay.deleted_at is not None:
+        raise _invalid("stay_id must be a stay of this trip")
+
+
 async def create_day(
     db: AsyncSession,
     access: TripAccess,
@@ -201,6 +208,8 @@ async def create_day(
     await _lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     days = await _live_days(db, trip_id)
+    if body.stay_id is not None:
+        await _require_stay(db, trip_id, body.stay_id)
     if body.id is not None and await db.get(Day, body.id) is not None:
         raise _conflict("A day with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
@@ -239,6 +248,8 @@ async def update_day(
         stop = await db.get(Stop, changes["overnight_stop_id"])
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
             raise _invalid("overnight_stop_id must be a stop of this day")
+    if changes.get("stay_id") is not None:
+        await _require_stay(db, trip_id, changes["stay_id"])
     for field, value in changes.items():
         setattr(day, field, value)
     if position is not None:

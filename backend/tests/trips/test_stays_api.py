@@ -1,0 +1,220 @@
+import uuid
+
+from sqlalchemy import select
+
+from rumbo.trips.models import Place, Stop
+from tests.helpers.trips import _day, _days, _place, _stop, _trip
+
+
+async def _cached(db_session, name: str = "Lisboa") -> str:  # type: ignore[no-untyped-def]
+    place = Place(
+        name=name,
+        location=(-9.14, 38.72),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        external_ref=f"osm:{uuid.uuid4()}",
+    )
+    db_session.add(place)
+    await db_session.commit()
+    return str(place.id)
+
+
+async def _stay(actor, trip: str, place: str, nights: int = 2, **body) -> dict:  # type: ignore[no-untyped-def]
+    r = await actor.post(f"/api/trips/{trip}/stays", {"place_id": place, "nights": nights, **body})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _stays(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
+    r = await actor.get(f"/api/trips/{trip}/stays")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _layout(days: list[dict]) -> list[str | None]:
+    return [d["stay_id"] for d in days]
+
+
+async def _trip_row(actor, trip: str) -> dict:  # type: ignore[no-untyped-def]
+    r = await actor.get(f"/api/trips/{trip}")
+    return r.json()
+
+
+async def test_create_stay_creates_its_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-01")
+    place = await _cached(db_session)
+    s = await _stay(a, t, place, 3)
+    assert s["nights"] == 3 and s["position"] == 0 and s["place_id"] == place
+    days = await _days(a, t)
+    assert _layout(days) == [s["id"]] * 3
+    assert [d["position"] for d in days] == [0, 1, 2]
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-03"
+    assert [x["id"] for x in await _stays(a, t)] == [s["id"]]
+
+
+async def test_stays_are_inserted_at_their_position_with_days_in_block(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 2)
+    s2 = await _stay(a, t, place, 1)
+    s0 = await _stay(a, t, place, 2, position=0)
+    assert [x["id"] for x in await _stays(a, t)] == [s0["id"], s1["id"], s2["id"]]
+    assert [x["position"] for x in await _stays(a, t)] == [0, 1, 2]
+    days = await _days(a, t)
+    assert _layout(days) == [s0["id"]] * 2 + [s1["id"]] * 2 + [s2["id"]]
+    assert [d["position"] for d in days] == list(range(5))
+
+
+async def test_nights_up_and_down_shift_later_days_and_end_date(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-03")
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 2)
+    s2 = await _stay(a, t, place, 1)
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"nights": 4})
+    assert r.status_code == 200 and r.json()["nights"] == 4, r.text
+    days = await _days(a, t)
+    assert _layout(days) == [s1["id"]] * 4 + [s2["id"]]
+    assert [d["position"] for d in days] == list(range(5))
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-05"
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"nights": 3})
+    assert r.status_code == 200
+    days = await _days(a, t)
+    assert _layout(days) == [s1["id"]] * 3 + [s2["id"]]
+    assert [d["position"] for d in days] == list(range(4))
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-04"
+
+
+async def test_nights_down_deletes_last_days_with_their_stops(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s = await _stay(a, t, place, 2)
+    days = await _days(a, t)
+    stop = await _stop(a, t, days[1]["id"], place)
+    r = await a.patch(f"/api/trips/{t}/stays/{s['id']}", {"nights": 1})
+    assert r.status_code == 200, r.text
+    assert [d["id"] for d in await _days(a, t)] == [days[0]["id"]]
+    row = await db_session.scalar(select(Stop).where(Stop.id == uuid.UUID(stop["id"])))
+    await db_session.refresh(row)
+    assert row.deleted_at is not None
+
+
+async def test_end_date_untouched_without_start_date(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    await _stay(a, t, await _cached(db_session), 2)
+    row = await _trip_row(a, t)
+    assert row["start_date"] is None and row["end_date"] is None
+
+
+async def test_move_keeps_the_block_contiguous(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 2)
+    s2 = await _stay(a, t, place, 1)
+    s3 = await _stay(a, t, place, 3)
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"position": 2})
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in await _stays(a, t)] == [s2["id"], s3["id"], s1["id"]]
+    days = await _days(a, t)
+    assert _layout(days) == [s2["id"]] + [s3["id"]] * 3 + [s1["id"]] * 2
+    assert [d["position"] for d in days] == list(range(6))
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"position": 0})
+    assert _layout(await _days(a, t)) == [s1["id"]] * 2 + [s2["id"]] + [s3["id"]] * 3
+    assert [x["position"] for x in await _stays(a, t)] == [0, 1, 2]
+
+
+async def test_delete_stay_with_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-03")
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 2)
+    s2 = await _stay(a, t, place, 1)
+    r = await a.delete(f"/api/trips/{t}/stays/{s1['id']}?delete_days=true")
+    assert r.status_code == 204, r.text
+    assert [x["id"] for x in await _stays(a, t)] == [s2["id"]]
+    assert [x["position"] for x in await _stays(a, t)] == [0]
+    days = await _days(a, t)
+    assert _layout(days) == [s2["id"]] and days[0]["position"] == 0
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-01"
+
+
+async def test_delete_stay_keeping_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s = await _stay(a, t, place, 2)
+    r = await a.delete(f"/api/trips/{t}/stays/{s['id']}")
+    assert r.status_code == 204, r.text
+    assert await _stays(a, t) == []
+    days = await _days(a, t)
+    assert _layout(days) == [None, None] and len(days) == 2
+    r = await a.delete(f"/api/trips/{t}/stays/{s['id']}")
+    assert r.status_code == 404
+
+
+async def test_stay_validation_and_access(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    v = await make_actor("v@example.com")
+    t = await _trip(a)
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
+    place = await _cached(db_session)
+    # Unknown, and another trip's private place -> 422.
+    for bad in (str(uuid.uuid4()), await _place(db_session, "Private")):
+        r = await a.post(f"/api/trips/{t}/stays", {"place_id": bad, "nights": 1})
+        assert r.status_code == 422, r.text
+    r = await a.post(f"/api/trips/{t}/stays", {"place_id": place, "nights": 0})
+    assert r.status_code == 422
+    s = await _stay(a, t, place, 1)
+    # Viewer reads, cannot write; outsider gets 404.
+    assert len(await _stays(v, t)) == 1
+    r = await v.post(f"/api/trips/{t}/stays", {"place_id": place, "nights": 1})
+    assert r.status_code == 403
+    assert (await v.patch(f"/api/trips/{t}/stays/{s['id']}", {"nights": 2})).status_code == 403
+    assert (await v.delete(f"/api/trips/{t}/stays/{s['id']}")).status_code == 403
+    assert (await b.get(f"/api/trips/{t}/stays")).status_code == 404
+    # Another trip's stay id.
+    t2 = await _trip(a)
+    assert (await a.patch(f"/api/trips/{t2}/stays/{s['id']}", {"nights": 2})).status_code == 404
+    # Duplicate client id.
+    r = await a.post(f"/api/trips/{t}/stays", {"id": s["id"], "place_id": place, "nights": 1})
+    assert r.status_code == 409
+
+
+async def test_day_stay_id_must_belong_to_the_trip(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    t2 = await _trip(a)
+    place = await _cached(db_session)
+    s = await _stay(a, t, place, 1)
+    foreign = await _stay(a, t2, place, 1)
+    d = await _day(a, t, stay_id=s["id"])
+    assert d["stay_id"] == s["id"]
+    r = await a.post(f"/api/trips/{t}/days", {"stay_id": foreign["id"]})
+    assert r.status_code == 422, r.text
+    r = await a.post(f"/api/trips/{t}/days", {"stay_id": str(uuid.uuid4())})
+    assert r.status_code == 422
+    r = await a.patch(f"/api/trips/{t}/days/{d['id']}", {"stay_id": foreign["id"]})
+    assert r.status_code == 422
+    r = await a.patch(f"/api/trips/{t}/days/{d['id']}", {"stay_id": None})
+    assert r.status_code == 200 and r.json()["stay_id"] is None
+
+
+async def test_deleted_stay_is_not_a_valid_day_stay_id(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    s = await _stay(a, t, await _cached(db_session), 1)
+    await a.delete(f"/api/trips/{t}/stays/{s['id']}")
+    r = await a.post(f"/api/trips/{t}/days", {"stay_id": s["id"]})
+    assert r.status_code == 422
