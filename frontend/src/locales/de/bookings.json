@@ -1,0 +1,100 @@
+{
+  "type": {
+    "accommodation": "Unterkunft",
+    "campsite": "Campingplatz",
+    "flight": "Flug",
+    "train": "Zug",
+    "bus": "Bus",
+    "ferry": "Fähre",
+    "car_rental": "Mietwagen",
+    "activity": "Aktivität",
+    "other": "Sonstiges"
+  },
+  "field": {
+    "check_in_time": "Check-in-Zeit",
+    "room": "Zimmer",
+    "address": "Adresse",
+    "pitch": "Stellplatz",
+    "flight_number": "Flugnummer",
+    "seat": "Sitzplatz",
+    "terminal": "Terminal",
+    "gate": "Gate",
+    "train_number": "Zugnummer",
+    "carriage": "Wagen",
+    "platform": "Gleis",
+    "line": "Linie",
+    "vessel": "Schiff",
+    "cabin": "Kabine",
+    "vehicle_plate": "Kennzeichen",
+    "pickup_location": "Abholort",
+    "return_location": "Rückgabeort",
+    "vehicle_class": "Fahrzeugklasse",
+    "participants": "Teilnehmende",
+    "meeting_point": "Treffpunkt",
+    "note": "Notiz"
+  },
+  "dayLabel": "Tag {{n}} · {{date}}",
+  "undated": "Ohne Datum",
+  "ticket": "Ticket",
+  "list": {
+    "back": "Zurück zur Reise",
+    "title": "Buchungen",
+    "tripLoadError": "Die Reise konnte nicht geladen werden.",
+    "add": "Buchung hinzufügen",
+    "empty": "Noch keine Buchungen."
+  },
+  "new": {
+    "back": "Alle Buchungen",
+    "title": "Neue Buchung",
+    "viewer": "Betrachter können keine Buchungen hinzufügen."
+  },
+  "form": {
+    "save": "Buchung speichern",
+    "type": "Art",
+    "provider": "Anbieter",
+    "code": "Bestätigungscode",
+    "starts": "Beginn",
+    "ends": "Ende",
+    "price": "Preis",
+    "currency": "Währung",
+    "stop": "Verknüpfter Stopp",
+    "none": "Keiner",
+    "details": "Details: {{type}}",
+    "unsaved": "Nicht mit dieser Buchung gespeichert: {{fields}}",
+    "cancel": "Abbrechen",
+    "errors": {
+      "required": "{{field}} ist erforderlich.",
+      "wholeNumber": "{{field}} muss eine ganze Zahl von 1 bis 1000 sein.",
+      "endBeforeStart": "Das Ende darf nicht vor dem Beginn liegen.",
+      "currency": "Die Währung muss ein Code aus 3 Buchstaben sein, z. B. EUR.",
+      "price": "Der Preis muss eine Zahl wie 120,50 sein."
+    }
+  },
+  "detail": {
+    "back": "Alle Buchungen",
+    "missing": "Diese Buchung ist nicht auf diesem Gerät.",
+    "somethingWrong": "Etwas ist schiefgelaufen.",
+    "type": "Art",
+    "when": "Wann",
+    "code": "Bestätigungscode",
+    "price": "Preis",
+    "stop": "Stopp",
+    "ticketTitle": "Ticket",
+    "noTicket": "Kein Ticket angehängt.",
+    "ticketFile": "Ticket-Datei",
+    "removeTicket": "Ticket entfernen",
+    "onlineOnly": "Tickets kannst du nur online hinzufügen.",
+    "waitingSync": "Wartet auf die Synchronisierung. Du kannst ein Ticket hinzufügen, sobald die Buchung auf dem Server gespeichert ist.",
+    "cancel": "Abbrechen",
+    "confirmDelete": "Löschen bestätigen",
+    "delete": "Löschen",
+    "edit": "Bearbeiten"
+  },
+  "ticketView": {
+    "unavailable": "Dieses Ticket ist nicht auf diesem Gerät gespeichert. Verbinde dich mit dem Internet, um es zu öffnen, oder mach die Reise offline verfügbar.",
+    "loadError": "Das Ticket konnte nicht geladen werden.",
+    "alt": "Ticket",
+    "brightness": "Dreh die Bildschirmhelligkeit hoch, um den Code zu scannen.",
+    "open": "Ticket öffnen"
+  }
+}

@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { apiFetch } from '../../../shared/api/apiFetch'
+import { i18n } from '../../../shared/i18n'
 import type { Booking, BookingInput } from '../api'
 
 export type InboxStatus = 'pending' | 'parsed' | 'needs_review' | 'failed' | 'ignored'
@@ -78,22 +79,25 @@ export function retryEmail(emailId: string): Promise<InboxEmail> {
   return apiFetch<InboxEmail>(`/inbox/emails/${emailId}/retry`, { method: 'POST' })
 }
 
-/** Human wording per fixed extraction error code (never raw server text). */
-export const ERROR_MESSAGE: Record<string, string> = {
-  mail_unreadable: 'We could not read this email.',
-  mail_too_large: 'This email is too large to read.',
-  no_readable_content: 'This email has no readable text (only an attachment such as a PDF).',
-  ai_key_required: 'Add your AI key to read booking emails.',
-  ai_key_invalid: 'Your AI key was rejected. Check it in the AI settings.',
-  extraction_refused: 'The AI declined to read this email.',
-  extraction_invalid_output: 'The AI answer could not be understood.',
-  ai_provider_error: 'The AI provider had a problem. Try again in a moment.',
-  extraction_failed: 'Something went wrong while reading this email.',
-  ai_daily_limit: 'The daily AI limit is reached. Try again tomorrow.',
-}
+/** The fixed extraction error codes the server sends (wording lives in the `bookingImport` catalog). */
+export const ERROR_CODES = [
+  'mail_unreadable',
+  'mail_too_large',
+  'no_readable_content',
+  'ai_key_required',
+  'ai_key_invalid',
+  'extraction_refused',
+  'extraction_invalid_output',
+  'ai_provider_error',
+  'extraction_failed',
+  'ai_daily_limit',
+] as const
 
 export const NEEDS_AI_SETTINGS = new Set(['ai_key_required', 'ai_key_invalid'])
 
+/** Human wording per error code (never raw server text). Not reactive: the calling component must use `useTranslation`. */
 export function errorMessage(code: string | null): string {
-  return (code && ERROR_MESSAGE[code]) || 'This email could not be read.'
+  return code && (ERROR_CODES as readonly string[]).includes(code)
+    ? i18n.t(`bookingImport:error.${code}`)
+    : i18n.t('bookingImport:error.default')
 }

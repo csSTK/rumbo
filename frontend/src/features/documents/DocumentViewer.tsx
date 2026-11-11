@@ -1,5 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { fetchDocumentFile, type VaultDocument } from './api'
 import { offlineCopy } from './offline'
@@ -17,6 +19,7 @@ const EXTENSION: Record<string, string> = {
 const INLINE_IMAGES = new Set(['image/jpeg', 'image/png'])
 
 export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: () => void }) {
+  const { t } = useTranslation('documents')
   const [loaded, setLoaded] = useState<Loaded>(null)
 
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -36,7 +39,7 @@ export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: 
         url = URL.createObjectURL(new Blob([data], { type: doc.content_type }))
         setLoaded({ url })
       } catch {
-        if (!cancelled) setLoaded({ error: 'Could not open this document. Switch on "Available offline" to keep it on this device.' })
+        if (!cancelled) setLoaded({ error: i18n.t('documents:viewer.openError') })
       }
     })()
     return () => {
@@ -53,10 +56,10 @@ export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: 
         <div className="documents__head">
           <h2 className="documents-sheet__title">{doc.title}</h2>
           <button type="button" className="documents__button documents__button--quiet" onClick={onClose}>
-            Close
+            {t('viewer.close')}
           </button>
         </div>
-        {loaded === null && <p className="documents__text">Loading…</p>}
+        {loaded === null && <p className="documents__text">{t('viewer.loading')}</p>}
         {loaded && 'error' in loaded && (
           <p role="alert" className="documents__notice">
             {loaded.error}
@@ -71,10 +74,10 @@ export function DocumentViewer({ doc, onClose }: { doc: VaultDocument; onClose: 
               <img className="documents-viewer__image" alt={doc.title} src={loaded.url} />
             )}
             {!INLINE_IMAGES.has(doc.content_type) && doc.content_type !== 'application/pdf' && (
-              <p className="documents__text">This file type cannot be shown here. Download it to view it.</p>
+              <p className="documents__text">{t('viewer.unsupported')}</p>
             )}
             <a className="documents__button documents__button--link" href={loaded.url} download={filename}>
-              Download
+              {t('viewer.download')}
             </a>
           </>
         )}

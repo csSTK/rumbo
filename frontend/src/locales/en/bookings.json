@@ -1,0 +1,100 @@
+{
+  "type": {
+    "accommodation": "Accommodation",
+    "campsite": "Campsite",
+    "flight": "Flight",
+    "train": "Train",
+    "bus": "Bus",
+    "ferry": "Ferry",
+    "car_rental": "Car rental",
+    "activity": "Activity",
+    "other": "Other"
+  },
+  "field": {
+    "check_in_time": "Check-in time",
+    "room": "Room",
+    "address": "Address",
+    "pitch": "Pitch",
+    "flight_number": "Flight number",
+    "seat": "Seat",
+    "terminal": "Terminal",
+    "gate": "Gate",
+    "train_number": "Train number",
+    "carriage": "Carriage",
+    "platform": "Platform",
+    "line": "Line",
+    "vessel": "Vessel",
+    "cabin": "Cabin",
+    "vehicle_plate": "Vehicle plate",
+    "pickup_location": "Pickup location",
+    "return_location": "Return location",
+    "vehicle_class": "Vehicle class",
+    "participants": "Participants",
+    "meeting_point": "Meeting point",
+    "note": "Note"
+  },
+  "dayLabel": "Day {{n}} · {{date}}",
+  "undated": "Undated",
+  "ticket": "Ticket",
+  "list": {
+    "back": "Back to trip",
+    "title": "Bookings",
+    "tripLoadError": "Could not load this trip.",
+    "add": "Add booking",
+    "empty": "No bookings yet."
+  },
+  "new": {
+    "back": "All bookings",
+    "title": "New booking",
+    "viewer": "Viewers cannot add bookings."
+  },
+  "form": {
+    "save": "Save booking",
+    "type": "Type",
+    "provider": "Provider",
+    "code": "Confirmation code",
+    "starts": "Starts",
+    "ends": "Ends",
+    "price": "Price",
+    "currency": "Currency",
+    "stop": "Linked stop",
+    "none": "None",
+    "details": "{{type}} details",
+    "unsaved": "Not saved with this booking: {{fields}}",
+    "cancel": "Cancel",
+    "errors": {
+      "required": "{{field}} is required.",
+      "wholeNumber": "{{field}} must be a whole number from 1 to 1000.",
+      "endBeforeStart": "The end must not be before the start.",
+      "currency": "Currency must be a 3-letter code such as EUR.",
+      "price": "Price must be a number such as 120.50."
+    }
+  },
+  "detail": {
+    "back": "All bookings",
+    "missing": "This booking is not on this device.",
+    "somethingWrong": "Something went wrong.",
+    "type": "Type",
+    "when": "When",
+    "code": "Confirmation code",
+    "price": "Price",
+    "stop": "Stop",
+    "ticketTitle": "Ticket",
+    "noTicket": "No ticket attached.",
+    "ticketFile": "Ticket file",
+    "removeTicket": "Remove ticket",
+    "onlineOnly": "Tickets can only be added online.",
+    "waitingSync": "Waiting to sync. You can add a ticket once this booking is saved on the server.",
+    "cancel": "Cancel",
+    "confirmDelete": "Confirm delete",
+    "delete": "Delete",
+    "edit": "Edit"
+  },
+  "ticketView": {
+    "unavailable": "This ticket is not stored on this device. Connect to the internet to open it, or make the trip available offline.",
+    "loadError": "Could not load the ticket.",
+    "alt": "Ticket",
+    "brightness": "Turn your screen brightness up to scan the code.",
+    "open": "Open ticket"
+  }
+}

@@ -1,20 +1,13 @@
+import { i18n } from '../../shared/i18n'
+
 export const CATEGORIES = ['accommodation', 'transport', 'fuel', 'food', 'activities', 'tolls', 'other'] as const
 export type Category = (typeof CATEGORIES)[number]
 
-export const CATEGORY_LABEL: Record<Category, string> = {
-  accommodation: 'Accommodation',
-  transport: 'Transport',
-  fuel: 'Fuel',
-  food: 'Food',
-  activities: 'Activities',
-  tolls: 'Tolls',
-  other: 'Other',
-}
-
 export const isCategory = (value: string): value is Category => (CATEGORIES as readonly string[]).includes(value)
 
+/** Translated category name. Not reactive on its own: the calling component must use `useTranslation`. */
 export function categoryLabel(category: string): string {
-  return isCategory(category) ? CATEGORY_LABEL[category] : category
+  return isCategory(category) ? i18n.t(`budget:category.${category}`) : category
 }
 
 export const SPLIT_METHODS = ['none', 'equal', 'shares', 'exact'] as const

@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useDays } from '../trips/hooks'
 import {
   BOOKING_TYPES,
   DETAIL_FIELDS,
   parsePrice,
   priceInputValue,
-  TYPE_LABEL,
+  typeLabel,
   type Booking,
   type BookingInput,
   type BookingType,
@@ -34,7 +35,7 @@ interface Props {
   defaultCurrency?: string | null
   onSubmit: (input: BookingInput) => void
   onCancel?: () => void
-  /** Label of the submit button. */
+  /** Label of the submit button (default: "Save booking"). */
   submitLabel?: string
   /** Hide the linked-stop picker (e.g. while the target trip is still being chosen). */
   hideStop?: boolean
@@ -51,11 +52,12 @@ export function BookingForm({
   defaultCurrency,
   onSubmit,
   onCancel,
-  submitLabel = 'Save booking',
+  submitLabel,
   hideStop,
   actions,
   submitDisabled,
 }: Props) {
+  const { t } = useTranslation('bookings')
   const days = useDays(tripId)
   const [type, setType] = useState<BookingType>(initial?.type && isBookingType(initial.type) ? initial.type : 'accommodation')
   const [provider, setProvider] = useState(initial?.provider ?? '')
@@ -72,7 +74,7 @@ export function BookingForm({
   )
   const [error, setError] = useState<string | null>(null)
 
-  const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: `Day ${d.position + 1} · ${s.place.name}` })))
+  const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: t('dayLabel', { n: d.position + 1, date: s.place.name }) })))
   const fields = DETAIL_FIELDS[type]
   // details the chosen type has no field for: kept in state but never sent, so say so
   const unsaved = Object.keys(details).filter((k) => !fields.some((f) => f.key === k))
@@ -83,12 +85,12 @@ export function BookingForm({
     for (const f of fields) {
       const value = (details[f.key] ?? '').trim()
       if (!value) {
-        if (f.required) return setError(`${f.label} is required.`)
+        if (f.required) return setError(t('form.errors.required', { field: t(`field.${f.key}`) }))
         continue
       }
       if (f.kind === 'number') {
         const n = Number(value)
-        if (!Number.isInteger(n) || n < 1 || n > 1000) return setError(`${f.label} must be a whole number from 1 to 1000.`)
+        if (!Number.isInteger(n) || n < 1 || n > 1000) return setError(t('form.errors.wholeNumber', { field: t(`field.${f.key}`) }))
         cleaned[f.key] = n
       } else {
         cleaned[f.key] = value
@@ -96,15 +98,15 @@ export function BookingForm({
     }
     const startIso = toIso(starts)
     const endIso = toIso(ends)
-    if (startIso && endIso && endIso < startIso) return setError('The end must not be before the start.')
+    if (startIso && endIso && endIso < startIso) return setError(t('form.errors.endBeforeStart'))
 
     let priceMinor: number | null = null
     let code3: string | null = null
     if (price.trim()) {
       code3 = currency.trim().toUpperCase()
-      if (!/^[A-Z]{3}$/.test(code3)) return setError('Currency must be a 3-letter code such as EUR.')
+      if (!/^[A-Z]{3}$/.test(code3)) return setError(t('form.errors.currency'))
       priceMinor = parsePrice(price, code3)
-      if (priceMinor === null) return setError('Price must be a number such as 120.50.')
+      if (priceMinor === null) return setError(t('form.errors.price'))
     }
     setError(null)
     onSubmit({
@@ -123,48 +125,48 @@ export function BookingForm({
   return (
     <form className="booking-form" onSubmit={submit} noValidate>
       <label className="booking-form__field">
-        <span>Type</span>
+        <span>{t('form.type')}</span>
         <select value={type} onChange={(e) => setType(e.target.value as BookingType)}>
-          {BOOKING_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {TYPE_LABEL[t]}
+          {BOOKING_TYPES.map((ty) => (
+            <option key={ty} value={ty}>
+              {typeLabel(ty)}
             </option>
           ))}
         </select>
       </label>
       <label className="booking-form__field">
-        <span>Provider</span>
+        <span>{t('form.provider')}</span>
         <input value={provider} maxLength={200} onChange={(e) => setProvider(e.target.value)} />
       </label>
       <label className="booking-form__field">
-        <span>Confirmation code</span>
+        <span>{t('form.code')}</span>
         <input value={code} maxLength={100} onChange={(e) => setCode(e.target.value)} />
       </label>
       <div className="booking-form__row">
         <label className="booking-form__field">
-          <span>Starts</span>
+          <span>{t('form.starts')}</span>
           <input type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />
         </label>
         <label className="booking-form__field">
-          <span>Ends</span>
+          <span>{t('form.ends')}</span>
           <input type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
         </label>
       </div>
       <div className="booking-form__row">
         <label className="booking-form__field">
-          <span>Price</span>
+          <span>{t('form.price')}</span>
           <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         </label>
         <label className="booking-form__field">
-          <span>Currency</span>
+          <span>{t('form.currency')}</span>
           <input value={currency} maxLength={3} autoCapitalize="characters" onChange={(e) => setCurrency(e.target.value)} />
         </label>
       </div>
       {!hideStop && (
       <label className="booking-form__field">
-        <span>Linked stop</span>
+        <span>{t('form.stop')}</span>
         <select value={stopId} onChange={(e) => setStopId(e.target.value)}>
-          <option value="">None</option>
+          <option value="">{t('form.none')}</option>
           {stops.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
@@ -174,10 +176,10 @@ export function BookingForm({
       </label>
       )}
       <fieldset className="booking-form__details">
-        <legend>{TYPE_LABEL[type]} details</legend>
+        <legend>{t('form.details', { type: typeLabel(type) })}</legend>
         {fields.map((f) => (
           <label key={f.key} className="booking-form__field">
-            <span>{f.label}</span>
+            <span>{t(`field.${f.key}`)}</span>
             {f.kind === 'textarea' ? (
               <textarea
                 rows={3}
@@ -197,7 +199,7 @@ export function BookingForm({
           </label>
         ))}
         {unsaved.length > 0 && (
-          <p className="bookings__hint">Not saved with this booking: {unsaved.join(', ')}</p>
+          <p className="bookings__hint">{t('form.unsaved', { fields: unsaved.join(', ') })}</p>
         )}
       </fieldset>
       {error && (
@@ -208,12 +210,12 @@ export function BookingForm({
       <div className="booking-form__actions">
         {onCancel && (
           <button type="button" className="bookings__button bookings__button--quiet" onClick={onCancel}>
-            Cancel
+            {t('form.cancel')}
           </button>
         )}
         {actions}
         <button type="submit" className="bookings__button" disabled={submitDisabled}>
-          {submitLabel}
+          {submitLabel ?? t('form.save')}
         </button>
       </div>
     </form>

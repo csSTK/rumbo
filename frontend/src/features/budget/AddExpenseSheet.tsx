@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
@@ -8,7 +9,7 @@ import { useDays, useTrip } from '../trips/hooks'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import {
   CATEGORIES,
-  CATEGORY_LABEL,
+  categoryLabel,
   isCategory,
   sharesToInput,
   type Category,
@@ -20,12 +21,7 @@ import { writeCreateExpense, writeUpdateExpense } from './local'
 import { dayIdForDate, today } from './summary'
 import './budget.css'
 
-const SPLITS: { value: SplitMethod; label: string }[] = [
-  { value: 'none', label: 'Not split' },
-  { value: 'equal', label: 'Equally' },
-  { value: 'shares', label: 'By shares' },
-  { value: 'exact', label: 'Exact amounts' },
-]
+const SPLITS: SplitMethod[] = ['none', 'equal', 'shares', 'exact']
 
 const name = (m: Member) => m.display_name || m.email
 
@@ -41,6 +37,7 @@ interface Props {
 
 /** Adds or edits an expense in the local store; the sync engine converts and splits it on the server. */
 export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }: Props) {
+  const { t } = useTranslation('budget')
   const editing = expense !== undefined
   const dialogRef = useRef<HTMLFormElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
@@ -99,40 +96,40 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     if (method === 'none') return []
     if (method === 'equal') {
       const shares = list.filter((m) => isIncluded(m.user_id)).map((m) => ({ user_id: m.user_id }))
-      return shares.length > 0 ? shares : 'Pick at least one person to split with.'
+      return shares.length > 0 ? shares : t('sheet.errors.pickOne')
     }
     if (method === 'shares') {
       const shares: ShareInput[] = []
       for (const m of list) {
         const weight = Number(weightOf(m.user_id))
         if (!Number.isInteger(weight) || weight < 0 || weight > 1000) {
-          return `The weight of ${name(m)} must be a whole number from 0 to 1000 (0 leaves them out).`
+          return t('sheet.errors.weight', { name: name(m) })
         }
         // The server needs weights >= 1, so a member left out simply has no share.
         if (weight > 0) shares.push({ user_id: m.user_id, weight })
       }
-      return shares.length > 0 ? shares : 'Give at least one person a weight above 0.'
+      return shares.length > 0 ? shares : t('sheet.errors.weightAny')
     }
     const shares: ShareInput[] = []
     for (const m of list) {
       const text = exact[m.user_id] ?? ''
       if (!text.trim()) continue
       const minor = parsePrice(text, code)
-      if (minor === null) return `The amount for ${name(m)} must be a number such as 12.50.`
+      if (minor === null) return t('sheet.errors.exactAmount', { name: name(m) })
       shares.push({ user_id: m.user_id, amount_minor: minor })
     }
     const sum = shares.reduce((s, x) => s + (x.amount_minor ?? 0), 0)
-    if (shares.length === 0 || sum !== total) return 'The exact amounts must add up to the expense amount.'
+    if (shares.length === 0 || sum !== total) return t('sheet.errors.exactSum')
     return shares
   }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     const code = currency.trim().toUpperCase()
-    if (!/^[A-Z]{3}$/.test(code)) return setProblem('Currency must be a 3-letter code such as EUR.')
+    if (!/^[A-Z]{3}$/.test(code)) return setProblem(t('sheet.errors.currency'))
     const total = parsePrice(amount, code)
-    if (total === null || total <= 0) return setProblem('Enter an amount such as 12.50.')
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return setProblem('Pick the date of the expense.')
+    if (total === null || total <= 0) return setProblem(t('sheet.errors.amount'))
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return setProblem(t('sheet.errors.date'))
     const shares = buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
     setProblem(null)
@@ -164,7 +161,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     }).then(onClose, () => setFailed(true))
   }
 
-  const message = problem ?? (failed ? 'Could not save the expense on this device. Try again.' : null)
+  const message = problem ?? (failed ? t('sheet.saveFailed') : null)
 
   return (
     <div className="budget-backdrop" onClick={onClose}>
@@ -172,16 +169,16 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
         className="budget-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={editing ? 'Edit expense' : 'Add expense'}
+        aria-label={editing ? t('sheet.edit') : t('sheet.add')}
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
         onSubmit={onSubmit}
         noValidate
       >
-        <h2 className="budget-sheet__title">{editing ? 'Edit expense' : 'Add expense'}</h2>
+        <h2 className="budget-sheet__title">{editing ? t('sheet.edit') : t('sheet.add')}</h2>
         <div className="budget-sheet__row">
           <label className="budget-sheet__field budget-sheet__field--grow">
-            <span className="budget-sheet__label">Amount</span>
+            <span className="budget-sheet__label">{t('sheet.amount')}</span>
             <input
               ref={amountRef}
               className="budget-sheet__input"
@@ -191,7 +188,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
             />
           </label>
           <label className="budget-sheet__field">
-            <span className="budget-sheet__label">Currency</span>
+            <span className="budget-sheet__label">{t('sheet.currency')}</span>
             <input
               className="budget-sheet__input"
               value={currency}
@@ -202,27 +199,27 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
           </label>
         </div>
         <label className="budget-sheet__field">
-          <span className="budget-sheet__label">Category</span>
+          <span className="budget-sheet__label">{t('sheet.category')}</span>
           <select className="budget-sheet__input" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABEL[c]}
+                {categoryLabel(c)}
               </option>
             ))}
           </select>
         </label>
         <label className="budget-sheet__field">
-          <span className="budget-sheet__label">Date</span>
+          <span className="budget-sheet__label">{t('sheet.date')}</span>
           <input className="budget-sheet__input" type="date" value={spentOn} onChange={(e) => setSpentOn(e.target.value)} />
         </label>
         <label className="budget-sheet__field">
-          <span className="budget-sheet__label">Note</span>
+          <span className="budget-sheet__label">{t('sheet.note')}</span>
           <input className="budget-sheet__input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         </label>
         {members && members.length > 0 ? (
           <>
             <label className="budget-sheet__field">
-              <span className="budget-sheet__label">Paid by</span>
+              <span className="budget-sheet__label">{t('sheet.paidBy')}</span>
               <select
                 className="budget-sheet__input"
                 value={paidBy || me?.id || ''}
@@ -236,17 +233,17 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
               </select>
             </label>
             <fieldset className="budget-sheet__segments">
-              <legend className="budget-sheet__label">Split</legend>
+              <legend className="budget-sheet__label">{t('sheet.split')}</legend>
               {SPLITS.map((s) => (
-                <label key={s.value} className="budget-sheet__segment">
+                <label key={s} className="budget-sheet__segment">
                   <input
                     type="radio"
                     name="split"
                     className="budget-sheet__radio"
-                    checked={method === s.value}
-                    onChange={() => setMethod(s.value)}
+                    checked={method === s}
+                    onChange={() => setMethod(s)}
                   />
-                  <span className="budget-sheet__segment-label">{s.label}</span>
+                  <span className="budget-sheet__segment-label">{t(`split.${s}`)}</span>
                 </label>
               ))}
             </fieldset>
@@ -266,7 +263,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                     )}
                     {method === 'shares' && (
                       <label className="budget-sheet__field">
-                        <span className="budget-sheet__label">Weight of {name(m)}</span>
+                        <span className="budget-sheet__label">{t('sheet.weightOf', { name: name(m) })}</span>
                         <input
                           className="budget-sheet__input"
                           inputMode="numeric"
@@ -277,7 +274,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                     )}
                     {method === 'exact' && (
                       <label className="budget-sheet__field">
-                        <span className="budget-sheet__label">Amount for {name(m)}</span>
+                        <span className="budget-sheet__label">{t('sheet.amountFor', { name: name(m) })}</span>
                         <input
                           className="budget-sheet__input"
                           inputMode="decimal"
@@ -292,7 +289,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
             )}
           </>
         ) : (
-          <p className="budget-sheet__hint">Splitting needs a connection to load the trip members.</p>
+          <p className="budget-sheet__hint">{t('sheet.needsConnection')}</p>
         )}
         {message && (
           <p role="alert" className="budget-sheet__notice">
@@ -301,10 +298,10 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
         )}
         <div className="budget-sheet__actions">
           <button type="button" className="budget-sheet__button budget-sheet__button--quiet" onClick={onClose}>
-            Cancel
+            {t('sheet.cancel')}
           </button>
           <button type="submit" className="budget-sheet__button">
-            Save expense
+            {t('sheet.save')}
           </button>
         </div>
       </form>

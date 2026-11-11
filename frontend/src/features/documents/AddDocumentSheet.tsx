@@ -1,19 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { documentsQuery, uploadDocument, type DocumentKind, type VaultDocument } from './api'
 
-const KINDS: { value: DocumentKind; label: string }[] = [
-  { value: 'passport', label: 'Passport' },
-  { value: 'visa', label: 'Visa' },
-  { value: 'insurance', label: 'Insurance' },
-  { value: 'id_card', label: 'ID card' },
-  { value: 'other', label: 'Other' },
-]
+const KINDS: DocumentKind[] = ['passport', 'visa', 'insurance', 'id_card', 'other']
 
 export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('documents')
   const client = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
@@ -40,7 +36,7 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
   const message =
     upload.error instanceof ApiError && upload.error.message
       ? upload.error.message
-      : 'Could not reach the server. Try again.'
+      : t('networkError')
 
   return createPortal(
     <div className="documents-sheet__backdrop">
@@ -53,10 +49,10 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
         onSubmit={submit}
       >
         <h2 id="documents-add-title" className="documents-sheet__title">
-          Add document
+          {t('sheet.title')}
         </h2>
         <label className="documents__label" htmlFor="documents-file">
-          File
+          {t('sheet.file')}
         </label>
         <input
           id="documents-file"
@@ -70,9 +66,9 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
             if (picked && !title) setTitle(picked.name.replace(/\.[^.]+$/, ''))
           }}
         />
-        <p className="documents__hint">PDF, JPEG, PNG or HEIC, up to 10 MB.</p>
+        <p className="documents__hint">{t('sheet.hint')}</p>
         <label className="documents__label" htmlFor="documents-name">
-          Title
+          {t('sheet.name')}
         </label>
         <input
           id="documents-name"
@@ -82,7 +78,7 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
           onChange={(e) => setTitle(e.target.value)}
         />
         <label className="documents__label" htmlFor="documents-kind">
-          Type
+          {t('sheet.type')}
         </label>
         <select
           id="documents-kind"
@@ -91,13 +87,13 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
           onChange={(e) => setKind(e.target.value as DocumentKind)}
         >
           {KINDS.map((k) => (
-            <option key={k.value} value={k.value}>
-              {k.label}
+            <option key={k} value={k}>
+              {t(`kind.${k}`)}
             </option>
           ))}
         </select>
         <label className="documents__label" htmlFor="documents-expires">
-          Expires on
+          {t('sheet.expires')}
         </label>
         <input
           id="documents-expires"
@@ -113,10 +109,10 @@ export function AddDocumentSheet({ onClose }: { onClose: () => void }) {
         )}
         <div className="documents__actions">
           <button type="submit" className="documents__button" disabled={!file || !title.trim() || upload.isPending}>
-            Upload
+            {t('sheet.upload')}
           </button>
           <button type="button" className="documents__button documents__button--quiet" onClick={onClose}>
-            Cancel
+            {t('sheet.cancel')}
           </button>
         </div>
       </form>

@@ -1,0 +1,52 @@
+{
+  "back": "Einstellungen",
+  "title": "Buchungsimport",
+  "offline": "Du bist offline. Zum Prüfen importierter Buchungen brauchst du eine Verbindung.",
+  "loadError": "Deine importierten E-Mails konnten nicht geladen werden.",
+  "empty": "Nichts zu prüfen. Leite eine Buchungsbestätigung an deine Rumbo-Adresse weiter, dann erscheint sie hier.",
+  "reading": "Wird gelesen…",
+  "aiSettings": "KI-Einstellungen",
+  "retry": "Erneut versuchen",
+  "ignore": "E-Mail ignorieren",
+  "added": "Hinzugefügt: {{name}}",
+  "dismissed": "Verworfen: {{name}}",
+  "trip": "Reise",
+  "chooseTrip": "Reise wählen",
+  "confirm": "Bestätigen",
+  "dismiss": "Verwerfen",
+  "chooseTripFirst": "Wähle zuerst eine Reise.",
+  "failure": {
+    "handled": "Das wurde schon bearbeitet. Lade die Liste neu.",
+    "forbidden": "Du kannst nur Buchungen zu Reisen hinzufügen, die du bearbeiten darfst.",
+    "gone": "Diese E-Mail oder Reise gibt es nicht mehr.",
+    "network": "Der Server ist nicht erreichbar. Versuch es noch einmal."
+  },
+  "error": {
+    "mail_unreadable": "Wir konnten diese E-Mail nicht lesen.",
+    "mail_too_large": "Diese E-Mail ist zu groß zum Lesen.",
+    "no_readable_content": "Diese E-Mail enthält keinen lesbaren Text (nur einen Anhang wie ein PDF).",
+    "ai_key_required": "Füge deinen KI-Schlüssel hinzu, um Buchungs-E-Mails zu lesen.",
+    "ai_key_invalid": "Dein KI-Schlüssel wurde abgelehnt. Prüfe ihn in den KI-Einstellungen.",
+    "extraction_refused": "Die KI hat das Lesen dieser E-Mail abgelehnt.",
+    "extraction_invalid_output": "Die Antwort der KI konnte nicht verstanden werden.",
+    "ai_provider_error": "Beim KI-Anbieter ist ein Problem aufgetreten. Versuch es gleich noch einmal.",
+    "extraction_failed": "Beim Lesen dieser E-Mail ist etwas schiefgelaufen.",
+    "ai_daily_limit": "Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.",
+    "default": "Diese E-Mail konnte nicht gelesen werden."
+  },
+  "card": {
+    "heading": "Buchungsimport",
+    "forward": "Leite Buchungsbestätigungen an diese Adresse weiter, dann liest Rumbo sie für dich.",
+    "copy": "Kopieren",
+    "replaceGroup": "Weiterleitungsadresse ersetzen",
+    "replaceWarning": "Die alte Adresse funktioniert sofort nicht mehr. Passe alle Weiterleitungsregeln an, die sie nutzen.",
+    "rotateError": "Die Adresse konnte nicht geändert werden. Versuch es später noch einmal.",
+    "cancel": "Abbrechen",
+    "replace": "Adresse ersetzen",
+    "new": "Neue Adresse",
+    "copied": "Kopiert",
+    "review": "Importierte Buchungen prüfen",
+    "needsKey": "Füge einen KI-Schlüssel hinzu, um eine Weiterleitungsadresse für Buchungs-E-Mails zu bekommen.",
+    "aiSettings": "KI-Einstellungen"
+  }
+}

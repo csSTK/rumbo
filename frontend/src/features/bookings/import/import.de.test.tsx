@@ -1,0 +1,55 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../../../shared/i18n'
+import { errorMessage } from './api'
+import { InboxAddressCard } from './InboxAddressCard'
+import { ImportInboxPage } from './ImportInboxPage'
+import { db } from '../../../shared/offline/db'
+
+afterEach(() => vi.unstubAllGlobals())
+
+async function renderIn(component: () => React.ReactNode, fetchImpl: (url: string) => Response) {
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(fetchImpl(url))))
+  await i18n.changeLanguage('de')
+  const root = createRootRoute()
+  const page = createRoute({ getParentRoute: () => root, path: '/', component })
+  const other = ['/settings', '/settings/ai', '/inbox'].map((path) => createRoute({ getParentRoute: () => root, path, component: () => null }))
+  const router = createRouter({ routeTree: root.addChildren([page, ...other]), history: createMemoryHistory({ initialEntries: ['/'] }) })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+}
+
+describe('booking import in German', () => {
+  it('translates the inbox address card', async () => {
+    await renderIn(InboxAddressCard, () => Response.json({ address: 'bookings+tok@rumbo.example' }))
+    expect(await screen.findByRole('heading', { name: 'Buchungsimport' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kopieren' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Neue Adresse' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Importierte Buchungen prüfen' })).toBeInTheDocument()
+  })
+
+  it('translates the review screen with a failed email', async () => {
+    await db.clearAll()
+    await db.setMeta('cursor', 'c0')
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'Lofoten', start_date: null, end_date: null, travel_style: 'road_trip', created_at: 'x', updated_at: 'x' } as never)
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
+    const email = { id: 'm1', subject: 'Zug', sender: 'x@y.z', received_at: new Date(2026, 10, 11, 0, 30).toISOString() /* local day, not the UTC day, in non-UTC zones */, status: 'failed', error: 'ai_key_required', raw_available: true, drafts: [] }
+    await renderIn(ImportInboxPage, (url) => (url.includes('/inbox/emails') ? Response.json([email]) : Response.json([])))
+    expect(await screen.findByRole('heading', { name: 'Buchungsimport' })).toBeInTheDocument()
+    expect(await screen.findByText('Füge deinen KI-Schlüssel hinzu, um Buchungs-E-Mails zu lesen.')).toBeInTheDocument()
+    expect(screen.getByText(/11\. Nov\. 2026/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument()
+  })
+
+  it('maps error codes to German wording with a default', async () => {
+    await i18n.changeLanguage('de')
+    expect(errorMessage('ai_daily_limit')).toBe('Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.')
+    expect(errorMessage('weird')).toBe('Diese E-Mail konnte nicht gelesen werden.')
+    expect(errorMessage(null)).toBe('Diese E-Mail konnte nicht gelesen werden.')
+  })
+})

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../shared/i18n'
 import { readAttachment } from '../../shared/offline/attachments'
 import { fetchAttachment } from './api'
 import './ticket.css'
@@ -21,6 +23,7 @@ export function TicketView({
   version: number
   online: boolean
 }) {
+  const { t } = useTranslation('bookings')
   const [ticket, setTicket] = useState<Ticket>({ state: 'loading' })
 
   useEffect(() => {
@@ -42,7 +45,7 @@ export function TicketView({
       } catch (error: unknown) {
         if (cancelled) return
         if (local) show(local.blob)
-        else setTicket({ state: 'error', message: error instanceof Error ? error.message : 'Could not load the ticket.' })
+        else setTicket({ state: 'error', message: error instanceof Error ? error.message : i18n.t('bookings:ticketView.loadError') })
       }
     })()
     return () => {
@@ -54,8 +57,7 @@ export function TicketView({
   if (ticket.state === 'unavailable') {
     return (
       <p role="status" className="bookings__hint">
-        This ticket is not stored on this device. Connect to the internet to open it, or make the trip available
-        offline.
+        {t('ticketView.unavailable')}
       </p>
     )
   }
@@ -70,14 +72,14 @@ export function TicketView({
   if (ticket.type.startsWith('image/')) {
     return (
       <figure className="ticket">
-        <img src={ticket.url} alt="Ticket" className="ticket__image" />
-        <figcaption className="bookings__hint">Turn your screen brightness up to scan the code.</figcaption>
+        <img src={ticket.url} alt={t('ticketView.alt')} className="ticket__image" />
+        <figcaption className="bookings__hint">{t('ticketView.brightness')}</figcaption>
       </figure>
     )
   }
   return (
     <a className="bookings__button bookings__button--link" href={ticket.url} target="_blank" rel="noopener noreferrer">
-      Open ticket
+      {t('ticketView.open')}
     </a>
   )
 }

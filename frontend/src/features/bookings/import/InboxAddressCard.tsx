@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { inboxAddressQuery, rotateInboxAddress } from './api'
 import './import.css'
 
 /** The user's forwarding address (settings). Hidden when the server has no inbox. */
 export function InboxAddressCard() {
+  const { t } = useTranslation('bookingImport')
   const { data, error } = useQuery(inboxAddressQuery)
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -34,22 +36,22 @@ export function InboxAddressCard() {
 
   return (
     <div className="settings__card">
-      <h2 className="settings__heading">Booking import</h2>
+      <h2 className="settings__heading">{t('card.heading')}</h2>
       {data ? (
         <>
-          <p className="settings__text">Forward booking confirmations to this address and Rumbo reads them for you.</p>
+          <p className="settings__text">{t('card.forward')}</p>
           <p className="settings__text settings__mono">{data.address}</p>
           <button type="button" className="settings__button" onClick={() => void copy(data.address)}>
-            Copy
+            {t('card.copy')}
           </button>
           {confirming ? (
-            <div className="import__confirm" role="group" aria-label="Replace forwarding address">
+            <div className="import__confirm" role="group" aria-label={t('card.replaceGroup')}>
               <p className="settings__text">
-                The old address stops working right away. Update any forwarding rules that use it.
+                {t('card.replaceWarning')}
               </p>
               {rotate.isError && (
                 <p role="alert" className="settings__text">
-                  Could not change the address. Try again later.
+                  {t('card.rotateError')}
                 </p>
               )}
               <div className="import__confirm-actions">
@@ -58,7 +60,7 @@ export function InboxAddressCard() {
                   className="settings__button import__button--quiet"
                   onClick={() => setConfirming(false)}
                 >
-                  Cancel
+                  {t('card.cancel')}
                 </button>
                 <button
                   type="button"
@@ -66,7 +68,7 @@ export function InboxAddressCard() {
                   disabled={rotate.isPending}
                   onClick={() => rotate.mutate()}
                 >
-                  Replace address
+                  {t('card.replace')}
                 </button>
               </div>
             </div>
@@ -79,23 +81,23 @@ export function InboxAddressCard() {
                 setConfirming(true)
               }}
             >
-              New address
+              {t('card.new')}
             </button>
           )}
           {copied && (
             <p role="status" className="settings__text">
-              Copied
+              {t('card.copied')}
             </p>
           )}
           <Link to="/inbox" className="settings__row">
-            <span>Review imported bookings</span>
+            <span>{t('card.review')}</span>
           </Link>
         </>
       ) : (
         <>
-          <p className="settings__text">Add an AI key to get a forwarding address for booking emails.</p>
+          <p className="settings__text">{t('card.needsKey')}</p>
           <Link to="/settings/ai" className="settings__row">
-            <span>AI settings</span>
+            <span>{t('card.aiSettings')}</span>
           </Link>
         </>
       )}

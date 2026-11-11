@@ -1,4 +1,6 @@
+import { i18n } from '../../shared/i18n'
 import type { Booking } from './api'
+import { weekdayDate } from './dates'
 
 export interface BookingGroup {
   key: string
@@ -22,7 +24,7 @@ function addDays(date: string, days: number): string {
 
 function dateLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  return weekdayDate(new Date(y, m - 1, d))
 }
 
 /**
@@ -43,10 +45,10 @@ export function groupBookings(bookings: Booking[], dayCount: number, tripStart: 
     const n = dayNumber.get(date)
     return {
       key: date,
-      label: n ? `Day ${n} · ${dateLabel(date)}` : dateLabel(date),
+      label: n ? i18n.t('bookings:dayLabel', { n, date: dateLabel(date) }) : dateLabel(date),
       bookings: byDate.get(date)!,
     }
   })
-  if (undated.length > 0) groups.push({ key: 'undated', label: 'Undated', bookings: undated })
+  if (undated.length > 0) groups.push({ key: 'undated', label: i18n.t('bookings:undated'), bookings: undated })
   return groups
 }

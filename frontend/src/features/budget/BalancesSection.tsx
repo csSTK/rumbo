@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { formatPrice } from '../bookings/api'
 import { membersQuery } from '../trips/members/api'
@@ -24,11 +26,13 @@ export function BalancesSection({
   expenses: Expense[]
   canEdit: boolean
 }) {
+  const { t } = useTranslation('budget')
+  const { formatDateRange, language } = useFormatters()
   const members = useQuery(membersQuery(tripId)).data
   const settlements = useSettlements(tripId, currency)
 
   const names = useMemo(() => new Map((members ?? []).map((m) => [m.user_id, m.display_name || m.email])), [members])
-  const name = (id: string) => names.get(id) ?? 'Someone'
+  const name = (id: string) => names.get(id) ?? t('balances.someone')
 
   const { flows, pending } = useMemo(() => flowsFromExpenses(expenses), [expenses])
   const recorded = settlements ?? []
@@ -45,13 +49,13 @@ export function BalancesSection({
 
   if (settlements === undefined || (flows.length === 0 && recorded.length === 0 && pending === 0)) return null
 
-  const people = Object.keys(balances).sort((a, b) => name(a).localeCompare(name(b)))
+  const people = Object.keys(balances).sort((a, b) => name(a).localeCompare(name(b), language))
 
   return (
     <>
       <section className="budget__group" aria-labelledby="balances-title">
         <h2 id="balances-title" className="budget__group-title">
-          Balances
+          {t('balances.title')}
         </h2>
         <ul className="budget__list">
           {people.map((id) => {
@@ -60,7 +64,11 @@ export function BalancesSection({
               <li key={id} className="budget__row">
                 <span className="budget__name">{name(id)}</span>
                 <span className={b < 0 ? 'budget__amount budget__amount--owes' : 'budget__amount'}>
-                  {b > 0 ? `gets back ${formatPrice(b, currency)}` : b < 0 ? `owes ${formatPrice(-b, currency)}` : 'settled'}
+                  {b > 0
+                    ? t('balances.getsBack', { amount: formatPrice(b, currency) })
+                    : b < 0
+                      ? t('balances.owes', { amount: formatPrice(-b, currency) })
+                      : t('balances.settled')}
                 </span>
               </li>
             )
@@ -68,40 +76,40 @@ export function BalancesSection({
         </ul>
         {pending > 0 && (
           <p className="budget__hint">
-            {pending} split expense{pending === 1 ? '' : 's'} will count after sync.
+            {t('balances.pending', { count: pending })}
           </p>
         )}
       </section>
 
       <section className="budget__group" aria-labelledby="settle-title">
         <h2 id="settle-title" className="budget__group-title">
-          Settle up
+          {t('balances.settleUp')}
         </h2>
         {suggestions.length === 0 ? (
-          <p className="budget__empty">All settled.</p>
+          <p className="budget__empty">{t('balances.allSettled')}</p>
         ) : (
           <ul className="budget__list">
-            {suggestions.map((t) => {
-              const label = `${name(t.from)} pays ${name(t.to)}`
+            {suggestions.map((tr) => {
+              const label = t('balances.pays', { from: name(tr.from), to: name(tr.to) })
               return (
-                <li key={`${t.from}-${t.to}`} className="budget__row">
+                <li key={`${tr.from}-${tr.to}`} className="budget__row">
                   <span className="budget__name">{label}</span>
-                  <span className="budget__amount">{formatPrice(t.amount, currency)}</span>
+                  <span className="budget__amount">{formatPrice(tr.amount, currency)}</span>
                   {canEdit && (
                     <button
                       type="button"
                       className="budget__button budget__button--quiet budget__row-action"
-                      aria-label={`Mark as settled: ${label}`}
+                      aria-label={t('balances.markSettledLabel', { label })}
                       onClick={() =>
                         void writeCreateSettlement(db, tripId, {
-                          from_user_id: t.from,
-                          to_user_id: t.to,
-                          amount_minor: t.amount,
+                          from_user_id: tr.from,
+                          to_user_id: tr.to,
+                          amount_minor: tr.amount,
                           settled_on: today(),
                         })
                       }
                     >
-                      Mark as settled
+                      {t('balances.markSettled')}
                     </button>
                   )}
                 </li>
@@ -114,24 +122,24 @@ export function BalancesSection({
       {recorded.length > 0 && (
         <section className="budget__group" aria-labelledby="settlements-title">
           <h2 id="settlements-title" className="budget__group-title">
-            Settlements
+            {t('balances.settlements')}
           </h2>
           <ul className="budget__list">
             {recorded.map((s) => {
-              const label = `${name(s.from_user_id)} paid ${name(s.to_user_id)}`
+              const label = t('balances.paid', { from: name(s.from_user_id), to: name(s.to_user_id) })
               return (
                 <li key={s.id} className="budget__row">
                   <span className="budget__name">{label}</span>
                   <span className="budget__amount">{formatPrice(s.amount_minor, currency)}</span>
-                  <span className="budget__meta">{s.settled_on}</span>
+                  <span className="budget__meta">{formatDateRange(s.settled_on, null)}</span>
                   {canEdit && (
                     <button
                       type="button"
                       className="budget__button budget__button--quiet budget__row-action"
-                      aria-label={`Undo settlement: ${label}`}
+                      aria-label={t('balances.undoLabel', { label })}
                       onClick={() => void writeDeleteSettlement(db, s.id)}
                     >
-                      Undo
+                      {t('balances.undo')}
                     </button>
                   )}
                 </li>

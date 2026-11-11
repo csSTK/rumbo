@@ -1,0 +1,53 @@
+{
+  "title": "Dokumente",
+  "add": "Dokument hinzufügen",
+  "intro": "Nur für dich sichtbar und auf dem Server verschlüsselt. Schalte „Offline verfügbar“ ein, um eine Kopie auf diesem Gerät zu behalten; beim Abmelden wird sie entfernt.",
+  "offline": "Du bist offline. Es werden Dokumente von diesem Gerät angezeigt.",
+  "loadError": "Deine Dokumente konnten nicht geladen werden.",
+  "empty": "Noch keine Dokumente.",
+  "emptyOffline": "Auf diesem Gerät sind keine Dokumente gespeichert.",
+  "kind": {
+    "passport": "Reisepass",
+    "visa": "Visum",
+    "insurance": "Versicherung",
+    "id_card": "Personalausweis",
+    "other": "Sonstiges"
+  },
+  "group": {
+    "passport": "Reisepässe",
+    "visa": "Visa",
+    "insurance": "Versicherungen",
+    "id_card": "Personalausweise",
+    "other": "Sonstiges"
+  },
+  "availableOffline": "Offline verfügbar",
+  "open": "Öffnen",
+  "confirmDelete": "Löschen bestätigen",
+  "cancel": "Abbrechen",
+  "delete": "Löschen",
+  "networkError": "Der Server ist nicht erreichbar. Versuch es noch einmal.",
+  "expiry": {
+    "expired": "Abgelaufen",
+    "today": "Läuft heute ab",
+    "inDays_one": "Läuft in {{count}} Tag ab",
+    "inDays_other": "Läuft in {{count}} Tagen ab",
+    "on": "Läuft am {{date}} ab"
+  },
+  "viewer": {
+    "close": "Schließen",
+    "loading": "Wird geladen…",
+    "openError": "Dieses Dokument konnte nicht geöffnet werden. Schalte „Offline verfügbar“ ein, um es auf diesem Gerät zu behalten.",
+    "unsupported": "Dieser Dateityp kann hier nicht angezeigt werden. Lade die Datei herunter, um sie zu öffnen.",
+    "download": "Herunterladen"
+  },
+  "sheet": {
+    "title": "Dokument hinzufügen",
+    "file": "Datei",
+    "hint": "PDF, JPEG, PNG oder HEIC, bis zu 10 MB.",
+    "name": "Titel",
+    "type": "Art",
+    "expires": "Läuft ab am",
+    "upload": "Hochladen",
+    "cancel": "Abbrechen"
+  }
+}

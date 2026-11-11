@@ -1,0 +1,52 @@
+{
+  "back": "Settings",
+  "title": "Booking import",
+  "offline": "You are offline. Reviewing imported bookings needs a connection.",
+  "loadError": "Could not load your imported emails.",
+  "empty": "Nothing to review. Forward a booking confirmation to your Rumbo address and it shows up here.",
+  "reading": "Reading…",
+  "aiSettings": "AI settings",
+  "retry": "Retry",
+  "ignore": "Ignore email",
+  "added": "Added: {{name}}",
+  "dismissed": "Dismissed: {{name}}",
+  "trip": "Trip",
+  "chooseTrip": "Choose a trip",
+  "confirm": "Confirm",
+  "dismiss": "Dismiss",
+  "chooseTripFirst": "Choose a trip first.",
+  "failure": {
+    "handled": "This has already been handled. Reload the list.",
+    "forbidden": "You can only add bookings to trips you can edit.",
+    "gone": "This email or trip no longer exists.",
+    "network": "Could not reach the server. Try again."
+  },
+  "error": {
+    "mail_unreadable": "We could not read this email.",
+    "mail_too_large": "This email is too large to read.",
+    "no_readable_content": "This email has no readable text (only an attachment such as a PDF).",
+    "ai_key_required": "Add your AI key to read booking emails.",
+    "ai_key_invalid": "Your AI key was rejected. Check it in the AI settings.",
+    "extraction_refused": "The AI declined to read this email.",
+    "extraction_invalid_output": "The AI answer could not be understood.",
+    "ai_provider_error": "The AI provider had a problem. Try again in a moment.",
+    "extraction_failed": "Something went wrong while reading this email.",
+    "ai_daily_limit": "The daily AI limit is reached. Try again tomorrow.",
+    "default": "This email could not be read."
+  },
+  "card": {
+    "heading": "Booking import",
+    "forward": "Forward booking confirmations to this address and Rumbo reads them for you.",
+    "copy": "Copy",
+    "replaceGroup": "Replace forwarding address",
+    "replaceWarning": "The old address stops working right away. Update any forwarding rules that use it.",
+    "rotateError": "Could not change the address. Try again later.",
+    "cancel": "Cancel",
+    "replace": "Replace address",
+    "new": "New address",
+    "copied": "Copied",
+    "review": "Review imported bookings",
+    "needsKey": "Add an AI key to get a forwarding address for booking emails.",
+    "aiSettings": "AI settings"
+  }
+}

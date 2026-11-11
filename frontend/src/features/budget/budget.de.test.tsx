@@ -1,0 +1,98 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from '../../app/router'
+import { i18n } from '../../shared/i18n'
+import { db } from '../../shared/offline/db'
+import { categoryLabel } from './api'
+import { dailySpendLabel, groupExpenses } from './summary'
+import type { Expense } from './api'
+
+const TRIP = '11111111-1111-4111-8111-111111111111'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
+const MEMBERS = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+]
+
+const expense = (id: string, over: Record<string, unknown> = {}) => ({
+  id, version: 1, deleted_at: null, trip_id: TRIP, day_id: null, booking_id: null, paid_by_user_id: 'u1',
+  category: 'food', amount_minor: 4200, currency: 'EUR', amount_trip_minor: 4200, fx_rate: '1',
+  spent_on: '2026-11-10', note: 'Dinner', split_method: 'equal',
+  shares: [{ user_id: 'u1', share_minor: 2100, weight: null }, { user_id: 'u2', share_minor: 2100, weight: null }],
+  created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', ...over,
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+async function renderBudget(rows: Record<string, unknown>[]) {
+  await db.clearAll()
+  await db.setMeta('cursor', 'c0')
+  await db.trips.put({
+    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: '2026-11-10', end_date: '2026-11-12',
+    travel_style: 'road_trip', daily_budget_minor: 6000, daily_budget_currency: 'EUR',
+    created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+  })
+  await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+  await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null })
+  await db.expenses.bulkPut(rows as never)
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+    return Promise.reject(new Error(`unexpected ${url}`))
+  }))
+  await i18n.changeLanguage('de')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(client, createMemoryHistory({ initialEntries: [`/trips/${TRIP}/budget`] }))
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+}
+
+describe('budget in German', () => {
+  it('translates the screen, categories, day label and formats money and dates for de', async () => {
+    await renderBudget([expense('e1')])
+    expect(await screen.findByRole('heading', { name: 'Budget' })).toBeInTheDocument()
+    const day = await screen.findByRole('region', { name: /^Tag 1 · / })
+    expect(within(day).getByText('Essen')).toBeInTheDocument()
+    expect(within(day).getByText(/42,00.*von.*60,00/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ausgabe hinzufügen' })).toBeInTheDocument()
+    expect(screen.getByText(/Ausgegeben/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dinner bearbeiten' })).toBeInTheDocument()
+  })
+
+  it('translates balances and the settle-up list, and formats the settlement date', async () => {
+    await renderBudget([expense('e1')])
+    expect(await screen.findByRole('heading', { name: 'Salden' })).toBeInTheDocument()
+    expect(screen.getByText('bekommt 21,00', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Ausgleichen' })).toBeInTheDocument()
+    expect(screen.getByText('Bo zahlt Ada')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Als ausgeglichen markieren: Bo zahlt Ada' })).toBeInTheDocument()
+  })
+
+  it('shows the empty state in German', async () => {
+    await renderBudget([])
+    expect(await screen.findByText('Noch keine Ausgaben.')).toBeInTheDocument()
+  })
+})
+
+const exp = (over: Partial<Expense> = {}): Expense => ({
+  id: 'a', version: 1, trip_id: 't', day_id: null, booking_id: null, paid_by_user_id: 'u1', category: 'food',
+  amount_minor: 1000, currency: 'EUR', amount_trip_minor: 1000, fx_rate: '1', spent_on: '2026-11-10', note: null,
+  split_method: 'none', shares: [], ...over,
+})
+
+describe('budget helpers in German', () => {
+  it('labels days, categories and the daily spend in de', async () => {
+    await i18n.changeLanguage('de')
+    expect(groupExpenses([exp()], 1, '2026-11-10')[0].label).toMatch(/^Tag 1 · /)
+    expect(categoryLabel('accommodation')).toBe('Unterkunft')
+    expect(categoryLabel('mystery')).toBe('mystery')
+    expect(dailySpendLabel(4200, 6000, 'EUR').text).toMatch(/42,00.*von.*60,00/)
+  })
+})

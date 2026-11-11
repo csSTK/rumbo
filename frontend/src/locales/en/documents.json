@@ -1,0 +1,53 @@
+{
+  "title": "Documents",
+  "add": "Add document",
+  "intro": "Private to you and encrypted on the server. Switch on \"Available offline\" to keep a copy on this device; it is removed when you sign out.",
+  "offline": "You're offline. Showing documents saved on this device.",
+  "loadError": "Could not load your documents.",
+  "empty": "No documents yet.",
+  "emptyOffline": "No documents are saved on this device.",
+  "kind": {
+    "passport": "Passport",
+    "visa": "Visa",
+    "insurance": "Insurance",
+    "id_card": "ID card",
+    "other": "Other"
+  },
+  "group": {
+    "passport": "Passports",
+    "visa": "Visas",
+    "insurance": "Insurance",
+    "id_card": "ID cards",
+    "other": "Other"
+  },
+  "availableOffline": "Available offline",
+  "open": "Open",
+  "confirmDelete": "Confirm delete",
+  "cancel": "Cancel",
+  "delete": "Delete",
+  "networkError": "Could not reach the server. Try again.",
+  "expiry": {
+    "expired": "Expired",
+    "today": "Expires today",
+    "inDays_one": "Expires in {{count}} day",
+    "inDays_other": "Expires in {{count}} days",
+    "on": "Expires {{date}}"
+  },
+  "viewer": {
+    "close": "Close",
+    "loading": "Loading…",
+    "openError": "Could not open this document. Switch on \"Available offline\" to keep it on this device.",
+    "unsupported": "This file type cannot be shown here. Download it to view it.",
+    "download": "Download"
+  },
+  "sheet": {
+    "title": "Add document",
+    "file": "File",
+    "hint": "PDF, JPEG, PNG or HEIC, up to 10 MB.",
+    "name": "Title",
+    "type": "Type",
+    "expires": "Expires on",
+    "upload": "Upload",
+    "cancel": "Cancel"
+  }
+}

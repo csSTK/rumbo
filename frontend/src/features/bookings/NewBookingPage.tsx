@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { db } from '../../shared/offline/db'
+import { useTranslation } from 'react-i18next'
 import { useTrip } from '../trips/hooks'
 import { BookingForm } from './BookingForm'
 import { writeCreateBooking } from './local'
@@ -7,23 +8,24 @@ import './bookings.css'
 
 /** Adds a booking to the local store; the sync engine pushes it (also later, if offline). */
 export function NewBookingPage({ tripId }: { tripId: string }) {
+  const { t } = useTranslation('bookings')
   const navigate = useNavigate()
   const trip = useTrip(tripId)
   const list = () => void navigate({ to: '/trips/$tripId/bookings', params: { tripId } })
   return (
     <section className="bookings">
       <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
-        All bookings
+        {t('new.back')}
       </Link>
-      <h1 className="bookings__title">New booking</h1>
+      <h1 className="bookings__title">{t('new.title')}</h1>
       {trip.missing && (
         <p role="alert" className="bookings__notice">
-          Could not load this trip.
+          {t('list.tripLoadError')}
         </p>
       )}
       {trip.data && trip.data.role === 'viewer' && (
         <p role="alert" className="bookings__notice">
-          Viewers cannot add bookings.
+          {t('new.viewer')}
         </p>
       )}
       {trip.data && trip.data.role !== 'viewer' && (

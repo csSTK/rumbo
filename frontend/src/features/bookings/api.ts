@@ -1,4 +1,5 @@
 import { apiErrorFromResponse, apiFetch } from '../../shared/api/apiFetch'
+import { currentFormatters, i18n } from '../../shared/i18n'
 
 export const BOOKING_TYPES = [
   'accommodation',
@@ -12,18 +13,6 @@ export const BOOKING_TYPES = [
   'other',
 ] as const
 export type BookingType = (typeof BOOKING_TYPES)[number]
-
-export const TYPE_LABEL: Record<BookingType, string> = {
-  accommodation: 'Accommodation',
-  campsite: 'Campsite',
-  flight: 'Flight',
-  train: 'Train',
-  bus: 'Bus',
-  ferry: 'Ferry',
-  car_rental: 'Car rental',
-  activity: 'Activity',
-  other: 'Other',
-}
 
 /** A booking as the UI sees it: the sync row without the tombstone. */
 export interface Booking {
@@ -59,45 +48,46 @@ export type BookingInput = Pick<
 > & { type: BookingType }
 
 export interface DetailField {
+  /** Also the key of the label in the `bookings` catalog (`field.<key>`). */
   key: string
-  label: string
   kind: 'text' | 'time' | 'number' | 'textarea'
   required?: boolean
   maxLength?: number
 }
 
-const text = (key: string, label: string, maxLength = 100): DetailField => ({ key, label, kind: 'text', maxLength })
+const text = (key: string, maxLength = 100): DetailField => ({ key, kind: 'text', maxLength })
 
 /** The type-specific `details` fields, mirroring the backend's strict models. */
 export const DETAIL_FIELDS: Record<BookingType, DetailField[]> = {
   accommodation: [
-    { key: 'check_in_time', label: 'Check-in time', kind: 'time' },
-    text('room', 'Room'),
-    text('address', 'Address', 300),
+    { key: 'check_in_time', kind: 'time' },
+    text('room'),
+    text('address', 300),
   ],
-  campsite: [text('pitch', 'Pitch')],
+  campsite: [text('pitch')],
   flight: [
-    { key: 'flight_number', label: 'Flight number', kind: 'text', required: true, maxLength: 20 },
-    text('seat', 'Seat'),
-    text('terminal', 'Terminal'),
-    text('gate', 'Gate'),
+    { key: 'flight_number', kind: 'text', required: true, maxLength: 20 },
+    text('seat'),
+    text('terminal'),
+    text('gate'),
   ],
-  train: [text('train_number', 'Train number'), text('carriage', 'Carriage'), text('seat', 'Seat'), text('platform', 'Platform')],
-  bus: [text('line', 'Line'), text('seat', 'Seat'), text('platform', 'Platform')],
-  ferry: [text('vessel', 'Vessel'), text('cabin', 'Cabin'), text('vehicle_plate', 'Vehicle plate', 20)],
+  train: [text('train_number'), text('carriage'), text('seat'), text('platform')],
+  bus: [text('line'), text('seat'), text('platform')],
+  ferry: [text('vessel'), text('cabin'), text('vehicle_plate', 20)],
   car_rental: [
-    text('pickup_location', 'Pickup location', 300),
-    text('return_location', 'Return location', 300),
-    text('vehicle_class', 'Vehicle class'),
+    text('pickup_location', 300),
+    text('return_location', 300),
+    text('vehicle_class'),
   ],
-  activity: [{ key: 'participants', label: 'Participants', kind: 'number' }, text('meeting_point', 'Meeting point', 300)],
-  other: [{ key: 'note', label: 'Note', kind: 'textarea', maxLength: 1000 }],
+  activity: [{ key: 'participants', kind: 'number' }, text('meeting_point', 300)],
+  other: [{ key: 'note', kind: 'textarea', maxLength: 1000 }],
 }
 
 export const isBookingType = (value: string): value is BookingType => (BOOKING_TYPES as readonly string[]).includes(value)
 
+/** Translated type name. Not reactive on its own: the calling component must use `useTranslation`. */
 export function typeLabel(type: string): string {
-  return isBookingType(type) ? TYPE_LABEL[type] : type
+  return isBookingType(type) ? i18n.t(`bookings:type.${type}`) : type
 }
 
 function fractionDigits(currency: string): number {
@@ -108,10 +98,11 @@ function fractionDigits(currency: string): number {
   }
 }
 
+/** Price in the app language. Not reactive on its own: the calling component must use `useTranslation`/`useFormatters`. */
 export function formatPrice(minor: number, currency: string): string {
   const digits = fractionDigits(currency)
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(minor / 10 ** digits)
+    return currentFormatters().formatCurrency(minor / 10 ** digits, currency)
   } catch {
     return `${(minor / 10 ** digits).toFixed(digits)} ${currency}`
   }
@@ -149,6 +140,6 @@ export function deleteAttachment(tripId: string, bookingId: string): Promise<voi
 /** The attached file (a PDF or an image) as a blob. */
 export async function fetchAttachment(tripId: string, bookingId: string): Promise<Blob> {
   const response = await fetch(`/api${attachmentPath(tripId, bookingId)}`, { credentials: 'include' })
-  if (!response.ok) throw await apiErrorFromResponse(response, '/bookings', 'Could not load the ticket')
+  if (!response.ok) throw await apiErrorFromResponse(response, '/bookings', i18n.t('bookings:ticketView.loadError'))
   return response.blob()
 }

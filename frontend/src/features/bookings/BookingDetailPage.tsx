@@ -1,5 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDays, useTrip } from '../trips/hooks'
@@ -14,6 +16,7 @@ import {
   type Booking,
   type BookingInput,
 } from './api'
+import { weekdayDate } from './dates'
 import { BookingForm } from './BookingForm'
 import { timeRange } from './BookingsPage'
 import { useBooking, useBookingPending } from './hooks'
@@ -22,11 +25,12 @@ import { TicketView } from './TicketView'
 import './bookings.css'
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong.'
+  return error instanceof Error ? error.message : i18n.t('bookings:detail.somethingWrong')
 }
 
 /** One booking: details, ticket, and (for editors) edit, delete and ticket upload. */
 export function BookingDetailPage({ tripId, bookingId }: { tripId: string; bookingId: string }) {
+  const { t } = useTranslation('bookings')
   const navigate = useNavigate()
   const online = useOnlineStatus()
   const trip = useTrip(tripId)
@@ -41,7 +45,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const back = (
     <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
-      All bookings
+      {t('detail.back')}
     </Link>
   )
 
@@ -51,7 +55,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
       <section className="bookings">
         {back}
         <p role="alert" className="bookings__notice">
-          This booking is not on this device.
+          {t('detail.missing')}
         </p>
       </section>
     )
@@ -61,7 +65,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const fields = isBookingType(booking.type) ? DETAIL_FIELDS[booking.type] : []
   const detailRows = fields.filter((f) => booking.details[f.key] != null && booking.details[f.key] !== '')
   const when = booking.starts_at
-    ? [new Date(booking.starts_at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), timeRange(booking)]
+    ? [weekdayDate(new Date(booking.starts_at)), timeRange(booking)]
         .filter(Boolean)
         .join(', ')
     : null
@@ -125,51 +129,51 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
       ) : (
         <>
           <dl className="bookings__facts">
-            <dt>Type</dt>
+            <dt>{t('detail.type')}</dt>
             <dd>{typeLabel(booking.type)}</dd>
             {when && (
               <>
-                <dt>When</dt>
+                <dt>{t('detail.when')}</dt>
                 <dd>{when}</dd>
               </>
             )}
             {booking.confirmation_code && (
               <>
-                <dt>Confirmation code</dt>
+                <dt>{t('detail.code')}</dt>
                 <dd className="bookings__code">{booking.confirmation_code}</dd>
               </>
             )}
             {booking.price_minor != null && booking.currency && (
               <>
-                <dt>Price</dt>
+                <dt>{t('detail.price')}</dt>
                 <dd>{formatPrice(booking.price_minor, booking.currency)}</dd>
               </>
             )}
             {stop && (
               <>
-                <dt>Stop</dt>
-                <dd>{`Day ${stop.day} · ${stop.place.name}`}</dd>
+                <dt>{t('detail.stop')}</dt>
+                <dd>{t('dayLabel', { n: stop.day, date: stop.place.name })}</dd>
               </>
             )}
             {detailRows.map((f) => (
               <div key={f.key} className="bookings__fact">
-                <dt>{f.label}</dt>
+                <dt>{t(`field.${f.key}`)}</dt>
                 <dd>{String(booking.details[f.key])}</dd>
               </div>
             ))}
           </dl>
 
-          <section className="bookings__ticket" aria-label="Ticket">
-            <h2 className="bookings__group-title">Ticket</h2>
+          <section className="bookings__ticket" aria-label={t('detail.ticketTitle')}>
+            <h2 className="bookings__group-title">{t('detail.ticketTitle')}</h2>
             {booking.has_attachment ? (
               <TicketView tripId={tripId} bookingId={bookingId} version={booking.version} online={online} />
             ) : (
-              <p className="bookings__hint">No ticket attached.</p>
+              <p className="bookings__hint">{t('detail.noTicket')}</p>
             )}
             {canEdit && (
               <div className="bookings__ticket-actions">
                 <label className="bookings__file">
-                  <span>Ticket file</span>
+                  <span>{t('detail.ticketFile')}</span>
                   <input
                     type="file"
                     accept="application/pdf,image/png,image/jpeg"
@@ -183,17 +187,17 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                 </label>
                 {booking.has_attachment && (
                   <button type="button" className="bookings__button bookings__button--quiet" disabled={uploadBlocked || busy} onClick={() => void removeTicket()}>
-                    Remove ticket
+                    {t('detail.removeTicket')}
                   </button>
                 )}
                 {!online && (
                   <p role="status" className="bookings__hint">
-                    Tickets can only be added online.
+                    {t('detail.onlineOnly')}
                   </p>
                 )}
                 {online && pending && (
                   <p role="status" className="bookings__hint">
-                    Waiting to sync. You can add a ticket once this booking is saved on the server.
+                    {t('detail.waitingSync')}
                   </p>
                 )}
               </div>
@@ -205,19 +209,19 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
               {confirmDelete ? (
                 <>
                   <button type="button" className="bookings__button bookings__button--quiet" onClick={() => setConfirmDelete(false)}>
-                    Cancel
+                    {t('detail.cancel')}
                   </button>
                   <button type="button" className="bookings__button bookings__button--danger" onClick={() => void remove()}>
-                    Confirm delete
+                    {t('detail.confirmDelete')}
                   </button>
                 </>
               ) : (
                 <>
                   <button type="button" className="bookings__button bookings__button--danger" onClick={() => setConfirmDelete(true)}>
-                    Delete
+                    {t('detail.delete')}
                   </button>
                   <button type="button" className="bookings__button" onClick={() => setEditing(true)}>
-                    Edit
+                    {t('detail.edit')}
                   </button>
                 </>
               )}

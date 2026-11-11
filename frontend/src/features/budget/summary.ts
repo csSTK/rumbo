@@ -1,4 +1,6 @@
+import { i18n } from '../../shared/i18n'
 import { formatPrice } from '../bookings/api'
+import { weekdayDate } from '../bookings/dates'
 import type { Expense } from './api'
 
 export interface ExpenseGroup {
@@ -23,7 +25,7 @@ function addDays(date: string, days: number): string {
 
 function dateLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  return weekdayDate(new Date(y, m - 1, d))
 }
 
 /** Local calendar date (YYYY-MM-DD) of today. */
@@ -50,7 +52,7 @@ export function groupExpenses(expenses: Expense[], dayCount: number, tripStart: 
     return {
       key: date,
       tripDay: n !== undefined,
-      label: n ? `Day ${n} · ${dateLabel(date)}` : dateLabel(date),
+      label: n ? i18n.t('budget:dayLabel', { n, date: dateLabel(date) }) : dateLabel(date),
       expenses: list,
       ...spendOf(list),
     }
@@ -74,5 +76,5 @@ export function totalSpent(expenses: Expense[]): number {
 export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, currency: string): { text: string; over: boolean } {
   const spent = formatPrice(spentMinor, currency)
   if (budgetMinor === null) return { text: spent, over: false }
-  return { text: `${spent} of ${formatPrice(budgetMinor, currency)}`, over: spentMinor > budgetMinor }
+  return { text: i18n.t('budget:spendOf', { spent, budget: formatPrice(budgetMinor, currency) }), over: spentMinor > budgetMinor }
 }

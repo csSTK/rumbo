@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
+import { i18n, useFormatters } from '../../../shared/i18n'
 import { syncEngine } from '../../../shared/offline/instance'
 import { useTrips } from '../../trips/hooks'
 import type { Trip } from '../../trips/api'
 import { BookingForm } from '../BookingForm'
+import { localDate } from '../group'
 import { formatPrice, isBookingType, typeLabel } from '../api'
 import {
   confirmDraft,
@@ -34,16 +37,17 @@ const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.on
 
 function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 409) return 'This has already been handled. Reload the list.'
-    if (error.status === 403) return 'You can only add bookings to trips you can edit.'
-    if (error.status === 404) return 'This email or trip no longer exists.'
+    if (error.status === 409) return i18n.t('bookingImport:failure.handled')
+    if (error.status === 403) return i18n.t('bookingImport:failure.forbidden')
+    if (error.status === 404) return i18n.t('bookingImport:failure.gone')
     if (error.status === 422) return error.message
   }
-  return 'Could not reach the server. Try again.'
+  return i18n.t('bookingImport:failure.network')
 }
 
 /** Emails forwarded to the user's Rumbo address, with the bookings read from them. */
 export function ImportInboxPage() {
+  const { t } = useTranslation('bookingImport')
   const online = useOnline()
   const emails = useQuery(inboxEmailsQuery)
   const trips = useTrips()
@@ -52,21 +56,21 @@ export function ImportInboxPage() {
   return (
     <section className="bookings import">
       <Link to="/settings" className="bookings__back">
-        Settings
+        {t('back')}
       </Link>
-      <h1 className="bookings__title">Booking import</h1>
+      <h1 className="bookings__title">{t('title')}</h1>
       {!online && (
         <p role="status" className="import__hint">
-          You are offline. Reviewing imported bookings needs a connection.
+          {t('offline')}
         </p>
       )}
       {emails.isError && (
         <p role="alert" className="bookings__notice">
-          Could not load your imported emails.
+          {t('loadError')}
         </p>
       )}
       {emails.data?.length === 0 && (
-        <p className="bookings__empty">Nothing to review. Forward a booking confirmation to your Rumbo address and it shows up here.</p>
+        <p className="bookings__empty">{t('empty')}</p>
       )}
       <ul className="bookings__list">
         {/* the trip picker prefills from the local trips, so wait for them */}
@@ -81,6 +85,8 @@ export function ImportInboxPage() {
 }
 
 function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[]; online: boolean }) {
+  const { t } = useTranslation('bookingImport')
+  const { formatDateRange } = useFormatters()
   const client = useQueryClient()
   const refresh = () => client.invalidateQueries({ queryKey: inboxEmailsQuery.queryKey })
   const ignore = useMutation({ mutationFn: () => ignoreEmail(email.id), onSuccess: refresh })
@@ -91,11 +97,11 @@ function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[];
       <header className="import__head">
         <h2 className="import__subject">{email.subject}</h2>
         <p className="bookings__meta">
-          {email.sender} · {new Date(email.received_at).toLocaleDateString()}
+          {email.sender} · {formatDateRange(localDate(email.received_at), null)}
         </p>
       </header>
 
-      {email.status === 'pending' && <p className="import__status">Reading…</p>}
+      {email.status === 'pending' && <p className="import__status">{t('reading')}</p>}
 
       {email.status === 'failed' && (
         <div className="import__failed">
@@ -105,12 +111,12 @@ function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[];
           <div className="booking-form__actions">
             {email.error && NEEDS_AI_SETTINGS.has(email.error) && (
               <Link to="/settings/ai" className="bookings__button bookings__button--quiet">
-                AI settings
+                {t('aiSettings')}
               </Link>
             )}
             {email.raw_available && (
               <button type="button" className="bookings__button" disabled={!online || retry.isPending} onClick={() => retry.mutate()}>
-                Retry
+                {t('retry')}
               </button>
             )}
           </div>
@@ -129,7 +135,7 @@ function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[];
           ))}
           <div className="booking-form__actions">
             <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || ignore.isPending} onClick={() => ignore.mutate()}>
-              Ignore email
+              {t('ignore')}
             </button>
           </div>
           {ignore.isError && (
@@ -156,6 +162,7 @@ function DraftReview({
   online: boolean
   onChanged: () => void
 }) {
+  const { t } = useTranslation('bookingImport')
   const matched = trips.find((t) => t.id === draft.trip_id)
   const [tripId, setTripId] = useState(matched?.id ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -179,8 +186,8 @@ function DraftReview({
     onError: (e) => setError(failureMessage(e)),
   })
 
-  if (draft.confirmed_booking_id) return <p className="import__status">Added: {draft.provider ?? typeLabel(draft.type)}</p>
-  if (draft.dismissed) return <p className="import__status">Dismissed: {draft.provider ?? typeLabel(draft.type)}</p>
+  if (draft.confirmed_booking_id) return <p className="import__status">{t('added', { name: draft.provider ?? typeLabel(draft.type) })}</p>
+  if (draft.dismissed) return <p className="import__status">{t('dismissed', { name: draft.provider ?? typeLabel(draft.type) })}</p>
 
   const price = draft.price_minor != null && draft.currency ? formatPrice(draft.price_minor, draft.currency) : null
   const places = [draft.start_location, draft.end_location].filter(Boolean).join(' → ')
@@ -198,9 +205,9 @@ function DraftReview({
         </p>
       ))}
       <label className="booking-form__field import__trip">
-        <span>Trip</span>
+        <span>{t('trip')}</span>
         <select value={tripId} onChange={(e) => setTripId(e.target.value)}>
-          <option value="">Choose a trip</option>
+          <option value="">{t('chooseTrip')}</option>
           {trips.map((t) => (
             <option key={t.id} value={t.id}>
               {t.title}
@@ -221,16 +228,16 @@ function DraftReview({
           currency: draft.currency,
           details: draft.details,
         }}
-        submitLabel="Confirm"
+        submitLabel={t('confirm')}
         submitDisabled={!online}
         onSubmit={(input) => {
-          if (!tripId) return setError('Choose a trip first.')
+          if (!tripId) return setError(t('chooseTripFirst'))
           setError(null)
           confirm.mutate({ tripId, input: { ...input, start_place_id: draft.start_place_id, end_place_id: draft.end_place_id } })
         }}
         actions={
           <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || dismiss.isPending} onClick={() => dismiss.mutate()}>
-            Dismiss
+            {t('dismiss')}
           </button>
         }
       />

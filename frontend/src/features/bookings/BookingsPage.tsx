@@ -1,20 +1,22 @@
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { useBookings } from './hooks'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
+import { timeOfDay } from './dates'
 import { groupBookings } from './group'
 import './bookings.css'
 
 export function timeRange(b: Booking): string | null {
   if (!b.starts_at) return null
-  const t = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  return b.ends_at ? `${t(b.starts_at)} – ${t(b.ends_at)}` : t(b.starts_at)
+  return b.ends_at ? `${timeOfDay(b.starts_at)} – ${timeOfDay(b.ends_at)}` : timeOfDay(b.starts_at)
 }
 
 /** All bookings of a trip, grouped by the trip day they start on. */
 export function BookingsPage({ tripId }: { tripId: string }) {
+  const { t } = useTranslation('bookings')
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const bookings = useBookings(tripId)
@@ -25,21 +27,21 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   return (
     <section className="bookings" data-bar={desktop ? undefined : 'true'}>
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
-        Back to trip
+        {t('list.back')}
       </Link>
-      <h1 className="bookings__title">Bookings</h1>
+      <h1 className="bookings__title">{t('list.title')}</h1>
       {trip.missing && (
         <p role="alert" className="bookings__notice">
-          Could not load this trip.
+          {t('list.tripLoadError')}
         </p>
       )}
       {canEdit && (
         <Link to="/trips/$tripId/bookings/new" params={{ tripId }} className="bookings__button bookings__button--link">
-          Add booking
+          {t('list.add')}
         </Link>
       )}
       {bookings === undefined && !trip.missing && <div aria-busy="true" />}
-      {bookings?.length === 0 && <p className="bookings__empty">No bookings yet.</p>}
+      {bookings?.length === 0 && <p className="bookings__empty">{t('list.empty')}</p>}
       {groups.map((g) => (
         <section key={g.key} className="bookings__group" aria-labelledby={`group-${g.key}`}>
           <h2 id={`group-${g.key}`} className="bookings__group-title">
@@ -60,7 +62,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {b.has_attachment && <span className="bookings__ticket-mark">Ticket</span>}
+                  {b.has_attachment && <span className="bookings__ticket-mark">{t('ticket')}</span>}
                 </Link>
               </li>
             ))}

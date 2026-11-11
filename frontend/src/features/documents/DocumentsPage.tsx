@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
@@ -12,20 +14,14 @@ import { DocumentViewer } from './DocumentViewer'
 import './documents.css'
 
 export const KIND_ORDER: DocumentKind[] = ['passport', 'visa', 'insurance', 'id_card', 'other']
-const KIND_GROUP_LABEL: Record<DocumentKind, string> = {
-  passport: 'Passports',
-  visa: 'Visas',
-  insurance: 'Insurance',
-  id_card: 'ID cards',
-  other: 'Other',
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError && error.message) return error.message
-  return 'Could not reach the server. Try again.'
+  return i18n.t('documents:networkError')
 }
 
 export function DocumentsPage() {
+  const { t } = useTranslation('documents')
   const online = useOnlineStatus()
   const { data, isPending, isError } = useQuery(documentsQuery)
   const stored = useLive(() => db.document_files.toArray(), [])
@@ -39,27 +35,26 @@ export function DocumentsPage() {
   return (
     <section className="documents" aria-busy={!usingStored && isPending}>
       <div className="documents__head">
-        <h1 className="documents__title">Documents</h1>
+        <h1 className="documents__title">{t('title')}</h1>
         <button type="button" className="documents__button" disabled={!online} onClick={() => setAdding(true)}>
-          Add document
+          {t('add')}
         </button>
       </div>
       <p className="documents__text">
-        Private to you and encrypted on the server. Switch on &quot;Available offline&quot; to keep a copy on this
-        device; it is removed when you sign out.
+        {t('intro')}
       </p>
       {!online && (
         <p role="status" className="documents__notice documents__notice--info">
-          You&apos;re offline. Showing documents saved on this device.
+          {t('offline')}
         </p>
       )}
       {online && isError && (
         <p role="alert" className="documents__notice">
-          Could not load your documents.
+          {t('loadError')}
         </p>
       )}
       {docs !== undefined && docs.length === 0 && !isError && (
-        <p className="documents__text">{online ? 'No documents yet.' : 'No documents are saved on this device.'}</p>
+        <p className="documents__text">{online ? t('empty') : t('emptyOffline')}</p>
       )}
       {docs !== undefined &&
         KIND_ORDER.map((kind) => {
@@ -68,7 +63,7 @@ export function DocumentsPage() {
           return (
             <section key={kind} role="group" aria-labelledby={`documents-${kind}`} className="documents__group">
               <h2 id={`documents-${kind}`} className="documents__heading">
-                {KIND_GROUP_LABEL[kind]}
+                {t(`group.${kind}`)}
               </h2>
               <ul className="documents__list">
                 {items.map((d) => (
@@ -101,6 +96,7 @@ function DocumentRow({
   online: boolean
   onOpen: () => void
 }) {
+  const { t } = useTranslation('documents')
   const client = useQueryClient()
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
@@ -145,11 +141,11 @@ function DocumentRow({
           disabled={toggle.isPending || (!offline && !online)}
           onChange={(e) => toggle.mutate(e.target.checked)}
         />
-        <span>Available offline</span>
+        <span>{t('availableOffline')}</span>
       </label>
       <div className="documents__actions">
         <button type="button" className="documents__button documents__button--quiet" onClick={onOpen}>
-          Open
+          {t('open')}
         </button>
         {confirming ? (
           <>
@@ -159,10 +155,10 @@ function DocumentRow({
               disabled={remove.isPending}
               onClick={() => remove.mutate()}
             >
-              Confirm delete
+              {t('confirmDelete')}
             </button>
             <button type="button" className="documents__button documents__button--quiet" onClick={() => setConfirming(false)}>
-              Cancel
+              {t('cancel')}
             </button>
           </>
         ) : (
@@ -172,7 +168,7 @@ function DocumentRow({
             disabled={!online}
             onClick={() => setConfirming(true)}
           >
-            Delete
+            {t('delete')}
           </button>
         )}
       </div>
