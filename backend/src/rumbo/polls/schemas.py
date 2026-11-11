@@ -8,6 +8,7 @@ from rumbo.trips.itinerary_schemas import PlaceBrief
 
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 MAX_OPTIONS = 10
+PollStatus = Literal["open", "closed"]
 
 
 class PollCreate(BaseModel):
@@ -47,7 +48,7 @@ class PollOut(BaseModel):
     trip_id: uuid.UUID
     day_id: uuid.UUID | None
     question: str
-    status: Literal["open", "closed"]
+    status: PollStatus
     created_by_user_id: uuid.UUID | None
     created_at: datetime
     options: list[PollOptionOut]

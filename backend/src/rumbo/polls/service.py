@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.routing import Router
 from rumbo.polls.models import Poll, PollOption, PollVote
-from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut
+from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut, PollStatus
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.atomic import AtomicSession, DeferRouting
@@ -28,6 +28,10 @@ from rumbo.trips.models import Day, Place
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
+
+
+# Upper bound for `?limit` on the list endpoint; the default (no limit) returns every poll.
+MAX_LIST_LIMIT = 200
 
 
 def _not_found() -> HTTPException:
@@ -138,14 +142,20 @@ async def _out(db: AsyncSession, access: TripAccess, poll: Poll) -> PollOut:
     return (await _outs(db, access, [poll]))[0]
 
 
-async def list_polls(db: AsyncSession, access: TripAccess) -> list[PollOut]:
-    polls = list(
-        await db.scalars(
-            select(Poll)
-            .where(Poll.trip_id == access.trip.id)
-            .order_by(Poll.created_at.desc(), Poll.id)
-        )
-    )
+async def list_polls(
+    db: AsyncSession,
+    access: TripAccess,
+    status: PollStatus | None = None,
+    limit: int | None = None,
+) -> list[PollOut]:
+    """Newest first. `status` filters, `limit` keeps the newest N (None = all)."""
+    query = select(Poll).where(Poll.trip_id == access.trip.id)
+    if status is not None:
+        query = query.where(Poll.status == status)
+    query = query.order_by(Poll.created_at.desc(), Poll.id)
+    if limit is not None:
+        query = query.limit(limit)
+    polls = list(await db.scalars(query))
     return await _outs(db, access, polls)
 
 

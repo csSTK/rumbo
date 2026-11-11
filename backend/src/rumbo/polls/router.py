@@ -1,13 +1,13 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.db import get_session
 from rumbo.integrations.routing import Router, get_router
 from rumbo.polls import service
-from rumbo.polls.schemas import CloseRequest, PollCreate, PollOut, VoteRequest
+from rumbo.polls.schemas import CloseRequest, PollCreate, PollOut, PollStatus, VoteRequest
 from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}/polls", tags=["polls"])
@@ -19,8 +19,16 @@ Route = Annotated[Router, Depends(get_router)]
 
 
 @router.get("")
-async def list_polls(access: AnyMember, db: Db) -> list[PollOut]:
-    return await service.list_polls(db, access)
+async def list_polls(
+    access: AnyMember,
+    db: Db,
+    status: Annotated[PollStatus | None, Query(description="only polls with this status")] = None,
+    limit: Annotated[
+        int | None,
+        Query(ge=1, le=service.MAX_LIST_LIMIT, description="newest N polls; omit for all"),
+    ] = None,
+) -> list[PollOut]:
+    return await service.list_polls(db, access, status, limit)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
