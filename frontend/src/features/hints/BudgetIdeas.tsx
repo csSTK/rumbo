@@ -122,7 +122,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
               disabled={aiHints.isPending}
               onClick={() => aiHints.mutate()}
             >
-              {aiHints.isPending ? 'Thinking' : 'Get AI ideas'}
+              Get AI ideas
             </button>
           )}
           {aiHints.isPending && (

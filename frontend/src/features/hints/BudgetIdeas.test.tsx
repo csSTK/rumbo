@@ -141,4 +141,12 @@ describe('BudgetIdeas', () => {
     await db.outbox.clear() // the sync engine pushed the stop and removed its outbox entry
     await waitFor(() => expect(hintGets()).toBe(2))
   })
+
+  it('shows a single "Thinking" while the AI request is pending', async () => {
+    setup({ [`POST ${HINTS}/ai`]: () => new Promise<Response>(() => {}) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Get AI ideas' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Thinking')
+    expect(screen.getAllByText('Thinking')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Get AI ideas' })).toBeDisabled()
+  })
 })
