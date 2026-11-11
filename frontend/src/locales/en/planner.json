@@ -1,0 +1,59 @@
+{
+  "progress": {
+    "drafting": "Drafting your itinerary",
+    "fixing": "Fixing this day",
+    "wait": "{{label}}. This can take a minute."
+  },
+  "error": {
+    "openSettings": "Open AI settings"
+  },
+  "start": {
+    "keyRequired": "Add your API key in settings.",
+    "dailyLimit": "Daily AI limit reached.",
+    "draftFailed": "Could not start the draft.",
+    "fixFailed": "Could not start the fix."
+  },
+  "fix": {
+    "button": "Fix this day",
+    "needsConnection": "Fixing a day needs a connection.",
+    "failed": "The fix failed.",
+    "dismiss": "Dismiss"
+  },
+  "proposal": {
+    "problem": "Problem: ",
+    "warning": "Warning: ",
+    "hours": "{{hours}} h",
+    "minutes": "{{count}} min",
+    "assumptions": "Assumptions",
+    "dayTitle": "Day {{number}}",
+    "applied": "Applied",
+    "applyDay": "Apply day {{number}}",
+    "apply": "Apply",
+    "stay_one": "Stay in {{name}}: {{count}} night",
+    "stay_other": "Stay in {{name}}: {{count}} nights",
+    "notFound": "Not found on the map",
+    "blocked": "Days with stops that were not found cannot be applied.",
+    "genericError": "Something went wrong. Try again.",
+    "applyAll": "Apply all",
+    "discard": "Discard draft"
+  },
+  "sheet": {
+    "title": "AI draft",
+    "closeLabel": "Close draft",
+    "proposed": "Proposed: {{name}}",
+    "ready": "Draft ready",
+    "failedAnnounce": "Draft failed: {{error}}",
+    "unknownError": "unknown error",
+    "promptLabel": "What should the trip look like?",
+    "promptPlaceholder": "10 days Portugal by van, low budget, start in Lisbon",
+    "promptNeeded": "Describe the trip first.",
+    "submit": "Draft trip",
+    "needKey": "Add your API key in settings to draft trips with AI.",
+    "intro": "Drafts are proposals. Nothing changes until you apply them.",
+    "draftFailed": "The draft failed.",
+    "appliedToItinerary": "Applied to the itinerary"
+  },
+  "launcher": {
+    "open": "Draft an itinerary"
+  }
+}

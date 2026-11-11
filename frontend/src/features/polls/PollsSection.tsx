@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { MapMarker } from '../map/TripMap'
 import { pollsQuery } from './api'
@@ -21,6 +22,7 @@ interface Props {
 
 /** Votes of the selected day, or of the trip without a day (and, for a day, the tray that starts a new one). Offline shows the last stored counts read-only. */
 export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers }: Props) {
+  const { t } = useTranslation('polls')
   const online = useOnlineStatus()
   const result = useQuery(pollsQuery(tripId, dayId ?? undefined))
   const polls = (result.data ?? []).filter((p) => p.day_id === dayId)
@@ -46,11 +48,11 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers
 
   if (polls.length === 0 && (!canEdit || !dayId || tray.candidates.length === 0)) return null
   return (
-    <section className="polls" aria-label="Votes">
-      <h2 className="polls__title">Votes</h2>
+    <section className="polls" aria-label={t('title')}>
+      <h2 className="polls__title">{t('title')}</h2>
       {result.isError && online && (
         <p role="alert" className="day-sheet__notice">
-          Could not load the votes.
+          {t('loadFailed')}
         </p>
       )}
       {polls.map((p) => (

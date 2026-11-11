@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { safeUrl } from "../hints/api";
 import { type Day, type Leg } from "../trips/api";
 import { legsForDay } from "../trips/day/stats";
@@ -12,6 +13,7 @@ interface Props {
 
 /** Trip view card: every country the route passes that charges tolls or needs a vignette, with the days it applies to. */
 export function TollCard({ days, legs, tolls }: Props) {
+  const { t: tr } = useTranslation("tolls");
   if (!tolls) return null;
   const info = new Map(tolls.map((t) => [t.country_code, t]));
   const daysByCountry = new Map<string, number[]>();
@@ -27,8 +29,8 @@ export function TollCard({ days, legs, tolls }: Props) {
     .sort(([a], [b]) => a.localeCompare(b));
   if (rows.length === 0) return null;
   return (
-    <section className="toll-card" aria-label="Tolls and vignettes">
-      <h2 className="toll-card__title">Tolls and vignettes</h2>
+    <section className="toll-card" aria-label={tr("title")}>
+      <h2 className="toll-card__title">{tr("title")}</h2>
       <ul className="toll-card__list">
         {rows.map(([code, dayNumbers]) => {
           const t = info.get(code)!;
@@ -41,7 +43,9 @@ export function TollCard({ days, legs, tolls }: Props) {
                 <span className="toll-card__type">{TOLL_TYPE_LABEL[t.toll_type]}</span>
               </span>
               <span className="toll-card__days">
-                {dayNumbers.length === 1 ? `Day ${dayNumbers[0]}` : `Days ${dayNumbers.join(", ")}`}
+                {dayNumbers.length === 1
+                  ? tr("day", { number: dayNumbers[0] })
+                  : tr("days", { numbers: dayNumbers.join(", ") })}
               </span>
               {href && (
                 <a
@@ -49,9 +53,9 @@ export function TollCard({ days, legs, tolls }: Props) {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={`Toll info for ${name}`}
+                  aria-label={tr("infoLabel", { name })}
                 >
-                  Info
+                  {tr("info")}
                 </a>
               )}
             </li>

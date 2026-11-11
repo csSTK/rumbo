@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { MapMarker } from '../map/TripMap'
 import { aiSettingsQuery } from '../settings/ai/api'
@@ -27,6 +28,7 @@ export function PlannerLauncher({
   /** The proposed stops to draw on the map; empty when none or the sheet is closed. */
   onPreview: (markers: MapMarker[]) => void
 }) {
+  const { t } = useTranslation('planner')
   const [open, setOpenState] = useState(false)
   const setOpen = (value: boolean) => {
     setOpenState(value)
@@ -56,7 +58,7 @@ export function PlannerLauncher({
           ref={button}
           type="button"
           className="planner-button"
-          aria-label="Draft an itinerary"
+          aria-label={t('launcher.open')}
           data-state={running ? 'running' : waiting ? 'proposed' : undefined}
           onClick={() => setOpen(true)}
         >

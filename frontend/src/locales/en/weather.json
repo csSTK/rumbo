@@ -1,0 +1,19 @@
+{
+  "condition": {
+    "clear": "Clear",
+    "partly": "Partly cloudy",
+    "cloudy": "Overcast",
+    "fog": "Fog",
+    "drizzle": "Drizzle",
+    "rain": "Rain",
+    "snow": "Snow",
+    "showers": "Heavy showers",
+    "thunder": "Thunderstorm",
+    "fallback": "Cloudy"
+  },
+  "in": "{{condition}} in {{place}}",
+  "forecastFor": "Forecast for {{place}}",
+  "high": "high {{value}} degrees",
+  "low": "low {{value}} degrees",
+  "asOf": "as of {{time}}"
+}

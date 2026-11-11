@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { feasibilityQuery, scheduleKeys } from '../trips/api'
@@ -16,10 +18,11 @@ interface Props {
   online: boolean
 }
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : i18n.t('polls:card.genericError'))
 
 /** One poll: options with counts (tap to vote, tap again to withdraw), and for editors close + add the winner. */
 export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Props) {
+  const { t } = useTranslation('polls')
   const client = useQueryClient()
   const [closing, setClosing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -84,7 +87,7 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
         <h3 id={labelId} className="poll-card__question">
           {poll.question}
         </h3>
-        {!open && <span className="poll-card__state">Closed</span>}
+        {!open && <span className="poll-card__state">{t('card.closed')}</span>}
       </div>
       <div className="poll-card__options" role="group" aria-label={poll.question}>
         {poll.options.map((o) => (
@@ -97,7 +100,7 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
             onClick={() => vote.mutate(o.id)}
           >
             <span className="poll-option__name">{o.place.name}</span>
-            <span className="poll-option__count" aria-label={`${o.votes} ${o.votes === 1 ? 'vote' : 'votes'}`}>
+            <span className="poll-option__count" aria-label={t('card.votes', { count: o.votes })}>
               {o.votes}
             </span>
           </button>
@@ -108,11 +111,11 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
           {errorText(vote.error)}
         </p>
       )}
-      {open && !online && <p className="day-sheet__hint">Voting needs a connection. Showing the last counts.</p>}
+      {open && !online && <p className="day-sheet__hint">{t('card.offline')}</p>}
 
       {open && canEdit && !closing && (
         <button type="button" className="day-sheet__secondary" disabled={!online} onClick={() => setClosing(true)}>
-          Close vote
+          {t('card.close')}
         </button>
       )}
       {open && canEdit && closing && (
@@ -120,16 +123,16 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
           {dayId !== null && (
             <label className="poll-card__check">
               <input type="checkbox" checked={addWinner} onChange={(e) => setAddWinner(e.target.checked)} />
-              <span>Add the winner to {dayLabel}</span>
+              <span>{t('card.addWinner', { day: dayLabel })}</span>
             </label>
           )}
           {addWinner && !tie && poll.total_votes > 0 && (
-            <p className="day-sheet__hint">{top[0].place.name} wins with {top[0].votes} {top[0].votes === 1 ? 'vote' : 'votes'}.</p>
+            <p className="day-sheet__hint">{t('card.wins', { name: top[0].place.name, count: top[0].votes })}</p>
           )}
           {addWinner && tie && (
             <fieldset className="poll-card__tie">
               <legend className="poll-card__legend">
-                {poll.total_votes === 0 ? 'No votes yet. Pick the winner' : 'Tie. Pick the winner'}
+                {poll.total_votes === 0 ? t('card.noVotesPick') : t('card.tiePick')}
               </legend>
               {top.map((o) => (
                 <label key={o.id} className="poll-card__check">
@@ -151,10 +154,10 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
               disabled={!online || close.isPending || mustPick}
               onClick={() => close.mutate()}
             >
-              {addWinner ? `Close and add to ${dayLabel}` : 'Close without adding'}
+              {addWinner ? t('card.closeAndAdd', { day: dayLabel }) : t('card.closeOnly')}
             </button>
             <button type="button" className="day-sheet__text-button" onClick={() => setClosing(false)}>
-              Cancel
+              {t('card.cancel')}
             </button>
           </div>
         </div>
@@ -162,14 +165,14 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
 
       {canEdit && (
         <button type="button" className="day-sheet__text-button" disabled={!online} onClick={() => setConfirmDelete(true)}>
-          Delete vote
+          {t('card.delete')}
         </button>
       )}
       {canEdit && confirmDelete && (
         <ConfirmDialog
-          title="Delete this vote?"
-          message="The question and all votes are removed for everyone."
-          confirmLabel="Delete"
+          title={t('card.deleteTitle')}
+          message={t('card.deleteMessage')}
+          confirmLabel={t('card.deleteConfirm')}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false)

@@ -1,0 +1,43 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithI18n } from '../../test/renderWithI18n'
+import { ChatSheet } from './ChatSheet'
+import { stubApi } from './testUtil'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('ChatSheet in German', () => {
+  it('shows German labels and the confirm/reject buttons of a pending proposal', async () => {
+    stubApi({
+      'GET /api/trips/trip-1/chat-sessions': () =>
+        Response.json([{ id: 's1', trip_id: 'trip-1', title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z' }]),
+      'GET /api/chat-sessions/s1/messages': () =>
+        Response.json([
+          {
+            id: 'a',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'ok' }],
+            proposal: { summary: 'Sintra hinzufügen', ops: [{ op: 'add_stop', label: 'Sintra' }] },
+            proposal_status: 'pending',
+            created_at: 'x',
+          },
+        ]),
+    })
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByRole('heading', { name: 'Assistent' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Nachricht' })).toHaveAttribute('placeholder', 'Frag den Assistenten')
+    expect(screen.getByRole('button', { name: 'Assistent schließen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Senden' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Vorgeschlagene Änderungen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ablehnen' })).toBeInTheDocument()
+  })
+})

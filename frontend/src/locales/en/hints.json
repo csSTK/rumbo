@@ -1,0 +1,14 @@
+{
+  "title": "Budget ideas",
+  "fallback": {
+    "no_key": "Add your API key in settings.",
+    "limit": "Daily AI limit reached.",
+    "error": "The AI could not answer right now.",
+    "rate": "Too many searches. Try again in a minute."
+  },
+  "addAsStop": "Add {{name}} as stop",
+  "getAi": "Get AI ideas",
+  "thinking": "Thinking",
+  "none": "No ideas this time.",
+  "openLink": "Open link"
+}

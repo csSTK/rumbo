@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
+import { i18n } from "../../shared/i18n";
 import type { PlaceResult, StopKind } from "../trips/api";
 
 export type CityPoiCategory = "sight" | "museum" | "food" | "cafe" | "bar" | "park";
@@ -18,17 +19,11 @@ export const CITY_POI_CATEGORIES: CityPoiCategory[] = [
   "park",
 ];
 
-export const POI_CHIP_LABEL: Record<PoiCategory, string> = {
-  campsite: "Campsites",
-  fuel: "Fuel",
-  charging: "Chargers",
-  sight: "Sights",
-  museum: "Museums",
-  food: "Food",
-  cafe: "Cafes",
-  bar: "Bars",
-  park: "Parks",
-};
+/** Chip label per category, in the active language (read on render; the component must use useTranslation). */
+export const POI_CHIP_LABEL = {} as Record<PoiCategory, string>;
+for (const c of [...POI_CATEGORIES, ...CITY_POI_CATEGORIES]) {
+  Object.defineProperty(POI_CHIP_LABEL, c, { enumerable: true, get: () => i18n.t(`pois:chips.${c}`) });
+}
 
 /** The stop kind a POI category becomes when added to a day. */
 export const POI_STOP_KIND: Record<PoiCategory, StopKind> = {

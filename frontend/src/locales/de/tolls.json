@@ -1,0 +1,16 @@
+{
+  "title": "Maut und Vignetten",
+  "type": {
+    "vignette": "Vignette erforderlich",
+    "distance": "Streckenmaut",
+    "none": "Keine Maut"
+  },
+  "day": "Tag {{number}}",
+  "days": "Tage {{numbers}}",
+  "info": "Info",
+  "infoLabel": "Mautinfos für {{name}}",
+  "badge": {
+    "vignette": "Vignette: {{countries}}",
+    "tolls": "Maut: {{countries}}"
+  }
+}

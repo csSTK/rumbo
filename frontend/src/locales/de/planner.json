@@ -1,0 +1,59 @@
+{
+  "progress": {
+    "drafting": "Deine Route wird entworfen",
+    "fixing": "Tag wird repariert",
+    "wait": "{{label}}. Das kann eine Minute dauern."
+  },
+  "error": {
+    "openSettings": "KI-Einstellungen öffnen"
+  },
+  "start": {
+    "keyRequired": "Hinterlege deinen API-Schlüssel in den Einstellungen.",
+    "dailyLimit": "Tageslimit für KI erreicht.",
+    "draftFailed": "Der Entwurf konnte nicht gestartet werden.",
+    "fixFailed": "Die Reparatur konnte nicht gestartet werden."
+  },
+  "fix": {
+    "button": "Tag reparieren",
+    "needsConnection": "Zum Reparieren eines Tags brauchst du eine Verbindung.",
+    "failed": "Die Reparatur ist fehlgeschlagen.",
+    "dismiss": "Schließen"
+  },
+  "proposal": {
+    "problem": "Problem: ",
+    "warning": "Warnung: ",
+    "hours": "{{hours}} Std.",
+    "minutes": "{{count}} Min.",
+    "assumptions": "Annahmen",
+    "dayTitle": "Tag {{number}}",
+    "applied": "Übernommen",
+    "applyDay": "Tag {{number}} übernehmen",
+    "apply": "Übernehmen",
+    "stay_one": "Unterkunft in {{name}}: {{count}} Nacht",
+    "stay_other": "Unterkunft in {{name}}: {{count}} Nächte",
+    "notFound": "Auf der Karte nicht gefunden",
+    "blocked": "Tage mit nicht gefundenen Stopps können nicht übernommen werden.",
+    "genericError": "Etwas ist schiefgelaufen. Versuch es nochmal.",
+    "applyAll": "Alle übernehmen",
+    "discard": "Entwurf verwerfen"
+  },
+  "sheet": {
+    "title": "KI-Entwurf",
+    "closeLabel": "Entwurf schließen",
+    "proposed": "Vorschlag: {{name}}",
+    "ready": "Entwurf fertig",
+    "failedAnnounce": "Entwurf fehlgeschlagen: {{error}}",
+    "unknownError": "unbekannter Fehler",
+    "promptLabel": "Wie soll die Reise aussehen?",
+    "promptPlaceholder": "10 Tage Portugal mit dem Van, kleines Budget, Start in Lissabon",
+    "promptNeeded": "Beschreibe zuerst die Reise.",
+    "submit": "Reise entwerfen",
+    "needKey": "Hinterlege deinen API-Schlüssel in den Einstellungen, um Reisen mit KI zu entwerfen.",
+    "intro": "Entwürfe sind Vorschläge. Nichts ändert sich, bis du sie übernimmst.",
+    "draftFailed": "Der Entwurf ist fehlgeschlagen.",
+    "appliedToItinerary": "In die Route übernommen"
+  },
+  "launcher": {
+    "open": "Route entwerfen"
+  }
+}

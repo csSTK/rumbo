@@ -1,0 +1,57 @@
+{
+  "chips": {
+    "campsite": "Campsites",
+    "fuel": "Fuel",
+    "charging": "Chargers",
+    "sight": "Sights",
+    "museum": "Museums",
+    "food": "Food",
+    "cafe": "Cafes",
+    "bar": "Bars",
+    "park": "Parks"
+  },
+  "placeTypes": "Place types",
+  "needsConnection": "Searching places needs a connection.",
+  "rate": "Too many searches. Try again in a minute.",
+  "loadFailed": "Could not load places. Try again later.",
+  "nothing": "Nothing found here.",
+  "addToVote": "Add to vote",
+  "search": {
+    "title": "Find along the way",
+    "area": "Search area",
+    "near": "Near last stop",
+    "along": "Along a leg",
+    "needStop": "Add a stop to search near it.",
+    "noLegs": "No routed legs on this day yet.",
+    "leg": "Leg",
+    "chooseLeg": "Choose a leg",
+    "legOption": "{{from}} to {{to}}",
+    "added": "Added {{name}} to Day {{number}}.",
+    "back": "Back to results",
+    "hours": "Opening hours",
+    "notListed": "Not listed",
+    "addTo": "Add to",
+    "day": "Day {{number}}",
+    "addAsStop": "Add as stop",
+    "details": "Details for {{name}}"
+  },
+  "city": {
+    "title": "Explore nearby",
+    "needAnchor": "Add a stop or set a destination to explore nearby.",
+    "added": "Added {{name}}.",
+    "addAsStop": "Add {{name}} as stop",
+    "addToVote": "Add {{name}} to vote"
+  },
+  "chargers": {
+    "suggest": "Suggest chargers",
+    "needsConnection": "Suggestions need a connection.",
+    "looking": "Looking for chargers...",
+    "loadFailed": "Could not load charger suggestions. Try again later.",
+    "added": "Added {{name}} to the day.",
+    "after": "Charge after {{km}} km",
+    "none": "No chargers found here.",
+    "fromRoute": "{{distance}} from the route",
+    "m": "{{count}} m",
+    "km": "{{value}} km"
+  }
+}

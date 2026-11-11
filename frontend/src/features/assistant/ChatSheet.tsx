@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
 import { feasibilityQuery } from '../trips/api'
 import { GlassSheet } from '../trips/day/GlassSheet'
@@ -19,14 +21,10 @@ import { CloseIcon, SendIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import './chat.css'
 
-const TOOL_LABEL: Record<string, string> = {
-  search_places: 'Searching places…',
-  get_trip: 'Reading the trip…',
-  get_day: 'Reading the day…',
-  get_route_leg: 'Checking the drive…',
-  run_feasibility: 'Checking the plan…',
-  propose_changes: 'Drafting changes…',
-}
+const TOOLS = ['search_places', 'get_trip', 'get_day', 'get_route_leg', 'run_feasibility', 'propose_changes']
+
+/** The status line for a running tool call, in the active language. */
+const toolLabel = (name: string) => i18n.t(TOOLS.includes(name) ? `assistant:tool.${name}` : 'assistant:tool.fallback')
 
 function toItems(messages: ChatMessage[]): ChatItem[] {
   const items: ChatItem[] = []
@@ -57,6 +55,7 @@ export function ChatSheet({
   view?: ViewContext
   onClose: () => void
 }) {
+  const { t } = useTranslation('assistant')
   const client = useQueryClient()
   const [items, setItems] = useState<ChatItem[]>([])
   const [ready, setReady] = useState(false)
@@ -95,7 +94,7 @@ export function ChatSheet({
         return listMessages(latest.id)
       })
       .then((messages) => live && setItems(toItems(messages)))
-      .catch(() => live && setError('Could not load the conversation.'))
+      .catch(() => live && setError(t('loadFailed')))
       .finally(() => live && setReady(true))
     return () => {
       live = false
@@ -120,7 +119,7 @@ export function ChatSheet({
       )
     } else if (event.type === 'tool') {
       afterTool.current = true
-      setTool(event.status === 'running' ? (TOOL_LABEL[event.name] ?? 'Working…') : null)
+      setTool(event.status === 'running' ? toolLabel(event.name) : null)
     } else if (event.type === 'proposal') {
       patchDraft(draftKey, {
         messageId: event.message_id,
@@ -174,7 +173,7 @@ export function ChatSheet({
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
           setText(message)
         }
-        setError(err instanceof ApiError ? err.message : 'Could not reach the assistant.')
+        setError(err instanceof ApiError ? err.message : t('unreachable'))
       }
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
@@ -215,7 +214,7 @@ export function ChatSheet({
         if (current && current !== 'pending') patchProposal(messageId, { state: current })
         else patchProposal(messageId, { state: 'stale', error: err.message })
       } else {
-        patchProposal(messageId, { error: err instanceof ApiError ? err.message : 'Something went wrong.' })
+        patchProposal(messageId, { error: err instanceof ApiError ? err.message : t('genericError') })
       }
     } finally {
       setBusyId(null)
@@ -223,11 +222,11 @@ export function ChatSheet({
   }
 
   return (
-    <GlassSheet label="Assistant">
+    <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
-          <h2 className="chat__title">Assistant</h2>
-          <button type="button" className="chat__icon-button" aria-label="Close assistant" onClick={onClose}>
+          <h2 className="chat__title">{t('title')}</h2>
+          <button type="button" className="chat__icon-button" aria-label={t('close')} onClick={onClose}>
             <CloseIcon />
           </button>
         </div>
@@ -252,8 +251,8 @@ export function ChatSheet({
           <input
             ref={input}
             className="chat__input"
-            aria-label="Message"
-            placeholder="Ask the assistant"
+            aria-label={t('messageLabel')}
+            placeholder={t('placeholder')}
             value={text}
             disabled={!ready}
             onChange={(e) => setText(e.target.value)}
@@ -261,7 +260,7 @@ export function ChatSheet({
           <button
             type="submit"
             className="chat__send"
-            aria-label="Send"
+            aria-label={t('send')}
             disabled={!ready || streaming || text.trim() === ''}
           >
             <SendIcon />

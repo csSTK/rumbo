@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import type { MapMarker, RouteLine } from '../map/TripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
@@ -25,9 +27,9 @@ function useNoReferrer() {
 }
 
 function loadError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) return 'This link is no longer available.'
-  if (error instanceof ApiError && error.status === 429) return 'Too many requests. Try again in a minute.'
-  return 'Could not load this trip. Check your connection and try again.'
+  if (error instanceof ApiError && error.status === 404) return i18n.t('sharing:loadErrors.gone')
+  if (error instanceof ApiError && error.status === 429) return i18n.t('sharing:loadErrors.rate')
+  return i18n.t('sharing:loadErrors.generic')
 }
 
 function stopTime(arrival: string | null): string | null {
@@ -61,6 +63,7 @@ function CopyDialog({
   onClose: () => void
   onCopied: (tripId: string) => void
 }) {
+  const { t } = useTranslation('sharing')
   const [start, setStart] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -69,14 +72,14 @@ function CopyDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!start) return setProblem('Choose a start date for your copy.')
+    if (!start) return setProblem(t('copy.needDate'))
     setProblem(null)
     setPending(true)
     try {
       const trip = await copySharedTrip(token, start)
       onCopied(trip.id)
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Could not copy this trip.')
+      setProblem(error instanceof Error ? error.message : t('copy.failed'))
       setPending(false)
     }
   }
@@ -94,11 +97,11 @@ function CopyDialog({
         onSubmit={(e) => void submit(e)}
       >
         <h2 id="copy-title" className="sheet__title">
-          Copy to my trips
+          {t('copy.title')}
         </h2>
-        <p className="share__text">The days keep their order; the dates shift to start on the day you pick.</p>
+        <p className="share__text">{t('copy.text')}</p>
         <label className="sheet__label" htmlFor="copy-start">
-          Start date
+          {t('copy.startDate')}
         </label>
         <input
           id="copy-start"
@@ -114,10 +117,10 @@ function CopyDialog({
         )}
         <div className="sheet__actions">
           <button type="button" className="sheet__button sheet__button--quiet" onClick={onClose}>
-            Cancel
+            {t('copy.cancel')}
           </button>
           <button type="submit" className="sheet__button" disabled={pending}>
-            Copy trip
+            {t('copy.submit')}
           </button>
         </div>
       </form>
@@ -139,6 +142,7 @@ export function SharedTripPage({
   onNeedSignIn: () => void
 }) {
   useNoReferrer()
+  const { t } = useTranslation('sharing')
   const query = useQuery(sharedTripQuery(token))
   const [copyOpen, setCopyOpen] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -171,7 +175,9 @@ export function SharedTripPage({
       </section>
     )
   }
-  if (!query.data || !map) return <section className="shared" aria-busy="true" />
+  if (!query.data || !map) {
+    return <section className="shared" aria-busy="true" />
+  }
 
   const { trip, days, legs } = query.data
   const legFrom = new Map(legs.map((l) => [l.from_stop_id, l]))
@@ -188,17 +194,17 @@ export function SharedTripPage({
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}
         <button type="button" className="sheet__button" disabled={checking} onClick={() => void startCopy()}>
-          Copy to my trips
+          {t('copy.title')}
         </button>
       </div>
       <div className="shared__days">
         {days.map((day, i) => {
-          const label = day.title ? `Day ${i + 1}: ${day.title}` : `Day ${i + 1}`
+          const label = day.title ? t('dayLabelTitled', { number: i + 1, title: day.title }) : t('dayLabel', { number: i + 1 })
           return (
             <section key={day.position} className="shared__day" aria-label={label}>
               <h2 className="shared__day-title">{label}</h2>
               {day.stops.length === 0 ? (
-                <p className="shared__meta">No stops planned.</p>
+                <p className="shared__meta">{t('noStops')}</p>
               ) : (
                 <ol className="shared__stops">
                   {day.stops.map((stop) => {
@@ -208,13 +214,13 @@ export function SharedTripPage({
                       <li key={stop.id} className="shared__stop">
                         <span className="shared__stop-name">{stop.place.name}</span>
                         <span className="shared__meta">
-                          {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, time, stop.duration_minutes ? `${stop.duration_minutes} min` : null]
+                          {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, time, stop.duration_minutes ? t('minutes', { count: stop.duration_minutes }) : null]
                             .filter(Boolean)
                             .join(' · ')}
                         </span>
                         {leg && (
                           <span className="shared__leg">
-                            {formatDistance(leg.distance_m)} · {formatDuration(leg.duration_s)} to next stop
+                            {t('toNext', { distance: formatDistance(leg.distance_m), duration: formatDuration(leg.duration_s) })}
                           </span>
                         )}
                       </li>

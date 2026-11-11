@@ -1,0 +1,57 @@
+{
+  "chips": {
+    "campsite": "Campingplätze",
+    "fuel": "Tankstellen",
+    "charging": "Ladesäulen",
+    "sight": "Sehenswürdigkeiten",
+    "museum": "Museen",
+    "food": "Essen",
+    "cafe": "Cafés",
+    "bar": "Bars",
+    "park": "Parks"
+  },
+  "placeTypes": "Ortstypen",
+  "needsConnection": "Zum Suchen von Orten brauchst du eine Verbindung.",
+  "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal.",
+  "loadFailed": "Orte konnten nicht geladen werden. Versuch es später nochmal.",
+  "nothing": "Hier wurde nichts gefunden.",
+  "addToVote": "Zur Abstimmung",
+  "search": {
+    "title": "Unterwegs finden",
+    "area": "Suchbereich",
+    "near": "Nahe dem letzten Stopp",
+    "along": "Entlang einer Etappe",
+    "needStop": "Füge einen Stopp hinzu, um in seiner Nähe zu suchen.",
+    "noLegs": "An diesem Tag gibt es noch keine berechneten Etappen.",
+    "leg": "Etappe",
+    "chooseLeg": "Etappe wählen",
+    "legOption": "{{from}} nach {{to}}",
+    "added": "{{name}} zu Tag {{number}} hinzugefügt.",
+    "back": "Zurück zu den Ergebnissen",
+    "hours": "Öffnungszeiten",
+    "notListed": "Nicht angegeben",
+    "addTo": "Hinzufügen zu",
+    "day": "Tag {{number}}",
+    "addAsStop": "Als Stopp hinzufügen",
+    "details": "Details zu {{name}}"
+  },
+  "city": {
+    "title": "In der Nähe entdecken",
+    "needAnchor": "Füge einen Stopp hinzu oder lege ein Ziel fest, um in der Nähe zu entdecken.",
+    "added": "{{name}} hinzugefügt.",
+    "addAsStop": "{{name}} als Stopp hinzufügen",
+    "addToVote": "{{name}} zur Abstimmung"
+  },
+  "chargers": {
+    "suggest": "Ladesäulen vorschlagen",
+    "needsConnection": "Für Vorschläge brauchst du eine Verbindung.",
+    "looking": "Ladesäulen werden gesucht...",
+    "loadFailed": "Ladesäulen-Vorschläge konnten nicht geladen werden. Versuch es später nochmal.",
+    "added": "{{name}} zum Tag hinzugefügt.",
+    "after": "Laden nach {{km}} km",
+    "none": "Hier wurden keine Ladesäulen gefunden.",
+    "fromRoute": "{{distance}} von der Route",
+    "m": "{{count}} m",
+    "km": "{{value}} km"
+  }
+}

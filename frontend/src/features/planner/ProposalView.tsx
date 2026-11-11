@@ -1,16 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { useFormatters } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
-import { feasibilityQuery, scheduleKeys } from '../trips/api'
+import { feasibilityQuery, scheduleKeys, STOP_KIND_LABEL, type StopKind } from '../trips/api'
 import { applyRun, discardRun, type DraftIssue, type PlannerRun, runsQuery } from './api'
 
 function Issues({ issues }: { issues: DraftIssue[] }) {
+  const { t } = useTranslation('planner')
   if (issues.length === 0) return null
   return (
     <ul className="planner__issues">
       {issues.map((issue, i) => (
         <li key={i} className="planner__issue" data-severity={issue.severity}>
-          <span className="planner__sr">{issue.severity === 'error' ? 'Problem: ' : 'Warning: '}</span>
+          <span className="planner__sr">{issue.severity === 'error' ? t('proposal.problem') : t('proposal.warning')}</span>
           {issue.message}
         </li>
       ))}
@@ -18,13 +21,16 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
   )
 }
 
-function duration(minutes: number | null): string | null {
-  if (!minutes) return null
-  return minutes >= 60 ? `${Math.round((minutes / 60) * 10) / 10} h` : `${minutes} min`
-}
-
 /** One proposal: day list with its issues, and apply (all or per day) or discard. */
 export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: PlannerRun; canEdit: boolean }) {
+  const { t } = useTranslation('planner')
+  const { formatNumber } = useFormatters()
+  const duration = (minutes: number | null): string | null => {
+    if (!minutes) return null
+    return minutes >= 60
+      ? t('proposal.hours', { hours: formatNumber(Math.round((minutes / 60) * 10) / 10) })
+      : t('proposal.minutes', { count: minutes })
+  }
   const client = useQueryClient()
   const proposal = run.proposal!
   const days = proposal.days.map((day, index) => ({
@@ -67,14 +73,14 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
   })
   const busy = change.isPending
   const error =
-    change.error && (change.error instanceof ApiError ? change.error.message : 'Something went wrong. Try again.')
+    change.error && (change.error instanceof ApiError ? change.error.message : t('proposal.genericError'))
 
   return (
     <div className="planner__card">
       {run.prompt && <p className="planner__prompt">{run.prompt}</p>}
       <Issues issues={proposal.issues.filter((i) => i.day_index === null)} />
       {proposal.assumptions.length > 0 && (
-        <ul className="planner__assumptions" aria-label="Assumptions">
+        <ul className="planner__assumptions" aria-label={t('proposal.assumptions')}>
           {proposal.assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
@@ -84,25 +90,24 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
         <section key={index} className="planner__day" aria-labelledby={`${run.id}-day-${index}`}>
           <div className="planner__day-head">
             <h3 id={`${run.id}-day-${index}`} className="planner__day-title">
-              {day.title ?? `Day ${index + 1}`}
+              {day.title ?? t('proposal.dayTitle', { number: index + 1 })}
             </h3>
-            {applied && <span className="planner__state">Applied</span>}
+            {applied && <span className="planner__state">{t('proposal.applied')}</span>}
             {!applied && canEdit && !singleDay && !hasStays && (
               <button
                 type="button"
                 className="planner__button"
-                aria-label={`Apply day ${index + 1}`}
+                aria-label={t('proposal.applyDay', { number: index + 1 })}
                 disabled={busy || blocked}
                 onClick={() => change.mutate({ kind: 'apply', days: [index] })}
               >
-                Apply
+                {t('proposal.apply')}
               </button>
             )}
           </div>
           {stayStarts.has(index) && (
             <p className="planner__state">
-              Stay in {stayStarts.get(index)!.name}: {stayStarts.get(index)!.nights}{' '}
-              {stayStarts.get(index)!.nights === 1 ? 'night' : 'nights'}
+              {t('proposal.stay', { name: stayStarts.get(index)!.name, count: stayStarts.get(index)!.nights })}
             </p>
           )}
           <Issues issues={proposal.issues.filter((i) => i.day_index === index && i.stop_index === null)} />
@@ -111,16 +116,16 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
               <li key={s} className="planner__stop">
                 <span className="planner__stop-name">{stop.name}</span>
                 <span className="planner__stop-meta">
-                  {[stop.kind, duration(stop.duration_minutes)].filter(Boolean).join(' · ')}
+                  {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, duration(stop.duration_minutes)].filter(Boolean).join(' · ')}
                 </span>
-                {stop.unresolved && <span className="planner__issue" data-severity="warning">Not found on the map</span>}
+                {stop.unresolved && <span className="planner__issue" data-severity="warning">{t('proposal.notFound')}</span>}
                 {stop.reason && <span className="planner__stop-reason">{stop.reason}</span>}
                 <Issues issues={stopIssues(index, s)} />
               </li>
             ))}
           </ol>
           {blocked && !applied && canEdit && (
-            <p className="planner__state">Days with stops that were not found cannot be applied.</p>
+            <p className="planner__state">{t('proposal.blocked')}</p>
           )}
         </section>
       ))}
@@ -137,10 +142,10 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
             disabled={busy || pending.length === 0 || pending.some((d) => d.blocked) || staysBlocked}
             onClick={() => change.mutate({ kind: 'apply' })}
           >
-            Apply all
+            {t('proposal.applyAll')}
           </button>
           <button type="button" className="planner__button" disabled={busy} onClick={() => change.mutate({ kind: 'discard' })}>
-            Discard draft
+            {t('proposal.discard')}
           </button>
         </div>
       )}

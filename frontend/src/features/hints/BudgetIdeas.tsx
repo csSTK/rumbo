@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { Poi } from '../pois/api'
@@ -9,13 +10,6 @@ import { usePendingChanges } from '../trips/hooks'
 import { PlusIcon } from '../trips/day/icons'
 import { fetchAiHints, hintsQuery, safeUrl } from './api'
 import './hints.css'
-
-const FALLBACK: Record<string, string> = {
-  no_key: 'Add your API key in settings.',
-  limit: 'Daily AI limit reached.',
-  error: 'The AI could not answer right now.',
-  rate: 'Too many searches. Try again in a minute.',
-}
 
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
 
@@ -31,6 +25,7 @@ interface Props {
  * optional AI tips fetched on demand. Online only; the AI part needs a valid key.
  */
 export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
+  const { t } = useTranslation('hints')
   const online = useOnlineStatus()
   const hints = useQuery({ ...hintsQuery(tripId, dayId), enabled: online })
   const ai = useQuery({ ...aiSettingsQuery, enabled: online })
@@ -52,10 +47,10 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
 
   if (online && !hints.data && isRateLimited(hints.error)) {
     return (
-      <section className="budget-ideas" aria-label="Budget ideas">
-        <h2 className="budget-ideas__title">Budget ideas</h2>
+      <section className="budget-ideas" aria-label={t('title')}>
+        <h2 className="budget-ideas__title">{t('title')}</h2>
         <p role="status" className="day-sheet__hint">
-          {FALLBACK.rate}
+          {t('fallback.rate')}
         </p>
       </section>
     )
@@ -71,17 +66,17 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
   const result = aiHints.data
   const failed = aiHints.isError
     ? isRateLimited(aiHints.error)
-      ? FALLBACK.rate
+      ? t('fallback.rate')
       : aiHints.error instanceof ApiError && aiHints.error.code === 'AI_DAILY_LIMIT'
-        ? FALLBACK.limit
-        : FALLBACK.error
+        ? t('fallback.limit')
+        : t('fallback.error')
     : result && !result.ai
-      ? FALLBACK[result.fallback_reason ?? 'error']
+      ? t(`fallback.${result.fallback_reason ?? 'error'}`)
       : null
 
   return (
-    <section className="budget-ideas" aria-label="Budget ideas">
-      <h2 className="budget-ideas__title">Budget ideas</h2>
+    <section className="budget-ideas" aria-label={t('title')}>
+      <h2 className="budget-ideas__title">{t('title')}</h2>
       {options.length > 0 && (
         <ul className="budget-ideas__list">
           {options.map((p) => (
@@ -94,7 +89,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
                 <button
                   type="button"
                   className="budget-ideas__add"
-                  aria-label={`Add ${p.name} as stop`}
+                  aria-label={t('addAsStop', { name: p.name })}
                   onClick={() => onAdd(p, 'sleep')}
                 >
                   <PlusIcon />
@@ -122,17 +117,17 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
               disabled={aiHints.isPending}
               onClick={() => aiHints.mutate()}
             >
-              Get AI ideas
+              {t('getAi')}
             </button>
           )}
           {aiHints.isPending && (
             <p role="status" aria-live="polite" className="day-sheet__hint">
-              Thinking
+              {t('thinking')}
             </p>
           )}
           {result?.ai && result.hints.length === 0 && (
             <p role="status" className="day-sheet__hint">
-              No ideas this time.
+              {t('none')}
             </p>
           )}
           {failed && (
@@ -149,7 +144,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
                     <span>{h.text}</span>
                     {href && (
                       <a className="budget-ideas__link" href={href} target="_blank" rel="noopener noreferrer">
-                        Open link
+                        {t('openLink')}
                       </a>
                     )}
                   </li>

@@ -1,0 +1,29 @@
+{
+  "title": "Assistent",
+  "close": "Assistent schließen",
+  "send": "Senden",
+  "messageLabel": "Nachricht",
+  "placeholder": "Frag den Assistenten",
+  "open": "Assistenten fragen",
+  "hint": "Frag nach Ideen, Änderungen oder einem Check dieser Reise.",
+  "loadFailed": "Das Gespräch konnte nicht geladen werden.",
+  "unreachable": "Der Assistent ist nicht erreichbar.",
+  "genericError": "Etwas ist schiefgelaufen.",
+  "tool": {
+    "search_places": "Orte werden gesucht…",
+    "get_trip": "Reise wird gelesen…",
+    "get_day": "Tag wird gelesen…",
+    "get_route_leg": "Fahrt wird geprüft…",
+    "run_feasibility": "Plan wird geprüft…",
+    "propose_changes": "Änderungen werden entworfen…",
+    "fallback": "Arbeitet…"
+  },
+  "proposal": {
+    "label": "Vorgeschlagene Änderungen",
+    "confirm": "Bestätigen",
+    "reject": "Ablehnen",
+    "confirmed": "Übernommen",
+    "rejected": "Abgelehnt",
+    "stale": "Gilt nicht mehr"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "title": "Votes",
+  "loadFailed": "Could not load the votes.",
+  "tray": {
+    "title": "New vote",
+    "candidates": "Vote candidates",
+    "remove": "Remove {{name}}",
+    "needMore": "Add at least one more place to start a vote.",
+    "question": "Question",
+    "placeholder": "Where do we sleep?",
+    "needsConnection": "Starting a vote needs a connection.",
+    "failed": "Could not start the vote.",
+    "start": "Start vote"
+  },
+  "card": {
+    "genericError": "Something went wrong. Try again.",
+    "closed": "Closed",
+    "votes_one": "{{count}} vote",
+    "votes_other": "{{count}} votes",
+    "offline": "Voting needs a connection. Showing the last counts.",
+    "close": "Close vote",
+    "addWinner": "Add the winner to {{day}}",
+    "wins_one": "{{name}} wins with {{count}} vote.",
+    "wins_other": "{{name}} wins with {{count}} votes.",
+    "noVotesPick": "No votes yet. Pick the winner",
+    "tiePick": "Tie. Pick the winner",
+    "closeAndAdd": "Close and add to {{day}}",
+    "closeOnly": "Close without adding",
+    "cancel": "Cancel",
+    "delete": "Delete vote",
+    "deleteTitle": "Delete this vote?",
+    "deleteMessage": "The question and all votes are removed for everyone.",
+    "deleteConfirm": "Delete"
+  }
+}

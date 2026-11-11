@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
+import { i18n } from "../../shared/i18n";
 import { db } from "../../shared/offline/db";
 
 export interface DayWeather {
@@ -27,16 +28,17 @@ export type WeatherKind = "clear" | "partly" | "cloudy" | "fog" | "drizzle" | "r
 /** WMO code -> kind and a plain label. Unknown codes read as cloudy; a missing code gives null. */
 export function weatherKind(code: number | null): { kind: WeatherKind; label: string } | null {
   if (code === null) return null;
-  if (code === 0) return { kind: "clear", label: "Clear" };
-  if (code <= 2) return { kind: "partly", label: "Partly cloudy" };
-  if (code === 3) return { kind: "cloudy", label: "Overcast" };
-  if (code === 45 || code === 48) return { kind: "fog", label: "Fog" };
-  if (code >= 51 && code <= 57) return { kind: "drizzle", label: "Drizzle" };
-  if ((code >= 61 && code <= 67) || code === 80 || code === 81) return { kind: "rain", label: "Rain" };
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { kind: "snow", label: "Snow" };
-  if (code === 82) return { kind: "showers", label: "Heavy showers" };
-  if (code >= 95) return { kind: "thunder", label: "Thunderstorm" };
-  return { kind: "cloudy", label: "Cloudy" };
+  const of = (kind: WeatherKind, key: string = kind) => ({ kind, label: i18n.t(`weather:condition.${key}`) });
+  if (code === 0) return of("clear");
+  if (code <= 2) return of("partly");
+  if (code === 3) return of("cloudy");
+  if (code === 45 || code === 48) return of("fog");
+  if (code >= 51 && code <= 57) return of("drizzle");
+  if ((code >= 61 && code <= 67) || code === 80 || code === 81) return of("rain");
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return of("snow");
+  if (code === 82) return of("showers");
+  if (code >= 95) return of("thunder");
+  return of("cloudy", "fallback");
 }
 
 /** The forecast entry of one day, if there is one. */
@@ -48,10 +50,10 @@ export function useDayWeather(tripId: string, dayId: string | null): DayWeatherV
 }
 
 /**
- * "As of" time of a device copy in the user's locale, e.g. "9:41" for today and "10 Nov, 9:41"
+ * "As of" time of a device copy in the active language, e.g. "9:41" for today and "10 Nov, 9:41"
  * otherwise. Null when the stored time is not a date.
  */
-export function formatAsOf(iso: string, locale?: string, now = new Date()): string | null {
+export function formatAsOf(iso: string, locale: string = i18n.language, now = new Date()): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
   const sameDay = at.toDateString() === now.toDateString();

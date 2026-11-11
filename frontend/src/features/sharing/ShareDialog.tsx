@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useFormatters } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import '../trips/create-trip-sheet.css'
 import {
@@ -11,14 +13,12 @@ import {
 } from './api'
 import './sharing.css'
 
-const dateFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' })
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong.'
-}
-
 /** Owner dialog: create, copy and revoke the public read-only link of a trip. Online only. */
 export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () => void }) {
+  const { t } = useTranslation('sharing')
+  const { formatDateRange } = useFormatters()
+  const errorText = (error: unknown): string =>
+    error instanceof Error ? error.message : t('dialog.genericError')
   const client = useQueryClient()
   const status = useQuery(shareLinkQuery(tripId))
   // The server never returns the token again, so the full link lives only in this state.
@@ -59,7 +59,7 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   const failure = create.error ?? revoke.error
   const busy = create.isPending || revoke.isPending
   const active = status.data?.active ?? false
-  const since = status.data?.created_at ? dateFormat.format(new Date(status.data.created_at)) : null
+  const since = status.data?.created_at ? formatDateRange(status.data.created_at.slice(0, 10), null) : null
 
   return (
     <div className="sheet-backdrop share__backdrop" onClick={onClose}>
@@ -72,24 +72,23 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="share-title" className="sheet__title">
-          Share this trip
+          {t('dialog.title')}
         </h2>
         <p className="share__text">
-          Anyone with the link can view the itinerary and copy it to their own trips. They cannot
-          change yours.
+          {t('dialog.text')}
         </p>
 
         {status.isPending && <div aria-busy="true" />}
         {status.isError && (
           <p role="alert" className="sheet__notice">
-            Could not load the sharing status.
+            {t('dialog.loadFailed')}
           </p>
         )}
 
         {url !== null && (
           <div className="share__link">
             <label className="sheet__label" htmlFor="share-link">
-              Share link
+              {t('dialog.linkLabel')}
             </label>
             <div className="share__row">
               <input
@@ -101,17 +100,16 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
                 onFocus={(e) => e.currentTarget.select()}
               />
               <button type="button" className="sheet__button share__copy" onClick={() => void copy()}>
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t('dialog.copied') : t('dialog.copy')}
               </button>
             </div>
-            <p className="share__text">This is the only time the full link is shown. Copy it now.</p>
+            <p className="share__text">{t('dialog.onlyOnce')}</p>
           </div>
         )}
 
         {url === null && active && (
           <p className="share__text">
-            A link is active{since ? ` since ${since}` : ''}. For safety it cannot be shown again.
-            Creating a new link turns the old one off.
+            {since ? t('dialog.activeSince', { date: since }) : t('dialog.active')}
           </p>
         )}
 
@@ -124,7 +122,7 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
         <div className="sheet__actions">
           {status.data && !active && url === null && (
             <button type="button" className="sheet__button" disabled={busy} onClick={() => create.mutate()}>
-              Create link
+              {t('dialog.create')}
             </button>
           )}
           {status.data && (active || url !== null) && (
@@ -135,17 +133,17 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
                 disabled={busy}
                 onClick={() => revoke.mutate()}
               >
-                Revoke link
+                {t('dialog.revoke')}
               </button>
               {url === null && (
                 <button type="button" className="sheet__button" disabled={busy} onClick={() => create.mutate()}>
-                  Create new link
+                  {t('dialog.createNew')}
                 </button>
               )}
             </>
           )}
           <button type="button" className="sheet__button sheet__button--quiet" onClick={onClose}>
-            Done
+            {t('dialog.done')}
           </button>
         </div>
       </div>

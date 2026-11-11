@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Day, Leg } from "../trips/api";
@@ -37,6 +38,7 @@ const isCategory = (value: string | null): value is PoiCategory =>
 
 /** Category chips, "near the last stop" or "along a leg", results as list and map markers. Online only. */
 export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddToVote, onMarkers }: PoiSearchProps) {
+  const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const scopeName = useId();
   const [categories, setCategories] = useState<PoiCategory[]>([]);
@@ -98,14 +100,14 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
     const category = isCategory(poi.category) ? poi.category : ordered[0];
     onAdd(targetDayId, poi, category);
     const index = days.findIndex((d) => d.id === targetDayId);
-    setAdded(`Added ${poi.name} to Day ${index + 1}.`);
+    setAdded(t("search.added", { name: poi.name, number: index + 1 }));
     setOpenId(null);
   }
 
   return (
-    <section className="poi-search" aria-label="Find along the way">
-      <h2 className="poi-search__title">Find along the way</h2>
-      <div className="poi-search__chips" role="group" aria-label="Place types">
+    <section className="poi-search" aria-label={t("search.title")}>
+      <h2 className="poi-search__title">{t("search.title")}</h2>
+      <div className="poi-search__chips" role="group" aria-label={t("placeTypes")}>
         {POI_CATEGORIES.map((c) => (
           <button
             key={c}
@@ -119,10 +121,10 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
           </button>
         ))}
       </div>
-      {!online && <p className="day-sheet__hint">Searching places needs a connection.</p>}
+      {!online && <p className="day-sheet__hint">{t("needsConnection")}</p>}
 
       <fieldset className="poi-search__scope">
-        <legend className="poi-search__legend">Search area</legend>
+        <legend className="poi-search__legend">{t("search.area")}</legend>
         <label className="poi-search__radio">
           <input
             type="radio"
@@ -130,7 +132,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
             checked={scope === "near"}
             onChange={() => setScope("near")}
           />
-          <span>Near last stop</span>
+          <span>{t("search.near")}</span>
         </label>
         <label className="poi-search__radio">
           <input
@@ -139,22 +141,22 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
             checked={scope === "along"}
             onChange={() => setScope("along")}
           />
-          <span>Along a leg</span>
+          <span>{t("search.along")}</span>
         </label>
       </fieldset>
 
-      {scope === "near" && !near && <p className="day-sheet__hint">Add a stop to search near it.</p>}
+      {scope === "near" && !near && <p className="day-sheet__hint">{t("search.needStop")}</p>}
       {scope === "along" &&
         (routedLegs.length === 0 ? (
-          <p className="day-sheet__hint">No routed legs on this day yet.</p>
+          <p className="day-sheet__hint">{t("search.noLegs")}</p>
         ) : (
           <label className="stop-detail__field">
-            <span>Leg</span>
+            <span>{t("search.leg")}</span>
             <select value={legId} onChange={(e) => setLegId(e.target.value)}>
-              <option value="">Choose a leg</option>
+              <option value="">{t("search.chooseLeg")}</option>
               {routedLegs.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {names.get(l.from_stop_id)} to {names.get(l.to_stop_id)}
+                  {t("search.legOption", { from: names.get(l.from_stop_id), to: names.get(l.to_stop_id) })}
                 </option>
               ))}
             </select>
@@ -169,23 +171,23 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
       {options && results.isError && (
         <p role="alert" className="day-sheet__notice">
           {results.error instanceof ApiError && results.error.status === 429
-            ? "Too many searches. Try again in a minute."
-            : "Could not load places. Try again later."}
+            ? t("rate")
+            : t("loadFailed")}
         </p>
       )}
-      {options && results.data?.length === 0 && <p className="day-sheet__hint">Nothing found here.</p>}
+      {options && results.data?.length === 0 && <p className="day-sheet__hint">{t("nothing")}</p>}
 
       {opened ? (
         <div className="poi-search__detail">
           <button type="button" className="day-sheet__text-button" onClick={() => setOpenId(null)}>
             <ChevronLeftIcon />
-            <span>Back to results</span>
+            <span>{t("search.back")}</span>
           </button>
           <h3 className="stop-detail__title">{opened.name}</h3>
           <p className="stop-detail__meta">{opened.address ?? opened.country_code}</p>
           <p className="poi-search__hours">
-            <span className="poi-search__hours-label">Opening hours</span>
-            {opened.opening_hours ?? "Not listed"}
+            <span className="poi-search__hours-label">{t("search.hours")}</span>
+            {opened.opening_hours ?? t("search.notListed")}
           </p>
           {Object.entries(opened.details).map(([key, value]) => (
             <p key={key} className="stop-detail__meta">
@@ -195,21 +197,21 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
           {canEdit && (
             <>
               <label className="stop-detail__field">
-                <span>Add to</span>
+                <span>{t("search.addTo")}</span>
                 <select value={targetDayId} onChange={(e) => setTargetDayId(e.target.value)}>
                   {days.map((d, i) => (
                     <option key={d.id} value={d.id}>
-                      Day {i + 1}
+                      {t("search.day", { number: i + 1 })}
                     </option>
                   ))}
                 </select>
               </label>
               <button type="button" className="day-sheet__primary" onClick={() => add(opened)}>
-                Add as stop
+                {t("search.addAsStop")}
               </button>
               {onAddToVote && (
                 <button type="button" className="day-sheet__secondary" onClick={() => onAddToVote(opened)}>
-                  Add to vote
+                  {t("addToVote")}
                 </button>
               )}
             </>
@@ -222,7 +224,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
               key={p.id}
               type="button"
               className="add-stop__result"
-              aria-label={`Details for ${p.name}`}
+              aria-label={t("search.details", { name: p.name })}
               onClick={() => setOpenId(p.id)}
             >
               <span className="stop-row__text">

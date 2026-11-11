@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ProposalOp } from './api'
 import { type CardState, ProposalCard } from './ProposalCard'
 
@@ -24,6 +25,7 @@ export function MessageList({
   onConfirm: (messageId: string) => void
   onReject: (messageId: string) => void
 }) {
+  const { t } = useTranslation('assistant')
   const end = useRef<HTMLDivElement>(null)
   const size = items.length + items.reduce((n, i) => n + i.text.length, 0)
   useEffect(() => {
@@ -32,7 +34,7 @@ export function MessageList({
 
   return (
     <div className="chat__list">
-      {items.length === 0 && <p className="chat__hint">Ask for ideas, changes or a check of this trip.</p>}
+      {items.length === 0 && <p className="chat__hint">{t('hint')}</p>}
       {items.map((item) => (
         <div key={item.key} className={`chat__message chat__message--${item.role}`}>
           {item.text && <p className="chat__bubble">{item.text}</p>}

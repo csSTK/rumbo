@@ -1,0 +1,16 @@
+{
+  "title": "Tolls and vignettes",
+  "type": {
+    "vignette": "Vignette required",
+    "distance": "Distance-based tolls",
+    "none": "No tolls"
+  },
+  "day": "Day {{number}}",
+  "days": "Days {{numbers}}",
+  "info": "Info",
+  "infoLabel": "Toll info for {{name}}",
+  "badge": {
+    "vignette": "Vignette: {{countries}}",
+    "tolls": "Tolls: {{countries}}"
+  }
+}

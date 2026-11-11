@@ -1,0 +1,29 @@
+{
+  "title": "Assistant",
+  "close": "Close assistant",
+  "send": "Send",
+  "messageLabel": "Message",
+  "placeholder": "Ask the assistant",
+  "open": "Ask the assistant",
+  "hint": "Ask for ideas, changes or a check of this trip.",
+  "loadFailed": "Could not load the conversation.",
+  "unreachable": "Could not reach the assistant.",
+  "genericError": "Something went wrong.",
+  "tool": {
+    "search_places": "Searching places…",
+    "get_trip": "Reading the trip…",
+    "get_day": "Reading the day…",
+    "get_route_leg": "Checking the drive…",
+    "run_feasibility": "Checking the plan…",
+    "propose_changes": "Drafting changes…",
+    "fallback": "Working…"
+  },
+  "proposal": {
+    "label": "Proposed changes",
+    "confirm": "Confirm",
+    "reject": "Reject",
+    "confirmed": "Applied",
+    "rejected": "Rejected",
+    "stale": "No longer applies"
+  }
+}

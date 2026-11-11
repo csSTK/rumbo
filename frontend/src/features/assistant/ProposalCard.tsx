@@ -1,12 +1,7 @@
+import { useTranslation } from 'react-i18next'
 import type { ProposalOp, ProposalStatus } from './api'
 
 export type CardState = ProposalStatus | 'stale'
-
-const DONE_LABEL: Record<Exclude<CardState, 'pending'>, string> = {
-  confirmed: 'Applied',
-  rejected: 'Rejected',
-  stale: 'No longer applies',
-}
 
 /** The assistant's proposed itinerary changes. Nothing is saved until the user confirms. */
 export function ProposalCard({
@@ -28,8 +23,9 @@ export function ProposalCard({
   onConfirm: () => void
   onReject: () => void
 }) {
+  const { t } = useTranslation('assistant')
   return (
-    <div role="group" aria-label="Proposed changes" className="proposal">
+    <div role="group" aria-label={t('proposal.label')} className="proposal">
       <p className="proposal__summary">{summary}</p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (
@@ -45,15 +41,15 @@ export function ProposalCard({
         canConfirm && (
           <div className="proposal__actions">
             <button type="button" className="chat__button chat__button--primary" disabled={busy} onClick={onConfirm}>
-              Confirm
+              {t('proposal.confirm')}
             </button>
             <button type="button" className="chat__button" disabled={busy} onClick={onReject}>
-              Reject
+              {t('proposal.reject')}
             </button>
           </div>
         )
       ) : (
-        <p className="proposal__state">{DONE_LABEL[state]}</p>
+        <p className="proposal__state">{t(`proposal.${state}`)}</p>
       )}
     </div>
   )

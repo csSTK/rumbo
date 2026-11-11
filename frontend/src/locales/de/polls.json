@@ -1,0 +1,35 @@
+{
+  "title": "Abstimmungen",
+  "loadFailed": "Die Abstimmungen konnten nicht geladen werden.",
+  "tray": {
+    "title": "Neue Abstimmung",
+    "candidates": "Kandidaten der Abstimmung",
+    "remove": "{{name}} entfernen",
+    "needMore": "Füge noch mindestens einen Ort hinzu, um eine Abstimmung zu starten.",
+    "question": "Frage",
+    "placeholder": "Wo schlafen wir?",
+    "needsConnection": "Zum Starten einer Abstimmung brauchst du eine Verbindung.",
+    "failed": "Die Abstimmung konnte nicht gestartet werden.",
+    "start": "Abstimmung starten"
+  },
+  "card": {
+    "genericError": "Etwas ist schiefgelaufen. Versuch es nochmal.",
+    "closed": "Beendet",
+    "votes_one": "{{count}} Stimme",
+    "votes_other": "{{count}} Stimmen",
+    "offline": "Zum Abstimmen brauchst du eine Verbindung. Angezeigt sind die letzten Stände.",
+    "close": "Abstimmung beenden",
+    "addWinner": "Gewinner zu {{day}} hinzufügen",
+    "wins_one": "{{name}} gewinnt mit {{count}} Stimme.",
+    "wins_other": "{{name}} gewinnt mit {{count}} Stimmen.",
+    "noVotesPick": "Noch keine Stimmen. Wähle den Gewinner",
+    "tiePick": "Gleichstand. Wähle den Gewinner",
+    "closeAndAdd": "Beenden und zu {{day}} hinzufügen",
+    "closeOnly": "Beenden ohne Hinzufügen",
+    "cancel": "Abbrechen",
+    "delete": "Abstimmung löschen",
+    "deleteTitle": "Diese Abstimmung löschen?",
+    "deleteMessage": "Die Frage und alle Stimmen werden für alle entfernt.",
+    "deleteConfirm": "Löschen"
+  }
+}

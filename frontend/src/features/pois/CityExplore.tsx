@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapMarker } from "../map/TripMap";
@@ -26,6 +27,7 @@ const CITY_RADIUS_KM = 1.5;
 
 /** City trips: category chips, results around the anchor as list and map markers; tap to add. Online only. */
 export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: CityExploreProps) {
+  const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -61,13 +63,13 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
 
   function add(poi: Poi) {
     onAdd(poi, isCityCategory(poi.category) ? poi.category : ordered[0]);
-    setAdded(`Added ${poi.name}.`);
+    setAdded(t("city.added", { name: poi.name }));
   }
 
   return (
-    <section className="poi-search" aria-label="Explore nearby">
-      <h2 className="poi-search__title">Explore nearby</h2>
-      <div className="poi-search__chips" role="group" aria-label="Place types">
+    <section className="poi-search" aria-label={t("city.title")}>
+      <h2 className="poi-search__title">{t("city.title")}</h2>
+      <div className="poi-search__chips" role="group" aria-label={t("placeTypes")}>
         {CITY_POI_CATEGORIES.map((c) => (
           <button
             key={c}
@@ -81,9 +83,9 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
           </button>
         ))}
       </div>
-      {!online && <p className="day-sheet__hint">Searching places needs a connection.</p>}
+      {!online && <p className="day-sheet__hint">{t("needsConnection")}</p>}
       {online && !near && (
-        <p className="day-sheet__hint">Add a stop or set a destination to explore nearby.</p>
+        <p className="day-sheet__hint">{t("city.needAnchor")}</p>
       )}
 
       {added && (
@@ -94,11 +96,11 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
       {options && results.isError && (
         <p role="alert" className="day-sheet__notice">
           {results.error instanceof ApiError && results.error.status === 429
-            ? "Too many searches. Try again in a minute."
-            : "Could not load places. Try again later."}
+            ? t("rate")
+            : t("loadFailed")}
         </p>
       )}
-      {options && results.data?.length === 0 && <p className="day-sheet__hint">Nothing found here.</p>}
+      {options && results.data?.length === 0 && <p className="day-sheet__hint">{t("nothing")}</p>}
 
       <ul className="add-stop__results city-explore__list">
         {pois?.map((p) => (
@@ -107,7 +109,7 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
               <button
                 type="button"
                 className="add-stop__result city-explore__add"
-                aria-label={`Add ${p.name} as stop`}
+                aria-label={t("city.addAsStop", { name: p.name })}
                 onClick={() => add(p)}
               >
                 <PoiText poi={p} />
@@ -122,10 +124,10 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
               <button
                 type="button"
                 className="day-sheet__secondary"
-                aria-label={`Add ${p.name} to vote`}
+                aria-label={t("city.addToVote", { name: p.name })}
                 onClick={() => onAddToVote(p)}
               >
-                Add to vote
+                {t("addToVote")}
               </button>
             )}
           </li>

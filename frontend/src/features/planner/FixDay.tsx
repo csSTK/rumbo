@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { aiSettingsQuery } from '../settings/ai/api'
 import { createReflow, type PlannerRun, runsQuery } from './api'
@@ -11,11 +13,11 @@ import './planner.css'
 
 function startError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'AI_KEY_REQUIRED') return 'Add your API key in settings.'
-    if (err.code === 'AI_DAILY_LIMIT') return 'Daily AI limit reached.'
+    if (err.code === 'AI_KEY_REQUIRED') return i18n.t('planner:start.keyRequired')
+    if (err.code === 'AI_DAILY_LIMIT') return i18n.t('planner:start.dailyLimit')
     return err.message
   }
-  return 'Could not start the fix.'
+  return i18n.t('planner:start.fixFailed')
 }
 
 /**
@@ -32,7 +34,7 @@ const memoryKey = (tripId: string) => `rumbo:fix-day:${tripId}`
 
 function readMemory(tripId: string): FixMemory {
   try {
-    const raw = JSON.parse(localStorage.getItem(memoryKey(tripId)) ?? '{}') as Partial<FixMemory>
+    const raw: Partial<FixMemory> = JSON.parse(localStorage.getItem(memoryKey(tripId)) ?? '{}')
     return { days: raw.days ?? {}, dismissed: raw.dismissed ?? [] }
   } catch {
     return { days: {}, dismissed: [] }
@@ -52,6 +54,7 @@ function writeMemory(tripId: string, update: (m: FixMemory) => FixMemory) {
  * with the same apply/discard UI as drafts. Editors only; needs a connection and a valid AI key.
  */
 export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string; role: 'owner' | 'editor' | 'viewer' }) {
+  const { t } = useTranslation('planner')
   const client = useQueryClient()
   const online = useOnlineStatus()
   const editor = role !== 'viewer'
@@ -92,7 +95,7 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
     setMemory(readMemory(tripId))
   }
 
-  if (current?.status === 'running') return <RunProgress prompt="" label="Fixing this day" />
+  if (current?.status === 'running') return <RunProgress prompt="" label={t('progress.fixing')} />
   if (current?.status === 'proposed' && current.proposal) {
     return <ProposalView tripId={tripId} run={current} canEdit />
   }
@@ -104,14 +107,14 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
         disabled={!online || start.isPending}
         onClick={() => start.mutate()}
       >
-        Fix this day
+        {t('fix.button')}
       </button>
-      {!online && <p className="planner__hint">Fixing a day needs a connection.</p>}
+      {!online && <p className="planner__hint">{t('fix.needsConnection')}</p>}
       {current?.status === 'failed' && (
         <div className="fix-day__failed">
-          <RunError error={current.error} code={current.error_code} fallback="The fix failed." />
+          <RunError error={current.error} code={current.error_code} fallback={t('fix.failed')} />
           <button type="button" className="planner__button" onClick={() => dismiss(current.id)}>
-            Dismiss
+            {t('fix.dismiss')}
           </button>
         </div>
       )}

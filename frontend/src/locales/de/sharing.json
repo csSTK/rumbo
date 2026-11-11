@@ -1,0 +1,37 @@
+{
+  "loadErrors": {
+    "gone": "Dieser Link ist nicht mehr verfügbar.",
+    "rate": "Zu viele Anfragen. Versuch es in einer Minute nochmal.",
+    "generic": "Diese Reise konnte nicht geladen werden. Prüfe deine Verbindung und versuch es nochmal."
+  },
+  "copy": {
+    "title": "In meine Reisen kopieren",
+    "text": "Die Tage behalten ihre Reihenfolge; die Daten verschieben sich auf den Starttag, den du wählst.",
+    "startDate": "Startdatum",
+    "needDate": "Wähle ein Startdatum für deine Kopie.",
+    "failed": "Diese Reise konnte nicht kopiert werden.",
+    "cancel": "Abbrechen",
+    "submit": "Reise kopieren"
+  },
+  "dayLabel": "Tag {{number}}",
+  "dayLabelTitled": "Tag {{number}}: {{title}}",
+  "noStops": "Keine Stopps geplant.",
+  "minutes": "{{count}} Min.",
+  "toNext": "{{distance}} · {{duration}} zum nächsten Stopp",
+  "dialog": {
+    "title": "Reise teilen",
+    "text": "Jeder mit dem Link kann die Route ansehen und in die eigenen Reisen kopieren. Deine Reise können die anderen nicht ändern.",
+    "loadFailed": "Der Freigabestatus konnte nicht geladen werden.",
+    "linkLabel": "Freigabelink",
+    "copied": "Kopiert",
+    "copy": "Kopieren",
+    "onlyOnce": "Der vollständige Link wird nur dieses eine Mal angezeigt. Kopiere ihn jetzt.",
+    "active": "Ein Link ist aktiv. Aus Sicherheitsgründen kann er nicht erneut angezeigt werden. Ein neuer Link schaltet den alten ab.",
+    "activeSince": "Ein Link ist seit {{date}} aktiv. Aus Sicherheitsgründen kann er nicht erneut angezeigt werden. Ein neuer Link schaltet den alten ab.",
+    "genericError": "Etwas ist schiefgelaufen.",
+    "create": "Link erstellen",
+    "revoke": "Link widerrufen",
+    "createNew": "Neuen Link erstellen",
+    "done": "Fertig"
+  }
+}

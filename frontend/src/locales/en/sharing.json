@@ -1,0 +1,37 @@
+{
+  "loadErrors": {
+    "gone": "This link is no longer available.",
+    "rate": "Too many requests. Try again in a minute.",
+    "generic": "Could not load this trip. Check your connection and try again."
+  },
+  "copy": {
+    "title": "Copy to my trips",
+    "text": "The days keep their order; the dates shift to start on the day you pick.",
+    "startDate": "Start date",
+    "needDate": "Choose a start date for your copy.",
+    "failed": "Could not copy this trip.",
+    "cancel": "Cancel",
+    "submit": "Copy trip"
+  },
+  "dayLabel": "Day {{number}}",
+  "dayLabelTitled": "Day {{number}}: {{title}}",
+  "noStops": "No stops planned.",
+  "minutes": "{{count}} min",
+  "toNext": "{{distance}} · {{duration}} to next stop",
+  "dialog": {
+    "title": "Share this trip",
+    "text": "Anyone with the link can view the itinerary and copy it to their own trips. They cannot change yours.",
+    "loadFailed": "Could not load the sharing status.",
+    "linkLabel": "Share link",
+    "copied": "Copied",
+    "copy": "Copy",
+    "onlyOnce": "This is the only time the full link is shown. Copy it now.",
+    "active": "A link is active. For safety it cannot be shown again. Creating a new link turns the old one off.",
+    "activeSince": "A link is active since {{date}}. For safety it cannot be shown again. Creating a new link turns the old one off.",
+    "genericError": "Something went wrong.",
+    "create": "Create link",
+    "revoke": "Revoke link",
+    "createNew": "Create new link",
+    "done": "Done"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "condition": {
+    "clear": "Klar",
+    "partly": "Teils bewölkt",
+    "cloudy": "Bedeckt",
+    "fog": "Nebel",
+    "drizzle": "Nieselregen",
+    "rain": "Regen",
+    "snow": "Schnee",
+    "showers": "Starke Schauer",
+    "thunder": "Gewitter",
+    "fallback": "Bewölkt"
+  },
+  "in": "{{condition}} in {{place}}",
+  "forecastFor": "Vorhersage für {{place}}",
+  "high": "Höchstwert {{value}} Grad",
+  "low": "Tiefstwert {{value}} Grad",
+  "asOf": "Stand {{time}}"
+}

@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import type { MapMarker } from '../map/TripMap'
@@ -16,11 +18,11 @@ const SHOWN_RUNS = 5
 /** Message for a failed create call; the server texts for 409 and unknown errors are already plain. */
 function createError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'AI_KEY_REQUIRED') return 'Add your API key in settings.'
-    if (err.code === 'AI_DAILY_LIMIT') return 'Daily AI limit reached.'
+    if (err.code === 'AI_KEY_REQUIRED') return i18n.t('planner:start.keyRequired')
+    if (err.code === 'AI_DAILY_LIMIT') return i18n.t('planner:start.dailyLimit')
     return err.message
   }
-  return 'Could not start the draft.'
+  return i18n.t('planner:start.draftFailed')
 }
 
 /** Markers for the days of a proposal that are not applied yet, from places already on this device. */
@@ -40,7 +42,7 @@ function previewMarkers(run: PlannerRun | undefined, places: Map<string, [number
       return [
         {
           id: `proposed-${run.id}-${d}-${s}`,
-          name: `Proposed: ${stop.name}`,
+          name: i18n.t('planner:sheet.proposed', { name: stop.name }),
           lngLat: at,
           destination: s === day.stops.length - 1,
           proposed: true,
@@ -66,6 +68,7 @@ export function PlannerSheet({
   onClose: () => void
   onPreview: (markers: MapMarker[]) => void
 }) {
+  const { t } = useTranslation('planner')
   const client = useQueryClient()
   const [prompt, setPrompt] = useState('')
   const [announce, setAnnounce] = useState('')
@@ -120,10 +123,10 @@ export function PlannerSheet({
       const before = seen.current.get(r.id)
       seen.current.set(r.id, r.status)
       if (before !== 'running') continue
-      if (r.status === 'proposed') setAnnounce('Draft ready')
-      else if (r.status === 'failed') setAnnounce(`Draft failed: ${r.error ?? 'unknown error'}`)
+      if (r.status === 'proposed') setAnnounce(t('sheet.ready'))
+      else if (r.status === 'failed') setAnnounce(t('sheet.failedAnnounce', { error: r.error ?? t('sheet.unknownError') }))
     }
-  }, [runs])
+  }, [runs, t])
 
   const start = useMutation({
     mutationFn: () => createDraft(tripId, prompt.trim()),
@@ -148,11 +151,11 @@ export function PlannerSheet({
   }
 
   return (
-    <GlassSheet label="AI draft">
+    <GlassSheet label={t('sheet.title')}>
       <div className="planner">
         <div className="planner__header">
-          <h2 className="planner__title">AI draft</h2>
-          <button type="button" className="planner__icon-button" aria-label="Close draft" onClick={onClose}>
+          <h2 className="planner__title">{t('sheet.title')}</h2>
+          <button type="button" className="planner__icon-button" aria-label={t('sheet.closeLabel')} onClick={onClose}>
             <CloseIcon />
           </button>
         </div>
@@ -162,7 +165,7 @@ export function PlannerSheet({
         {canDraft && (
           <form className="planner__form" onSubmit={submit}>
             <label className="planner__label" htmlFor="planner-prompt">
-              What should the trip look like?
+              {t('sheet.promptLabel')}
             </label>
             <textarea
               id="planner-prompt"
@@ -170,7 +173,7 @@ export function PlannerSheet({
               className="planner__input"
               rows={3}
               maxLength={4000}
-              placeholder="10 days Portugal by van, low budget, start in Lisbon"
+              placeholder={t('sheet.promptPlaceholder')}
               value={prompt}
               aria-invalid={needsPrompt}
               aria-describedby={needsPrompt ? 'planner-prompt-hint' : undefined}
@@ -180,10 +183,10 @@ export function PlannerSheet({
               }}
             />
             <p id="planner-prompt-hint" role="status" className="planner__hint">
-              {needsPrompt ? 'Describe the trip first.' : ''}
+              {needsPrompt ? t('sheet.promptNeeded') : ''}
             </p>
             <button type="submit" className="planner__button planner__button--primary" disabled={start.isPending}>
-              Draft trip
+              {t('sheet.submit')}
             </button>
             {start.isError && (
               <p role="alert" className="planner__error">
@@ -192,21 +195,21 @@ export function PlannerSheet({
             )}
           </form>
         )}
-        {canEdit && !canDraft && <p className="planner__hint">Add your API key in settings to draft trips with AI.</p>}
-        {shown.length === 0 && canDraft && <p className="planner__hint">Drafts are proposals. Nothing changes until you apply them.</p>}
+        {canEdit && !canDraft && <p className="planner__hint">{t('sheet.needKey')}</p>}
+        {shown.length === 0 && canDraft && <p className="planner__hint">{t('sheet.intro')}</p>}
         {shown.map((run) => (
           <div key={run.id} className="planner__run">
             {run.status === 'running' && <RunProgress prompt={run.prompt} />}
             {run.status === 'failed' && (
               <div className="planner__card">
                 <p className="planner__prompt">{run.prompt}</p>
-                <RunError error={run.error} code={run.error_code} fallback="The draft failed." />
+                <RunError error={run.error} code={run.error_code} fallback={t('sheet.draftFailed')} />
               </div>
             )}
             {run.status === 'applied' && (
               <div className="planner__card">
                 <p className="planner__prompt">{run.prompt}</p>
-                <p className="planner__state">Applied to the itinerary</p>
+                <p className="planner__state">{t('sheet.appliedToItinerary')}</p>
               </div>
             )}
             {run.status === 'proposed' && run.proposal && <ProposalView tripId={tripId} run={run} canEdit={canEdit} />}

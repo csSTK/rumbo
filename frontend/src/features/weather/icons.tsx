@@ -28,7 +28,11 @@ const PATHS: Record<WeatherKind, React.ReactNode> = {
       <path d={CLOUD} transform="translate(0 1)" />
     </>
   ),
-  cloudy: <path d={CLOUD} />,
+  cloudy: (
+    <>
+      <path d={CLOUD} />
+    </>
+  ),
   fog: <path d="M4 8h16M3 12h18M5 16h14M8 20h8" />,
   drizzle: (
     <>
