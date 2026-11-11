@@ -77,12 +77,13 @@ async def explain_feasibility(
     ai: Annotated[AiAccess | None, Depends(optional_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
     weather: Weather,
+    user: Annotated[User, Depends(current_user)],
 ) -> wording.Explained:
     """The issues of GET /feasibility with short AI wording and a suggested fix (text only).
     Needs the caller's own key; without one (or on any AI problem) it returns the plain
     messages with `ai: false` and a `fallback_reason`, never an AI error."""
     issues = await service.check_trip(db, access.trip, weather)
-    return await wording.explain(db, ai, issues, settings)
+    return await wording.explain(db, ai, issues, settings, user.locale)
 
 
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
@@ -129,6 +130,7 @@ async def create_run(
     db: Db,
     background: BackgroundTasks,
     ai: Annotated[AiAccess | None, Depends(draft_ai)],
+    user: Annotated[User, Depends(current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
     routing: Annotated[Router, Depends(get_router)],
@@ -159,6 +161,7 @@ async def create_run(
                 settings=settings,
                 geocoder=geocoder,
                 router=routing,
+                locale=user.locale,
             )
             run = await runs.create_limited_reflow_run(db, access, body, runs.MAX_RUNNING_REFLOWS)
         else:
@@ -184,6 +187,7 @@ async def create_run(
                 settings=settings,
                 geocoder=geocoder,
                 router=routing,
+                locale=user.locale,
             )
         out = PlannerRunOut.model_validate(run)
     except BaseException:

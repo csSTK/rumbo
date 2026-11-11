@@ -222,3 +222,25 @@ def test_allowed_url_output_has_no_whitespace_or_control_chars(raw: str) -> None
     assert out is not None
     assert all(not (ch.isspace() or ord(ch) < 32) for ch in out)
     assert out.startswith("https://")
+
+
+async def test_hints_prompt_german_for_de_user(alice, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.pois.ai_hints import SYSTEM_PROMPT
+
+    await _save_key(alice)
+    assert (await alice.patch("/api/me", {"locale": "de"})).status_code == 200
+    url = await _day(alice, db_session)
+    llm.script = [_ok([])]
+    await alice.post(url, {})
+    system = llm.requests[0].system
+    assert system.startswith(SYSTEM_PROMPT) and "German" in system[len(SYSTEM_PROMPT) :]
+
+
+async def test_hints_prompt_unchanged_for_en_user(alice, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.pois.ai_hints import SYSTEM_PROMPT
+
+    await _save_key(alice)
+    url = await _day(alice, db_session)
+    llm.script = [_ok([])]
+    await alice.post(url, {})
+    assert llm.requests[0].system == SYSTEM_PROMPT

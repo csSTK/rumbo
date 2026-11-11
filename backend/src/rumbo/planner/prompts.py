@@ -71,6 +71,23 @@ def _guidance_block(style: str | None, destination: bool = False) -> str:
     return f"Style guidance: {text}\n\n" if text else ""
 
 
+LANGUAGE_NAMES = {"de": "German"}
+
+
+def with_language(system: str, locale: str | None) -> str:
+    """Append the reply-language instruction for the user's locale (trusted text built from a
+    fixed table, never from user input). English and unknown locales leave the prompt as is."""
+    name = LANGUAGE_NAMES.get(locale or "")
+    if name is None:
+        return system
+    return (
+        f"{system}\nReply language: {name}. Write all text meant for the user (replies, titles, "
+        f"reasons, notes, tips, suggestions) in {name}. Keep place names, addresses, numbers and "
+        "times exactly as given; do not translate place names. Fields only used for a map search "
+        "(region, location_hint) keep the place's usual local spelling.\n"
+    )
+
+
 def untrusted(text: str | None) -> str:
     """Delimit user-controlled text; `<` is escaped so it cannot close the tag."""
     return "<untrusted>" + (text or "").replace("<", "&lt;") + "</untrusted>"

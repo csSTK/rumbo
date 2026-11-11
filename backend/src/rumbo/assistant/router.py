@@ -106,6 +106,7 @@ async def send_message(
                     geocoder=geocoder,
                     user_text=body.text,
                     context=context,
+                    locale=user.locale,
                 ):
                     yield chunk
         finally:

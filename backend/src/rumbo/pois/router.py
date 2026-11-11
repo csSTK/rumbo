@@ -328,6 +328,7 @@ async def day_hints_ai(
     cache: Annotated[PoiCache, Depends(_poi_cache)],
     ai: Annotated[AiAccess | None, Depends(optional_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(current_user)],
 ) -> AiHintsOut:
     """Short AI budget tips for the day. Needs the caller's own key; without one (or on any AI
     problem) it returns no hints with `ai: false` and a `fallback_reason`, never an AI error."""
@@ -345,6 +346,7 @@ async def day_hints_ai(
             access.trip.travel_style,
             stops,
             HintsOut(anchor=None, options=[], links=[]),
+            user.locale,
         )
     try:
         async with session.begin_nested():
@@ -352,7 +354,9 @@ async def day_hints_ai(
     except PoiError:
         hints = HintsOut(anchor=None, options=[], links=[])  # tips still work without places
     await session.commit()
-    return await ai_hints(session, ai, settings, access.trip.travel_style, stops, hints)
+    return await ai_hints(
+        session, ai, settings, access.trip.travel_style, stops, hints, user.locale
+    )
 
 
 async def _provider_input(call: Awaitable[list[PoiResult]]) -> list[PoiResult]:

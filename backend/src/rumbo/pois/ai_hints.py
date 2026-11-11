@@ -27,7 +27,7 @@ from rumbo.integrations.llm.types import (
     LlmTruncatedError,
     Message,
 )
-from rumbo.planner.prompts import style_guidance, untrusted
+from rumbo.planner.prompts import style_guidance, untrusted, with_language
 from rumbo.pois.hints import ALLOWED_HOSTS
 from rumbo.pois.schemas import AiHintOut, AiHintsOut, HintsOut
 
@@ -162,6 +162,7 @@ async def ai_hints(
     travel_style: str,
     stops: list[str],
     hints: HintsOut,
+    locale: str = "en",
 ) -> AiHintsOut:
     """Never raises for AI problems: any failure returns no hints and the reason."""
     if not stops:
@@ -169,7 +170,7 @@ async def ai_hints(
     if access is None:
         return _fallback("no_key")
     request = LlmRequest(
-        system=SYSTEM_PROMPT,
+        system=with_language(SYSTEM_PROMPT, locale),
         messages=[Message(role="user", content=_user_turn(travel_style, stops, hints))],
         response_schema=LlmHints,
         max_tokens=MAX_TOKENS,

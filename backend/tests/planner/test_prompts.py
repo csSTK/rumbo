@@ -69,3 +69,12 @@ def test_destination_guidance_only_for_city_trip_with_destination() -> None:
     assert "inside or near" not in prompts.user_turn(
         {"travel_style": "road_trip", "destination": dest}, "go"
     )
+
+
+def test_with_language_adds_reply_language_for_german_only() -> None:
+    base = "SYSTEM"
+    assert prompts.with_language(base, "en") == base
+    assert prompts.with_language(base, "fr") == base  # unknown locale: unchanged
+    de = prompts.with_language(base, "de")
+    assert de.startswith(base) and "German" in de
+    assert "place names" in de.lower()  # place names stay as provided

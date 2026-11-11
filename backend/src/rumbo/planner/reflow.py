@@ -54,6 +54,7 @@ async def snapshot_job(
     settings: Settings,
     geocoder: Geocoder,
     router: Router,
+    locale: str = "en",
 ) -> DraftJob:
     """Snapshot the day (404 if it is not a live day of the trip) into a pipeline job. The
     caller sets `run_id` (`dataclasses.replace`) once the run row exists."""
@@ -136,6 +137,7 @@ async def snapshot_job(
         router=router,
         feature="reflow",
         system=REFLOW_SYSTEM_PROMPT,
+        locale=locale,
         schema=LlmReflow,
         first_turn=reflow_turn(snapshot.for_prompt(), day_data, issues, request),
         pinned=pinned,

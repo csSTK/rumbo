@@ -564,3 +564,16 @@ async def test_context_includes_destination_as_untrusted(make_actor, db_session,
     await db_session.commit()
     await send_message(a, sid, "again")
     assert "Destination:" not in llm.requests[1].messages[-1].content[0].text  # type: ignore[union-attr,index]
+
+
+async def test_chat_system_prompt_follows_user_locale(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+
+    a, tid, d1, d2, s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply("Hallo"), reply("Hello")]
+    assert (await send_message(a, sid)).status_code == 200
+    assert llm.requests[0].system == SYSTEM_PROMPT  # en user: unchanged
+    assert (await a.patch("/api/me", {"locale": "de"})).status_code == 200
+    assert (await send_message(a, sid)).status_code == 200
+    system = llm.requests[1].system
+    assert system.startswith(SYSTEM_PROMPT) and "German" in system[len(SYSTEM_PROMPT) :]

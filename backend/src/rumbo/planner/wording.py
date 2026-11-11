@@ -29,7 +29,7 @@ from rumbo.integrations.llm.types import (
     LlmTruncatedError,
     Message,
 )
-from rumbo.planner.prompts import untrusted
+from rumbo.planner.prompts import untrusted, with_language
 from rumbo.planner.schemas import IssueOut
 
 logger = logging.getLogger(__name__)
@@ -117,17 +117,30 @@ def map_wording(count: int, parsed: LlmWordings) -> dict[int, LlmWording]:
     return out
 
 
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
+_GROUP_SPACE = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3}(?!\d))")  # "1 200" with a no-break space
 
 
-def _numbers(text: str) -> set[str]:
-    return {n.replace(",", ".") for n in _NUMBER.findall(text)}
+def _readings(token: str) -> set[str]:
+    """The values a number token can mean: a decimal comma or point ("2,5" = "2.5"), or, when
+    it is grouped in threes, thousands separators ("1.200" in German = "1,200" = 1200)."""
+    out = {token.replace(",", ".")}
+    if _THOUSANDS.fullmatch(token):
+        out.add(re.sub(r"[.,]", "", token))
+    return out
+
+
+def _tokens(text: str) -> list[str]:
+    return _NUMBER.findall(_GROUP_SPACE.sub("", text))
 
 
 def numbers_subset(plain: str, wording: str) -> bool:
     """True when every number in `wording` also appears in `plain` (the model may rephrase but
-    never invent a number). Decimal commas and points are treated alike."""
-    return _numbers(wording) <= _numbers(plain)
+    never invent a number). Decimal commas and points and thousands separators in either
+    convention (English or German) are treated alike."""
+    known = {r for t in _tokens(plain) for r in _readings(t)}
+    return all(_readings(t) & known for t in _tokens(wording))
 
 
 async def ask[T: BaseModel](client: MeteredClient, request: LlmRequest, schema: type[T]) -> T:
@@ -154,6 +167,7 @@ async def explain(
     access: AiAccess | None,
     issues: list[IssueOut],
     settings: Settings,
+    locale: str = "en",
 ) -> Explained:
     """Never raises for AI problems: any failure returns the plain issues and the reason."""
     if not issues:
@@ -162,7 +176,7 @@ async def explain(
         return Explained(ai=False, fallback_reason="no_key", issues=plain(issues))
     sent = issues[:MAX_ISSUES]
     request = LlmRequest(
-        system=SYSTEM_PROMPT,
+        system=with_language(SYSTEM_PROMPT, locale),
         messages=[Message(role="user", content=_user_turn(sent))],
         response_schema=LlmWordings,
         max_tokens=MAX_TOKENS,

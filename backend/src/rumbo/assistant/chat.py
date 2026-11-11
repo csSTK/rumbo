@@ -54,6 +54,7 @@ from rumbo.integrations.llm.types import (
     ToolResultPart,
     ToolUsePart,
 )
+from rumbo.planner.prompts import with_language
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess, get_trip_access
 from rumbo.trips.models import Place
@@ -235,6 +236,7 @@ async def run_turn(
     geocoder: Geocoder,
     user_text: str,
     context: str,
+    locale: str = "en",
 ) -> AsyncIterator[Event]:
     """Yield ``(event, data)``: text, tool, proposal, done. Raises the client's ``LlmError``
     (the caller turns it into an ``error`` event)."""
@@ -256,7 +258,7 @@ async def run_turn(
     proposal_made = False
     for iteration in range(MAX_ITERATIONS):
         request = LlmRequest(
-            system=SYSTEM_PROMPT,
+            system=with_language(SYSTEM_PROMPT, locale),
             messages=messages,
             tools=tools,
             max_tokens=MAX_OUTPUT_TOKENS,
@@ -346,6 +348,7 @@ async def event_stream(
     geocoder: Geocoder,
     user_text: str,
     context: str,
+    locale: str = "en",
 ) -> AsyncIterator[str]:
     """SSE text for the response body. Errors become an ``error`` event (the HTTP status is
     already 200); a failed turn still gets an assistant notice so the history stays valid."""
@@ -358,6 +361,7 @@ async def event_stream(
             geocoder=geocoder,
             user_text=user_text,
             context=context,
+            locale=locale,
         ):
             yield sse(event, data)
     except Exception as exc:

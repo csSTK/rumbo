@@ -48,7 +48,7 @@ from rumbo.integrations.routing import Router, RoutingError, Unroutable
 from rumbo.planner import feasibility as f
 from rumbo.planner import runs
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
-from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn
+from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_language
 from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStay, DraftStop
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
@@ -136,6 +136,7 @@ class DraftJob:
     system: str = SYSTEM_PROMPT
     schema: type[LlmDraft] = LlmStayDraft
     first_turn: str | None = None  # replaces the draft user turn
+    locale: str = "en"  # the requesting user's language for the model's replies
     # stop index of the current day -> its existing place (a stop's `keep` in the model output)
     pinned: Mapping[int, "Resolved"] = field(default_factory=dict)
     # fields merged into the stored proposal (reflow: day id and versions)
@@ -282,7 +283,7 @@ def _failure_message(exc: LlmError, feature: str = "draft") -> str:
 
 def _request(job: DraftJob, messages: list[Message]) -> LlmRequest:
     return LlmRequest(
-        system=job.system,
+        system=with_language(job.system, job.locale),
         messages=messages,
         response_schema=job.schema,
         max_tokens=MAX_TOKENS,
