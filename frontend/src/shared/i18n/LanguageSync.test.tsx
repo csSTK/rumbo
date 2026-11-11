@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { meQuery, type CurrentUser } from '../../features/auth/api'
 import { i18n } from '.'
 import { LanguageSync } from './LanguageSync'
@@ -21,5 +21,19 @@ describe('LanguageSync', () => {
     expect(document.documentElement.lang).toBe('de')
     await act(async () => client.setQueryData(meQuery.queryKey, { ...user, locale: 'en' }))
     await waitFor(() => expect(i18n.language).toBe('en'))
+  })
+
+  it('only observes the cached user and never fetches /auth/me itself', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <LanguageSync />
+      </QueryClientProvider>,
+    )
+    await act(async () => {})
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(client.getQueryState(meQuery.queryKey)?.fetchStatus).not.toBe('fetching')
+    fetchSpy.mockRestore()
   })
 })
