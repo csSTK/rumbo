@@ -93,6 +93,7 @@ async def test_fails_stale_running_draft_and_reflow_with_safe_message(
         await _reload(db_session, run)
         assert run.status == "failed"
         assert run.error == STALE_ERROR
+        assert run.error_code == "interrupted"
 
 
 async def test_leaves_running_runs_younger_than_the_cutoff(

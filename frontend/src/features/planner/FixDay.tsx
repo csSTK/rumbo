@@ -5,6 +5,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { aiSettingsQuery } from '../settings/ai/api'
 import { createReflow, type PlannerRun, runsQuery } from './api'
 import { ProposalView } from './ProposalView'
+import { RunError } from './RunError'
 import { RunProgress } from './RunProgress'
 import './planner.css'
 
@@ -107,8 +108,8 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
       </button>
       {!online && <p className="planner__hint">Fixing a day needs a connection.</p>}
       {current?.status === 'failed' && (
-        <div role="alert" className="planner__error fix-day__failed">
-          <span>{current.error ?? 'The fix failed.'}</span>
+        <div className="fix-day__failed">
+          <RunError error={current.error} code={current.error_code} fallback="The fix failed." />
           <button type="button" className="planner__button" onClick={() => dismiss(current.id)}>
             Dismiss
           </button>

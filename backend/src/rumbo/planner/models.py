@@ -36,4 +36,5 @@ class PlannerRun(IdTimestampMixin, Base):
     proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), default=None)
     model: Mapped[str | None] = mapped_column(Text, default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)
+    error_code: Mapped[str | None] = mapped_column(Text, default=None)
     applied_days: Mapped[list[int]] = mapped_column(JSONB, default=list)

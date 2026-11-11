@@ -16,6 +16,7 @@ INTERVAL_SECONDS = 5 * 60
 # leaves room for its final write, so only runs whose task is gone count as stale.
 STALE_AFTER_TIMEOUTS = 2
 STALE_ERROR = "The run was interrupted before it finished. Try again."
+STALE_ERROR_CODE = "interrupted"
 # Unapplied feasibility fix proposals are discarded after this many days (by creation time).
 PROPOSAL_RETENTION_DAYS = 7
 
@@ -26,7 +27,7 @@ def stale_cutoff(now: datetime, draft_timeout: float) -> datetime:
 
 async def fail_stale_planner_runs(session: AsyncSession, now: datetime) -> int:
     cutoff = stale_cutoff(now, get_settings().draft_timeout)
-    return await fail_stale_runs(session, cutoff, STALE_ERROR)
+    return await fail_stale_runs(session, cutoff, STALE_ERROR, STALE_ERROR_CODE)
 
 
 async def discard_stale_feasibility_proposals(session: AsyncSession, now: datetime) -> int:

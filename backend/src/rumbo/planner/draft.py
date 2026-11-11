@@ -137,7 +137,10 @@ def get_draft_runner() -> DraftRunner:
 
 
 class DraftFailed(Exception):
-    """The run cannot produce a proposal; the message is shown to the user."""
+    """The run cannot produce a proposal; the message is shown to the user and `code` is stored
+    on the run so the UI can react."""
+
+    code = "draft_failed"
 
 
 AI_KEY_REMOVED = "ai_key_removed"
@@ -203,6 +206,22 @@ _FAILURE_TEXT: dict[str, dict[str, str]] = {
 
 def _failure_texts(feature: str) -> dict[str, str]:
     return _FAILURE_TEXT.get(feature, _FAILURE_TEXT["draft"])
+
+
+def _failure_code(exc: LlmError) -> str:
+    if isinstance(exc, LlmAuthError):
+        return "ai_key_rejected"
+    if isinstance(exc, LlmQuotaError):
+        return "ai_quota"
+    if isinstance(exc, LlmRateLimitError):
+        return "ai_rate_limited"
+    if isinstance(exc, LlmRefusalError):
+        return "ai_refusal"
+    if isinstance(exc, LlmTruncatedError):
+        return "ai_truncated"
+    if isinstance(exc, LlmOutputError):
+        return "ai_invalid_output"
+    return "ai_unavailable"
 
 
 def _failure_message(exc: LlmError, feature: str = "draft") -> str:
@@ -583,6 +602,7 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
     proposal: DraftProposal | None = None
     model: str | None = None
     error: str | None = None
+    error_code: str | None = None
     try:
         async with metered_client(
             db,
@@ -598,26 +618,34 @@ async def run_draft(db: AsyncSession, job: DraftJob) -> None:
     except DraftFailed as exc:
         proposal = None
         error = str(exc)
+        error_code = exc.code
     except TimeoutError:
         logger.error("draft pipeline timed out run=%s", job.run_id)
         error = _failure_texts(job.feature)["timeout"]
+        error_code = "timeout"
     except LlmError as exc:
         error = _failure_message(exc, job.feature)
+        error_code = _failure_code(exc)
     except Exception as exc:
         logger.error("draft pipeline failed run=%s error=%s", job.run_id, type(exc).__name__)
         error = _failure_texts(job.feature)["unexpected"]
+        error_code = "unexpected"
     try:
         if proposal is not None:
             stored = {**proposal.model_dump(mode="json"), **job.proposal_extra}
             await runs.set_proposed(db, job.run_id, stored, model)
         else:
             await db.rollback()
-            await runs.set_failed(db, job.run_id, error or _failure_texts(job.feature)["failed"])
+            await runs.set_failed(
+                db, job.run_id, error or _failure_texts(job.feature)["failed"], error_code
+            )
     except Exception as exc:
         logger.error("draft run %s could not be finished: %s", job.run_id, type(exc).__name__)
         try:
             await db.rollback()
-            await runs.set_failed(db, job.run_id, _failure_texts(job.feature)["unexpected"])
+            await runs.set_failed(
+                db, job.run_id, _failure_texts(job.feature)["unexpected"], "unexpected"
+            )
         except Exception as exc2:
             logger.error("draft run %s left running: %s", job.run_id, type(exc2).__name__)
 

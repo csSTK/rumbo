@@ -1,3 +1,4 @@
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -118,6 +119,27 @@ describe('FixDay', () => {
     setup({ [RUNS]: () => Response.json([failing]) }, 'owner', 'd2')
     expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
     expect(screen.queryByText('The AI timed out.')).toBeNull()
+  })
+
+  it('shows a failed fix through RunError, with a settings link for a key error', async () => {
+    const failing = reflowRun({ id: 'rf9', status: 'failed', error: 'Your AI key was removed.', error_code: 'ai_key_removed' })
+    stubApi({ 'GET /api/ai-settings': ai('valid'), [RUNS]: () => Response.json([failing]) })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const root = createRootRoute({
+      component: () => (
+        <QueryClientProvider client={client}>
+          <FixDay tripId={TRIP} dayId="d1" role="owner" />
+        </QueryClientProvider>
+      ),
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: '/settings/ai' })]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your AI key was removed.')
+    expect(screen.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
   })
 
   it('dismisses a failed fix for good', async () => {

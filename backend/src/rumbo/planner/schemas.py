@@ -234,6 +234,7 @@ class PlannerRunOut(BaseModel):
     proposal: dict[str, Any] | None
     model: str | None
     error: str | None
+    error_code: str | None
     applied_days: list[int]
     created_by_user_id: uuid.UUID | None
     created_at: datetime

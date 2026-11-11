@@ -45,6 +45,7 @@ export interface PlannerRun {
   proposal: DraftProposal | null
   model: string | null
   error: string | null
+  error_code: string | null
   applied_days: number[]
   created_at: string
   updated_at: string

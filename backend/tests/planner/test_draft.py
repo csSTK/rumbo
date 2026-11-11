@@ -264,6 +264,7 @@ async def test_auth_error_fails_and_invalidates_key(make_actor, db_session, llm)
     llm.script = [LlmAuthError("x")]
     run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
     assert run.status == "failed" and run.error
+    assert run.error_code == "ai_key_rejected"
     status = await db_session.scalar(
         select(UserAiProviderConfig.status).execution_options(populate_existing=True)
     )
@@ -541,6 +542,7 @@ async def test_removing_the_key_mid_run_fails_the_run(make_actor, db_session, ll
     run = await _run(db_session, job, _KeyChangingGeocoder(remove), FakeRouter(), rid)
     assert run.status == "failed" and run.proposal is None
     assert run.error == str(draft_mod.AiKeyChanged()) and KEY not in run.error
+    assert run.error_code == "ai_key_removed"
     assert draft_mod.AiKeyChanged.code == "ai_key_removed"
     assert len(llm.requests) == 1  # no LLM call after the removal
 
@@ -594,6 +596,7 @@ async def test_slow_pipeline_times_out_and_fails_safely(  # type: ignore[no-unty
     run = await asyncio.wait_for(_run(db_session, job, SlowGeocoder(), FakeRouter(), rid), 10)
     assert run.status == "failed"
     assert run.error and "too long" in run.error
+    assert run.error_code == "timeout"
 
 
 async def test_reflow_timeout_says_day_plan(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]

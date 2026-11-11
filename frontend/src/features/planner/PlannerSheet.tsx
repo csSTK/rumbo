@@ -8,6 +8,7 @@ import { GlassSheet } from '../trips/day/GlassSheet'
 import { createDraft, type PlannerRun, runsQuery } from './api'
 import { CloseIcon } from './icons'
 import { ProposalView } from './ProposalView'
+import { RunError } from './RunError'
 import { RunProgress } from './RunProgress'
 
 const SHOWN_RUNS = 5
@@ -199,9 +200,7 @@ export function PlannerSheet({
             {run.status === 'failed' && (
               <div className="planner__card">
                 <p className="planner__prompt">{run.prompt}</p>
-                <p role="alert" className="planner__error">
-                  {run.error ?? 'The draft failed.'}
-                </p>
+                <RunError error={run.error} code={run.error_code} fallback="The draft failed." />
               </div>
             )}
             {run.status === 'applied' && (

@@ -347,6 +347,8 @@ Not synced (online-only).
 | status | enum | `running`, `proposed`, `applied`, `discarded`, `failed` |
 | proposal | jsonb | proposed days/stops, or a list of issues |
 | model | text | the Claude model used |
+| error | text | user-facing failure message (`failed` runs) |
+| error_code | text | machine-readable failure reason (`ai_key_removed`, `ai_key_rejected`, `ai_quota`, `ai_rate_limited`, `ai_refusal`, `ai_truncated`, `ai_invalid_output`, `ai_unavailable`, `timeout`, `unexpected`, `draft_failed`, `interrupted`); the UI links to AI settings for the key codes |
 | created_by_user_id | uuid | |
 
 AI output is a **proposal**: it only becomes Days/Stops when the user applies it. A feasibility issue in `proposal` looks like `{severity, day_id, stop_id, code: "drive_time_exceeded" | "closed" | "weather" | "budget", message}`.

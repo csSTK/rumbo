@@ -120,7 +120,7 @@ async def set_proposed(
     result = await db.execute(
         update(PlannerRun)
         .where(PlannerRun.id == run_id, PlannerRun.status == "running")
-        .values(status="proposed", proposal=stored, model=model, error=None)
+        .values(status="proposed", proposal=stored, model=model, error=None, error_code=None)
         .returning(PlannerRun.id)
     )
     changed = result.first() is not None
@@ -128,12 +128,15 @@ async def set_proposed(
     return changed
 
 
-async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
-    """Pipeline hook: running -> failed with a user-facing message. False when not running."""
+async def set_failed(
+    db: AsyncSession, run_id: uuid.UUID, error: str, error_code: str | None = None
+) -> bool:
+    """Pipeline hook: running -> failed with a user-facing message and a machine-readable code
+    the UI can react to. False when not running."""
     result = await db.execute(
         update(PlannerRun)
         .where(PlannerRun.id == run_id, PlannerRun.status == "running")
-        .values(status="failed", error=error[:2_000])
+        .values(status="failed", error=error[:2_000], error_code=error_code)
         .returning(PlannerRun.id)
     )
     changed = result.first() is not None
@@ -145,7 +148,9 @@ async def set_failed(db: AsyncSession, run_id: uuid.UUID, error: str) -> bool:
 PIPELINE_KINDS = ("draft", "reflow")
 
 
-async def fail_stale_runs(db: AsyncSession, older_than: datetime, error: str) -> int:
+async def fail_stale_runs(
+    db: AsyncSession, older_than: datetime, error: str, error_code: str | None = None
+) -> int:
     """Recovery after a restart: running draft/reflow runs created before `older_than` become
     failed (their background task is gone). Conditional on `running` like `set_failed`, so a run
     that finished meanwhile is not overwritten. Does not commit; the caller owns the transaction.
@@ -157,7 +162,7 @@ async def fail_stale_runs(db: AsyncSession, older_than: datetime, error: str) ->
             PlannerRun.kind.in_(PIPELINE_KINDS),
             PlannerRun.created_at < older_than,
         )
-        .values(status="failed", error=error[:2_000])
+        .values(status="failed", error=error[:2_000], error_code=error_code)
         .returning(PlannerRun.id)
     )
     return len(result.all())

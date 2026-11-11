@@ -296,3 +296,24 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+.fix-day__failed {
+  flex-wrap: wrap;
+}
+
+.fix-day__failed .planner__error {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.planner__error-link {
+  color: inherit;
+  font-weight: var(--text-label-weight);
+  text-decoration: underline;
+  border-radius: var(--radius-chip);
+}
+
+.planner__error-link:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

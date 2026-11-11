@@ -34,6 +34,7 @@ export function run(over: Partial<PlannerRun> = {}): PlannerRun {
     },
     model: 'm',
     error: null,
+    error_code: null,
     applied_days: [],
     created_at: '2026-11-09T10:00:00Z',
     updated_at: '2026-11-09T10:00:00Z',

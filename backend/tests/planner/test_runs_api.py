@@ -96,9 +96,13 @@ async def test_hooks_set_proposed_and_failed_only_from_running(make_actor, db_se
     assert not await runs.set_failed(db_session, rid, "late")
     assert not await runs.set_proposed(db_session, rid, _proposal(place), "m2")
     failed = await _run(a, db_session, t, None)
-    assert await runs.set_failed(db_session, uuid.UUID(failed["id"]), "provider down")
+    assert await runs.set_failed(
+        db_session, uuid.UUID(failed["id"]), "provider down", "ai_unavailable"
+    )
     g = (await a.get(f"/api/trips/{t}/planner-runs/{failed['id']}")).json()
     assert g["status"] == "failed" and g["error"] == "provider down"
+    assert g["error_code"] == "ai_unavailable"
+    assert got["error_code"] is None
 
 
 async def test_set_proposed_rejects_invalid_proposal(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

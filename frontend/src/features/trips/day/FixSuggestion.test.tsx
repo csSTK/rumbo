@@ -30,7 +30,7 @@ const fixRun = (over: Partial<PlannerRun> = {}): PlannerRun => ({
       { op: 'remove', stop_id: 's3', stop_name: 'Faro', day_id: null, day_label: null, position: null },
     ],
   } as never,
-  model: 'm', error: null, applied_days: [], created_at: '', updated_at: '', ...over,
+  model: 'm', error: null, error_code: null, applied_days: [], created_at: '', updated_at: '', ...over,
 })
 
 function setup(handlers: Parameters<typeof stubApi>[0], props: { role?: 'owner' | 'editor' | 'viewer'; issue?: Issue } = {}) {
