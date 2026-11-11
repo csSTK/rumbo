@@ -168,10 +168,12 @@ function ProviderCard({
     )
   }
 
+  const keepingKey = !apiKey.trim() && !!state.hint
+
   const save = useMutation({
     mutationFn: () =>
       saveProvider(provider, {
-        api_key: apiKey.trim(),
+        ...(apiKey.trim() && { api_key: apiKey.trim() }),
         ...(baseUrl.trim() && { base_url: baseUrl.trim() }),
         ...(model.trim() && { model: model.trim() }),
       }),
@@ -181,7 +183,7 @@ function ProviderCard({
     },
     onSuccess: (next) => {
       setApiKey('')
-      setNotice('Key saved and checked')
+      setNotice(keepingKey ? 'Settings saved and checked' : 'Key saved and checked')
       applyState(next)
     },
     onError: (error) => setFormError(errorMessage(error)),
@@ -205,7 +207,7 @@ function ProviderCard({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!apiKey.trim()) {
+    if (!apiKey.trim() && !state.hint) {
       setFormError('Enter an API key.')
       return
     }
@@ -276,7 +278,7 @@ function ProviderCard({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        placeholder={state.hint ? 'Enter a new key to replace it' : ''}
+        placeholder={state.hint ? 'Leave empty to keep the saved key' : ''}
         value={apiKey}
         onChange={(e) => setApiKey(e.target.value)}
       />

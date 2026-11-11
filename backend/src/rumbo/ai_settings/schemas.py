@@ -9,13 +9,16 @@ Feature = Literal["draft", "repair", "feasibility_text", "extraction", "chat"]
 
 
 class ProviderConfigIn(BaseModel):
-    api_key: str = Field(repr=False)  # repr=False: never show the key in debug output
+    # None keeps the stored key of this provider (model/base URL change); never shown (repr=False)
+    api_key: str | None = Field(default=None, repr=False)
     base_url: str | None = None
     model: str | None = None
 
     @field_validator("api_key")
     @classmethod
-    def _key_not_empty(cls, v: str) -> str:
+    def _key_not_empty(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         v = v.strip()
         # An empty Gemini key would make google-genai fall back to the server's env key.
         if not v:

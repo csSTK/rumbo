@@ -169,16 +169,24 @@ async def save_config(
     db: AsyncSession, user_id: uuid.UUID, provider: Provider, body: ProviderConfigIn
 ) -> ProviderOut:
     model, stored_url, client_url = await _resolve_inputs(provider, body)
-    await _check_connection(provider, body.api_key, model, client_url)
+    api_key = body.api_key
+    if api_key is None:
+        # Keep the stored key of *this* provider (the unseal binds user and provider). It is
+        # re-checked against the new model/base URL, which was validated above like a new one.
+        existing = await get_config(db, user_id, provider)
+        if existing is None:
+            raise _bad("api_key: an API key is required")
+        api_key = _unseal(existing)
+    await _check_connection(provider, api_key, model, client_url)
 
-    sealed = _seal(user_id, provider, body.api_key)
+    sealed = _seal(user_id, provider, api_key)
     # Upserts, not get-then-insert: two first saves racing for the same user would both see
     # "no row" and the loser would hit the primary key.
     values = {
         "base_url": stored_url,
         "model": model,
         "api_key_ciphertext": sealed,
-        "api_key_hint": key_hint(body.api_key),
+        "api_key_hint": key_hint(api_key),
         "status": "valid",
         "verified_at": datetime.now(UTC),
         "last_error": None,

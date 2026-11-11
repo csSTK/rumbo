@@ -155,6 +155,89 @@ async def test_resave_replaces_key_and_revalidates_invalid(  # type: ignore[no-u
     assert len(rows) == 1
 
 
+async def test_keep_key_rechecks_with_stored_key_and_new_model(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save(a, model="claude-opus-5-5")
+    uid = await _user_id(db_session, "a@example.com")
+    r = await put(a, f"{CFG}/anthropic", {"model": "claude-sonnet-5-5"})
+    assert r.status_code == 200
+    assert r.json()["model"] == "claude-sonnet-5-5" and r.json()["hint"] == "sk-ant-…a1b2"
+    assert KEY not in r.text
+    client = fake_factory.clients[-1]
+    assert client.checked and client.closed
+    assert client.kwargs["api_key"] == KEY and client.kwargs["model"] == "claude-sonnet-5-5"
+    await db_session.refresh(await db_session.get(UserAiProviderConfig, (uid, "anthropic")))  # type: ignore[arg-type]
+    row = await db_session.get(UserAiProviderConfig, (uid, "anthropic"))
+    assert row is not None and row.model == "claude-sonnet-5-5"
+    assert get_cipher().decrypt(row.api_key_ciphertext.decode()).endswith(KEY)
+
+
+async def test_keep_key_new_base_url_is_validated_and_checked(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save(a, "openai_compatible", model="m", base_url=PUBLIC_URL)
+    n = len(fake_factory.clients)
+    # unsafe new URL with the kept key: rejected, no client built, nothing sent to it
+    r = await put(a, f"{CFG}/openai_compatible", {"model": "m", "base_url": "https://10.0.0.5/v1"})
+    assert r.status_code == 422
+    assert len(fake_factory.clients) == n
+    # safe new URL: the connection check runs against it with the stored key
+    new_url = "https://93.184.216.35/v1"
+    r = await put(a, f"{CFG}/openai_compatible", {"model": "m", "base_url": new_url})
+    assert r.status_code == 200 and r.json()["base_url"] == new_url
+    client = fake_factory.clients[-1]
+    assert client.checked and client.kwargs["base_url"] == new_url
+    assert client.kwargs["api_key"] == KEY
+    assert KEY not in r.text
+
+
+async def test_keep_key_failed_check_keeps_stored_config(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save(a, model="claude-opus-5-5")
+    fake_factory.error = LlmAuthError("x")
+    r = await put(a, f"{CFG}/anthropic", {"model": "claude-sonnet-5-5"})
+    assert r.status_code == 400
+    uid = await _user_id(db_session, "a@example.com")
+    row = await db_session.get(UserAiProviderConfig, (uid, "anthropic"))
+    await db_session.refresh(row)  # type: ignore[arg-type]
+    assert row is not None and row.model == "claude-opus-5-5"
+
+
+async def test_keep_key_without_stored_key_rejected(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory
+) -> None:
+    a = await make_actor("a@example.com")
+    r = await put(a, f"{CFG}/anthropic", {"model": "claude-sonnet-5-5"})
+    assert r.status_code == 422
+    assert fake_factory.clients == []
+
+
+async def test_keep_key_never_uses_another_providers_key(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save(a, "anthropic")
+    n = len(fake_factory.clients)
+    # no key stored for gemini: must not fall back to the anthropic one
+    r = await put(a, f"{CFG}/gemini", {"model": "gemini-x"})
+    assert r.status_code == 422
+    assert len(fake_factory.clients) == n
+
+
+async def test_blank_key_counts_as_missing_not_as_keep(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory
+) -> None:
+    a = await make_actor("a@example.com")
+    await _save(a)
+    r = await put(a, f"{CFG}/anthropic", {"api_key": "   ", "model": "x"})
+    assert r.status_code == 422
+
+
 async def test_delete_removes_ciphertext_and_deactivates(  # type: ignore[no-untyped-def]
     make_actor, fake_factory, db_session
 ) -> None:

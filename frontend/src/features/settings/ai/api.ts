@@ -20,7 +20,8 @@ export interface AiSettings {
 }
 
 export interface ProviderInput {
-  api_key: string
+  /** Omit to keep the saved key (only allowed when one is stored). */
+  api_key?: string
   base_url?: string
   model?: string
 }

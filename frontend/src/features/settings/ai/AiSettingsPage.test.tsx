@@ -166,6 +166,22 @@ describe('AiSettingsPage', () => {
     expect(calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')).toHaveLength(0)
   })
 
+  it('saves a changed model without a key and keeps the saved key', async () => {
+    const fn = stubApi({
+      providers: [{ ...empty[0], status: 'valid', hint: 'sk-ant-…a1b2', model: 'claude-served-default' }, empty[1], empty[2]],
+    })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    const model = within(anthropic).getByLabelText('Model')
+    await userEvent.clear(model)
+    await userEvent.type(model, 'claude-other')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    await waitFor(() => expect(calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')).toHaveLength(1))
+    const body = JSON.parse(calls(fn, 'PUT', '/api/ai-settings/providers/anthropic')[0][1]!.body as string)
+    expect(body).toEqual({ model: 'claude-other' })
+    expect(await within(card('Anthropic')).findByText('Settings saved and checked')).toBeInTheDocument()
+  })
+
   it('shows the server message when the connection check fails and keeps the typed key out of it', async () => {
     stubApi({ saveStatus: 400 })
     renderPage()
