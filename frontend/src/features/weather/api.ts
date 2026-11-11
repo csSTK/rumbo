@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { apiFetch } from "../../shared/api/apiFetch";
+import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 
 export interface DayWeather {
@@ -15,6 +15,9 @@ export interface DayWeather {
   /** Null when the place of the day is unknown. */
   location_name: string | null;
 }
+
+/** A day's forecast entry; `asOf` is the fetch time when the forecast comes from the device copy. */
+export type DayWeatherView = DayWeather & { asOf: string | null };
 
 /** Whether a forecast entry has anything the chip can show. */
 export const hasWeatherData = (w: DayWeather) => w.weather_code !== null || w.temp_max !== null || w.temp_min !== null;
@@ -37,28 +40,73 @@ export function weatherKind(code: number | null): { kind: WeatherKind; label: st
 }
 
 /** The forecast entry of one day, if there is one. */
-export function useDayWeather(tripId: string, dayId: string | null): DayWeather | undefined {
-  const rows = useQuery(weatherQuery(tripId)).data;
-  return dayId ? rows?.find((w) => w.day_id === dayId) : undefined;
+export function useDayWeather(tripId: string, dayId: string | null): DayWeatherView | undefined {
+  const result = useQuery(weatherQuery(tripId)).data;
+  const entry = dayId ? result?.rows.find((w) => w.day_id === dayId) : undefined;
+  if (!entry) return undefined;
+  return { ...entry, asOf: result?.fromDevice ? result.fetchedAt : null };
+}
+
+/**
+ * "As of" time of a device copy in the user's locale, e.g. "9:41" for today and "10 Nov, 9:41"
+ * otherwise. Null when the stored time is not a date.
+ */
+export function formatAsOf(iso: string, locale?: string, now = new Date()): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const sameDay = at.toDateString() === now.toDateString();
+  const options: Intl.DateTimeFormatOptions = sameDay
+    ? { hour: "2-digit", minute: "2-digit" }
+    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  return new Intl.DateTimeFormat(locale, options).format(at);
+}
+
+interface StoredForecast {
+  rows: DayWeather[];
+  /** ISO time of the successful fetch. */
+  fetchedAt: string;
+}
+
+interface WeatherResult {
+  rows: DayWeather[];
+  fetchedAt: string;
+  /** True when the request failed and the device copy answered. */
+  fromDevice: boolean;
 }
 
 const metaKey = (tripId: string) => `weather:${tripId}`;
 
+/** Copies stored before the fetch time was kept are not served; the next online fetch replaces them. */
+const isStoredForecast = (value: unknown): value is StoredForecast =>
+  typeof value === "object" &&
+  value !== null &&
+  Array.isArray((value as StoredForecast).rows) &&
+  typeof (value as StoredForecast).fetchedAt === "string";
+
 /**
- * A trip's forecast. Every successful fetch is kept in the Dexie `meta` table; when the request
- * fails (offline) the last stored copy answers.
+ * A trip's forecast. Every successful fetch is kept with its fetch time in the Dexie `meta` table;
+ * when the request fails without a server answer (offline) the last stored copy answers. Any server
+ * error is thrown, and 401/403/404 also drop the copy.
  */
 export const weatherQuery = (tripId: string) =>
   queryOptions({
     queryKey: ["trips", tripId, "weather"],
-    queryFn: async (): Promise<DayWeather[]> => {
+    queryFn: async (): Promise<WeatherResult> => {
       try {
         const rows = await apiFetch<DayWeather[]>(`/trips/${tripId}/weather`);
-        await db.setMeta(metaKey(tripId), rows);
-        return rows;
+        const fetchedAt = new Date().toISOString();
+        await db.setMeta(metaKey(tripId), { rows, fetchedAt } satisfies StoredForecast);
+        return { rows, fetchedAt, fromDevice: false };
       } catch (error) {
-        const stored = await db.getMeta<DayWeather[]>(metaKey(tripId));
-        if (stored) return stored;
+        if (error instanceof ApiError) {
+          // The server answered: no device copy for a session that is gone or a trip that is no longer ours.
+          if (error.status === 401 || error.status === 403 || error.status === 404) {
+            await db.meta.delete(metaKey(tripId)).catch(() => undefined);
+          }
+          throw error;
+        }
+        const stored = await db.getMeta<unknown>(metaKey(tripId)).catch(() => undefined);
+        if (isStoredForecast(stored)) return { rows: stored.rows, fetchedAt: stored.fetchedAt, fromDevice: true };
         throw error;
       }
     },

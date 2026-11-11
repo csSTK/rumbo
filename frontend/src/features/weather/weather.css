@@ -1,3 +1,10 @@
 .weather-chip svg {
   flex: none;
 }
+
+.weather-chip__asof {
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  color: var(--color-ink-muted);
+}

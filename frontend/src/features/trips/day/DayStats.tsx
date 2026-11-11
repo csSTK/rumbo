@@ -1,6 +1,6 @@
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { tollBadgeText, type TollInfo } from "../../tolls/api";
-import { type DayWeather, hasWeatherData } from "../../weather/api";
+import { type DayWeatherView, hasWeatherData } from "../../weather/api";
 import { WeatherChip } from "../../weather/DayWeatherChip";
 import { ClockIcon, RouteIcon } from "./icons";
 import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
@@ -17,7 +17,7 @@ interface Props {
   /** The cached toll table; unset until known. */
   tolls?: TollInfo[];
   /** The selected day's forecast, when there is one. */
-  weather?: DayWeather;
+  weather?: DayWeatherView;
   onRetry: () => void;
 }
 
