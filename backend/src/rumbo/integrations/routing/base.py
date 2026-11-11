@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-Profile = Literal["car", "camper", "ev", "motorbike"]
+Profile = Literal["car", "camper", "ev", "motorbike", "foot"]
 LonLat = tuple[float, float]
 
 

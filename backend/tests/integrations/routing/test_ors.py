@@ -58,6 +58,7 @@ async def test_route_returns_rounded_distance_duration_and_geometry() -> None:
         ("camper", "driving-hgv"),
         ("ev", "driving-car"),
         ("motorbike", "driving-car"),
+        ("foot", "foot-walking"),
     ],
 )
 async def test_profiles_map_to_ors_profiles(profile: str, ors_profile: str) -> None:
@@ -223,3 +224,18 @@ async def test_andorra_and_kosovo_ids_map_to_iso_codes() -> None:
     leg = await _router(_ok(_geojson_with_countries(info))).route(A, B, "car")
     assert isinstance(leg, RoutedLeg)
     assert leg.countries == ("AD", "XK")
+
+
+async def test_foot_profile_requests_no_toll_or_country_extras() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = _geojson([[*A], [*B]])
+        body["features"][0]["properties"]["extras"] = {"countryinfo": {"values": [[0, 1, 74]]}}
+        return httpx.Response(200, json=body)
+
+    leg = await _router(httpx.MockTransport(handler)).route(A, B, "foot")
+    assert isinstance(leg, RoutedLeg)
+    assert "extra_info" not in json.loads(seen[0].content)
+    assert leg.countries == ()

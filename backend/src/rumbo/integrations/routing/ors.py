@@ -27,6 +27,7 @@ ORS_PROFILES: dict[str, str] = {
     "camper": "driving-hgv",
     "ev": "driving-car",
     "motorbike": "driving-car",
+    "foot": "foot-walking",
 }
 # ORS error codes for "no route": 2009 route not found, 2010 no routable point near coordinate.
 _UNROUTABLE_CODES = {2009, 2010}
@@ -111,7 +112,9 @@ class OrsRouter:
         if not self._api_key:
             raise RoutingNotConfiguredError("Routing is not configured")
         url = f"{BASE_URL}/v2/directions/{ORS_PROFILES[profile]}/geojson"
-        body = {"coordinates": [list(origin), list(destination)], "extra_info": ["countryinfo"]}
+        body: dict[str, Any] = {"coordinates": [list(origin), list(destination)]}
+        if profile != "foot":  # country ids only feed toll lookup; walking has no tolls
+            body["extra_info"] = ["countryinfo"]
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
                 response = await c.post(url, json=body, headers={"Authorization": self._api_key})
@@ -126,7 +129,7 @@ class OrsRouter:
                 return Unroutable()
             logger.warning("ORS returned status %s", response.status_code)
             raise RoutingError("Routing provider unavailable")
-        return _parse(response)
+        return _parse(response, with_countries=profile != "foot")
 
 
 def _error_code(response: httpx.Response) -> int | None:
@@ -137,7 +140,7 @@ def _error_code(response: httpx.Response) -> int | None:
     return code if isinstance(code, int) else None
 
 
-def _parse(response: httpx.Response) -> RoutedLeg:
+def _parse(response: httpx.Response, *, with_countries: bool = True) -> RoutedLeg:
     """Untrusted provider data: anything malformed is an error."""
     try:
         feature: Any = response.json()["features"][0]
@@ -148,7 +151,7 @@ def _parse(response: httpx.Response) -> RoutedLeg:
         line = [(float(c[0]), float(c[1])) for c in coords]
         if len(line) < 2 or distance_m < 0 or duration_s < 0:
             raise ValueError
-        countries = _countries(feature)
+        countries = _countries(feature) if with_countries else ()
     except (ValueError, KeyError, IndexError, TypeError):
         raise RoutingError("Routing provider returned an invalid response") from None
     return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M), countries)

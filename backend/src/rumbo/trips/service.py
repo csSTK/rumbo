@@ -83,8 +83,11 @@ async def update_trip(
     if start is not None and end is not None and end < start:
         raise HTTPException(422, "end_date must not be before start_date")
     # ORM attribute assignment so the version bump event fires.
-    profile_changed = "vehicle_profile" in changes and changes["vehicle_profile"] != (
-        trip.vehicle_profile
+    profile_changed = (
+        "vehicle_profile" in changes and changes["vehicle_profile"] != (trip.vehicle_profile)
+    ) or (
+        "travel_style" in changes
+        and (changes["travel_style"] == "city_trip") != (trip.travel_style == "city_trip")
     )
     for field, value in changes.items():
         setattr(trip, field, value)

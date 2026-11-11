@@ -13,10 +13,14 @@ call:
 Trade-off: a concurrent edit between phases 2 and 3 can leave a leg missing for a moment; that is
 the same "uncomputed" state as a routing failure and is repaired by the recompute endpoint.
 
+City trips are routed on foot (`foot` profile, leg mode `walk`, no tolls) whatever the trip's
+vehicle profile. Changing the vehicle profile or switching the travel style to or from
+`city_trip` drops all legs and recomputes them (see `invalidate_all`).
+
 Routing failures (no key, quota, upstream error, unroutable) never fail the write. The pair simply
-has no leg row and is reported as `uncomputed`. Trips without a vehicle profile (e.g. backpacking
-on foot or transit) get no drive legs at all (`not_applicable`): the ORS adapter only knows car-like
-profiles and a car route would mislead.
+has no leg row and is reported as `uncomputed`. Other trips without a vehicle profile (e.g.
+backpacking on foot or transit) get no drive legs at all (`not_applicable`): a car route would
+mislead.
 """
 
 import logging
@@ -142,7 +146,7 @@ async def prepare(
 
 
 async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
-    """Soft-delete every live leg (the vehicle profile changed) and return all pairs to route.
+    """Soft-delete every live leg (the routing profile changed) and return all pairs to route.
 
     Call after the profile change was flushed, before the commit.
     """
@@ -192,11 +196,13 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
                         trip_id=trip.id,
                         from_stop_id=pair.from_id,
                         to_stop_id=pair.to_id,
-                        mode="drive",
+                        mode="walk" if profile == "foot" else "drive",
                         distance_m=routed.distance_m,
                         duration_s=routed.duration_s,
                         geometry=routed.geometry,
-                        toll_countries=countries_needing_tolls(routed.countries),
+                        toll_countries=(
+                            [] if profile == "foot" else countries_needing_tolls(routed.countries)
+                        ),
                         computed_at=now,
                     )
                 )
@@ -211,6 +217,8 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
 
 
 def _profile(trip: Trip) -> Profile | None:
+    if trip.travel_style == "city_trip":
+        return "foot"
     return trip.vehicle_profile  # type: ignore[return-value]
 
 

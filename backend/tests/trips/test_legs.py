@@ -354,3 +354,54 @@ async def test_other_trip_edit_keeps_legs(make_actor, db_session) -> None:  # ty
     r = await a.patch(f"/api/trips/{t}", json={"title": "Renamed", "vehicle_profile": "car"})
     assert r.status_code == 200, r.text
     assert router.calls == []
+
+
+async def test_city_trip_legs_are_routed_on_foot_ignoring_vehicle_profile(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, travel_style="city_trip", vehicle_profile="car"
+    )
+    assert [c[2] for c in router.calls] == ["foot", "foot"]
+    legs = await _legs(a, t)
+    assert [leg["status"] for leg in legs] == ["computed", "computed"]
+    assert all(leg["mode"] == "walk" and leg["toll_countries"] == [] for leg in legs)
+
+
+async def test_city_trip_without_vehicle_profile_still_gets_walking_legs(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, travel_style="city_trip")
+    assert [c[2] for c in router.calls] == ["foot", "foot"]
+
+
+async def test_road_trip_legs_stay_on_vehicle_profile(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    assert [c[2] for c in router.calls] == ["car", "car"]
+    assert all(leg["mode"] == "drive" for leg in await _legs(a, t))
+
+
+async def test_style_change_road_trip_to_city_trip_and_back_recomputes(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"travel_style": "city_trip"})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["foot", "foot"]
+    assert all(leg["mode"] == "walk" for leg in await _legs(a, t))
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"travel_style": "road_trip"})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["car", "car"]
+    assert all(leg["mode"] == "drive" for leg in await _legs(a, t))
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert len(live) == 2
+
+
+async def test_style_change_between_vehicle_styles_keeps_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", json={"travel_style": "backpacking"})
+    assert r.status_code == 200, r.text
+    assert router.calls == []
