@@ -43,7 +43,7 @@ export function ChargerSuggestions({ tripId, legId, onMarkers, onPick }: Props) 
       <button
         type="button"
         className="day-sheet__primary"
-        disabled={!online}
+        disabled={!online || picked !== null}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
@@ -73,6 +73,7 @@ export function ChargerSuggestions({ tripId, legId, onMarkers, onPick }: Props) 
               onClick={() => {
                 onPick(c);
                 setPicked(c.name);
+                setOpen(false);
               }}
             >
               <span className="stop-row__text">
