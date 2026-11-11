@@ -80,8 +80,17 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const failure =
     invite.error ?? setRole.error ?? remove.error ?? revoke.error;
 
+  /** Each new action starts from a clean slate: an earlier failure must not outlive it. */
+  function startAction() {
+    invite.reset();
+    revoke.reset();
+    setRole.reset();
+    remove.reset();
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
+    startAction();
     setInvited(null);
     if (email.trim()) invite.mutate();
   }
@@ -103,7 +112,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
           className="members__button members__button--danger"
           aria-label={`Revoke invitation for ${item.email}`}
           disabled={!online || revoke.isPending}
-          onClick={() => revoke.mutate(item.id)}
+          onClick={() => {
+            startAction();
+            revoke.mutate(item.id);
+          }}
         >
           Revoke
         </button>
@@ -126,12 +138,13 @@ export function MembersPage({ tripId }: { tripId: string }) {
             aria-label={`Role for ${name}`}
             value={member.role}
             disabled={!online || setRole.isPending}
-            onChange={(e) =>
+            onChange={(e) => {
+              startAction();
               setRole.mutate({
                 userId: member.user_id,
                 role: e.target.value as Role,
-              })
-            }
+              });
+            }}
           >
             <RoleOptions />
           </select>
@@ -143,7 +156,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
             type="button"
             className="members__button members__button--danger"
             disabled={!online || remove.isPending}
-            onClick={() => remove.mutate(member.user_id)}
+            onClick={() => {
+              startAction();
+              remove.mutate(member.user_id);
+            }}
           >
             Leave trip
           </button>
@@ -154,7 +170,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
               className="members__button members__button--danger"
               aria-label={`Remove ${name}`}
               disabled={!online || remove.isPending}
-              onClick={() => remove.mutate(member.user_id)}
+              onClick={() => {
+                startAction();
+                remove.mutate(member.user_id);
+              }}
             >
               Remove
             </button>

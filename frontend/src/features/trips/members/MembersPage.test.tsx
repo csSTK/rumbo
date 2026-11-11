@@ -237,6 +237,27 @@ describe("members screen as owner", () => {
       /at least one owner/i,
     );
   });
+
+  it("clears an earlier error when a later action succeeds", async () => {
+    await stubApi("owner", {
+      [`POST /api/trips/${TRIP_ID}/members`]: err(
+        409,
+        "conflict",
+        "Already a member",
+      ),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.type(await screen.findByLabelText("Email"), "bob@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /already a member/i,
+    );
+    await user.selectOptions(screen.getByLabelText("Role for Bob"), "viewer");
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+    );
+  });
 });
 
 describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
