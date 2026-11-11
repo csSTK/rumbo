@@ -70,6 +70,36 @@ test('Where to?: pick a place, it is pinned and becomes the trip title and first
   )
 })
 
+test('city trip: destination shown, N empty days, no stop, destination editable and clearable', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('radio', { name: 'City trip' }).check({ force: true })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await expect(dialog.getByText("We'll plan inside Porto.")).toBeVisible()
+  await dialog.getByLabel('From').fill('2027-06-01')
+  await dialog.getByLabel('To', { exact: true }).fill('2027-06-03')
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Porto' })).toBeVisible()
+  await expect(page.locator('.trip-page__meta')).toContainText('Porto')
+  await expect.poll(() => server.pushes.flat().filter((c) => c.table === 'days').length).toBe(3)
+  expect(server.pushes.flat().filter((c) => c.table === 'stops')).toHaveLength(0)
+  expect(server.pushes.flat().find((c) => c.table === 'trips')?.data).toMatchObject({ destination_place_id: 'p-porto' })
+
+  await page.getByRole('button', { name: 'Edit trip' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit trip' })
+  await expect(edit.getByRole('searchbox', { name: 'Destination' })).toHaveValue('Porto')
+  await edit.getByRole('button', { name: 'Clear destination' }).click()
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('.trip-page__meta')).not.toContainText('Porto')
+  await expect
+    .poll(() => server.pushes.flat().filter((c) => c.table === 'trips').pop()?.data)
+    .toMatchObject({ destination_place_id: null })
+})
+
 test('Where to?: closes with Escape and creates nothing', async ({ page, api }) => {
   const server = await setup(page, api)
   await page.goto('/')

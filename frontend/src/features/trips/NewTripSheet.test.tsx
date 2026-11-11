@@ -175,4 +175,34 @@ describe("NewTripSheet", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("explains a city trip plans inside the picked place and creates empty days without a stop", async () => {
+    const { user, onCreated } = setup();
+    await user.click(screen.getByRole("radio", { name: "City trip" }));
+    await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Por");
+    await user.click(await screen.findByRole("button", { name: /Porto/ }));
+    expect(screen.getByText("We'll plan inside Porto.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("From"), "2027-06-01");
+    await user.type(screen.getByLabelText("To"), "2027-06-03");
+    await user.click(screen.getByRole("button", { name: "Create trip" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const outbox = await db.outbox.toArray();
+    expect(outbox.find((e) => e.table === "trips")!.data).toMatchObject({ destination_place_id: "p-porto" });
+    expect(outbox.filter((e) => e.table === "days")).toHaveLength(3);
+    expect(outbox.filter((e) => e.table === "stops")).toHaveLength(0);
+  });
+
+  it("does not show the city copy for other travel styles", async () => {
+    const { user } = setup();
+    await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Por");
+    await user.click(await screen.findByRole("button", { name: /Porto/ }));
+    expect(screen.queryByText(/We'll plan inside/)).not.toBeInTheDocument();
+  });
+
+  it("hints when the date range is longer than 60 days", async () => {
+    const { user } = setup();
+    await user.type(screen.getByLabelText("From"), "2027-01-01");
+    await user.type(screen.getByLabelText("To"), "2027-06-01");
+    expect(screen.getByText(/first 60 days/i)).toBeInTheDocument();
+  });
 });

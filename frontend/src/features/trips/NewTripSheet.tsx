@@ -7,7 +7,7 @@ import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
-import { writeCreateTripWithDestination } from "./local";
+import { DAY_CAP_HINT, exceedsDayCap, writeCreateTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 import "./new-trip-sheet.css";
 
@@ -141,6 +141,9 @@ export function NewTripSheet({
               {searchError}
             </p>
           )}
+          {place && style === "city_trip" && (
+            <p className="sheet__text">We'll plan inside {place.name}.</p>
+          )}
           {enabled && results.data?.length === 0 && <p className="sheet__text">No places found.</p>}
           {enabled && results.data && results.data.length > 0 && (
             <ul className="new-trip__results">
@@ -206,6 +209,10 @@ export function NewTripSheet({
             />
           </div>
         </div>
+
+        {exceedsDayCap(start, end) && (
+          <p className="sheet__text">{DAY_CAP_HINT}</p>
+        )}
 
         <p className="sheet__text">Name, budget and members can be set later.</p>
 

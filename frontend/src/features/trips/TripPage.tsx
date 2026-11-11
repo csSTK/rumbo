@@ -239,7 +239,7 @@ export function TripPage({
           <>
             <h1 className="trip-page__title">{data.title}</h1>
             <p className="trip-page__meta">
-              {[dates, STYLE_LABEL[data.travel_style], budget]
+              {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
                 .filter(Boolean)
                 .join(" · ")}
             </p>

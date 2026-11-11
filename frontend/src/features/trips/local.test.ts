@@ -17,6 +17,8 @@ import {
   writeMoveDay,
   writePatchStop,
   writePatchTrip,
+  writePatchTripWithDestination,
+  exceedsDayCap,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -381,5 +383,34 @@ describe('role guard', () => {
   it('allows editors to write', async () => {
     await writePatchStop(db, 's1', { notes: 'x' })
     expect(await db.outbox.count()).toBe(1)
+  })
+})
+
+describe('writePatchTripWithDestination', () => {
+  const lisbon = {
+    id: 'p-lis', name: 'Lisbon', longitude: -9.1, latitude: 38.7, address: null,
+    country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city',
+  }
+  it('caches the picked place, queues only the id, and readTrip joins it', async () => {
+    await db.trips.put(trip('d1'))
+    await db.memberships.put({ trip_id: 'd1', role: 'owner' })
+    await writePatchTripWithDestination(db, 'd1', { destination_place_id: lisbon.id }, lisbon)
+    expect((await readTrip(db, 'd1')).trip?.destination).toMatchObject({ id: lisbon.id, name: lisbon.name })
+    expect((await db.outbox.get('trips:d1'))?.data).toMatchObject({ destination_place_id: lisbon.id })
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'places')).toHaveLength(0)
+  })
+
+  it('clears the destination without a place', async () => {
+    await writeCreateTripWithDestination(db, { id: 'd2', title: 'X', travel_style: 'city_trip' }, lisbon)
+    await writePatchTripWithDestination(db, 'd2', { destination_place_id: null }, null)
+    expect((await readTrip(db, 'd2')).trip?.destination).toBeNull()
+  })
+})
+
+describe('exceedsDayCap', () => {
+  it('is true only for ranges longer than MAX_GENERATED_DAYS', () => {
+    expect(exceedsDayCap('2026-01-01', '2026-03-01')).toBe(false)
+    expect(exceedsDayCap('2026-01-01', '2026-03-02')).toBe(true)
+    expect(exceedsDayCap('2026-01-01', null)).toBe(false)
   })
 })

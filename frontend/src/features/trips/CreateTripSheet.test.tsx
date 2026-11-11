@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meQuery, type CurrentUser } from "../auth/api";
 import { CreateTripSheet } from "./CreateTripSheet";
+import { db } from "../../shared/offline/db";
 import type { Trip } from "./api";
 
 afterEach(() => {
@@ -116,5 +117,101 @@ describe("CreateTripSheet vehicle field", () => {
     expect(screen.getByLabelText("Vehicle")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "City trip" }));
     expect(screen.queryByLabelText("Vehicle")).not.toBeInTheDocument();
+  });
+});
+
+const porto = {
+  id: "p-porto",
+  name: "Porto",
+  longitude: -8.61,
+  latitude: 41.15,
+  address: "Porto, Portugal",
+  country_code: "PT",
+  timezone: "Europe/Lisbon",
+  category: "city",
+};
+const lisbonBrief = { id: "p-lisbon", name: "Lisbon", longitude: -9.14, latitude: 38.72, duration_minutes: null, notes: null, source: "manual" };
+
+describe("CreateTripSheet destination", () => {
+  async function renderEditable(destination: typeof lisbonBrief | null, placeId: string | null = destination?.id ?? null) {
+    await db.clearAll();
+    await db.trips.put({ id: trip.id, version: 1, title: "Algarve loop", start_date: null, end_date: null, travel_style: "city_trip", deleted_at: null, destination_place_id: placeId });
+    await db.memberships.put({ trip_id: trip.id, role: "owner" });
+    const edit = { ...noBudgetTrip, travel_style: "city_trip", destination_place_id: placeId, destination } as unknown as Trip;
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url.startsWith("/api/places/search") ? Response.json([porto]) : Response.json({}, { status: 404 }),
+        ),
+      ),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} trip={edit} />
+      </QueryClientProvider>,
+    );
+    return { onClose, user: userEvent.setup() };
+  }
+
+  it("shows the current destination and changes it through place search", async () => {
+    const { user, onClose } = await renderEditable(lisbonBrief);
+    const field = screen.getByRole("searchbox", { name: "Destination" });
+    expect(field).toHaveValue("Lisbon");
+    await user.clear(field);
+    await user.type(field, "Por");
+    await user.click(await screen.findByRole("button", { name: /Porto/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await db.outbox.get(`trips:${trip.id}`))?.data).toMatchObject({ destination_place_id: "p-porto" });
+    expect(await db.places.get("p-porto")).toBeTruthy();
+  });
+
+  it("clears the destination", async () => {
+    const { user, onClose } = await renderEditable(lisbonBrief);
+    await user.click(screen.getByRole("button", { name: "Clear destination" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await db.outbox.get(`trips:${trip.id}`))?.data).toMatchObject({ destination_place_id: null });
+  });
+
+  it("asks to pick a result when text was typed but no place chosen", async () => {
+    const { user, onClose } = await renderEditable(null);
+    await user.type(screen.getByRole("searchbox", { name: "Destination" }), "Po");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/pick a place/i);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("offline: search is disabled with the connection hint, clearing still works", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await renderEditable(lisbonBrief);
+    expect(screen.getByRole("searchbox", { name: "Destination" })).toBeDisabled();
+    expect(screen.getByText("Place search needs a connection.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear destination" })).toBeEnabled();
+  });
+
+  it("does not clear a destination that is not cached locally when only the title changes", async () => {
+    const { user, onClose } = await renderEditable(null, "p-lisbon");
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const data = (await db.outbox.get(`trips:${trip.id}`))?.data;
+    expect(data).toMatchObject({ title: "Renamed" });
+    expect(data).not.toHaveProperty("destination_place_id");
+  });
+});
+
+describe("CreateTripSheet date hint", () => {
+  it("hints when the range is longer than 60 days and not for a short one", async () => {
+    renderSheet({ edit: { ...noBudgetTrip, start_date: "2027-01-01", end_date: "2027-06-01" } as unknown as Trip });
+    expect(screen.getByText(/first 60 days/i)).toBeInTheDocument();
+    cleanup();
+    renderSheet({ edit: noBudgetTrip });
+    expect(screen.queryByText(/first 60 days/i)).not.toBeInTheDocument();
   });
 });

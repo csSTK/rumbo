@@ -23,6 +23,16 @@ function dayCountFor(start: string | null | undefined, end: string | null | unde
   return Math.min(MAX_GENERATED_DAYS, Math.floor(ms / 86_400_000) + 1);
 }
 
+/** Hint shown under the date fields when the range exceeds MAX_GENERATED_DAYS. */
+export const DAY_CAP_HINT = `Only the first ${MAX_GENERATED_DAYS} days are created; you can add more days later.`;
+
+/** True when a date range covers more days than MAX_GENERATED_DAYS (only that many are created). */
+export function exceedsDayCap(start: string | null | undefined, end: string | null | undefined): boolean {
+  if (!start || !end) return false;
+  const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`);
+  return Number.isFinite(ms) && Math.floor(ms / 86_400_000) + 1 > MAX_GENERATED_DAYS;
+}
+
 function toPlaceBrief(p: SyncedRow): PlaceBrief {
   return {
     id: p.id,
@@ -361,6 +371,21 @@ export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPat
       for (let i = 0; i < missing; i++) await addDay(db, tripId);
     }
   });
+}
+
+/**
+ * Like writePatchTrip, for a patch that sets `destination_place_id`: the picked search place is
+ * cached locally first (not queued; the server only accepts shared-cache search places) so
+ * readTrip can join it. `place` is null when the destination is cleared.
+ */
+export async function writePatchTripWithDestination(
+  db: RumboDb,
+  tripId: string,
+  patch: TripPatch,
+  place: PlaceResult | null,
+): Promise<void> {
+  if (place) await cachePlace(db, place);
+  await writePatchTrip(db, tripId, patch);
 }
 
 /** Deletes a trip (tombstone; the server only accepts it from an owner). Days and stops hide with it. */

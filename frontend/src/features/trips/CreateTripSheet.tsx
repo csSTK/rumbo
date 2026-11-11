@@ -1,18 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { meQuery } from "../auth/api";
 import { fromMinor, toMinor } from "../../shared/money";
+import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
+import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { Sheet } from "../../shared/ui/Sheet";
 import {
+  placeSearchQuery,
   STYLE_LABEL,
   VEHICLE_LABEL,
+  type PlaceResult,
   type TravelStyle,
   type Trip,
   type TripPatch,
   type VehicleProfile,
 } from "./api";
-import { writePatchTrip } from "./local";
+import { DAY_CAP_HINT, exceedsDayCap, writePatchTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
@@ -44,6 +48,27 @@ export function CreateTripSheet({
   const currency = typedCurrency ?? trip.daily_budget_currency ?? home ?? "EUR";
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Destination: the id to save (null clears it), the picked search result (cached on save) and the
+  // text in the search box. Editing the text drops the id until a result is picked again.
+  const online = useOnlineStatus();
+  const destId = useId();
+  const [destPlaceId, setDestPlaceId] = useState<string | null>(trip.destination_place_id);
+  const [destPlace, setDestPlace] = useState<PlaceResult | null>(null);
+  const [destText, setDestText] = useState(trip.destination?.name ?? "");
+  const [destQ, setDestQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDestQ(destText.trim()), 250);
+    return () => clearTimeout(t);
+  }, [destText]);
+  const searching = online && !destPlaceId && destQ.length >= 2;
+  const destResults = useQuery({ ...placeSearchQuery(destQ, null), enabled: searching });
+  const destError =
+    searching && destResults.isError
+      ? destResults.error instanceof ApiError && destResults.error.status === 503
+        ? "Place search is not configured on this server."
+        : "Place search failed."
+      : null;
+
   const [failed, setFailed] = useState(false);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -61,8 +86,10 @@ export function CreateTripSheet({
         return setProblem("Use a 3-letter currency code.");
       minor = toMinor(amount, currency);
     }
+    if (destText.trim() && !destPlaceId) return setProblem("Pick a place from the results, or clear the destination.");
     setProblem(null);
     const fields = {
+      destination_place_id: destPlaceId,
       title: trimmed,
       start_date: start || null,
       end_date: end || null,
@@ -77,7 +104,8 @@ export function CreateTripSheet({
       if (value !== trip[key as keyof Trip]) changed[key] = value;
     }
     if (Object.keys(changed).length === 0) return onClose();
-    writePatchTrip(db, trip.id, changed as TripPatch).then(onClose, () => setFailed(true));
+    writePatchTripWithDestination(db, trip.id, changed as TripPatch, destPlace).then(
+      onClose, () => setFailed(true));
   }
 
   const message =
@@ -105,6 +133,67 @@ export function CreateTripSheet({
           onChange={(e) => setTitle(e.target.value)}
         />
 
+        <label className="sheet__label" htmlFor={destId}>
+          Destination
+        </label>
+        <div className="sheet__destination">
+          <input
+            id={destId}
+            type="search"
+            className="sheet__input"
+            placeholder="Search a place"
+            autoComplete="off"
+            disabled={!online}
+            value={destText}
+            onChange={(e) => {
+              setDestText(e.target.value);
+              setDestPlaceId(null);
+              setDestPlace(null);
+            }}
+          />
+          {(destPlaceId || destText) && (
+            <button
+              type="button"
+              className="sheet__button sheet__button--quiet"
+              aria-label="Clear destination"
+              onClick={() => {
+                setDestText("");
+                setDestPlaceId(null);
+                setDestPlace(null);
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        {!online && <p className="sheet__text">Place search needs a connection.</p>}
+        {destError && (
+          <p role="alert" className="sheet__notice">
+            {destError}
+          </p>
+        )}
+        {searching && destResults.data?.length === 0 && <p className="sheet__text">No places found.</p>}
+        {searching && destResults.data && destResults.data.length > 0 && (
+          <ul className="sheet__results">
+            {destResults.data.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className="sheet__result"
+                  onClick={() => {
+                    setDestPlaceId(p.id);
+                    setDestPlace(p);
+                    setDestText(p.name);
+                  }}
+                >
+                  <span className="sheet__result-name">{p.name}</span>
+                  <span className="sheet__result-meta">{p.address ?? p.country_code}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="sheet__row">
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="trip-start">
@@ -131,6 +220,10 @@ export function CreateTripSheet({
             />
           </div>
         </div>
+
+        {exceedsDayCap(start, end) && (
+          <p className="sheet__text">{DAY_CAP_HINT}</p>
+        )}
 
         <fieldset className="sheet__segments">
           <legend className="sheet__label">Travel style</legend>
