@@ -11,7 +11,7 @@ const me = {
 
 test('settings: theme switches immediately and changes persist via PATCH /api/me', async ({ page, api, context }) => {
   api.signedIn()
-  api.mock('GET', '/api/me', { body: me })
+  api.mock('GET', '/api/auth/me', { body: me })
   api.mock('PATCH', '/api/me', { body: { ...me, theme: 'dark' } })
   await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
   await page.goto('/')
@@ -33,7 +33,7 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
 
 test('settings: AI settings entry point opens /settings/ai', async ({ page, api }) => {
   api.signedIn()
-  api.mock('GET', '/api/me', { body: me })
+  api.mock('GET', '/api/auth/me', { body: me })
   api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers: [] } })
   api.mock('GET', '/api/ai-settings/usage', {
     body: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } },

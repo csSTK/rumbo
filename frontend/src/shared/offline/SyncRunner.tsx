@@ -1,14 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ApiError } from '../api/apiFetch'
-import { meQuery, type SessionUser } from '../../features/auth/api'
+import { meQuery, type CurrentUser } from '../../features/auth/api'
 import { clearOfflineTiles } from '../../features/map/offlineTiles'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
+import { USER_KEY } from './userKey'
 import { syncEngine } from './instance'
 import { whenWiped, wipeLocalData } from './wipe'
 
-export const USER_KEY = 'userId'
+export { USER_KEY }
 
 /**
  * Runs the sync engine for the signed-in user. The local database belongs to one user: it is
@@ -19,7 +20,7 @@ export function SyncRunner() {
   // Read the cache (not an observer): sign-out removes the query, which an observer would miss.
   const userId = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
-    () => client.getQueryData<SessionUser>(meQuery.queryKey)?.id,
+    () => client.getQueryData<CurrentUser>(meQuery.queryKey)?.id,
   )
   const previous = useRef<string | undefined>(undefined)
   // Every stop/wipe/start step joins this chain, so a slow sign-out wipe can never run after (or

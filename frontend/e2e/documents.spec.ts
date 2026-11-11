@@ -28,7 +28,7 @@ const stored = {
 
 test('documents: open from settings, upload, view inline', async ({ page, api, context }) => {
   api.signedIn()
-  api.mock('GET', '/api/me', { body: me })
+  api.mock('GET', '/api/auth/me', { body: me })
   let docs: unknown[] = []
   api.mock('GET', '/api/documents', { respond: () => docs })
   api.mock('POST', '/api/documents', {

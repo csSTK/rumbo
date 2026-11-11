@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures/api'
 
-const user = { id: 'u1', email: 'ada@example.com', display_name: null }
+const user = { id: 'u1', email: 'ada@example.com', display_name: '' }
 const unauthorized = { status: 401, body: { code: 'unauthorized', message: 'Not signed in' } }
 
 test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {

@@ -275,7 +275,7 @@ test.describe('trip', () => {
 test.describe('settings', () => {
   test('settings', async ({ page, api }) => {
     api.signedIn()
-    api.mock('GET', '/api/me', { body: me })
+    api.mock('GET', '/api/auth/me', { body: me })
     await page.goto('/settings')
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
     await expect(page.getByLabel('Name')).toHaveValue('Ada')

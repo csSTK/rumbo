@@ -22,7 +22,7 @@ vi.mock('./instance', () => ({
   },
 }))
 
-const user = (id: string) => ({ id, email: `${id}@x.io`, display_name: null })
+const user = (id: string) => ({ id, email: `${id}@x.io`, display_name: '', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const })
 
 function mount(client: QueryClient) {
   return render(

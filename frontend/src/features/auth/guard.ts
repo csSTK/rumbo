@@ -3,13 +3,13 @@ import { redirect } from '@tanstack/react-router'
 import { ApiError } from '../../shared/api/apiFetch'
 import { whenWiped } from '../../shared/offline/wipe'
 import { rememberReturnTo } from '../sharing/returnTo'
-import { meQuery, type SessionUser } from './api'
+import { meQuery, type CurrentUser } from './api'
 
 /**
  * The current user, or null when signed out (401). Any other failure (offline, server down)
  * is treated as "unknown" and returns undefined so the offline-capable app stays usable.
  */
-async function currentUser(client: QueryClient): Promise<SessionUser | null | undefined> {
+async function currentUser(client: QueryClient): Promise<CurrentUser | null | undefined> {
   try {
     const user = await client.fetchQuery(meQuery)
     await whenWiped() // a 401 elsewhere may have started a wipe; no screen before it is done

@@ -32,7 +32,7 @@ function backend(api: ApiMock) {
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
-  api.mock('GET', '/api/me', { body: { id: 'u1', email: 'ada@example.com', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' } })
+  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/ai-settings', {
     body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
   })

@@ -11,7 +11,7 @@ async def _csrf_headers(client: AsyncClient) -> dict[str, str]:
 
 
 async def test_get_me_requires_session(auth_client: AsyncClient) -> None:
-    r = await auth_client.get("/api/me")
+    r = await auth_client.get("/api/auth/me")
     assert r.status_code == 401
     assert r.json()["code"] == "unauthorized"
 
@@ -20,7 +20,7 @@ async def test_get_me_returns_defaults_for_new_user(
     auth_client: AsyncClient, mailer: FakeMailer
 ) -> None:
     await sign_in(auth_client, mailer)
-    r = await auth_client.get("/api/me")
+    r = await auth_client.get("/api/auth/me")
     assert r.status_code == 200
     body = r.json()
     assert body["email"] == "a@example.com"
@@ -60,7 +60,7 @@ async def test_patch_me_updates_settings(
     assert r.json()["home_currency"] == "USD"
     assert r.json()["locale"] == "de"
     assert r.json()["theme"] == "dark"
-    assert (await auth_client.get("/api/me")).json()["theme"] == "dark"
+    assert (await auth_client.get("/api/auth/me")).json()["theme"] == "dark"
     user = await db_session.scalar(select(User))
     assert user is not None
     await db_session.refresh(user)
@@ -128,7 +128,7 @@ async def test_user_only_sees_and_changes_own_settings(
     auth_client.cookies.clear()
 
     await sign_in(auth_client, mailer, "b@example.com")
-    r = await auth_client.get("/api/me")
+    r = await auth_client.get("/api/auth/me")
     assert r.json()["email"] == "b@example.com"
     assert r.json()["display_name"] == ""
     assert r.json()["theme"] == "system"
@@ -139,7 +139,7 @@ async def test_user_only_sees_and_changes_own_settings(
     auth_client.cookies.clear()
 
     await sign_in(auth_client, mailer, "a@example.com")
-    r = await auth_client.get("/api/me")
+    r = await auth_client.get("/api/auth/me")
     assert r.json()["display_name"] == "Alice"
     assert r.json()["theme"] == "dark"
 
@@ -153,3 +153,11 @@ async def test_auth_me_shares_settings_fields(auth_client: AsyncClient, mailer: 
     assert r.status_code == 200
     assert r.json()["display_name"] == "Paul"
     assert r.json()["home_currency"] == "EUR"
+
+
+async def test_current_user_has_one_read_endpoint(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    # GET /api/auth/me is the only read; /api/me only accepts PATCH.
+    await sign_in(auth_client, mailer)
+    assert (await auth_client.get("/api/me")).status_code == 405

@@ -27,7 +27,7 @@ async function addPending(n: number) {
 function setup() {
   const logout = vi.spyOn(api, 'logout').mockResolvedValue(undefined)
   const client = new QueryClient()
-  client.setQueryData(api.meQuery.queryKey, { id: '1', email: 'a@b.c', display_name: null })
+  client.setQueryData(api.meQuery.queryKey, { id: '1', email: 'a@b.c', display_name: '', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const })
   const onSignedOut = vi.fn()
   render(
     <QueryClientProvider client={client}>

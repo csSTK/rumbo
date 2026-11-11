@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
-import { meQuery, type SessionUser } from '../auth/api'
+import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
-import { rememberSettings, settingsQuery, updateSettings, type SettingsPatch, type UserSettings } from './api'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -15,7 +15,7 @@ const THEMES: { value: Theme; label: string }[] = [
 ]
 
 export function SettingsPage() {
-  const { data, isPending, isError } = useQuery(settingsQuery)
+  const { data, isPending, isError } = useQuery(meQuery)
   if (isPending) return <section className="settings" aria-busy="true" />
   if (isError) {
     return (
@@ -30,7 +30,7 @@ export function SettingsPage() {
   return <SettingsForm user={data} />
 }
 
-function SettingsForm({ user }: { user: UserSettings }) {
+function SettingsForm({ user }: { user: CurrentUser }) {
   const client = useQueryClient()
   const [name, setName] = useState(user.display_name ?? '')
   const [currency, setCurrency] = useState(user.home_currency)
@@ -41,9 +41,8 @@ function SettingsForm({ user }: { user: UserSettings }) {
     mutationFn: (patch: SettingsPatch) => updateSettings(patch),
     onMutate: () => setSaved(false),
     onSuccess: (updated) => {
-      client.setQueryData(settingsQuery.queryKey, updated)
-      void rememberSettings(updated)
-      client.setQueryData<SessionUser>(meQuery.queryKey, (me) => me && { ...me, theme: updated.theme })
+      client.setQueryData(meQuery.queryKey, updated)
+      void rememberMe(updated)
       setSaved(true)
     },
   })

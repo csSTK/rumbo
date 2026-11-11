@@ -147,7 +147,7 @@ test('a signed-in user copies the shared trip with a new start date', async ({ p
 test('copying while signed out goes to sign-in and returns to the shared page afterwards', async ({ page, api }) => {
   let signedIn = false
   api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
-  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: null } })
+  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '' } })
   // Until the dev login happens, /me answers 401 (this route runs before the fixture's).
   await page.route('**/api/auth/me', async (route) => {
     if (signedIn) return route.fallback()

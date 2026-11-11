@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { meQuery } from '../auth/api'
 import { SettingsPage } from './SettingsPage'
 
 const me = {
@@ -24,9 +25,9 @@ afterEach(async () => {
 
 function stubApi(patch: (body: Record<string, unknown>) => Response = (b) => Response.json({ ...me, ...b })) {
   const fn = vi.fn((url: string, init?: RequestInit) => {
-    if (url !== '/api/me') return Promise.reject(new Error(`unexpected ${url}`))
-    if (init?.method === 'PATCH') return Promise.resolve(patch(JSON.parse(init.body as string)))
-    return Promise.resolve(Response.json(me))
+    if (url === '/api/me' && init?.method === 'PATCH') return Promise.resolve(patch(JSON.parse(init.body as string)))
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(me))
+    return Promise.reject(new Error(`unexpected ${url}`))
   })
   vi.stubGlobal('fetch', fn)
   return fn
@@ -38,16 +39,28 @@ function patches(fn: ReturnType<typeof stubApi>) {
     .map(([, init]) => JSON.parse(init!.body as string))
 }
 
-function renderPage(sessionUserId: string | null = 'u1') {
+let client: QueryClient
+
+// Stands in for another reader of the current user (route guard, budget home currency, sync runner).
+function Probe() {
+  const { data } = useQuery(meQuery)
+  return <output aria-label="probe">{data?.home_currency}</output>
+}
+
+function renderPage() {
   const root = createRootRoute()
-  const page = createRoute({ getParentRoute: () => root, path: '/', component: SettingsPage })
+  const page = createRoute({ getParentRoute: () => root, path: '/', component: () => (
+    <>
+      <SettingsPage />
+      <Probe />
+    </>
+  ) })
   const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
   const router = createRouter({
     routeTree: root.addChildren([page, ai]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  if (sessionUserId) client.setQueryData(['auth', 'me'], { id: sessionUserId, email: 'x@example.com' })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -71,6 +84,24 @@ describe('SettingsPage', () => {
     await userEvent.click(await screen.findByRole('radio', { name: 'Dark' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     await waitFor(() => expect(patches(fn)).toEqual([{ theme: 'dark' }]))
+  })
+
+  it('writes a saved change into the shared current-user cache', async () => {
+    stubApi()
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'de')
+    await waitFor(() => expect(client.getQueryData<{ locale: string }>(meQuery.queryKey)?.locale).toBe('de'))
+  })
+
+  it('shows a saved change to every reader of the current user', async () => {
+    stubApi()
+    renderPage()
+    const currency = await screen.findByLabelText('Home currency')
+    expect(screen.getByLabelText('probe')).toHaveTextContent('EUR')
+    await userEvent.clear(currency)
+    await userEvent.type(currency, 'usd')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByLabelText('probe')).toHaveTextContent('USD'))
   })
 
   it('saves language on change', async () => {
@@ -133,6 +164,7 @@ describe('SettingsPage', () => {
       renderPage()
       expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
       await waitFor(async () => expect(await db.getMeta('settings')).toBeTruthy())
+      await db.setMeta('userId', 'u1') // what SyncRunner persists for the signed-in user
       document.body.innerHTML = ''
 
       const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.reject(new TypeError('Failed to fetch')))
@@ -159,8 +191,9 @@ describe('SettingsPage', () => {
     it('does not show another user\'s cached copy offline', async () => {
       await db.setMeta('settings', { userId: 'userA', settings: me })
       vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+      await db.setMeta('userId', 'userB')
       setOnline(false)
-      renderPage('userB')
+      renderPage()
       expect(await screen.findByText('Could not load your settings.')).toBeInTheDocument()
       expect(screen.queryByDisplayValue('Ada')).not.toBeInTheDocument()
     })
@@ -170,7 +203,7 @@ describe('SettingsPage', () => {
       await db.setMeta('settings', { userId: 'u1', settings: me })
       vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
       setOnline(false)
-      renderPage(null)
+      renderPage()
       expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
     })
 
@@ -179,7 +212,7 @@ describe('SettingsPage', () => {
       await db.setMeta('settings', { userId: 'u1', settings: me })
       vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
       setOnline(false)
-      renderPage(null)
+      renderPage()
       expect(await screen.findByText('Could not load your settings.')).toBeInTheDocument()
     })
 

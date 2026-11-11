@@ -19,7 +19,8 @@ from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-# Mounted at /api by main.py, so the path is /api/me.
+# Mounted at /api by main.py, so the path is /api/me. Write-only: the current user is read
+# from GET /api/auth/me, which PATCH returns in the same shape.
 me_router = APIRouter(prefix="/me", tags=["auth"])
 
 # Silent limits (the response never changes, so they leak nothing). Per process.
@@ -102,11 +103,6 @@ async def dev_login(
 
 @router.get("/me")
 async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
-    return UserOut.model_validate(user)
-
-
-@me_router.get("")
-async def get_me(user: Annotated[User, Depends(current_user)]) -> UserOut:
     return UserOut.model_validate(user)
 
 

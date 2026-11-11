@@ -40,7 +40,6 @@ async function setup(role: Role, rows: Record<string, unknown>[] = [], budget: n
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
     if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
-    if (url === '/api/me') return Promise.resolve(Response.json({ home_currency: 'EUR' }))
     return Promise.reject(new Error(`unexpected ${url}`))
   }))
 }

@@ -77,7 +77,7 @@ async def test_only_owner_creates_and_revokes(make_actor, db_session) -> None:  
     viewer = await make_actor("viewer@example.com")
     stranger = await make_actor("stranger@example.com")
     for actor, role in ((editor, "editor"), (viewer, "viewer")):
-        user_id = (await actor.get("/api/me")).json()["id"]
+        user_id = (await actor.get("/api/auth/me")).json()["id"]
         db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=uuid.UUID(user_id), role=role))
     await db_session.commit()
     token = await _share(owner, t)
@@ -251,7 +251,7 @@ async def test_copy_clones_itinerary_for_caller_with_shifted_dates(make_actor, d
             select(TripMember).where(TripMember.trip_id == uuid.UUID(new["id"]))
         )
     )
-    me = (await copier.get("/api/me")).json()["id"]
+    me = (await copier.get("/api/auth/me")).json()["id"]
     assert [(str(m.user_id), m.role) for m in members] == [(me, "owner")]
     assert len(await _days(owner, t)) == 2
 
@@ -388,7 +388,7 @@ async def test_share_link_status_is_owner_only(make_actor, db_session) -> None: 
     owner, t, *_ = await _setup(make_actor, db_session)
     editor = await make_actor("editor@example.com")
     stranger = await make_actor("stranger@example.com")
-    uid = (await editor.get("/api/me")).json()["id"]
+    uid = (await editor.get("/api/auth/me")).json()["id"]
     db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=uuid.UUID(uid), role="editor"))
     await db_session.commit()
     assert (await editor.get(f"/api/trips/{t}/share-link")).status_code == 403

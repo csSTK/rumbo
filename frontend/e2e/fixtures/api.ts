@@ -90,7 +90,7 @@ export const test = base.extend<{ api: ApiMock }>({
       },
       signedIn() {
         mocks.set('GET /api/auth/me', {
-          body: { id: 'u1', email: 'ada@example.com', display_name: null },
+          body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' },
         })
         if (!mocks.has('GET /api/trips')) mocks.set('GET /api/trips', { body: [] })
       },

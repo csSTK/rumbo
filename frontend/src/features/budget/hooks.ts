@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import type { Expense } from './api'
-import { settingsQuery } from '../settings/api'
+import { meQuery } from '../auth/api'
 import { useTrip } from '../trips/hooks'
 import { readExpenses } from './local'
 import { readSettlements, type Settlement } from './settlements'
@@ -18,6 +18,6 @@ export function useSettlements(tripId: string, tripCurrency: string): Settlement
 /** The trip currency as the server derives it: the daily budget's, else the owner's home currency. */
 export function useTripCurrency(tripId: string): string {
   const trip = useTrip(tripId)
-  const home = useQuery(settingsQuery).data?.home_currency
+  const home = useQuery(meQuery).data?.home_currency
   return trip.data?.daily_budget_currency ?? home ?? 'EUR'
 }

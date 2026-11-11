@@ -42,7 +42,7 @@ function backend(api: Parameters<typeof serveSync>[0], role = 'owner') {
     ],
   })
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
-  api.mock('GET', '/api/me', {
+  api.mock('GET', '/api/auth/me', {
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
   })
   return server
