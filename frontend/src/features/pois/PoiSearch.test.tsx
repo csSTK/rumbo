@@ -151,6 +151,19 @@ describe('PoiSearch', () => {
     )
   })
 
+  it('opens the same detail when the result marker is selected on the map', async () => {
+    stubApi()
+    const { onMarkers } = renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
+    await waitFor(() => expect(onMarkers.mock.calls.at(-1)![0]).toHaveLength(1))
+    const marker = onMarkers.mock.calls.at(-1)![0][0]
+    expect(marker.onSelect).toBeTypeOf('function')
+    act(() => marker.onSelect())
+    expect(screen.getByText('Mo-Su 00:00-24:00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add as stop' })).toBeInTheDocument()
+  })
+
   it('shows opening hours in the detail', async () => {
     stubApi()
     renderSearch()

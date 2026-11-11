@@ -34,3 +34,23 @@
 .trip-map__marker[data-proposed][data-destination] {
   border-color: var(--color-pop);
 }
+
+/* A tappable marker keeps its visual dot; an invisible 44px target is centred on it. */
+.trip-map__marker[data-selectable] {
+  cursor: pointer;
+}
+
+.trip-map__marker[data-selectable]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  transform: translate(-50%, -50%);
+}
+
+.trip-map__marker[data-selectable]:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

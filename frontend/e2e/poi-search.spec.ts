@@ -71,9 +71,15 @@ test('search chargers along a leg and add one as a stop', async ({ page, api }) 
   await sheet.getByRole('combobox').selectOption({ label: 'Lisbon to Sintra' })
   await sheet.getByRole('button', { name: 'Chargers' }).click()
 
-  await expect(page.getByRole('img', { name: 'Ionity Sintra' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ionity Sintra', exact: true })).toBeVisible()
   expect(poiUrl).toContain('leg_id=leg-s1-s2')
   expect(poiUrl).toContain('category=charging')
+
+  // The map marker opens the same detail as the list (keyboard: it may sit behind the sheet).
+  await page.getByRole('button', { name: 'Ionity Sintra', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(sheet.getByText('Mo-Su 00:00-24:00')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Back to results' }).click()
 
   await sheet.getByRole('button', { name: 'Details for Ionity Sintra' }).click()
   await expect(sheet.getByText('Mo-Su 00:00-24:00')).toBeVisible()

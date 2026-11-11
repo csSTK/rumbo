@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { MockMap } from '../../test/maplibre-mock'
 import TripMap, { type MapMarker } from './TripMap'
 
@@ -92,6 +93,20 @@ describe('TripMap', () => {
     expect(screen.getByRole('img', { name: 'Campsite' })).toHaveAttribute('data-poi')
     expect(map.fitBounds.mock.calls).toHaveLength(callsBefore)
     expect(map.fitBounds.mock.calls.at(-1)![0]).toEqual(boundsBefore)
+  })
+
+  it('makes a selectable marker a keyboard-reachable button that calls onSelect', async () => {
+    const onSelect = vi.fn()
+    render(<TripMap markers={[lisbon, { ...faro, poi: true, destination: false, onSelect }]} />)
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('tabindex')
+    const button = screen.getByRole('button', { name: 'Faro' })
+    expect(button).toHaveAttribute('tabindex', '0')
+    await userEvent.click(button)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard(' ')
+    expect(onSelect).toHaveBeenCalledTimes(3)
   })
 
   it('does not move the view for POI results alone', () => {

@@ -79,6 +79,10 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
         lngLat: [p.longitude, p.latitude],
         destination: false,
         poi: true,
+        onSelect: () => {
+          setAdded(null);
+          setOpenId(p.id);
+        },
       })),
     );
   }, [pois, onMarkers]);

@@ -15,6 +15,8 @@ export interface MapMarker {
   proposed?: boolean
   /** A search result (campsite, fuel, charger), drawn as a smaller marker. */
   poi?: boolean
+  /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
+  onSelect?: () => void
 }
 
 export interface RouteLine {
@@ -130,8 +132,24 @@ export default function TripMap({
     const placed = markers.map((m) => {
       const element = document.createElement('div')
       element.className = 'trip-map__marker'
-      element.setAttribute('role', 'img')
       element.setAttribute('aria-label', m.name)
+      const select = m.onSelect
+      if (select) {
+        element.setAttribute('role', 'button')
+        element.setAttribute('tabindex', '0')
+        element.setAttribute('data-selectable', '')
+        element.addEventListener('click', (e) => {
+          e.stopPropagation()
+          select()
+        })
+        element.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          e.preventDefault()
+          select()
+        })
+      } else {
+        element.setAttribute('role', 'img')
+      }
       if (m.destination) element.setAttribute('data-destination', '')
       if (m.proposed) element.setAttribute('data-proposed', '')
       if (m.poi) element.setAttribute('data-poi', '')

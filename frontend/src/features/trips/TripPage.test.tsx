@@ -418,7 +418,7 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
-    expect(await screen.findByRole('img', { name: 'Camping Sintra' })).toHaveAttribute('data-poi')
+    expect(await screen.findByRole('button', { name: 'Camping Sintra' })).toHaveAttribute('data-poi')
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Camping Sintra' }))
     await userEvent.click(screen.getByRole('button', { name: 'Add as stop' }))
 
@@ -945,7 +945,7 @@ describe('suggest chargers for EV range warnings', () => {
     expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Campsites' }))
     expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' })).toBeInTheDocument()
-    expect(screen.getAllByRole('img', { name: 'Ionity Sintra' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1)
   })
 
   it('allows only one pick per warning', async () => {
