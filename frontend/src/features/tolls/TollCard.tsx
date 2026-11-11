@@ -1,3 +1,4 @@
+import { safeUrl } from "../hints/api";
 import { type Day, type Leg } from "../trips/api";
 import { legsForDay } from "../trips/day/stats";
 import { countryName, TOLL_TYPE_LABEL, type TollInfo } from "./api";
@@ -32,6 +33,7 @@ export function TollCard({ days, legs, tolls }: Props) {
         {rows.map(([code, dayNumbers]) => {
           const t = info.get(code)!;
           const name = countryName(code);
+          const href = safeUrl(t.info_url);
           return (
             <li key={code} className="toll-card__row" aria-label={name}>
               <span className="toll-card__main">
@@ -41,15 +43,17 @@ export function TollCard({ days, legs, tolls }: Props) {
               <span className="toll-card__days">
                 {dayNumbers.length === 1 ? `Day ${dayNumbers[0]}` : `Days ${dayNumbers.join(", ")}`}
               </span>
-              <a
-                className="toll-card__link"
-                href={t.info_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Toll info for ${name}`}
-              >
-                Info
-              </a>
+              {href && (
+                <a
+                  className="toll-card__link"
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Toll info for ${name}`}
+                >
+                  Info
+                </a>
+              )}
             </li>
           );
         })}

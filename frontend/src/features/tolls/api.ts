@@ -7,7 +7,7 @@ export type TollType = "vignette" | "distance" | "none";
 export interface TollInfo {
   country_code: string;
   toll_type: TollType;
-  info_url: string;
+  info_url: string | null;
 }
 
 const META_KEY = "tolls";

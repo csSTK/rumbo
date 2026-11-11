@@ -50,6 +50,23 @@ describe('TollCard', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('lists a country without a link when its info_url is null', () => {
+    const tolls: TollInfo[] = [{ country_code: 'AT', toll_type: 'vignette', info_url: null }]
+    render(<TollCard days={DAYS} legs={LEGS} tolls={tolls} />)
+    const at = screen.getByRole('listitem', { name: /Austria/ })
+    expect(within(at).getByText('Vignette required')).toBeInTheDocument()
+    expect(within(at).queryByText('Info')).not.toBeInTheDocument()
+    expect(within(at).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('does not link a non-http(s) info_url', () => {
+    const tolls: TollInfo[] = [{ country_code: 'AT', toll_type: 'vignette', info_url: 'javascript:alert(1)' }]
+    render(<TollCard days={DAYS} legs={LEGS} tolls={tolls} />)
+    const at = screen.getByRole('listitem', { name: /Austria/ })
+    expect(within(at).queryByText('Info')).not.toBeInTheDocument()
+    expect(within(at).queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('renders nothing while the toll table is unknown', () => {
     const { container } = render(<TollCard days={DAYS} legs={LEGS} tolls={undefined} />)
     expect(container).toBeEmptyDOMElement()
