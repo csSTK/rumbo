@@ -140,6 +140,10 @@ class Trip(SyncMixin, Base):
     daily_budget_minor: Mapped[int | None] = mapped_column(default=None)
     daily_budget_currency: Mapped[str | None] = mapped_column(String(3), default=None)
     cover_image_url: Mapped[str | None] = mapped_column(Text, default=None)
+    # The place the trip is about (all travel styles). Deleting the place clears it.
+    destination_place_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("places.id", ondelete="SET NULL"), default=None, index=True
+    )
 
 
 class TripMember(Base):

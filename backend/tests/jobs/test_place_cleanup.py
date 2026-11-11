@@ -71,3 +71,17 @@ async def test_only_old_unreferenced_user_places_are_purged(db_session: AsyncSes
 
 def test_job_is_registered() -> None:
     assert JOB in JOBS
+
+
+async def test_place_used_as_trip_destination_is_kept(db_session: AsyncSession) -> None:
+    destination = _place("destination", created_at=OLD)
+    unused = _place("unused", created_at=OLD)
+    db_session.add_all([destination, unused])
+    await db_session.flush()
+    db_session.add(
+        Trip(title="Alps", travel_style="road_trip", destination_place_id=destination.id)
+    )
+    await db_session.flush()
+
+    assert await purge_orphan_places(db_session, NOW) == 1
+    assert set(await db_session.scalars(select(Place.name))) == {"destination"}

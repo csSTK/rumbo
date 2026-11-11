@@ -89,6 +89,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | ev_range_km | int, nullable | for charging-stop planning |
 | daily_budget_minor + currency | int + char(3), nullable | budget tracker baseline |
 | cover_image_url | text, nullable | |
+| destination_place_id | uuid, nullable | the place picked in 'Where to?' (all travel styles); FK to places `ON DELETE SET NULL`, indexed |
 
 ### TripMember
 | Field | Type | Notes |
