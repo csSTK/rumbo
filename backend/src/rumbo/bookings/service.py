@@ -42,7 +42,7 @@ _ID_TAKEN = "A booking with this id already exists"
 _INVALID_ID = "Invalid booking id"
 
 
-def _id_taken(existing_trip_id: uuid.UUID | None, trip_id: uuid.UUID) -> HTTPException:
+def id_taken(existing_trip_id: uuid.UUID | None, trip_id: uuid.UUID) -> HTTPException:
     """Same-trip duplicate: 409 (idempotent retries). Another trip's booking: invalid id."""
     if existing_trip_id is None or existing_trip_id == trip_id:
         return HTTPException(status.HTTP_409_CONFLICT, _ID_TAKEN)
@@ -135,7 +135,7 @@ async def add_booking(
     if body.id is not None:
         existing = await db.get(Booking, body.id)
         if existing is not None:
-            raise _id_taken(existing.trip_id, trip_id)
+            raise id_taken(existing.trip_id, trip_id)
     booking = Booking(
         trip_id=trip_id, details=details, source=source, inbound_email_id=inbound_email_id, **values
     )
@@ -154,9 +154,7 @@ async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCrea
         # A concurrent create of the same id won the race: judge it like an existing row.
         await db.rollback()
         existing = await db.get(Booking, body.id) if body.id is not None else None
-        raise _id_taken(
-            existing.trip_id if existing is not None else None, access.trip.id
-        ) from None
+        raise id_taken(existing.trip_id if existing is not None else None, access.trip.id) from None
     return BookingOut.from_model(booking)
 
 

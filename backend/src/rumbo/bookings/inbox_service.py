@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth.models import User
 from rumbo.bookings import service
 from rumbo.bookings.inbox_schemas import ConfirmDraftIn, DraftOut, InboundEmailOut
-from rumbo.bookings.models import InboundEmail
+from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.bookings.schemas import BookingOut
 from rumbo.trips.access import get_trip_access
 
@@ -117,7 +117,12 @@ async def confirm_draft(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise _conflict("A booking with this id already exists") from None
+        # A concurrent insert of the same id: judge it like create_booking does, so another
+        # trip's booking id is not revealed.
+        existing = await db.get(Booking, body.booking.id) if body.booking.id is not None else None
+        raise service.id_taken(
+            existing.trip_id if existing is not None else None, body.trip_id
+        ) from None
     return BookingOut.from_model(booking)
 
 

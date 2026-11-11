@@ -284,6 +284,14 @@ async def _find(ctx: Ctx, table: SyncTable, id: uuid.UUID) -> Any:
     return await ctx.db.scalar(lookup.execution_options(populate_existing=True))
 
 
+def _id_taken(table: SyncTable) -> SyncRejected:
+    """An id the caller cannot see is rejected like any invalid id, so a sync create does not
+    reveal that it exists in another trip. Shared tables (places) are visible to everyone."""
+    if table.shared:
+        return SyncRejected(409, "id_taken", "This id is already used")
+    return SyncRejected(422, "invalid", "Invalid id")
+
+
 async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     table = TABLES[change.table]
     db = ctx.db
@@ -302,7 +310,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         if updating:
             raise SyncRejected(404, "not_found", f"{table.name} row not found")
         if await db.get(table.model, change.id) is not None:
-            raise SyncRejected(409, "id_taken", "This id is already used")
+            raise _id_taken(table)
         try:
             await handler(ctx, change.id, data)  # type: ignore[call-arg,arg-type]
         except HTTPException as error:
@@ -316,7 +324,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
             ctx.user = current_user
             row = await _find(ctx, table, change.id)
             if row is None:
-                raise SyncRejected(409, "id_taken", "This id is already used") from None
+                raise _id_taken(table) from None
         else:
             return _result(table, await _load(db, table, change.id), "applied")
 

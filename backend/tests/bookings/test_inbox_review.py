@@ -312,3 +312,29 @@ async def test_confirm_integrity_error_is_409_and_leaves_draft_open(  # type: ig
     await db_session.refresh(row)
     assert row is not None and row.status == "needs_review"
     assert row.extracted["bookings"][0].get("confirmed_booking_id") is None
+
+
+async def test_confirm_race_with_foreign_booking_id_is_the_invalid_id_response(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    """A concurrent insert of a booking id from another trip must not read as 'already exists'."""
+    from sqlalchemy.exc import IntegrityError
+
+    from rumbo.bookings import inbox_service
+    from tests.bookings.conftest import new_booking
+
+    owner = await make_actor("owner@example.com")
+    a = await make_actor("a@example.com")
+    foreign_booking = await new_booking(owner, await new_trip(owner))
+    trip = await new_trip(a)
+    eid = await make_email(db_session, a)
+
+    async def lost_race(*args: Any, **kwargs: Any) -> Any:
+        raise IntegrityError("insert", {}, Exception("duplicate key"))
+
+    monkeypatch.setattr(inbox_service.service, "add_booking", lost_race)
+    payload = body(trip, id=foreign_booking["id"])
+    r = await a.post(confirm_url(eid, 0), payload)
+    assert r.status_code == 422, r.text
+    assert r.json() == {"code": "validation_error", "message": "Invalid booking id"}
+    assert await bookings_of(db_session, trip) == []
