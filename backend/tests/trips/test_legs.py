@@ -7,7 +7,7 @@ from rumbo.integrations.routing import (
     RoutingNotConfiguredError,
     RoutingQuotaError,
 )
-from rumbo.trips.models import Place, RouteLeg, Stop
+from rumbo.trips.models import Place, RouteLeg, Stop, Trip
 from tests.helpers.routing import FakeRouter, _use
 from tests.helpers.trips import _day, _place, _stop, _trip
 
@@ -470,3 +470,26 @@ async def test_road_trip_pair_across_stays_still_routes_with_vehicle_profile(  #
     legs = await _legs(a, t)
     assert [x["status"] for x in legs] == ["computed"] * 3
     assert [c[2] for c in router.calls] == ["car"] * 3
+
+
+async def test_post_write_routing_is_capped_and_rest_stays_uncomputed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    monkeypatch.setattr(legs_module, "MAX_RECOMPUTE_PER_CALL", 2)
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.calls.clear()
+    for _ in range(5):
+        await _stop(a, t, d["id"], place)
+    assert len(router.calls) <= 5  # one new pair per write, each under the cap
+    # A bulk write routes all new pairs at once: the cap applies.
+    pairs = await legs_module.consecutive_pairs(db_session, uuid.UUID(t))
+    router.calls.clear()
+    trip = await db_session.get(Trip, uuid.UUID(t))
+    existing = await legs_module._live_legs(db_session, uuid.UUID(t))
+    for leg in existing.values():
+        await db_session.delete(leg)
+    await db_session.flush()
+    await legs_module.compute(db_session, trip, router, pairs)  # type: ignore[arg-type]
+    assert len(router.calls) == 2

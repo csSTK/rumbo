@@ -261,3 +261,25 @@ async def test_trip_delete_cascades_runs(make_actor, db_session) -> None:  # typ
 
     await db_session.execute(delete(Trip).where(Trip.id == uuid.UUID(t)))
     assert await db_session.get(PlannerRun, uuid.UUID(run["id"])) is None
+
+
+async def test_apply_routes_at_most_the_cap_and_leaves_rest_uncomputed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.trips import legs as legs_module
+    from tests.helpers.routing import FakeRouter, _use
+
+    monkeypatch.setattr(legs_module, "MAX_RECOMPUTE_PER_CALL", 2)
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, vehicle_profile="car")
+    place = await _place(db_session)
+    run = await _run(a, db_session, t, _proposal(place, days=3))  # 6 stops, 5 pairs
+    router.calls.clear()
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run['id']}/apply", {})
+    assert r.status_code == 200, r.text
+    assert len(router.calls) == 2
+    legs = (await a.get(f"/api/trips/{t}/legs")).json()
+    assert [leg["status"] for leg in legs].count("computed") == 2
+    assert [leg["status"] for leg in legs].count("uncomputed") == 3

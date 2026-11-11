@@ -173,7 +173,9 @@ async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
 async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]) -> None:
     """Phase 3. Never raises for routing problems."""
     profile = _profile(trip)
-    pairs = [p for p in pairs if not p.transfer]
+    # Bulk writes (planner apply, poll close) must not spend the ORS quota in one request: the
+    # rest stays uncomputed and is filled by the recompute endpoint.
+    pairs = [p for p in pairs if not p.transfer][:MAX_RECOMPUTE_PER_CALL]
     if not pairs or profile is None:
         return
     results: list[tuple[Pair, RoutedLeg]] = []
