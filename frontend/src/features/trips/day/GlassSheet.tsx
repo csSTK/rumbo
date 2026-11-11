@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDesktopLayout } from '../../../shared/styles/layout'
+import { rubberBand } from './rubberBand'
 import { animateSpring, SNAPS, type Snap, snapHeights, snapTarget } from './sheetSnap'
 import './sheet.css'
 
@@ -90,10 +91,9 @@ export function GlassSheet({ label, children }: { label: string; children: React
     const d = drag.current
     if (!d) return
     d.samples = [...d.samples.slice(-4), [e.timeStamp, e.clientY] as [number, number]]
-    const { full } = snapHeights(window.innerHeight)
-    const { peek } = snapHeights(window.innerHeight)
-    // rubber-band is skipped; clamp to the snap range
-    apply(Math.max(peek, Math.min(full, d.startHeight + (d.startY - e.clientY))))
+    const { peek, full } = snapHeights(window.innerHeight)
+    // past peek / full the sheet resists (rubber band); release springs it back
+    apply(rubberBand(d.startHeight + (d.startY - e.clientY), peek, full, window.innerHeight * 0.3))
   }
 
   function onPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
