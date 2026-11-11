@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from rumbo.auth.models import User
+from rumbo.budget.models import Expense
 from rumbo.sync import service
 from rumbo.sync.schemas import SyncChange, SyncPush
 from rumbo.sync.tables import new_place_quota
@@ -208,3 +209,79 @@ async def test_pull_warns_when_another_database_role_has_sessions_it_cannot_see(
             await c.execute(text("DROP ROLE sync_app"))
             await c.execute(text("DROP ROLE sync_other"))
         await admin.dispose()
+
+
+async def test_share_only_change_from_a_long_open_transaction_is_returned_by_the_next_pull(
+    committed: Any, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for rumbo-11y.105: an expense row's updated_at is `now()` = its transaction's
+    start. A share-only change whose transaction began more than OVERLAP before the pull cursor
+    was taken must still be returned: the cursor is pinned to the open transaction's start."""
+    from tests.helpers.budget import OfflineSource
+
+    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
+    maker, user_id, trip_id = committed
+    other = uuid.uuid4()
+    expense_id = uuid.uuid4()
+    async with maker() as s:
+        s.add(User(id=other, email=f"{other}@example.com"))
+        await s.flush()
+        s.add(TripMember(trip_id=trip_id, user_id=other, role="editor"))
+        await s.commit()
+    try:
+        base: dict[str, Any] = {
+            "trip_id": str(trip_id),
+            "paid_by_user_id": str(user_id),
+            "category": "food",
+            "amount_minor": 1000,
+            "currency": "EUR",
+            "spent_on": "2027-05-01",
+            "split_method": "shares",
+        }
+
+        def push_of(weights: tuple[int, int], version: int | None) -> SyncPush:
+            shares = [
+                {"user_id": str(user_id), "weight": weights[0]},
+                {"user_id": str(other), "weight": weights[1]},
+            ]
+            return SyncPush(
+                changes=[
+                    SyncChange(
+                        table="expenses",
+                        id=expense_id,
+                        base_version=version,
+                        data={**base, "shares": shares},
+                    )
+                ]
+            )
+
+        async with maker() as creator:
+            user = await creator.get(User, user_id)
+            assert user is not None
+            created = await service.push(
+                creator, user, FakeRouter(), push_of((1, 1), None), new_place_quota()
+            )
+        assert created.results[0].status == "applied", created.results[0]
+
+        async with maker() as writer:
+            user = await writer.get(User, user_id)  # opens the writer's transaction
+            assert user is not None
+            started = await writer.scalar(text("SELECT now()"))
+            await asyncio.sleep(2.5)  # longer than OVERLAP, so an unpinned cursor would miss it
+            first = await service.pull(db_session, user_id, None, set())
+            cursor = service.parse_cursor(first.cursor)
+            assert cursor <= started, "cursor must be pinned to the open transaction's start"
+            changed = await service.push(
+                writer, user, FakeRouter(), push_of((1, 2), 1), new_place_quota()
+            )
+            assert changed.results[0].status == "applied", changed.results[0]
+            assert changed.results[0].row.version == 2  # type: ignore[union-attr]
+        again = await service.pull(db_session, user_id, cursor, set())
+        assert [e.id for e in again.expenses] == [expense_id]
+        assert sorted(s.weight for s in again.expenses[0].shares) == [1, 2]
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Expense).where(Expense.id == expense_id))
+            await s.execute(delete(TripMember).where(TripMember.user_id == other))
+            await s.execute(delete(User).where(User.id == other))
+            await s.commit()

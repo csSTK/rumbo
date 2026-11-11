@@ -52,7 +52,12 @@ async def test_share_change_bumps_expense_version_and_replaces_all(make_actor, d
     e = _id()
     await push(a, expense_change(e, t, uid))
     first = (await pull(a))["expenses"][0]
-    cursor = (await pull(a))["cursor"]
+    # The test session is ONE database transaction, so every row's updated_at (= now()) is the
+    # test's start time, while the pull cursor is the live clock: under load (> OVERLAP between
+    # test start and here) the cursor would sit past the row and hide the change. Production
+    # commits per push, so its cursor cannot (see test_sync_concurrency). Take the cursor from
+    # the pulled row instead of the clock to keep this test independent of timing.
+    cursor = first["updated_at"]
     r = await push(
         a,
         expense_change(
