@@ -1,3 +1,5 @@
+@import "./ticket.css";
+
 .bookings {
   display: flex;
   flex-direction: column;
@@ -104,7 +106,6 @@
 }
 
 .bookings__meta,
-.bookings__hint,
 .bookings__empty {
   margin: 0;
   grid-column: 1 / -1;
@@ -156,44 +157,6 @@
   gap: var(--space-5);
 }
 
-.ticket {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* A QR code needs a light background in dark mode too. */
-.ticket__image {
-  width: 100%;
-  height: auto;
-  padding: var(--space-5);
-  border-radius: var(--radius-control);
-  background: var(--color-qr-surface);
-}
-
-.bookings__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--size-touch);
-  padding: 0 var(--space-9);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: inherit;
-  font-size: var(--text-body-size);
-  font-weight: var(--text-title-weight);
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform var(--duration-press) var(--ease-out);
-}
-
-.bookings__button--link {
-  align-self: flex-start;
-}
-
 .bookings__button--quiet {
   background: var(--color-surface-tint);
   color: var(--color-ink);
@@ -202,10 +165,6 @@
 .bookings__button--danger {
   background: var(--color-danger-bg);
   color: var(--color-danger-ink);
-}
-
-.bookings__button:active:not(:disabled) {
-  transform: scale(var(--press-scale));
 }
 
 .bookings__button:disabled {
@@ -226,17 +185,6 @@
   min-height: var(--size-touch);
   font: inherit;
   color: var(--color-ink);
-}
-
-.bookings__notice {
-  margin: 0;
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-control);
-  background: var(--color-danger-bg);
-  color: var(--color-danger-ink);
-  font-size: var(--text-label-size);
-  font-weight: var(--text-label-weight);
-  line-height: var(--text-label-leading);
 }
 
 .booking-form {
@@ -308,7 +256,6 @@
 
 .bookings__back:focus-visible,
 .bookings__card:focus-visible,
-.bookings__button:focus-visible,
 .bookings__file input:focus-visible,
 .booking-form__field input:focus-visible,
 .booking-form__field select:focus-visible,
@@ -318,13 +265,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bookings__card,
-  .bookings__button {
+  .bookings__card {
     transition: none;
   }
 
-  .bookings__card:active,
-  .bookings__button:active:not(:disabled) {
+  .bookings__card:active {
     transform: none;
   }
 }

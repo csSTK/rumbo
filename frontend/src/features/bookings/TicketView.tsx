@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { readAttachment } from '../../shared/offline/attachments'
 import { fetchAttachment } from './api'
+import './ticket.css'
 
 type Ticket = { state: 'loading' } | { state: 'unavailable' } | { state: 'error'; message: string } | { state: 'ready'; url: string; type: string }
 

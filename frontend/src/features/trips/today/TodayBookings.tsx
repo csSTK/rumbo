@@ -6,7 +6,6 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { typeLabel } from "../../bookings/api";
 import { useBookings } from "../../bookings/hooks";
 import { TicketView } from "../../bookings/TicketView";
-import "../../bookings/bookings.css";
 import { todaysBookings, type TodayBooking } from "./bookingEvents";
 import type { TodaySectionProps } from "./TodaySections";
 
