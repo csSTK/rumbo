@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && SW_BUILD_REQUIRED=1 vitest run sw-build.test.ts",
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview",
@@ -47,6 +47,10 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0",
-    "workbox-build": "^7.4.1"
+    "workbox-build": "^7.4.1",
+    "workbox-cacheable-response": "7.4.1",
+    "workbox-precaching": "7.4.1",
+    "workbox-routing": "7.4.1",
+    "workbox-strategies": "7.4.1"
   }
 }
