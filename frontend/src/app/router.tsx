@@ -20,6 +20,7 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
+import { NotificationBell } from '../features/notifications/NotificationBell'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
@@ -36,6 +37,7 @@ function TripListRoute() {
       <TripListPage />
       <SignOutButton onSignedOut={() => void navigate({ to: '/login' })} />
       <SettingsLink />
+      <NotificationBell />
     </>
   )
 }

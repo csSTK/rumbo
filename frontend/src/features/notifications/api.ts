@@ -1,0 +1,81 @@
+import { queryOptions } from '@tanstack/react-query'
+import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { db } from '../../shared/offline/db'
+
+export interface AppNotification {
+  id: string
+  kind: string
+  trip_id: string | null
+  payload: Record<string, unknown>
+  read_at: string | null
+  created_at: string
+}
+
+export interface NotificationList {
+  items: AppNotification[]
+  unread_count: number
+  has_more: boolean
+}
+
+export interface PushConfig {
+  configured: boolean
+  public_key: string | null
+}
+
+export interface PushSubscriptionBody {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}
+
+export const PAGE_SIZE = 30
+const REFRESH_MS = 60_000
+const META_KEY = 'notifications'
+
+export const notificationsKey = ['notifications'] as const
+
+/**
+ * The newest `limit` notifications. Each successful load is kept in the Dexie `meta` table; a
+ * failure without a server answer (offline) is answered by that copy, so the list stays readable
+ * read-only. A 401/403 drops the copy.
+ */
+export const notificationsQuery = (limit: number = PAGE_SIZE) =>
+  queryOptions({
+    queryKey: [...notificationsKey, limit],
+    queryFn: async (): Promise<NotificationList> => {
+      try {
+        const list = await apiFetch<NotificationList>(`/notifications?limit=${limit}`)
+        try {
+          await db.setMeta(META_KEY, list)
+        } catch {
+          // storage unavailable: the fresh answer still counts
+        }
+        return list
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 401 || error.status === 403) await db.meta.delete(META_KEY).catch(() => undefined)
+          throw error
+        }
+        const stored = await db.getMeta<NotificationList>(META_KEY).catch(() => undefined)
+        if (stored) return stored
+        throw error
+      }
+    },
+    networkMode: 'always',
+    refetchInterval: () => (navigator.onLine ? REFRESH_MS : false),
+  })
+
+export const markRead = (id: string) => apiFetch<AppNotification>(`/notifications/${id}/read`, { method: 'POST' })
+
+export const markAllRead = () => apiFetch<void>('/notifications/read-all', { method: 'POST' })
+
+export const pushConfigQuery = queryOptions({
+  queryKey: ['push', 'public-key'],
+  queryFn: () => apiFetch<PushConfig>('/push/public-key'),
+  staleTime: Infinity,
+})
+
+export const registerSubscription = (body: PushSubscriptionBody) =>
+  apiFetch<unknown>('/push/subscriptions', { method: 'POST', body: JSON.stringify(body) })
+
+export const removeSubscription = (endpoint: string) =>
+  apiFetch<void>('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) })

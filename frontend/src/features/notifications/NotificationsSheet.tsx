@@ -1,0 +1,88 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { Sheet } from '../../shared/ui/Sheet'
+import { markAllRead, markRead, notificationsKey, notificationsQuery, PAGE_SIZE, type AppNotification } from './api'
+import { notificationText, safeNotificationPath } from './text'
+import './notifications.css'
+
+export function NotificationsSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('notifications')
+  const client = useQueryClient()
+  const router = useRouter()
+  const online = useOnlineStatus()
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  const list = useQuery(notificationsQuery(limit))
+  const refresh = () => client.invalidateQueries({ queryKey: notificationsKey })
+  const read = useMutation({ mutationFn: markRead, onSettled: refresh })
+  const readAll = useMutation({ mutationFn: markAllRead, onSettled: refresh })
+
+  function open(n: AppNotification) {
+    // Reading needs a connection; the link works either way.
+    if (online && n.read_at === null) read.mutate(n.id)
+    const path = safeNotificationPath(n.payload)
+    if (path) {
+      onClose()
+      router.history.push(path)
+    }
+  }
+
+  const data = list.data
+  return (
+    <Sheet label={t('title')} onClose={onClose}>
+      <div className="notifications">
+        <div className="notifications__head">
+          <h2 className="notifications__title">{t('title')}</h2>
+          {online && data !== undefined && data.unread_count > 0 && (
+            <button type="button" className="notifications__action" onClick={() => readAll.mutate()}>
+              {t('markAllRead')}
+            </button>
+          )}
+        </div>
+        {!online && data !== undefined && (
+          <p role="status" className="notifications__text">
+            {t('offline')}
+          </p>
+        )}
+        {list.isError && data === undefined && (
+          <p role="alert" className="notifications__notice">
+            {t('loadError')}
+          </p>
+        )}
+        {list.isPending && <p className="notifications__text">{t('loading')}</p>}
+        {data !== undefined && data.items.length === 0 && <p className="notifications__text">{t('empty')}</p>}
+        {data !== undefined && data.items.length > 0 && (
+          <ul className="notifications__list">
+            {data.items.map((n) => {
+              const { title, body } = notificationText(t, n)
+              const unread = n.read_at === null
+              return (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    className={unread ? 'notifications__item notifications__item--unread' : 'notifications__item'}
+                    onClick={() => open(n)}
+                  >
+                    <span className="notifications__dot" aria-hidden="true" />
+                    <span className="notifications__copy">
+                      <span className="notifications__item-title">{title}</span>
+                      <span className="notifications__item-body">{body}</span>
+                    </span>
+                    {unread && <span className="notifications__sr">{t('unread')}</span>}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {online && data?.has_more && (
+          <button type="button" className="notifications__action" onClick={() => setLimit(limit + PAGE_SIZE)}>
+            {t('showMore')}
+          </button>
+        )}
+      </div>
+    </Sheet>
+  )
+}

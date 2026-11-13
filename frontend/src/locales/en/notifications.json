@@ -1,0 +1,38 @@
+{
+  "title": "Notifications",
+  "bell": "Notifications",
+  "bellUnread_one": "Notifications, {{count}} unread",
+  "bellUnread_other": "Notifications, {{count}} unread",
+  "unread": "Unread",
+  "empty": "No notifications yet.",
+  "loading": "Loading…",
+  "loadError": "Could not load your notifications.",
+  "offline": "You're offline. This is the last list that was loaded.",
+  "markAllRead": "Mark all as read",
+  "showMore": "Show more",
+  "neutral": "your trip",
+  "kinds": {
+    "transport_delay": { "title": "Delay on your trip", "body": "{{label}} is about {{minutes}} min late ({{trip}})." },
+    "transport_cancelled": { "title": "Cancellation", "body": "{{label}} was cancelled ({{trip}})." },
+    "platform_change": { "title": "Platform change", "body": "{{label}} has a new platform ({{trip}})." },
+    "connection_at_risk": { "title": "Connection at risk", "body": "Your connection to {{label}} may be missed ({{trip}})." },
+    "booking_imported": { "title": "Booking ready to review", "body": "A booking was imported into {{trip}}. Check it." },
+    "settle_up": { "title": "Time to settle up", "body": "There are open balances in {{trip}}." },
+    "document_expiring": { "title": "Document expires soon", "body": "Your {{kind}} expires on {{date}}." },
+    "poll_closed": { "title": "Poll closed", "body": "The poll in {{trip}} is closed. See the result." },
+    "trip_invite": { "title": "Trip invitation", "body": "You were invited to {{trip}}." },
+    "unknown": { "title": "Rumbo", "body": "You have a new notification." }
+  },
+  "push": {
+    "heading": "Notifications",
+    "toggle": "Notifications on this device",
+    "intro": "Get delays, imported bookings and other trip news as push notifications on this device.",
+    "unsupported": "Push notifications aren't supported on this device or browser.",
+    "iosInstall": "On iPhone and iPad, push works only in the installed app. Add Rumbo to your Home Screen, open it from there and turn this on.",
+    "notConfigured": "Push isn't set up on this server. The in-app list still works.",
+    "denied": "Notifications are blocked in your browser settings. Allow them for Rumbo there, then come back and turn this on.",
+    "offline": "You're offline. Turning notifications on or off needs a connection.",
+    "enableError": "Could not turn on notifications. Try again.",
+    "disableError": "Could not turn off notifications. Try again."
+  }
+}

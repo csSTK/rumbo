@@ -1,0 +1,38 @@
+{
+  "title": "Benachrichtigungen",
+  "bell": "Benachrichtigungen",
+  "bellUnread_one": "Benachrichtigungen, {{count}} ungelesen",
+  "bellUnread_other": "Benachrichtigungen, {{count}} ungelesen",
+  "unread": "Ungelesen",
+  "empty": "Noch keine Benachrichtigungen.",
+  "loading": "Lädt …",
+  "loadError": "Deine Benachrichtigungen konnten nicht geladen werden.",
+  "offline": "Du bist offline. Das ist die zuletzt geladene Liste.",
+  "markAllRead": "Alle als gelesen markieren",
+  "showMore": "Mehr anzeigen",
+  "neutral": "deine Reise",
+  "kinds": {
+    "transport_delay": { "title": "Verspätung auf deiner Reise", "body": "{{label}} hat ca. {{minutes}} Min. Verspätung ({{trip}})." },
+    "transport_cancelled": { "title": "Ausfall", "body": "{{label}} fällt aus ({{trip}})." },
+    "platform_change": { "title": "Gleiswechsel", "body": "{{label}} fährt von einem anderen Gleis ({{trip}})." },
+    "connection_at_risk": { "title": "Anschluss gefährdet", "body": "Dein Anschluss nach {{label}} wird knapp ({{trip}})." },
+    "booking_imported": { "title": "Buchung zur Prüfung", "body": "Eine Buchung wurde in {{trip}} importiert. Bitte prüfen." },
+    "settle_up": { "title": "Zeit für den Ausgleich", "body": "In {{trip}} gibt es offene Salden." },
+    "document_expiring": { "title": "Dokument läuft bald ab", "body": "Dein Dokument ({{kind}}) läuft am {{date}} ab." },
+    "poll_closed": { "title": "Abstimmung beendet", "body": "Die Abstimmung in {{trip}} ist beendet. Sieh dir das Ergebnis an." },
+    "trip_invite": { "title": "Einladung zu einer Reise", "body": "Du wurdest zu {{trip}} eingeladen." },
+    "unknown": { "title": "Rumbo", "body": "Du hast eine neue Benachrichtigung." }
+  },
+  "push": {
+    "heading": "Benachrichtigungen",
+    "toggle": "Benachrichtigungen auf diesem Gerät",
+    "intro": "Erhalte Verspätungen, importierte Buchungen und andere Reise-News als Push-Nachrichten auf diesem Gerät.",
+    "unsupported": "Push-Benachrichtigungen werden auf diesem Gerät oder in diesem Browser nicht unterstützt.",
+    "iosInstall": "Auf iPhone und iPad funktioniert Push nur in der installierten App. Füge Rumbo zum Home-Bildschirm hinzu, öffne es von dort und schalte das hier ein.",
+    "notConfigured": "Push ist auf diesem Server nicht eingerichtet. Die Liste in der App funktioniert trotzdem.",
+    "denied": "Benachrichtigungen sind in deinen Browser-Einstellungen blockiert. Erlaube sie dort für Rumbo und schalte das dann hier ein.",
+    "offline": "Du bist offline. Zum Ein- und Ausschalten brauchst du eine Verbindung.",
+    "enableError": "Benachrichtigungen konnten nicht aktiviert werden. Versuche es erneut.",
+    "disableError": "Benachrichtigungen konnten nicht deaktiviert werden. Versuche es erneut."
+  }
+}

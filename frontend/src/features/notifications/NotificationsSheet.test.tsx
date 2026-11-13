@@ -1,0 +1,126 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
+import { NotificationsSheet } from './NotificationsSheet'
+import { renderInApp } from './testSupport'
+
+const items = [
+  {
+    id: 'n1',
+    kind: 'transport_delay',
+    trip_id: 't1',
+    payload: { label: 'ICE 123', minutes: 12, trip: 'Italy 2026', url: '/trips/t1' },
+    read_at: null,
+    created_at: '2026-11-12T08:00:00Z',
+  },
+  {
+    id: 'n2',
+    kind: 'settle_up',
+    trip_id: 't1',
+    payload: { trip: 'Italy 2026', url: '//evil.example/x' },
+    read_at: null,
+    created_at: '2026-11-11T08:00:00Z',
+  },
+  {
+    id: 'n3',
+    kind: 'something_new',
+    trip_id: null,
+    payload: { url: '/' },
+    read_at: '2026-11-10T08:00:00Z',
+    created_at: '2026-11-10T08:00:00Z',
+  },
+]
+
+afterEach(async () => {
+  await db.meta.clear()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function stubApi(list: unknown = { items, unread_count: 2, has_more: false }) {
+  const fn = vi.fn((url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/notifications?')) return Promise.resolve(Response.json(list))
+    if (/^\/api\/notifications\/n\d\/read$/.test(url) && init?.method === 'POST')
+      return Promise.resolve(Response.json({ ...items[0], read_at: '2026-11-13T00:00:00Z' }))
+    if (url === '/api/notifications/read-all' && init?.method === 'POST')
+      return Promise.resolve(new Response(null, { status: 204 }))
+    return Promise.reject(new Error(`unexpected ${url}`))
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+const posts = (fn: ReturnType<typeof stubApi>) =>
+  fn.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)
+
+describe('NotificationsSheet', () => {
+  it('renders each notification in the interface language, with a generic text for unknown kinds', async () => {
+    stubApi()
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    expect(await screen.findByText('Delay on your trip')).toBeInTheDocument()
+    expect(screen.getByText('ICE 123 is about 12 min late (Italy 2026).')).toBeInTheDocument()
+    expect(screen.getByText('There are open balances in Italy 2026.')).toBeInTheDocument()
+    expect(screen.getByText('You have a new notification.')).toBeInTheDocument()
+  })
+
+  it('renders German texts', async () => {
+    stubApi()
+    renderInApp(<NotificationsSheet onClose={() => undefined} />, { language: 'de' })
+    expect(await screen.findByText('Verspätung auf deiner Reise')).toBeInTheDocument()
+    expect(screen.getByText('ICE 123 hat ca. 12 Min. Verspätung (Italy 2026).')).toBeInTheDocument()
+  })
+
+  it('shows the empty state', async () => {
+    stubApi({ items: [], unread_count: 0, has_more: false })
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    expect(await screen.findByText('No notifications yet.')).toBeInTheDocument()
+  })
+
+  it('marks a tapped notification read and navigates to its link', async () => {
+    const fn = stubApi()
+    const onClose = vi.fn()
+    renderInApp(<NotificationsSheet onClose={onClose} />)
+    const row = await screen.findByRole('button', { name: /Delay on your trip/ })
+    expect(within(row).getByText('Unread')).toBeInTheDocument()
+    await userEvent.click(row)
+    await waitFor(() => expect(posts(fn)).toContain('/api/notifications/n1/read'))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/trips/t1'))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('does not navigate to a link that is not a same-origin path', async () => {
+    const fn = stubApi()
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    await userEvent.click(await screen.findByRole('button', { name: /Time to settle up/ }))
+    await waitFor(() => expect(posts(fn)).toContain('/api/notifications/n2/read'))
+    expect(screen.getByTestId('location')).toHaveTextContent('/')
+    expect(screen.getByTestId('location')).not.toHaveTextContent('evil')
+  })
+
+  it('marks everything read', async () => {
+    const fn = stubApi()
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark all as read' }))
+    await waitFor(() => expect(posts(fn)).toContain('/api/notifications/read-all'))
+  })
+
+  it('offline shows the last loaded list read-only', async () => {
+    await db.setMeta('notifications', { items, unread_count: 2, has_more: false })
+    const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.reject(new TypeError('Failed to fetch')))
+    vi.stubGlobal('fetch', fn)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    expect(await screen.findByText('Delay on your trip')).toBeInTheDocument()
+    expect(screen.getByText(/You're offline/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Delay on your trip/ }))
+    expect(fn.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([])
+  })
+
+  it('shows an error when the list cannot be loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'x', message: 'x' }, { status: 500 }))))
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your notifications.')
+  })
+})

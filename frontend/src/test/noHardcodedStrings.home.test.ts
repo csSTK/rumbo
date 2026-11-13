@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { findHardcodedStrings } from './hardcodedStrings'
 
-describe('no hard-coded strings (home, auth, settings, shared ui/offline/pwa, app)', () => {
+describe('no hard-coded strings (home, auth, settings, notifications, shared ui/offline/pwa, app)', () => {
   it('finds none', () => {
     const dirs = [
       'src/features/home',
       'src/features/auth',
       'src/features/settings',
+      'src/features/notifications',
       'src/shared/ui',
       'src/shared/offline',
       'src/shared/pwa',

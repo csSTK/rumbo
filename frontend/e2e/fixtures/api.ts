@@ -47,6 +47,10 @@ export const test = base.extend<{ api: ApiMock }>({
     mocks.set('GET /api/inbox/address', { status: 503, body: { code: 'INBOX_NOT_CONFIGURED', message: 'Not configured' } })
     // The day view asks for the toll table; by default it is empty.
     mocks.set('GET /api/tolls', { body: [] })
+    // The home screen bell asks for notifications; by default there are none.
+    mocks.set('GET /api/notifications', { body: { items: [], unread_count: 0, has_more: false } })
+    // Settings asks whether push is set up; by default it is not.
+    mocks.set('GET /api/push/public-key', { body: { configured: false, public_key: null } })
     const unmocked: string[] = []
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {

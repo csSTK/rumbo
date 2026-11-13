@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { pushConfigQuery, registerSubscription, removeSubscription, type PushSubscriptionBody } from './api'
+
+/** Decodes a url-safe base64 VAPID public key into the bytes `pushManager.subscribe` expects. */
+export function urlBase64ToUint8Array(value: string): Uint8Array {
+  const base64 = (value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(base64)
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0))
+}
+
+export type PushStatus =
+  | 'checking'
+  | 'unsupported'
+  | 'ios-install'
+  | 'not-configured'
+  | 'denied'
+  | 'off'
+  | 'on'
+
+function isIos(): boolean {
+  const ua = navigator.userAgent
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+}
+
+function isStandalone(): boolean {
+  const nav = navigator as Navigator & { standalone?: boolean }
+  return nav.standalone === true || (window.matchMedia?.('(display-mode: standalone)').matches ?? false)
+}
+
+function isSupported(): boolean {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+}
+
+async function currentSubscription(): Promise<PushSubscription | null> {
+  const registration = await navigator.serviceWorker.ready
+  return registration.pushManager.getSubscription()
+}
+
+/**
+ * Push state of this device. The permission prompt only happens in `enable` (on a tap); "on" is
+ * read from the browser's own subscription (`pushManager.getSubscription`), not from the server.
+ */
+export function usePushSubscription() {
+  const blocked = isIos() && !isStandalone() ? 'ios-install' : !isSupported() ? 'unsupported' : null
+  const config = useQuery({ ...pushConfigQuery, enabled: blocked === null })
+  const [subscribed, setSubscribed] = useState<boolean | null>(null)
+  const [denied, setDenied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<'enable' | 'disable' | null>(null)
+
+  const configured = config.data?.configured
+  useEffect(() => {
+    if (blocked !== null || configured !== true) return
+    let live = true
+    void currentSubscription()
+      .then((sub) => live && setSubscribed(sub !== null && Notification.permission === 'granted'))
+      .catch(() => live && setSubscribed(false))
+    return () => {
+      live = false
+    }
+  }, [blocked, configured])
+
+  let status: PushStatus
+  if (blocked) status = blocked
+  else if (config.isPending && !config.isError) status = 'checking'
+  else if (configured === false) status = 'not-configured'
+  else if (denied || (Notification.permission === 'denied' && subscribed !== true)) status = 'denied'
+  else if (subscribed === null && !config.isError) status = 'checking'
+  else status = subscribed ? 'on' : 'off'
+
+  const enable = useCallback(async () => {
+    const key = config.data?.public_key
+    if (!key) return
+    setBusy(true)
+    setFailed(null)
+    let sub: PushSubscription | null = null
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission === 'denied') {
+        setDenied(true)
+        return
+      }
+      if (permission !== 'granted') return
+      const registration = await navigator.serviceWorker.ready
+      sub = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
+      })
+      await registerSubscription(sub.toJSON() as PushSubscriptionBody)
+      setSubscribed(true)
+    } catch {
+      // Don't keep a browser subscription the server doesn't know about.
+      await sub?.unsubscribe().catch(() => undefined)
+      setFailed('enable')
+    } finally {
+      setBusy(false)
+    }
+  }, [config.data?.public_key])
+
+  const disable = useCallback(async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      const sub = await currentSubscription()
+      if (sub) {
+        await sub.unsubscribe()
+        setSubscribed(false)
+        await removeSubscription(sub.endpoint)
+      } else setSubscribed(false)
+    } catch {
+      setFailed('disable')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  return { status, busy, failed, enable, disable }
+}

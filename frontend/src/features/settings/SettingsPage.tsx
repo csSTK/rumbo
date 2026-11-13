@@ -6,6 +6,7 @@ import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
+import { NotificationsCard } from './NotificationsCard'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -152,6 +153,8 @@ function SettingsForm({ user }: { user: CurrentUser }) {
           <span>{t('documents')}</span>
         </Link>
       </div>
+
+      <NotificationsCard />
 
       <InboxAddressCard />
 
