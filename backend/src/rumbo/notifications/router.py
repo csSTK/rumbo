@@ -1,0 +1,90 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.auth.models import User
+from rumbo.common.auth import current_user
+from rumbo.common.db import get_session
+from rumbo.config import Settings, get_settings
+from rumbo.integrations.push.webpush import get_push_sender
+from rumbo.notifications import service
+from rumbo.notifications.schemas import (
+    NotificationOut,
+    NotificationPage,
+    PushPublicKey,
+    PushSubscriptionDelete,
+    PushSubscriptionIn,
+    PushSubscriptionOut,
+)
+
+push_router = APIRouter(prefix="/push", tags=["push"])
+router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+Db = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[User, Depends(current_user)]
+AppSettings = Annotated[Settings, Depends(get_settings)]
+
+
+async def _public_key(settings: Settings) -> str | None:
+    """The VAPID public key, or None when push is not (validly) configured."""
+    sender = get_push_sender(settings)
+    if sender is None:
+        return None
+    try:
+        return sender.public_key
+    finally:
+        await sender.aclose()
+
+
+@push_router.get("/public-key")
+async def public_key(_: CurrentUser, settings: AppSettings) -> PushPublicKey:
+    key = await _public_key(settings)
+    return PushPublicKey(configured=key is not None, public_key=key)
+
+
+@push_router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
+async def subscribe(
+    body: PushSubscriptionIn,
+    user: CurrentUser,
+    db: Db,
+    settings: AppSettings,
+    user_agent: Annotated[str | None, Header()] = None,
+) -> PushSubscriptionOut:
+    if await _public_key(settings) is None:
+        raise service.PushNotConfigured()
+    sub = await service.subscribe(db, user, body, user_agent)
+    return PushSubscriptionOut.model_validate(sub)
+
+
+@push_router.delete("/subscriptions", status_code=status.HTTP_204_NO_CONTENT)
+async def unsubscribe(body: PushSubscriptionDelete, user: CurrentUser, db: Db) -> Response:
+    await service.unsubscribe(db, user, body.endpoint)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("")
+async def list_notifications(
+    user: CurrentUser,
+    db: Db,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> NotificationPage:
+    rows, has_more = await service.list_notifications(db, user, limit=limit, offset=offset)
+    return NotificationPage(
+        items=[NotificationOut.model_validate(n) for n in rows],
+        unread_count=await service.unread_count(db, user),
+        has_more=has_more,
+    )
+
+
+@router.post("/read-all", status_code=status.HTTP_204_NO_CONTENT)
+async def read_all(user: CurrentUser, db: Db) -> Response:
+    await service.mark_all_read(db, user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{notification_id}/read")
+async def read(notification_id: uuid.UUID, user: CurrentUser, db: Db) -> NotificationOut:
+    return NotificationOut.model_validate(await service.mark_read(db, user, notification_id))

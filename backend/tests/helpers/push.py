@@ -1,0 +1,45 @@
+"""Fake Web Push sender and VAPID test keys."""
+
+import base64
+from typing import Any
+
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid
+
+from rumbo.integrations.push.base import PushResult, PushSender, PushSubscription
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def vapid_keys() -> tuple[str, str]:
+    """(public, private) as base64url, the format the settings expect."""
+    v = Vapid()
+    v.generate_keys()
+    pub = v.public_key.public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    priv = v.private_key.private_numbers().private_value.to_bytes(32, "big")
+    return _b64(pub), _b64(priv)
+
+
+class FakePushSender(PushSender):
+    """Records every send; `results` maps an endpoint to its result (default OK)."""
+
+    def __init__(self, results: dict[str, PushResult] | None = None) -> None:
+        self.results = results or {}
+        self.default = PushResult.OK
+        self.sent: list[tuple[PushSubscription, dict[str, Any]]] = []
+        self.closed = False
+
+    @property
+    def public_key(self) -> str:
+        return "fake-public-key"
+
+    async def send(self, subscription: PushSubscription, payload: dict[str, Any]) -> PushResult:
+        self.sent.append((subscription, payload))
+        return self.results.get(subscription.endpoint, self.default)
+
+    async def aclose(self) -> None:
+        self.closed = True
