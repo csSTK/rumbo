@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<stations>
+  <station p="1|2|3" meta="8098105|8002041" name="Frankfurt (Main) Hbf Gleis 101-103" eva="8098105" ds100="FF  N" db="true" creationts="26-02-17 11:01:19.567"/>
+  <station p="" meta="8070003" name="Frankfurt(Main)Hbf" eva="8000105" ds100="FF" db="true" creationts="26-02-17 11:01:19.567"/>
+</stations>

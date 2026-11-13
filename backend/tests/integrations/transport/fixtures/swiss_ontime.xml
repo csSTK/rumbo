@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0">
+  <OJPResponse>
+    <siri:ServiceDelivery>
+      <siri:ResponseTimestamp>2026-11-13T07:30:00Z</siri:ResponseTimestamp>
+      <siri:ProducerRef>OJP-CH</siri:ProducerRef>
+      <OJPStopEventDelivery>
+        <siri:ResponseTimestamp>2026-11-13T07:30:00Z</siri:ResponseTimestamp>
+        <StopEventResult>
+          <ResultId>r0</ResultId>
+          <StopEvent>
+            <ThisCall>
+              <CallAtStop>
+                <siri:StopPointRef>8507000</siri:StopPointRef>
+                <StopPointName><Text xml:lang="de">Bern</Text></StopPointName>
+                <PlannedQuay><Text xml:lang="de">7</Text></PlannedQuay>
+                <ServiceDeparture>
+                  <TimetabledTime>2026-11-13T09:00:00Z</TimetabledTime>
+                </ServiceDeparture>
+                <Order>1</Order>
+              </CallAtStop>
+            </ThisCall>
+            <OnwardCall>
+              <CallAtStop>
+                <siri:StopPointRef>8503000</siri:StopPointRef>
+                <StopPointName><Text xml:lang="de">Zürich HB</Text></StopPointName>
+                <PlannedQuay><Text xml:lang="de">31</Text></PlannedQuay>
+                <ServiceArrival>
+                  <TimetabledTime>2026-11-13T09:56:00Z</TimetabledTime>
+                </ServiceArrival>
+                <Order>2</Order>
+              </CallAtStop>
+            </OnwardCall>
+            <Service>
+              <OperatingDayRef>2026-11-13</OperatingDayRef>
+              <JourneyRef>ch:1:sjyid:100001:2012-001</JourneyRef>
+              <PublicCode>IC 8</PublicCode>
+              <siri:LineRef>ojp:91IC 8:G</siri:LineRef>
+              <siri:DirectionRef>H</siri:DirectionRef>
+              <Mode><PtMode>rail</PtMode><siri:RailSubmode>interRegionalRail</siri:RailSubmode><Name><Text xml:lang="de">InterRegio</Text></Name><ShortName><Text xml:lang="de">IR</Text></ShortName></Mode>
+              <PublishedServiceName><Text xml:lang="de">IC 8</Text></PublishedServiceName>
+              <TrainNumber>2012</TrainNumber>
+              <OriginText><Text xml:lang="de">Bern</Text></OriginText>
+              <DestinationText><Text xml:lang="de">Zürich HB</Text></DestinationText>
+            </Service>
+          </StopEvent>
+        </StopEventResult>
+        <StopEventResult>
+          <ResultId>r1</ResultId>
+          <StopEvent>
+            <ThisCall>
+              <CallAtStop>
+                <siri:StopPointRef>8507000</siri:StopPointRef>
+                <StopPointName><Text xml:lang="de">Bern</Text></StopPointName>
+                <PlannedQuay><Text xml:lang="de">7</Text></PlannedQuay>
+                <ServiceDeparture>
+                  <TimetabledTime>2026-11-13T09:02:00Z</TimetabledTime>
+                <EstimatedTime>2026-11-13T09:02:00Z</EstimatedTime>
+                </ServiceDeparture>
+                <Order>1</Order>
+              </CallAtStop>
+            </ThisCall>
+            <OnwardCall>
+              <CallAtStop>
+                <siri:StopPointRef>8503000</siri:StopPointRef>
+                <StopPointName><Text xml:lang="de">Zürich HB</Text></StopPointName>
+                <PlannedQuay><Text xml:lang="de">31</Text></PlannedQuay>
+                <ServiceArrival>
+                  <TimetabledTime>2026-11-13T09:58:00Z</TimetabledTime>
+                <EstimatedTime>2026-11-13T09:58:00Z</EstimatedTime>
+                </ServiceArrival>
+                <Order>2</Order>
+              </CallAtStop>
+            </OnwardCall>
+            <Service>
+              <OperatingDayRef>2026-11-13</OperatingDayRef>
+              <JourneyRef>ch:1:sjyid:100001:1718-001</JourneyRef>
+              <PublicCode>IR 15</PublicCode>
+              <siri:LineRef>ojp:91IR 15:G</siri:LineRef>
+              <siri:DirectionRef>H</siri:DirectionRef>
+              <Mode><PtMode>rail</PtMode><siri:RailSubmode>interRegionalRail</siri:RailSubmode><Name><Text xml:lang="de">InterRegio</Text></Name><ShortName><Text xml:lang="de">IR</Text></ShortName></Mode>
+              <PublishedServiceName><Text xml:lang="de">IR 15</Text></PublishedServiceName>
+              <TrainNumber>1718</TrainNumber>
+              <OriginText><Text xml:lang="de">Bern</Text></OriginText>
+              <DestinationText><Text xml:lang="de">Zürich HB</Text></DestinationText>
+            </Service>
+          </StopEvent>
+        </StopEventResult>
+      </OJPStopEventDelivery>
+    </siri:ServiceDelivery>
+  </OJPResponse>
+</OJP>

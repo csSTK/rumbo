@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<timetable station="Frankfurt(Main)Hbf" eva="8000105">
+  <s id="-7001918453245867130-2611131200-4">
+    <ar cp="9"/>
+    <dp cp="9"/>
+  </s>
+</timetable>

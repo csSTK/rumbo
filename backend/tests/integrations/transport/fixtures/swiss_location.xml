@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0">
+  <OJPResponse>
+    <siri:ServiceDelivery>
+      <OJPLocationInformationDelivery>
+        <PlaceResult>
+          <Place>
+            <StopPlace>
+              <StopPlaceRef>8507000</StopPlaceRef>
+              <StopPlaceName><Text xml:lang="de">Bern</Text></StopPlaceName>
+            </StopPlace>
+            <Name><Text xml:lang="de">Bern</Text></Name>
+          </Place>
+          <Complete>true</Complete>
+          <Probability>1.0</Probability>
+        </PlaceResult>
+      </OJPLocationInformationDelivery>
+    </siri:ServiceDelivery>
+  </OJPResponse>
+</OJP>

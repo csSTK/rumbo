@@ -224,3 +224,21 @@ def test_vapid_settings_default_to_unset_and_hide_private_key(
     assert settings.vapid_subject == "mailto:a@b.c"
     assert settings.vapid_private_key.get_secret_value() == "zq9-secret"
     assert "zq9-secret" not in repr(settings)
+
+
+def test_transport_keys_default_off_and_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("RUMBO_DB_CLIENT_ID", "RUMBO_DB_API_KEY", "RUMBO_SWISS_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    off = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert off.db_client_id is None
+    assert off.db_api_key is None
+    assert off.swiss_api_key is None
+
+    monkeypatch.setenv("RUMBO_DB_CLIENT_ID", "cid")
+    monkeypatch.setenv("RUMBO_DB_API_KEY", "dbkey")
+    monkeypatch.setenv("RUMBO_SWISS_API_KEY", "chkey")
+    on = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert on.db_client_id == "cid"
+    assert on.db_api_key is not None and on.db_api_key.get_secret_value() == "dbkey"
+    assert on.swiss_api_key is not None and on.swiss_api_key.get_secret_value() == "chkey"
+    assert "dbkey" not in repr(on) and "chkey" not in repr(on)

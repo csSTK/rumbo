@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<timetable station="Frankfurt(Main)Hbf" eva="8000105">
+  <s id="-7001918453245867130-2611131200-4">
+    <dp ct="2611131202" cpth="Hanau Hbf|Aschaffenburg Hbf|Wuerzburg Hbf"/>
+  </s>
+</timetable>

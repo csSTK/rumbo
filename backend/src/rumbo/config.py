@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     # OpenRouteService key for drive times and route geometry (server-side only).
     ors_key: SecretStr | None = Field(default=None, validation_alias="ORS_KEY")
 
+    # Live train status (rumbo-xee). Each provider is off without its keys; server-side only.
+    # DB API Marketplace "Timetables" API (Germany): client id + api key.
+    db_client_id: str | None = Field(default=None, validation_alias="RUMBO_DB_CLIENT_ID")
+    db_api_key: SecretStr | None = Field(default=None, validation_alias="RUMBO_DB_API_KEY")
+    # opentransportdata.swiss (OJP 2.0, Switzerland): Bearer token.
+    swiss_api_key: SecretStr | None = Field(default=None, validation_alias="RUMBO_SWISS_API_KEY")
+
     # Overpass API (OpenStreetMap) for POI search; public data, no key. Self-hosters can
     # point this at their own instance.
     overpass_url: str = Field(

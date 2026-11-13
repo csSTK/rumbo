@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<timetable station="Berlin Hbf" eva="8011160">
+  <s id="-7001918453245867130-2611131200-12">
+    <tl f="F" t="p" o="80" c="ICE" n="578"/>
+    <ar pt="2611131745" pp="12" l="11" ppth="Frankfurt(Main)Hbf|Fulda|Hannover Hbf"/>
+  </s>
+</timetable>

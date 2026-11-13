@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<timetable station="Frankfurt(Main)Hbf" eva="8000105">
+  <s id="-5539100332143122113-2611131157-1">
+    <tl f="F" t="p" o="80" c="IC" n="2012"/>
+    <ar pt="2611131155" pp="5" l="2" ppth="Koeln Hbf"/>
+    <dp pt="2611131157" pp="5" l="2" ppth="Mainz Hbf"/>
+  </s>
+  <s id="-7001918453245867130-2611131200-4">
+    <tl f="F" t="p" o="80" c="ICE" n="578"/>
+    <ar pt="2611131158" pp="7" l="11" ppth="Wiesbaden Hbf"/>
+    <dp pt="2611131202" pp="7" l="11" ppth="Hanau Hbf|Fulda|Kassel-Wilhelmshoehe|Goettingen|Hannover Hbf|Berlin Hbf"/>
+  </s>
+</timetable>
