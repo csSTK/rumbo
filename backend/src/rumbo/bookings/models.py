@@ -1,9 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     String,
@@ -79,6 +80,61 @@ class Booking(SyncMixin, Base):
     inbound_email_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("inbound_emails.id", ondelete="SET NULL"), default=None, index=True
     )
+
+
+TRANSPORT_STATUSES = (
+    "scheduled",
+    "on_time",
+    "delayed",
+    "cancelled",
+    "departed",
+    "arrived",
+    "diverted",
+    "unknown",
+)
+TRANSPORT_PROVIDERS = ("db", "sbb")
+
+
+class TransportStatus(SyncMixin, Base):
+    """Live status of one train, bus, ferry or flight booking (current state, overwritten on each
+    poll). Only booking types train/bus/ferry/flight get a row: enforced by the service, not the
+    DB. `trip_id` duplicates the booking's trip so sync can scope it; the service sets it."""
+
+    __tablename__ = "transport_status"
+    __table_args__ = (
+        CheckConstraint(_in("status", TRANSPORT_STATUSES), name="status"),
+        CheckConstraint(_in("provider", TRANSPORT_PROVIDERS), name="provider"),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), unique=True
+    )
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    carrier_code: Mapped[str | None] = mapped_column(Text, default=None)
+    service_number: Mapped[str | None] = mapped_column(Text, default=None)
+    service_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20))
+    scheduled_departure: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    scheduled_arrival: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    expected_departure: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    expected_arrival: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    departure_platform: Mapped[str | None] = mapped_column(Text, default=None)
+    arrival_platform: Mapped[str | None] = mapped_column(Text, default=None)
+    delay_minutes: Mapped[int | None] = mapped_column(default=None)
+    provider: Mapped[str] = mapped_column(String(10))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Last state a notification was sent for (impact check), so the same change is not announced
+    # twice.
+    notified_status: Mapped[str | None] = mapped_column(String(20), default=None)
+    notified_delay_minutes: Mapped[int | None] = mapped_column(default=None)
 
 
 INBOUND_EMAIL_STATUSES = ("pending", "parsed", "needs_review", "failed", "ignored")

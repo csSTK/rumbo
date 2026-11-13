@@ -19,7 +19,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      └─< RouteLeg (between consecutive stops)
                         ├─< Stay >── Place (Day >── optional Stay)
                         ├─< Booking >── (optional) Stop
-                        │      └─< TransportStatus (post-MVP)
+                        │      └─< TransportStatus
                         ├─< Expense >── (optional) Booking
                         │      └─< ExpenseShare >── User
                         └─< PlannerRun (AI draft / feasibility check)
@@ -274,27 +274,30 @@ A recorded payment between members; it counts towards the balances. `currency` i
 ### FxRate and FxFetch
 Cache tables, not trip data and not synced. `fx_rates (rate_date, currency, rate)`: ECB daily reference rates, units of `currency` per 1 EUR. `fx_fetches (fetch_date, kind)`: one row per day and kind (`daily` | `history`) an upstream fetch was attempted, success or not, so the ECB is called at most once a day per kind.
 
-### TransportStatus (post-MVP)
+### TransportStatus
 
-> Not built in the MVP: no free status API covers flights; free train APIs (DB Timetables, opentransportdata.swiss) cover only DE/CH. Kept here so the design doesn't block it.
+Live status of a train, bus, ferry or flight booking, polled from a status provider. Providers: free status sources cover Germany and Switzerland only (`db`, `sbb`), so flights are not covered yet.
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | id | uuid | |
-| booking_id | uuid | `flight`, `train`, `bus` or `ferry` only |
-| carrier_code + service_number | text | e.g. `LH` + `1234`, `DB` + `ICE 578`; from `Booking.details` |
+| booking_id | uuid, unique | FK bookings, cascade. One row per booking. Only `flight`, `train`, `bus` or `ferry` bookings get one: enforced by the service, not the DB |
+| trip_id | uuid | FK trips, cascade, indexed. Copy of the booking's trip so sync can scope rows; the service sets it and it must match the booking |
+| carrier_code + service_number | text, nullable | e.g. `LH` + `1234`, `DB` + `ICE 578`; from `Booking.details` |
 | service_date | date | local departure date |
-| status | enum | `scheduled`, `on_time`, `delayed`, `cancelled`, `departed`, `arrived`, `diverted`, `unknown` |
-| scheduled_departure / scheduled_arrival | timestamptz | |
+| status | text (CHECK) | `scheduled`, `on_time`, `delayed`, `cancelled`, `departed`, `arrived`, `diverted`, `unknown` (`TRANSPORT_STATUSES`) |
+| scheduled_departure / scheduled_arrival | timestamptz, nullable | |
 | expected_departure / expected_arrival | timestamptz, nullable | latest estimate |
 | departure_platform / arrival_platform | text, nullable | gate or platform |
 | delay_minutes | int, nullable | |
-| provider | text | which status API delivered it |
-| fetched_at | timestamptz | |
+| provider | text (CHECK) | which status API delivered it: `db` or `sbb` (`TRANSPORT_PROVIDERS`) |
+| fetched_at | timestamptz | when the provider answered |
+| notified_status | text, nullable | last status a notification was sent for (impact check) |
+| notified_delay_minutes | int, nullable | last delay a notification was sent for (impact check) |
 
-One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 30 min from 24 h before departure, every 5 min from 3 h before, stopped after arrival. Only for trips with a start date in the next 2 days.
+Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 30 min from 24 h before departure, every 5 min from 3 h before, stopped after arrival. Only for trips with a start date in the next 2 days.
 
-**Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry."
+**Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry." The `notified_*` columns hold the state the last notification was sent for, so an unchanged status is not announced twice.
 
 ### Notification
 | Field | Type | Notes |
@@ -384,12 +387,12 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - Push: the client sends its changed rows with the `version` it last saw. The server rejects stale versions (409) and the client re-pulls. Conflicts are resolved per row, last writer wins after the user is warned.
 - ExpenseShare and Settlement sync like Expense.
 - Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
-- Post-MVP: TransportStatus syncs read-only (last known status stays visible offline).
+- TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - Notification and PushSubscription are online only (never in the sync registry).
 
 ## Not in the MVP
 
-Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status (TransportStatus).
+Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status for flights and for countries outside DE/CH.
 
 ## Open questions
 
