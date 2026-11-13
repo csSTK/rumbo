@@ -4,7 +4,8 @@ Reminders go out 90, 30 and 7 days before `expires_on`, each threshold once (tra
 `documents.reminders_sent`). A threshold is only marked sent after the mail went out, so a mail
 failure is retried on the next run. If several thresholds were crossed since the last run, only
 the nearest one is mailed and the passed ones are marked as sent. The mail carries just the
-document kind and expiry date, never title, number or file name.
+document kind and expiry date, never title, number or file name; an in-app notification with
+the same content is created together with the mark.
 """
 
 import logging
@@ -17,6 +18,7 @@ from rumbo.auth.models import User
 from rumbo.documents.models import Document
 from rumbo.integrations.email import MailError, get_mailer, render_document_expiry
 from rumbo.jobs.runner import Job
+from rumbo.notifications.service import create_notification
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,15 @@ async def send_document_reminders(session: AsyncSession, now: datetime) -> int:
             logger.exception("document reminder failed unexpectedly; retrying next run")
             continue
         doc.reminders_sent = sorted(crossed | set(doc.reminders_sent), reverse=True)
+        # Only once the mail went out and the threshold is marked: a retried mail run must not
+        # leave a second notification. Kind and date only, like the mail.
+        create_notification(
+            session,
+            user.id,
+            "document_expiring",
+            None,
+            {"kind": doc.kind, "date": expires_on.isoformat(), "url": "/documents"},
+        )
         sent_count += 1
     await session.flush()
     return sent_count

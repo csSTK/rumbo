@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
@@ -200,3 +201,45 @@ async def test_unexpected_error_on_second_document_keeps_first_mark(
     mailer.send = original  # type: ignore[method-assign]
     assert await send_document_reminders(db_session, NOW) == 1
     assert len(mailer.sent) == 2
+
+
+async def _notes(db: AsyncSession) -> list:  # type: ignore[type-arg]
+    from rumbo.notifications.models import Notification
+
+    return list(
+        (
+            await db.scalars(select(Notification).where(Notification.kind == "document_expiring"))
+        ).all()
+    )
+
+
+async def test_reminder_creates_one_notification_with_kind_and_date_only(
+    db_session: AsyncSession, mailer: FakeMailer
+) -> None:
+    doc = await _doc(db_session, TODAY + 30 * DAY)
+    assert await send_document_reminders(db_session, NOW) == 1
+    assert len(mailer.sent) == 1  # the mail still goes out
+    (note,) = await _notes(db_session)
+    assert note.user_id == doc.user_id and note.trip_id is None
+    assert note.payload == {
+        "kind": "passport",
+        "date": (TODAY + 30 * DAY).isoformat(),
+        "url": "/documents",
+    }
+    assert "X1234567" not in str(note.payload)
+    assert await send_document_reminders(db_session, NOW) == 0  # once per threshold
+    assert len(await _notes(db_session)) == 1
+
+
+async def test_failed_mail_creates_no_notification_and_the_retry_creates_exactly_one(
+    db_session: AsyncSession, mailer: FakeMailer
+) -> None:
+    await _doc(db_session, TODAY + 7 * DAY)
+    mailer.fail = True
+    assert await send_document_reminders(db_session, NOW) == 0
+    assert await _notes(db_session) == []
+    mailer.fail = False
+    assert await send_document_reminders(db_session, NOW) == 1
+    assert len(await _notes(db_session)) == 1
+    assert await send_document_reminders(db_session, NOW) == 0
+    assert len(await _notes(db_session)) == 1

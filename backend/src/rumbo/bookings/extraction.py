@@ -69,6 +69,7 @@ from rumbo.integrations.llm.types import (
 from rumbo.integrations.llm.types import (
     Message as LlmMessage,
 )
+from rumbo.notifications.service import create_notification
 from rumbo.pois.service import upsert_places
 from rumbo.trips.models import Trip, TripMember
 
@@ -632,14 +633,37 @@ async def _extract(
     return "needs_review", extracted
 
 
-async def _write(db: AsyncSession, email_id: uuid.UUID, **values: Any) -> None:
-    """Only while the row is still `pending` (a concurrent change wins)."""
-    await db.execute(
+async def _write(
+    db: AsyncSession, email_id: uuid.UUID, *, commit: bool = True, **values: Any
+) -> bool:
+    """Only while the row is still `pending` (a concurrent change wins). Returns whether the
+    row was updated."""
+    result = await db.execute(
         update(InboundEmail)
         .where(InboundEmail.id == email_id, InboundEmail.status == "pending")
         .values(**values)
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def _notify_needs_review(
+    db: AsyncSession, user_id: uuid.UUID, extracted: dict[str, Any]
+) -> None:
+    """One `booking_imported` notification per email (queued in the caller's transaction).
+    Trip = the first draft's matched trip, if any. Never carries mail content."""
+    trip_id: uuid.UUID | None = None
+    for draft in extracted.get("bookings", []):
+        if draft.get("trip_id"):
+            trip_id = uuid.UUID(draft["trip_id"])
+            break
+    payload: dict[str, Any] = {"url": "/inbox"}
+    if trip_id is not None:
+        title = await db.scalar(select(Trip.title).where(Trip.id == trip_id))
+        if title is not None:
+            payload["trip"] = title
+    create_notification(db, user_id, "booking_imported", trip_id, payload)
 
 
 async def _retry_or_fail(db: AsyncSession, snap: _Snapshot, code: str, now: datetime) -> str:
@@ -682,7 +706,12 @@ async def extract_email(
             )
             try:
                 status, extracted = await _extract(db, storage, settings, geocoder, snap, now)
-                await _write(db, snap.id, status=status, extracted=extracted, error=None)
+                written = await _write(
+                    db, snap.id, commit=False, status=status, extracted=extracted, error=None
+                )
+                if written and status == "needs_review":
+                    await _notify_needs_review(db, snap.user_id, extracted)
+                await db.commit()
                 return status
             except _Fail as exc:
                 await db.rollback()

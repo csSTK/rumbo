@@ -711,3 +711,55 @@ async def test_failures_log_no_mail_text_sender_token_or_key(
 
 def test_job_is_registered() -> None:
     assert "booking_extraction" in [j.name for j in JOBS]
+
+
+# --- notifications (rumbo-m8p.4) ---------------------------------------------------------
+
+
+async def _booking_notes(maker: Any) -> list[Any]:
+    from rumbo.notifications.models import Notification
+
+    async with maker() as s:
+        return list(
+            (
+                await s.scalars(select(Notification).where(Notification.kind == "booking_imported"))
+            ).all()
+        )
+
+
+async def test_needs_review_notifies_the_mailbox_owner_once(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    trip_id = await add_trip(maker, user, date(2026, 12, 1), date(2026, 12, 10))
+    llm.script = [answer(hotel(), hotel(provider="Other"))]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    (note,) = await _booking_notes(maker)  # one per email, not per draft
+    assert note.user_id == user.id
+    assert note.trip_id == trip_id
+    assert note.payload == {"trip": "T", "url": "/inbox"}
+    await run(maker)
+    assert len(await _booking_notes(maker)) == 1
+
+
+async def test_needs_review_without_matched_trip_omits_trip(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(hotel())]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    (note,) = await _booking_notes(maker)
+    assert note.trip_id is None
+    assert note.payload == {"url": "/inbox"}
+
+
+async def test_ignored_and_failed_emails_create_no_notification(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(is_booking=False)]
+    await put_mail(maker, storage, user, mail(user, "lunch?", subject="Hi"))
+    await run(maker)
+    llm.script = [answer(hotel(type="nonsense"))]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    assert await _booking_notes(maker) == []

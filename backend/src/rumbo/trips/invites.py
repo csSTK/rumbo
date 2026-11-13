@@ -6,15 +6,17 @@ Accepting is idempotent and takes a row lock, so two concurrent accepts create o
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import literal_column, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
 from rumbo.auth.models import User
 from rumbo.config import Settings
+from rumbo.notifications.service import create_notification
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Trip, TripInvite, TripMember
 from rumbo.trips.schemas import InvitationOut, InviteOut, TripOut
@@ -48,12 +50,21 @@ async def invite_member(
         status="pending",
         invited_by_user_id=access.user.id,
     )
-    returning_id = upsert.on_conflict_do_update(
+    returning_id: Any = upsert.on_conflict_do_update(
         index_elements=["trip_id", "email"],
         index_where=text("status = 'pending'"),
         set_={"role": upsert.excluded.role},
-    ).returning(TripInvite.id)
-    invite_id: uuid.UUID = (await db.execute(returning_id)).scalar_one()
+    ).returning(TripInvite.id, literal_column("(xmax = 0)").label("inserted"))
+    invite_id, inserted = (await db.execute(returning_id)).one()
+    if inserted and existing_user is not None:
+        # Same transaction as the invite; a re-invite updates the row and notifies nobody again.
+        create_notification(
+            db,
+            existing_user.id,
+            "trip_invite",
+            access.trip.id,
+            {"trip": access.trip.title, "url": "/"},
+        )
     await db.commit()
     invite = await db.get(TripInvite, invite_id, populate_existing=True)
     if invite is None:

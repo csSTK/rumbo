@@ -18,12 +18,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.routing import Router
+from rumbo.notifications.service import create_notification
 from rumbo.polls.models import Poll, PollOption, PollVote
 from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut, PollStatus
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import PlaceBrief, StopCreate
-from rumbo.trips.models import Day, Place
+from rumbo.trips.models import Day, Place, TripMember
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
@@ -255,6 +256,23 @@ async def _winner(db: AsyncSession, poll: Poll, option_id: uuid.UUID | None) -> 
     return leaders[0]
 
 
+async def _notify_closed(db: AsyncSession, access: TripAccess) -> None:
+    """Queue a `poll_closed` notification for every member but the closer (no commit)."""
+    member_ids = await db.scalars(
+        select(TripMember.user_id).where(
+            TripMember.trip_id == access.trip.id, TripMember.user_id != access.user.id
+        )
+    )
+    for user_id in member_ids.all():
+        create_notification(
+            db,
+            user_id,
+            "poll_closed",
+            access.trip.id,
+            {"trip": access.trip.title, "url": f"/trips/{access.trip.id}"},
+        )
+
+
 async def close_poll(
     db: AsyncSession,
     access: TripAccess,
@@ -269,6 +287,7 @@ async def close_poll(
             raise _conflict("This poll is already closed")
         if not body.add_winner_to_day:
             poll.status = "closed"
+            await _notify_closed(db, access)
             await db.commit()
             return await _out(db, access, poll)
 
@@ -286,6 +305,7 @@ async def close_poll(
             db, access, None, day.id, StopCreate(place_id=winner.place_id), commit=False
         )
         poll.status = "closed"
+        await _notify_closed(db, access)
         new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
         await db.commit()
     except Exception:
