@@ -1,18 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
+import LazyTripMap from "../map/LazyTripMap";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
 import { exceedsDayCap, MAX_GENERATED_DAYS, writeCreateTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 import "./new-trip-sheet.css";
 
-const TripMap = lazy(() => import("../map/TripMap"));
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 
 /**
@@ -105,9 +105,7 @@ export function NewTripSheet({
 
   return (
     <div className="new-trip" data-layout={desktop ? "desktop" : "phone"}>
-      <Suspense fallback={null}>
-        <TripMap markers={markers} />
-      </Suspense>
+      <LazyTripMap markers={markers} />
       <form
         ref={formRef}
         className="new-trip__panel"

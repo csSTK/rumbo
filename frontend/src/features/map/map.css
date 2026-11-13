@@ -62,3 +62,21 @@
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+.map-unavailable {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-map-land);
+  color: var(--color-ink-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.map-unavailable p {
+  margin: 0;
+  padding: var(--space-7);
+}

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapInset, MapMarker, RouteLine } from "../map/TripMap";
+import LazyTripMap from "../map/LazyTripMap";
 import {
   type Day,
   formatDailyBudget,
@@ -34,9 +35,6 @@ import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import { ExportMenu } from "../export/ExportMenu";
 import "./trips.css";
-
-// MapLibre is large; load it only on trip pages.
-const TripMap = lazy(() => import("../map/TripMap"));
 
 /** Markers for one day, or the whole trip when `day` is null. Destination = overnight or last stop. */
 function markersFor(days: Day[], day: Day | null): MapMarker[] {
@@ -190,9 +188,7 @@ export function TripPage({
 
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
-      <Suspense fallback={null}>
-        <TripMap markers={markers} routes={routes} inset={inset} />
-      </Suspense>
+      <LazyTripMap markers={markers} routes={routes} inset={inset} />
       <div className="trip-page__header">
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">

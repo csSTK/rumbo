@@ -1,20 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { anyErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import type { MapMarker, RouteLine } from '../map/TripMap'
+import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
 import { copySharedTrip, sharedTripQuery, type SharedTrip } from './api'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
-
-// MapLibre is large; load it only when a map is shown.
-const TripMap = lazy(() => import('../map/TripMap'))
 
 function useNoReferrer() {
   // The token is in the URL: never send this page's address to anyone else (tiles, outbound links).
@@ -188,9 +186,7 @@ export function SharedTripPage({
 
   return (
     <section className="shared">
-      <Suspense fallback={null}>
-        <TripMap markers={map.markers} routes={map.routes} />
-      </Suspense>
+      <LazyTripMap markers={map.markers} routes={map.routes} />
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}

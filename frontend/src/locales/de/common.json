@@ -23,5 +23,8 @@
   "language": {
     "en": "English",
     "de": "Deutsch"
+  },
+  "mapUnavailable": {
+    "text": "Die Karte konnte nicht geladen werden."
   }
 }
