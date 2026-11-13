@@ -295,7 +295,7 @@ Live status of a train, bus, ferry or flight booking, polled from a status provi
 | notified_status | text, nullable | last status a notification was sent for (impact check) |
 | notified_delay_minutes | int, nullable | last delay a notification was sent for (impact check) |
 
-Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 30 min from 24 h before departure, every 5 min from 3 h before, stopped after arrival. Only for trips with a start date in the next 2 days.
+Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 3 h from 48 h before departure, every 30 min from 24 h before, every 5 min from 3 h before, stopped after arrival. Not-found far ahead creates no row.
 
 **Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry." The `notified_*` columns hold the state the last notification was sent for, so an unchanged status is not announced twice.
 

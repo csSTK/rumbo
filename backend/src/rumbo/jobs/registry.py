@@ -9,6 +9,7 @@ from rumbo.jobs.push_delivery import JOB as PUSH_DELIVERY
 from rumbo.jobs.runner import Job
 from rumbo.jobs.stale_planner_runs import JOB as STALE_PLANNER_RUNS
 from rumbo.jobs.storage_orphan_sweep import JOB as STORAGE_ORPHAN_SWEEP
+from rumbo.jobs.transport_status import JOB as TRANSPORT_STATUS
 
 # Add new jobs here; the worker schedules everything in this list.
 JOBS: list[Job] = [
@@ -22,4 +23,5 @@ JOBS: list[Job] = [
     PUSH_DELIVERY,
     STALE_PLANNER_RUNS,
     STORAGE_ORPHAN_SWEEP,
+    TRANSPORT_STATUS,
 ]
