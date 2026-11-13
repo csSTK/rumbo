@@ -24,7 +24,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      └─< ExpenseShare >── User
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
-User ─< Notification, PushSubscription (post-MVP)
+User ─< Notification, PushSubscription
 User ── UserAiSettings (0..1) ─< UserAiProviderConfig
 User ─< ChatSession >── Trip
              └─< ChatMessage
@@ -296,25 +296,34 @@ One row per booking, overwritten on each poll (current state, not a history). Po
 
 **Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry."
 
-### Notification (post-MVP)
+### Notification
 | Field | Type | Notes |
 | --- | --- | --- |
 | id | uuid | |
-| user_id | uuid | |
-| trip_id | uuid, nullable | |
-| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up` |
-| payload | jsonb | ids and values needed to render it |
+| user_id | uuid | FK users, cascade |
+| trip_id | uuid, nullable | FK trips, cascade |
+| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up`, `document_expiring`, `poll_closed`, `trip_invite` (CHECK) |
+| payload | jsonb | ids and values needed to render it, default `{}` |
 | read_at | timestamptz, nullable | |
 | pushed_at | timestamptz, nullable | when Web Push was sent |
+| push_attempts | int | failed Web Push attempts so far, default 0, never negative |
+| next_push_at | timestamptz, nullable | earliest next Web Push attempt (retry backoff) |
+| created_at / updated_at | timestamptz | |
 
-### PushSubscription (post-MVP)
+Online only, never synced. Indexes: `(user_id, created_at DESC)` for the list, `trip_id`, and a partial index on `created_at` where `pushed_at IS NULL` for the delivery job.
+
+### PushSubscription
 | Field | Type | Notes |
 | --- | --- | --- |
 | id | uuid | |
-| user_id | uuid | |
+| user_id | uuid | FK users, cascade |
 | endpoint | text, unique | Web Push endpoint |
 | p256dh, auth | text | subscription keys |
 | user_agent | text, nullable | to show "this device" in settings |
+| last_success_at | timestamptz, nullable | last successful push to this endpoint |
+| created_at / updated_at | timestamptz | |
+
+Online only, never synced. A user can have one subscription per device.
 
 Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). Expired endpoints (410) are deleted.
 
@@ -375,11 +384,12 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - Push: the client sends its changed rows with the `version` it last saw. The server rejects stale versions (409) and the client re-pulls. Conflicts are resolved per row, last writer wins after the user is warned.
 - ExpenseShare and Settlement sync like Expense.
 - Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
-- Post-MVP: TransportStatus syncs read-only (last known status stays visible offline); Notification and PushSubscription stay online-only.
+- Post-MVP: TransportStatus syncs read-only (last known status stays visible offline).
+- Notification and PushSubscription are online only (never in the sync registry).
 
 ## Not in the MVP
 
-Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status (TransportStatus, Notification, PushSubscription).
+Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status (TransportStatus).
 
 ## Open questions
 
