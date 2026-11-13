@@ -1312,7 +1312,7 @@ dev = [
     { name = "pytest", specifier = ">=8,<9" },
     { name = "pytest-asyncio", specifier = ">=0.24,<2" },
     { name = "ruff", specifier = ">=0.8,<1" },
-    { name = "testcontainers", extras = ["postgres"], specifier = ">=4,<5" },
+    { name = "testcontainers", extras = ["postgres"], specifier = ">=4.15.0,<5" },
 ]
 
 [[package]]
