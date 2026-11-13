@@ -297,7 +297,7 @@ Live status of a train, bus, ferry or flight booking, polled from a status provi
 
 Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on each poll (current state, not a history). Polling runs server-side through `integrations/transport/`: every 3 h from 48 h before departure, every 30 min from 24 h before, every 5 min from 3 h before, stopped after arrival. Not-found far ahead creates no row.
 
-**Impact check:** on a status change the server compares the new expected arrival with the next stop or booking (connection, check-in window, the day's drive plan) and creates a Notification, e.g. "Your train arrives 50 min late; you'll miss the 18:10 ferry." The `notified_*` columns hold the state the last notification was sent for, so an unchanged status is not announced twice.
+**Impact check:** on a status change the server compares the new expected arrival plus a 10 min transfer buffer with the start of the trip's next booking and creates a `connection_at_risk` Notification when it no longer fits, e.g. "Your connection to ferry may be missed." Planned stops are not checked yet (they have a time of day only). The `notified_*` columns hold the state the last notification was sent for, so an unchanged status is not announced twice.
 
 ### Notification
 | Field | Type | Notes |
@@ -396,9 +396,11 @@ Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, 
 
 ## Open questions
 
-5. **Transport status provider (post-MVP):** no free option for flights (AeroDataBox / FlightAware are paid); free train APIs cover DE/CH only. Decide when the feature is planned.
+None open.
 
 ## Decisions
+
+- **Transport status provider (2026-11-11):** official free-key APIs only: DB Timetables (DB API Marketplace) for Germany and opentransportdata.swiss (OJP) for Switzerland, keys in the root `.env`, feature off without them. Flights stay out (no free API).
 
 - **Days (2026-11-08):** own table (overnight stop, notes, day budget).
 - **Sync conflicts (2026-11-08):** last writer wins per row, after warning the user.

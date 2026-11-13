@@ -97,6 +97,10 @@ The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, 
 
 Rumbo keeps an in-app notification list for everyone; Web Push to devices is optional. Generate a VAPID key pair once (the one-liner is in `.env.example`, run it from `backend/`) and set `RUMBO_VAPID_PUBLIC_KEY`, `RUMBO_VAPID_PRIVATE_KEY` and `RUMBO_VAPID_SUBJECT` (a `mailto:` or `https:` contact) in `.env`. The worker sends pending notifications every 30 seconds, so it must be running. Without the keys the in-app list still works and the settings switch explains that push is not set up. Keep the key pair stable: a new pair invalidates every device subscription. Push works in installed PWAs, on iOS 16.4+ only after "Add to Home Screen".
 
+## Live train status
+
+Train bookings in Germany and Switzerland can show live delay, platform and cancellation and send alerts. Get free keys from the DB API Marketplace ("Timetables" API: `RUMBO_DB_CLIENT_ID`, `RUMBO_DB_API_KEY`) and from opentransportdata.swiss (`RUMBO_SWISS_API_KEY`) and set them in `.env`; each provider stays off without its keys. The worker polls train bookings that have a train number and start and end stations, from 48 hours before departure until arrival. Alerts go out as notifications (see Push notifications).
+
 ## Self-hosting: persistent storage
 
 `RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments and raw inbound booking mail (`inbound_mail/`). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.

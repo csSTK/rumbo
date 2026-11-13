@@ -46,7 +46,7 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 
 ## Later ideas (post-MVP)
 - Group travel: voting on options, per-person views
-- Live flight/train status + delay alerts (Web Push). No free flight API; free train APIs only cover DE/CH. Modeled in `docs/DATA_MODEL.md`
+- Live flight status (no free flight API; train status for DE/CH is built, see Decisions)
 - Document vault (passport, visa, insurance) with expiry reminders
 - "Today" view for on-trip use
 - Auto-generated trip story (photos + GPS track), printable photobook
@@ -78,6 +78,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **German UI (2026-11-11):** react-i18next + i18next; language = user setting, else the cached locale (offline), else the browser language when de, else en; English fallback for missing keys. JSON catalogs per feature namespace in `frontend/src/locales/{en,de}/`, discovered automatically (keys are not type-checked; a test guard fails on missing en keys and checks de/en parity). Server issues carry a code + params and render from catalogs in German; English shows the server text unchanged. AI prompts get the reply language from the user setting. German copy uses du-form. Out of scope: other languages, translated map labels.
 - **GPX and calendar export (2026-11-11):** client-side generation from the local store, no server endpoint and no calendar subscription URL. GPX 1.1: one waypoint per stop, one track per routed leg, whole trip or one day. .ics: trip days as all-day events (only with a start date, stop list in the description), bookings as timed events written in UTC (whether to add the place timezone via TZID is open: rumbo-zmi.132). Export menu in the trip header (icon on phones, text on desktop), available to viewers and offline.
 - **Notifications (2026-11-13):** in-app list for all users; Web Push only with VAPID keys in `.env` (off without them). One on/off switch per device, no per-kind preferences yet. Push text is rendered server-side in the recipient's language; delivery is at-most-once (a worker crash may drop a push, never repeats one), failed sends retry with backoff for up to 24 h. Notification and PushSubscription are online only (not synced). The bell is on the home screen only for now (placement elsewhere is open: rumbo-zmi.134).
+- **Live train status (2026-11-13):** providers DB Timetables (DE) and opentransportdata.swiss OJP (CH), official free keys in `.env`, each off without its keys; provider by the start station's country; flights out. Only train bookings with a train number and start/end places are polled (every 3 h from 48 h before departure, 30 min from 24 h, 5 min from 3 h, stopped after arrival). The status syncs read-only and shows last known offline. Alerts: cancellation, delay of 10+ min (again per +10 min), platform change, and connection at risk when the expected arrival plus 10 min transfer passes the next booking's start; planned stops are not checked yet (they have no date).
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
