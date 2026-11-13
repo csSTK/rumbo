@@ -206,3 +206,21 @@ def test_require_secret_key_returns_set_key_unchanged(
     _only_database_url(monkeypatch, tmp_path)
     monkeypatch.setenv("RUMBO_SECRET_KEY", "s3cret")
     assert Settings().require_secret_key() == "s3cret"
+
+
+def test_vapid_settings_default_to_unset_and_hide_private_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for var in ("RUMBO_VAPID_PUBLIC_KEY", "RUMBO_VAPID_PRIVATE_KEY", "RUMBO_VAPID_SUBJECT"):
+        monkeypatch.delenv(var, raising=False)
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.vapid_public_key is None
+    assert settings.vapid_private_key is None
+    monkeypatch.setenv("RUMBO_VAPID_PRIVATE_KEY", "zq9-secret")
+    monkeypatch.setenv("RUMBO_VAPID_PUBLIC_KEY", "pub")
+    monkeypatch.setenv("RUMBO_VAPID_SUBJECT", "mailto:a@b.c")
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.vapid_public_key == "pub"
+    assert settings.vapid_subject == "mailto:a@b.c"
+    assert settings.vapid_private_key.get_secret_value() == "zq9-secret"
+    assert "zq9-secret" not in repr(settings)

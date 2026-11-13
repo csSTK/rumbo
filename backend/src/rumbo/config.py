@@ -114,6 +114,14 @@ class Settings(BaseSettings):
         default=False, validation_alias="RUMBO_AI_ALLOW_PRIVATE_URLS"
     )
 
+    # Web Push (VAPID). All three must be set to enable push; the public key is served to
+    # browsers, the private key never leaves the server. Subject: mailto: or https: URL.
+    vapid_public_key: str | None = Field(default=None, validation_alias="RUMBO_VAPID_PUBLIC_KEY")
+    vapid_private_key: SecretStr | None = Field(
+        default=None, validation_alias="RUMBO_VAPID_PRIVATE_KEY"
+    )
+    vapid_subject: str | None = Field(default=None, validation_alias="RUMBO_VAPID_SUBJECT")
+
     # Daily AI limits per user (UTC day). They only guard against runaway loops and abuse;
     # the user pays for their own key.
     ai_daily_limit_drafts: int = Field(default=30, ge=0, validation_alias="RUMBO_AI_LIMIT_DRAFTS")
