@@ -93,6 +93,10 @@ The public share page `/shared/<token>` is served by whatever serves the fronten
 
 The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Back up that directory together with the database and the secret key.
 
+## Push notifications
+
+Rumbo keeps an in-app notification list for everyone; Web Push to devices is optional. Generate a VAPID key pair once (the one-liner is in `.env.example`, run it from `backend/`) and set `RUMBO_VAPID_PUBLIC_KEY`, `RUMBO_VAPID_PRIVATE_KEY` and `RUMBO_VAPID_SUBJECT` (a `mailto:` or `https:` contact) in `.env`. The worker sends pending notifications every 30 seconds, so it must be running. Without the keys the in-app list still works and the settings switch explains that push is not set up. Keep the key pair stable: a new pair invalidates every device subscription. Push works in installed PWAs, on iOS 16.4+ only after "Add to Home Screen".
+
 ## Self-hosting: persistent storage
 
 `RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments and raw inbound booking mail (`inbound_mail/`). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.
