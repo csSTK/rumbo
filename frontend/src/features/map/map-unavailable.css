@@ -1,0 +1,18 @@
+/* Fallback when the map chunk cannot load: takes the map's place. Kept apart from map.css (which only the lazy
+   chunk loads) so it adds no rule that could change how the host stylesheets size or place the real map. */
+.map-unavailable {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-map-land);
+  color: var(--color-ink-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.map-unavailable p {
+  margin: 0;
+  padding: var(--space-7);
+}

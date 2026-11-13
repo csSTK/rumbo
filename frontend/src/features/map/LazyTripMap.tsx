@@ -1,11 +1,16 @@
 import { Component, lazy, Suspense, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import './map.css'
+import './map-unavailable.css'
 
 type TripMapProps = ComponentProps<typeof import('./TripMap').default>
 
 /** Catches a failed chunk import so it never reaches the router's error boundary. */
-class ChunkBoundary extends Component<{ onError: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {
+interface BoundaryProps {
+  onError: (error: unknown) => void
+  children: ReactNode
+}
+
+class ChunkBoundary extends Component<BoundaryProps, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
