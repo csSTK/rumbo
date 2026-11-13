@@ -114,3 +114,17 @@ test('a viewer sees bookings without edit controls', async ({ page, api }) => {
   await expect(page.getByRole('heading', { name: 'CP Comboios' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0)
 })
+
+test('shows the live train status on the booking card, with the platform change', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  server.bookings.find((b) => b.id === 'b-train')!.details = { platform: '5' }
+  server.addTransportStatus('ts1', 'b-train', TRIP_ID, { status: 'delayed', delay_minutes: 12, departure_platform: '7' })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  const status = page.getByRole('group', { name: 'Live status' })
+  await expect(status).toHaveCount(1) // the kayak tour has none
+  await expect(status).toContainText('+12 min')
+  await expect(status).toContainText('Platform 7 (changed)')
+  await expect(status).toContainText('Updated')
+})

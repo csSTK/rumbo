@@ -22,6 +22,8 @@ import { timeRange } from './BookingsPage'
 import { useBooking, useBookingPending } from './hooks'
 import { writeDeleteBooking, writePatchBooking } from './local'
 import { TicketView } from './TicketView'
+import { useTransportStatus } from './transportStatus'
+import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
 
 function errorText(error: unknown): string {
@@ -37,6 +39,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
   const pending = useBookingPending(bookingId)
+  const status = useTransportStatus(bookingId)
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -128,6 +131,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
         />
       ) : (
         <>
+          {status && <TransportStatusBadge status={status} booking={booking} />}
           <dl className="bookings__facts">
             <dt>{t('detail.type')}</dt>
             <dd>{typeLabel(booking.type)}</dd>

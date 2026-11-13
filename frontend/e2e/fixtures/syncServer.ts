@@ -27,6 +27,7 @@ export class FakeSyncServer {
   expenses: Row[] = []
   settlements: Row[] = []
   legs: Row[] = []
+  transportStatus: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
   /** Every batch of changes the client pushed. */
   pushes: Change[][] = []
@@ -48,6 +49,15 @@ export class FakeSyncServer {
       id, version: 1, trip_id, stop_id: null, type: 'other', provider: null, confirmation_code: null,
       starts_at: null, ends_at: null, start_place_id: null, end_place_id: null, price_minor: null,
       currency: null, details: {}, has_attachment: false, source: 'manual',
+      created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
+    })
+  }
+
+  addTransportStatus(id: string, booking_id: string, trip_id: string, extra: Record<string, unknown> = {}) {
+    this.transportStatus.push({
+      id, version: 1, booking_id, trip_id, carrier_code: null, service_number: null, service_date: '2027-07-13',
+      status: 'on_time', scheduled_departure: null, scheduled_arrival: null, expected_departure: null, expected_arrival: null,
+      departure_platform: null, arrival_platform: null, delay_minutes: null, provider: 'db', fetched_at: NOW,
       created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
     })
   }
@@ -98,6 +108,7 @@ export class FakeSyncServer {
       expenses: this.expenses,
       settlements: this.settlements,
       route_legs: this.legs,
+      transport_status: this.transportStatus,
     }
   }
 

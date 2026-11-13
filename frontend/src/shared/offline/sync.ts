@@ -33,6 +33,7 @@ interface PullResponse {
   bookings?: SyncedRow[]
   expenses?: SyncedRow[]
   settlements?: SyncedRow[]
+  transport_status?: SyncedRow[]
   route_legs: SyncedRow[]
 }
 
@@ -310,6 +311,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
         const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
@@ -319,6 +321,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.expenses.bulkDelete(expenseIds)
         await db.settlements.bulkDelete(settlementIds)
         await db.stays.bulkDelete(stayIds)
+        await db.transport_status.bulkDelete(statusIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),
           ...dayIds.map((id) => `days:${id}`),

@@ -142,6 +142,18 @@ describe('pull', () => {
     expect(await db.bookings.count()).toBe(0)
   })
 
+  it('stores pulled transport status, never queues it, and drops it with its trip', async () => {
+    const status = { id: 'ts1', booking_id: 'b1', trip_id: T1, version: 1, deleted_at: null, status: 'delayed', delay_minutes: 12 }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], transport_status: [status] })) })
+    await engine.syncNow()
+    expect(await db.transport_status.get('ts1')).toMatchObject({ status: 'delayed', delay_minutes: 12 })
+    expect((await db.transport_status.where('booking_id').equals('b1').toArray()).length).toBe(1)
+    expect(await db.outbox.count()).toBe(0)
+    route({ get: () => Response.json(pullBody({ memberships: [] })) })
+    await engine.syncNow()
+    expect(await db.transport_status.count()).toBe(0)
+  })
+
   it('stores pulled expenses and drops them with their trip', async () => {
     const expense = { id: 'x1', trip_id: T1, version: 1, deleted_at: null, amount_minor: 500, shares: [] }
     route({ get: () => Response.json(pullBody({ trips: [tripRow()], expenses: [expense] })) })

@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.bookings import service as booking_service
-from rumbo.bookings.models import Booking
+from rumbo.bookings.models import Booking, TransportStatus
 from rumbo.bookings.schemas import BookingCreate, BookingUpdate
 from rumbo.budget import service as budget
 from rumbo.budget.fx import get_rate_source
@@ -42,6 +42,7 @@ from rumbo.sync.schemas import (
     SettlementRow,
     StayRow,
     StopRow,
+    TransportStatusRow,
     TripRow,
 )
 from rumbo.trips import itinerary_service as itinerary
@@ -619,6 +620,17 @@ TABLES: dict[str, SyncTable] = {
             lambda uid, lo, full: and_(
                 RouteLeg.trip_id.in_(_member_trips(uid)),
                 _fresh(RouteLeg, lo, RouteLeg.trip_id.in_(full)),
+            ),
+        ),
+        # Written by the server's status poll; clients only read them (a push is `read_only`).
+        SyncTable(
+            "transport_status",
+            TransportStatus,
+            TransportStatusRow.model_validate,
+            lambda uid: TransportStatus.trip_id.in_(_member_trips(uid)),
+            lambda uid, lo, full: and_(
+                TransportStatus.trip_id.in_(_member_trips(uid)),
+                _fresh(TransportStatus, lo, TransportStatus.trip_id.in_(full)),
             ),
         ),
     )

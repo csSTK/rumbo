@@ -7,10 +7,12 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { typeLabel } from "../../bookings/api";
 import { useBookings } from "../../bookings/hooks";
 import { TicketView } from "../../bookings/TicketView";
+import { useTransportStatuses, type TransportStatus } from "../../bookings/transportStatus";
+import { TransportStatusBadge } from "../../bookings/TransportStatusBadge";
 import { todaysBookings, type TodayBooking } from "./bookingEvents";
 import type { TodaySectionProps } from "./TodaySections";
 
-function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking; stored: boolean }) {
+function Entry({ tripId, entry, stored, status }: { tripId: string; entry: TodayBooking; stored: boolean; status?: TransportStatus }) {
   const { t } = useTranslation("today");
   const { booking } = entry;
   const online = useOnlineStatus();
@@ -22,6 +24,7 @@ function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking;
         <span className="today__booking-meta">{typeLabel(booking.type)}</span>
         <span className="today__booking-event">{entry.label}</span>
       </Link>
+      {status && <TransportStatusBadge status={status} booking={booking} />}
       {stored && (
         <button type="button" className="today__button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {open ? t("bookings.hide") : t("bookings.show")}
@@ -36,6 +39,7 @@ function Entry({ tripId, entry, stored }: { tripId: string; entry: TodayBooking;
 export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
   const { t, i18n } = useTranslation("today");
   const bookings = useBookings(tripId);
+  const statuses = useTransportStatuses(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
   const entries = useMemo(() => (bookings ? todaysBookings(bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
     [bookings, date, timeZone, i18n.language]);
@@ -48,7 +52,7 @@ export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
       ) : (
         <ul className="today__booking-list" aria-label={t("bookings.title")}>
           {entries.map((e) => (
-            <Entry key={e.booking.id} tripId={tripId} entry={e} stored={stored?.has(e.booking.id) ?? false} />
+            <Entry key={e.booking.id} tripId={tripId} entry={e} stored={stored?.has(e.booking.id) ?? false} status={statuses?.get(e.booking.id)} />
           ))}
         </ul>
       )}

@@ -51,6 +51,19 @@ describe("TodayBookings", () => {
     expect(within(items[1]).getByRole("link")).toHaveAttribute("href", "/trips/t1/bookings/hotel");
   });
 
+  it("shows the live status of a train and nothing for a booking without one", async () => {
+    await put(row("train", "train", "2027-06-02T08:00:00Z", null, { details: { platform: "5" } }), row("bus", "bus", "2027-06-02T09:00:00Z"));
+    await db.transport_status.put({
+      id: "ts1", version: 1, deleted_at: null, booking_id: "train", trip_id: TRIP, status: "delayed", delay_minutes: 12,
+      departure_platform: "7", fetched_at: new Date().toISOString(),
+    } as never);
+    renderIt();
+    const group = await screen.findByRole("group", { name: "Live status" });
+    expect(group).toHaveTextContent("+12 min");
+    expect(group).toHaveTextContent("Platform 7 (changed)");
+    expect(screen.getAllByRole("group", { name: "Live status" })).toHaveLength(1);
+  });
+
   it("shows a multi-day stay covering today", async () => {
     await put(row("camp", "campsite", "2027-06-01T14:00:00Z", "2027-06-04T09:00:00Z"));
     renderIt();

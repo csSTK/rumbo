@@ -96,5 +96,23 @@
     "alt": "Ticket",
     "brightness": "Turn your screen brightness up to scan the code.",
     "open": "Open ticket"
+  },
+  "status": {
+    "label": "Live status",
+    "updated": "Updated {{time}}",
+    "lastKnown": "Last known {{age}}",
+    "delayedShort": "+{{minutes}} min",
+    "delayedLong_one": "Delayed by {{count}} minute",
+    "delayedLong_other": "Delayed by {{count}} minutes",
+    "platform": "Platform {{platform}}",
+    "platformChanged": "Platform {{platform}} (changed)",
+    "kind": {
+      "on_time": "On time",
+      "delayed": "Delayed",
+      "cancelled": "Cancelled",
+      "departed": "Departed",
+      "arrived": "Arrived",
+      "diverted": "Diverted"
+    }
   }
 }

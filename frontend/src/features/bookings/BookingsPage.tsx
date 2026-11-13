@@ -7,6 +7,8 @@ import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { timeOfDay } from './dates'
 import { groupBookings } from './group'
+import { useTransportStatuses } from './transportStatus'
+import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
 
 export function timeRange(b: Booking): string | null {
@@ -21,6 +23,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId)
   const bookings = useBookings(tripId)
   const days = useDays(tripId)
+  const statuses = useTransportStatuses(tripId)
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const groups = bookings && days ? groupBookings(bookings, days.length, trip.data?.start_date ?? null) : []
 
@@ -63,6 +66,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
                       .join(' · ')}
                   </span>
                   {b.has_attachment && <span className="bookings__ticket-mark">{t('ticket')}</span>}
+                  {statuses?.get(b.id) && <TransportStatusBadge status={statuses.get(b.id)!} booking={b} />}
                 </Link>
               </li>
             ))}

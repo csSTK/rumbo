@@ -20,6 +20,7 @@ TableName = Literal[
     "route_legs",
     "expenses",
     "settlements",
+    "transport_status",
 ]
 MAX_CHANGES = 500
 
@@ -137,6 +138,27 @@ class SettlementRow(SyncRow):
     settled_on: date
 
 
+class TransportStatusRow(SyncRow):
+    """Live status of a transport booking (server-written, read-only for clients). The
+    notification bookkeeping columns (`notified_*`) stay on the server."""
+
+    booking_id: uuid.UUID
+    trip_id: uuid.UUID
+    carrier_code: str | None
+    service_number: str | None
+    service_date: date
+    status: str
+    scheduled_departure: datetime | None
+    scheduled_arrival: datetime | None
+    expected_departure: datetime | None
+    expected_arrival: datetime | None
+    departure_platform: str | None
+    arrival_platform: str | None
+    delay_minutes: int | None
+    provider: str
+    fetched_at: datetime
+
+
 AnyRow = (
     TripRow
     | DayRow
@@ -147,6 +169,7 @@ AnyRow = (
     | RouteLegRow
     | ExpenseRow
     | SettlementRow
+    | TransportStatusRow
 )
 
 
@@ -194,6 +217,7 @@ class SyncPullResponse(BaseModel):
     places: list[PlaceRow]
     bookings: list[BookingRow]
     route_legs: list[RouteLegRow]
+    transport_status: list[TransportStatusRow]
     expenses: list[ExpenseRow]
     settlements: list[SettlementRow]
 

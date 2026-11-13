@@ -96,5 +96,23 @@
     "alt": "Ticket",
     "brightness": "Dreh die Bildschirmhelligkeit hoch, um den Code zu scannen.",
     "open": "Ticket öffnen"
+  },
+  "status": {
+    "label": "Live-Status",
+    "updated": "Aktualisiert {{time}}",
+    "lastKnown": "Zuletzt bekannt {{age}}",
+    "delayedShort": "+{{minutes}} Min.",
+    "delayedLong_one": "{{count}} Minute verspätet",
+    "delayedLong_other": "{{count}} Minuten verspätet",
+    "platform": "Gleis {{platform}}",
+    "platformChanged": "Gleis {{platform}} (geändert)",
+    "kind": {
+      "on_time": "Pünktlich",
+      "delayed": "Verspätet",
+      "cancelled": "Ausgefallen",
+      "departed": "Abgefahren",
+      "arrived": "Angekommen",
+      "diverted": "Umgeleitet"
+    }
   }
 }
