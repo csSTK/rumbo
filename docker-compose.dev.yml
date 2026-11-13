@@ -4,7 +4,7 @@
 
 services:
   db:
-    image: ${DB_IMAGE:-postgis/postgis:16-3.5}
+    image: ${DB_IMAGE:-postgis/postgis:18-3.7}
     environment:
       POSTGRES_USER: ${DB_USER:-rumbo}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-rumbo}
