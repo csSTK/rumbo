@@ -109,7 +109,12 @@ async def confirm_draft(
     access = await get_trip_access(db, user, body.trip_id, "editor")
     try:
         booking = await service.add_booking(
-            db, access, body.booking, source="email", inbound_email_id=row.id
+            db,
+            access,
+            body.booking,
+            source="email",
+            inbound_email_id=row.id,
+            default_travellers=[user.id],
         )
         drafts = copy.deepcopy(_drafts(row))
         drafts[index]["confirmed_booking_id"] = str(booking.id)

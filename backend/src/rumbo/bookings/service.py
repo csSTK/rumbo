@@ -12,17 +12,17 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.bookings.models import Booking
+from rumbo.bookings.models import Booking, BookingTraveller
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.trips.access import TripAccess
-from rumbo.trips.models import Day, Stop
+from rumbo.trips.models import Day, Stop, TripMember
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
@@ -91,6 +91,52 @@ async def _check_refs(
             raise _invalid("place not found")
 
 
+async def _checked_travellers(
+    db: AsyncSession, trip_id: uuid.UUID, traveller_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """The ids without duplicates; every one must be a member of the trip (422 otherwise)."""
+    unique = list(dict.fromkeys(traveller_ids))
+    if unique:
+        found = await db.scalars(
+            select(TripMember.user_id).where(
+                TripMember.trip_id == trip_id, TripMember.user_id.in_(unique)
+            )
+        )
+        if len(set(found)) != len(unique):
+            raise _invalid("traveller_ids must be members of this trip")
+    return unique
+
+
+async def _write_travellers(
+    db: AsyncSession, booking: Booking, traveller_ids: list[uuid.UUID]
+) -> None:
+    """Replace-all, then reload the relationship so the caller can build a `BookingOut`."""
+    await db.execute(delete(BookingTraveller).where(BookingTraveller.booking_id == booking.id))
+    for user_id in traveller_ids:
+        db.add(BookingTraveller(booking_id=booking.id, user_id=user_id, trip_id=booking.trip_id))
+    await db.flush()
+    await db.refresh(booking, ["travellers"])
+
+
+async def clear_travellers(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Drop a member from every booking of the trip, soft-deleted ones included (their rows still
+    hold the composite FK). Bumps the bookings' `version` so clients pull the change. Does not
+    commit."""
+    booking_ids = (
+        delete(BookingTraveller)
+        .where(BookingTraveller.trip_id == trip_id, BookingTraveller.user_id == user_id)
+        .returning(BookingTraveller.booking_id)
+    )
+    removed = [row[0] for row in await db.execute(booking_ids)]
+    if removed:
+        await db.execute(
+            update(Booking)
+            .where(Booking.id.in_(removed))
+            .values(version=Booking.version + 1, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+
+
 async def get_booking(
     db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID, *, lock: bool = False
 ) -> Booking:
@@ -125,12 +171,18 @@ async def add_booking(
     *,
     source: str = "manual",
     inbound_email_id: uuid.UUID | None = None,
+    default_travellers: list[uuid.UUID] | None = None,
 ) -> Booking:
     """Validate and add the booking to the session (flushed, not committed), so a caller can
-    commit it together with its own changes. `source` and the email link are server-owned."""
+    commit it together with its own changes. `source` and the email link are server-owned.
+    `default_travellers` applies when the body does not send `traveller_ids` (email import)."""
     trip_id = access.trip.id
     await _check_refs(db, trip_id, body.stop_id, (body.start_place_id, body.end_place_id))
-    values = body.model_dump(exclude={"id", "details"})
+    sent = "traveller_ids" in body.model_fields_set or default_travellers is None
+    travellers = await _checked_travellers(
+        db, trip_id, body.traveller_ids if sent else default_travellers or []
+    )
+    values = body.model_dump(exclude={"id", "details", "traveller_ids"})
     details = _validated_details(body.type, body.details)
     if body.id is not None:
         existing = await db.get(Booking, body.id)
@@ -143,6 +195,7 @@ async def add_booking(
         booking.id = body.id
     db.add(booking)
     await db.flush()
+    await _write_travellers(db, booking, travellers)
     return booking
 
 
@@ -164,6 +217,7 @@ async def update_booking(
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     changes = body.model_dump(exclude_unset=True)
     details = changes.pop("details", None)
+    traveller_ids = changes.pop("traveller_ids", None)
     new_type = changes.get("type", booking.type)
     # Validate everything before touching the row, so a rejected PATCH leaves it unchanged.
     if "details" in body.model_fields_set or new_type != booking.type:
@@ -181,8 +235,17 @@ async def update_booking(
         changes.get("stop_id"),
         (changes.get("start_place_id"), changes.get("end_place_id")),
     )
+    new_travellers = (
+        None
+        if traveller_ids is None
+        else await _checked_travellers(db, access.trip.id, traveller_ids)
+    )
     for name, value in changes.items():
         setattr(booking, name, value)
+    if new_travellers is not None and set(new_travellers) != set(booking.traveller_ids):
+        # Touch the row so the version bumps even when only the travellers changed.
+        booking.updated_at = func.now()
+        await _write_travellers(db, booking, new_travellers)
     await db.commit()
     await db.refresh(booking)
     return BookingOut.from_model(booking)

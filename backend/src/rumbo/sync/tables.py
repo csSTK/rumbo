@@ -384,6 +384,16 @@ async def _update_booking(ctx: Ctx, row: Booking, access: TripAccess, data: Data
     await booking_service.update_booking(ctx.db, access, row.id, BookingUpdate(**data))
 
 
+def _booking_same(row: Booking, current: dict[str, Any], data: Data) -> bool:
+    # Travellers are a set: a resend in another order is the same row.
+    return all(
+        {str(x) for x in v} == {str(x) for x in row.traveller_ids}
+        if k == "traveller_ids" and isinstance(v, list)
+        else current.get(k, _MISSING) == v
+        for k, v in data.items()
+    )
+
+
 async def _delete_booking(ctx: Ctx, row: Booking, access: TripAccess) -> None:
     await booking_service.delete_booking(ctx.db, access, row.id)
 
@@ -686,6 +696,7 @@ TABLES: dict[str, SyncTable] = {
             _booking_changed,
             # Server-owned: the attachment is only ever set through the upload endpoint.
             ignored=frozenset({"attachment_key", "has_attachment", "source"}),
+            same=_booking_same,
             trip_id_of=_trip_id_of_booking,
             create=_create_booking,
             update=_update_booking,

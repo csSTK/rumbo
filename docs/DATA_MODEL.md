@@ -212,6 +212,7 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | attachment_url | text, nullable | ticket PDF / QR, cached offline |
 | source | enum | `manual`, `email` |
 | inbound_email_id | uuid, nullable | FK to inbound_emails, ON DELETE SET NULL; the email the booking was confirmed from |
+| traveller_ids | uuid[] (table `booking_travellers`) | who the booking is for; empty = everyone. Composite PK (booking_id, user_id), composite FK (trip_id, user_id) -> trip_members (deferrable), booking FK cascade. Writes are replace-all, validated as trip members (422 / sync `invalid`); synced as part of the booking (a change bumps its `version`). Email import defaults to the importing user. Removing a member drops their rows and bumps those bookings |
 
 ### InboundEmail
 | Field | Type | Notes |

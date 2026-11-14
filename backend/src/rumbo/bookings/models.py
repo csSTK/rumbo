@@ -7,13 +7,14 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     String,
     Text,
     UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
 
@@ -47,6 +48,8 @@ class Booking(SyncMixin, Base):
         CheckConstraint(
             "starts_at IS NULL OR ends_at IS NULL OR ends_at >= starts_at", name="ends_after_starts"
         ),
+        # Target of the travellers' (booking_id, trip_id) FK, so a row can't name another trip.
+        UniqueConstraint("id", "trip_id", name="uq_bookings_id_trip_id"),
     )
 
     trip_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,6 +83,47 @@ class Booking(SyncMixin, Base):
     inbound_email_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("inbound_emails.id", ondelete="SET NULL"), default=None, index=True
     )
+    # Read-only view of the traveller rows; writes go through explicit statements in the service.
+    travellers: Mapped[list["BookingTraveller"]] = relationship(
+        "BookingTraveller",
+        primaryjoin="Booking.id == foreign(BookingTraveller.booking_id)",
+        order_by="BookingTraveller.user_id",
+        viewonly=True,
+        lazy="selectin",
+    )
+
+    @property
+    def traveller_ids(self) -> list[uuid.UUID]:
+        return [t.user_id for t in self.travellers]
+
+
+class BookingTraveller(Base):
+    """Who a booking is for; no rows = everyone. Synced as part of its booking (no version of its
+    own): any change bumps the booking's `version`, and the booking row carries `traveller_ids`.
+    "Members only" is a composite FK to trip_members (default NO ACTION, deferrable like the
+    budget FKs: the retention purge defers constraints before the trip cascade); removing a member
+    clears their rows first (`bookings.service.clear_travellers`)."""
+
+    __tablename__ = "booking_travellers"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["booking_id", "trip_id"],
+            ["bookings.id", "bookings.trip_id"],
+            name="fk_booking_travellers_booking_id_bookings",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["trip_id", "user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_booking_travellers_trip_id_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True, index=True)
+    trip_id: Mapped[uuid.UUID]
 
 
 TRANSPORT_STATUSES = (

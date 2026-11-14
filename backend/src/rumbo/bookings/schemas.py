@@ -169,6 +169,9 @@ class BookingCreate(_BookingBody):
     price_minor: Price | None = None
     currency: CurrencyCode | None = None
     details: dict[str, Any] = Field(default_factory=dict)
+    # Who the booking is for; empty = everyone. Not sent (an email import) lets the caller choose
+    # the default.
+    traveller_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
 
     def model_post_init(self, __context: object) -> None:
         self._check()
@@ -190,9 +193,10 @@ class BookingUpdate(_BookingBody):
     price_minor: Price | None = None
     currency: CurrencyCode | None = None
     details: dict[str, Any] | None = None
+    traveller_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
 
     def model_post_init(self, __context: object) -> None:
-        for field in ("type", "details"):
+        for field in ("type", "details", "traveller_ids"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} must not be null")
         self._check()
@@ -222,6 +226,7 @@ class BookingOut(BaseModel):
     details: dict[str, Any]
     has_attachment: bool
     source: str
+    traveller_ids: list[uuid.UUID]
 
     @classmethod
     def from_model(cls, booking: "Booking") -> "BookingOut":
