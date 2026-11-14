@@ -1,0 +1,280 @@
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  width: 100%;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: calc(var(--size-touch) + var(--space-10)) var(--space-7) var(--space-10);
+}
+
+/* Phone tab bar below the page: leave its space free. */
+.checklist[data-bar='true'] {
+  padding-bottom: calc(var(--space-10) + var(--size-bar-clearance));
+}
+
+.checklist__back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
+}
+
+.checklist__title {
+  margin: 0;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  letter-spacing: var(--text-display-tracking);
+  line-height: var(--text-display-leading);
+  color: var(--color-ink);
+}
+
+.checklist__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-5);
+}
+
+.checklist__field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.checklist__field--grow {
+  flex: 2;
+  min-width: 60%;
+}
+
+.checklist__label {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink);
+}
+
+.checklist__input,
+.checklist__select {
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+}
+
+.checklist__select {
+  width: auto;
+  max-width: 100%;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.checklist__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-9);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.checklist__button:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.checklist__button:active:not(:disabled),
+.checklist__chip--toggle:active,
+.checklist__icon:active {
+  transform: scale(var(--press-scale));
+}
+
+.checklist__chip {
+  justify-self: start;
+  padding: var(--space-2) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+}
+
+.checklist__chip--toggle {
+  align-self: flex-start;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.checklist__chip--toggle[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.checklist__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.checklist__group-title {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+}
+
+.checklist__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist__card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+.checklist__card[data-dragging='true'] {
+  transform: scale(var(--press-scale));
+  box-shadow: var(--shadow-float);
+}
+
+.checklist__card[data-over='true'] {
+  box-shadow: 0 calc(var(--space-2) * -1) 0 var(--color-accent);
+}
+
+.checklist__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--size-touch);
+  cursor: pointer;
+}
+
+.checklist__box {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  accent-color: var(--color-accent);
+}
+
+.checklist__name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.checklist__box:checked + .checklist__name {
+  color: var(--color-ink-muted);
+  text-decoration: line-through;
+}
+
+.checklist__meta,
+.checklist__empty {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.checklist__meta {
+  grid-column: 1;
+}
+
+.checklist__actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.checklist__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.checklist__handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.checklist__notice {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checklist__button,
+  .checklist__chip--toggle,
+  .checklist__icon,
+  .checklist__card {
+    transition: none;
+  }
+
+  .checklist__button:active:not(:disabled),
+  .checklist__chip--toggle:active,
+  .checklist__icon:active,
+  .checklist__card[data-dragging='true'] {
+    transform: none;
+  }
+}

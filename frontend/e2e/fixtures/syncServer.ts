@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements'
+  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items'
   id: string
   base_version: number | null
   deleted: boolean
@@ -26,6 +26,7 @@ export class FakeSyncServer {
   bookings: Row[] = []
   expenses: Row[] = []
   settlements: Row[] = []
+  checklist_items: Row[] = []
   legs: Row[] = []
   transportStatus: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
@@ -107,6 +108,7 @@ export class FakeSyncServer {
       bookings: this.bookings,
       expenses: this.expenses,
       settlements: this.settlements,
+      checklist_items: this.checklist_items,
       route_legs: this.legs,
       transport_status: this.transportStatus,
     }
@@ -167,6 +169,11 @@ export class FakeSyncServer {
           weight: s.weight ?? null,
         }))
       }
+      if (c.table === 'checklist_items') {
+        // Appends; the server stamps the checker of a checked item.
+        row.position = this.checklist_items.filter((r) => !r.deleted_at).length
+        row.checked_by_user_id = row.checked_at ? 'u1' : null
+      }
       if (c.table === 'settlements') {
         delete row.position
         row.currency = 'EUR'
@@ -190,6 +197,7 @@ export class FakeSyncServer {
     }
     const { position, ...fields } = c.data
     Object.assign(row, fields)
+    if (c.table === 'checklist_items' && 'checked_at' in fields) row.checked_by_user_id = fields.checked_at ? 'u1' : null
     if (position !== undefined && c.table === 'stops') {
       const order = this.liveStops(row.day_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)

@@ -1,0 +1,89 @@
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+}
+
+function backend(api: Parameters<typeof serveSync>[0], role = 'owner') {
+  const server = new FakeSyncServer({ trip, role })
+  server.checklist_items.push({
+    id: 'c-tent', version: 1, trip_id: TRIP_ID, title: 'Tent', category: 'Gear', assignee_user_id: 'u2',
+    checked_at: null, checked_by_user_id: null, position: 0, created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/members`, {
+    body: [
+      { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+      { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+    ],
+  })
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', '/api/auth/me', {
+    body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
+  })
+  return server
+}
+
+test('adds and checks an item offline, then syncs it', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+
+  await page.goto('/')
+  await page.getByRole('link', { name: /Portugal/ }).click()
+  await page.getByRole('link', { name: 'Packing list' }).click()
+  await expect(page.getByRole('heading', { name: 'Packing list' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+
+  offline = true
+  await context.setOffline(true)
+  await page.getByLabel('New item').fill('Torch')
+  await page.getByLabel('Category').fill('Gear')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await page.getByRole('checkbox', { name: 'Torch' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Torch' })).toBeChecked()
+  expect(server.pushes).toHaveLength(0)
+
+  offline = false
+  await context.setOffline(false)
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Torch')?.checked_at).toBeTruthy()
+  expect(server.checklist_items.find((i) => i.title === 'Torch')).toMatchObject({ category: 'Gear', checked_by_user_id: 'u1' })
+  await expect(page.getByText('Checked by Ada')).toBeVisible()
+})
+
+test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByLabel('Assigned to, Tent').selectOption('u1')
+  await expect.poll(() => server.checklist_items[0].assignee_user_id).toBe('u1')
+  await page.getByRole('button', { name: 'Mine' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete Tent' }).click()
+  await expect.poll(() => server.checklist_items[0].deleted_at).toBeTruthy()
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toHaveCount(0)
+})
+
+test('viewers see the list read-only', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, 'viewer')
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeDisabled()
+  await expect(page.getByLabel('New item')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+})

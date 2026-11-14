@@ -21,7 +21,8 @@ export function TabBar({
   onSheetTab,
 }: {
   tripId: string
-  active: TabId
+  /** Null on trip screens that are not one of the tabs (e.g. the packing list). */
+  active: TabId | null
   onSheetTab?: (tab: 'plan' | 'map') => void
 }) {
   const desktop = useDesktopLayout()

@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
-export const SYNC_TABLES = ['trips', 'places', 'stays', 'days', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'transport_status'] as const
+export const SYNC_TABLES = ['trips', 'places', 'stays', 'days', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
@@ -81,6 +81,7 @@ export class RumboDb extends Dexie {
   route_legs!: EntityTable<SyncedRow, 'id'>
   expenses!: EntityTable<SyncedRow, 'id'>
   settlements!: EntityTable<SyncedRow, 'id'>
+  checklist_items!: EntityTable<SyncedRow, 'id'>
   /** Live train/bus/ferry/flight status, written by the server only (pull-only, never in the outbox). */
   transport_status!: EntityTable<SyncedRow, 'id'>
   memberships!: EntityTable<Membership, 'trip_id'>
@@ -130,6 +131,10 @@ export class RumboDb extends Dexie {
     // Transport status (pull-only) never synced before: same, so earlier ones are pulled.
     this.version(8)
       .stores({ transport_status: 'id, booking_id, trip_id' })
+      .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // Packing list items never synced before: same, so earlier ones are pulled.
+    this.version(9)
+      .stores({ checklist_items: 'id, trip_id' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 

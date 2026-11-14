@@ -33,6 +33,7 @@ interface PullResponse {
   bookings?: SyncedRow[]
   expenses?: SyncedRow[]
   settlements?: SyncedRow[]
+  checklist_items?: SyncedRow[]
   transport_status?: SyncedRow[]
   route_legs: SyncedRow[]
 }
@@ -47,12 +48,12 @@ interface ChangeResult {
 }
 
 /**
- * Within days and stays the server places each row at its `position` and shifts the others, so a
+ * Within days, stays and checklist items the server places each row at its `position` and shifts the others, so a
  * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
  * changes without a position, then position writes ascending (each lands after the final prefix).
  */
 function positionRank(e: OutboxEntry): number {
-  if (e.table !== 'days' && e.table !== 'stays') return 0
+  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items') return 0
   if (e.deleted) return -2
   return typeof e.data.position === 'number' ? e.data.position : -1
 }
@@ -295,7 +296,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -310,6 +311,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
         const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
         const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
@@ -320,6 +322,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.bookings.bulkDelete(bookingIds)
         await db.expenses.bulkDelete(expenseIds)
         await db.settlements.bulkDelete(settlementIds)
+        await db.checklist_items.bulkDelete(checklistIds)
         await db.stays.bulkDelete(stayIds)
         await db.transport_status.bulkDelete(statusIds)
         const gone = new Set<string>([
@@ -330,6 +333,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...bookingIds.map((id) => `bookings:${id}`),
           ...expenseIds.map((id) => `expenses:${id}`),
           ...settlementIds.map((id) => `settlements:${id}`),
+          ...checklistIds.map((id) => `checklist_items:${id}`),
           ...stayIds.map((id) => `stays:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))

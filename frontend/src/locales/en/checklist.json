@@ -1,0 +1,18 @@
+{
+  "back": "Back to trip",
+  "title": "Packing list",
+  "tripLoadError": "Could not load this trip.",
+  "newItem": "New item",
+  "category": "Category",
+  "add": "Add item",
+  "mine": "Mine",
+  "empty": "Nothing on the list yet.",
+  "emptyMine": "Nothing assigned to you.",
+  "other": "Other",
+  "checkedBy": "Checked by {{name}}",
+  "assignTo": "Assigned to, {{title}}",
+  "unassigned": "Unassigned",
+  "reorder": "Reorder {{title}}",
+  "reorderHint": "Drag, or use the arrow keys",
+  "deleteLabel": "Delete {{title}}"
+}

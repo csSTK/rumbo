@@ -1,0 +1,223 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { GripVertical, Trash2 } from 'lucide-react'
+import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { db } from '../../shared/offline/db'
+import { useDesktopLayout } from '../../shared/styles/layout'
+import { meQuery } from '../auth/api'
+import { TabBar } from '../trips/TabBar'
+import { membersQuery } from '../trips/members/api'
+import { useTrip } from '../trips/hooks'
+import { CATEGORY_MAX, groupByCategory, TITLE_MAX, type ChecklistItem } from './api'
+import { useChecklist } from './hooks'
+import { writeAddItem, writeAssignItem, writeCheckItem, writeDeleteItem, writeMoveItem } from './local'
+import './checklist.css'
+
+/** The trip's shared packing list: grouped by category, check off, assign, reorder, delete. */
+export function ChecklistPage({ tripId }: { tripId: string }) {
+  const { t } = useTranslation('checklist')
+  const desktop = useDesktopLayout()
+  const trip = useTrip(tripId)
+  const items = useChecklist(tripId)
+  const me = useQuery(meQuery).data
+  const members = useQuery(membersQuery(tripId)).data
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('')
+  const [mine, setMine] = useState(false)
+  const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
+
+  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const names = new Map((members ?? []).map((m) => [m.user_id, m.display_name || m.email]))
+  if (me && !names.has(me.id)) names.set(me.id, me.display_name || me.email)
+  const nameOf = (id: string | null) => (id ? (names.get(id) ?? null) : null)
+
+  const all = items ?? []
+  const shown = mine && me ? all.filter((i) => i.assignee_user_id === me.id) : all
+  const groups = groupByCategory(shown)
+  const categories = [...new Set(all.map((i) => i.category).filter((c): c is string => c !== null))]
+  // Reordering means moving within the whole list, which a filtered view would hide.
+  const canReorder = canEdit && !mine
+
+  function add(event: FormEvent) {
+    event.preventDefault()
+    if (!title.trim()) return
+    void writeAddItem(db, tripId, { title, category })
+    setTitle('')
+  }
+
+  function moveBy(item: ChecklistItem, direction: -1 | 1) {
+    const group = all.filter((i) => i.category === item.category)
+    const neighbour = group[group.indexOf(item) + direction]
+    if (neighbour) void writeMoveItem(db, item.id, all.indexOf(neighbour))
+  }
+
+  function onKey(event: KeyboardEvent, item: ChecklistItem) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    moveBy(item, event.key === 'ArrowUp' ? -1 : 1)
+  }
+
+  function onDragStart(event: PointerEvent<HTMLButtonElement>, item: ChecklistItem) {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragging({ id: item.id, over: item.id })
+  }
+
+  function onDragMove(event: PointerEvent<HTMLButtonElement>) {
+    if (!dragging) return
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-item-id]')
+    const over = row?.dataset.itemId
+    if (over && over !== dragging.over) setDragging({ id: dragging.id, over })
+  }
+
+  function onDragEnd() {
+    if (!dragging) return
+    const { id, over } = dragging
+    setDragging(null)
+    const target = all.findIndex((i) => i.id === over)
+    if (id !== over && target >= 0) void writeMoveItem(db, id, target)
+  }
+
+  return (
+    <section className="checklist" data-bar={desktop ? undefined : 'true'}>
+      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="checklist__back">
+        {t('back')}
+      </Link>
+      <h1 className="checklist__title">{t('title')}</h1>
+      {trip.missing && (
+        <p role="alert" className="checklist__notice">
+          {t('tripLoadError')}
+        </p>
+      )}
+      {canEdit && (
+        <form className="checklist__add" onSubmit={add}>
+          <label className="checklist__field checklist__field--grow">
+            <span className="checklist__label">{t('newItem')}</span>
+            <input
+              className="checklist__input"
+              value={title}
+              maxLength={TITLE_MAX}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <label className="checklist__field">
+            <span className="checklist__label">{t('category')}</span>
+            <input
+              className="checklist__input"
+              value={category}
+              maxLength={CATEGORY_MAX}
+              list={`checklist-categories-${tripId}`}
+              onChange={(e) => setCategory(e.target.value)}
+            />
+            <datalist id={`checklist-categories-${tripId}`}>
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </label>
+          <button type="submit" className="checklist__button" disabled={!title.trim()}>
+            {t('add')}
+          </button>
+        </form>
+      )}
+      {me && all.length > 0 && (
+        <button
+          type="button"
+          className="checklist__chip checklist__chip--toggle"
+          aria-pressed={mine}
+          onClick={() => setMine(!mine)}
+        >
+          {t('mine')}
+        </button>
+      )}
+      {items === undefined && !trip.missing && <div aria-busy="true" />}
+      {items?.length === 0 && <p className="checklist__empty">{t('empty')}</p>}
+      {items !== undefined && items.length > 0 && shown.length === 0 && <p className="checklist__empty">{t('emptyMine')}</p>}
+      {groups.map((g) => {
+        const heading = g.category ?? t('other')
+        const headingId = `checklist-group-${g.category ?? ''}`
+        return (
+          <section key={g.category ?? ''} className="checklist__group" aria-labelledby={headingId}>
+            <h2 id={headingId} className="checklist__group-title">
+              {heading}
+            </h2>
+            <ul className="checklist__list">
+              {g.items.map((item) => {
+                const assignee = nameOf(item.assignee_user_id)
+                const checker = nameOf(item.checked_by_user_id)
+                return (
+                  <li
+                    key={item.id}
+                    className="checklist__card"
+                    data-item-id={item.id}
+                    data-dragging={dragging?.id === item.id ? 'true' : undefined}
+                    data-over={dragging && dragging.over === item.id && dragging.id !== item.id ? 'true' : undefined}
+                  >
+                    <label className="checklist__check">
+                      <input
+                        type="checkbox"
+                        className="checklist__box"
+                        checked={item.checked_at !== null}
+                        disabled={!canEdit}
+                        onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
+                      />
+                      <span className="checklist__name">{item.title}</span>
+                    </label>
+                    {item.checked_at !== null && checker && (
+                      <span className="checklist__meta">{t('checkedBy', { name: checker })}</span>
+                    )}
+                    {canEdit ? (
+                      <select
+                        className="checklist__select"
+                        aria-label={t('assignTo', { title: item.title })}
+                        value={item.assignee_user_id ?? ''}
+                        onChange={(e) => void writeAssignItem(db, item.id, e.target.value || null)}
+                      >
+                        <option value="">{t('unassigned')}</option>
+                        {[...names].map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      assignee && <span className="checklist__chip">{assignee}</span>
+                    )}
+                    {canEdit && (
+                      <div className="checklist__actions">
+                        {canReorder && (
+                          <button
+                            type="button"
+                            className="checklist__icon checklist__handle"
+                            aria-label={t('reorder', { title: item.title })}
+                            title={t('reorderHint')}
+                            onKeyDown={(e) => onKey(e, item)}
+                            onPointerDown={(e) => onDragStart(e, item)}
+                            onPointerMove={onDragMove}
+                            onPointerUp={onDragEnd}
+                            onPointerCancel={() => setDragging(null)}
+                          >
+                            <GripVertical size={20} strokeWidth={2} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="checklist__icon"
+                          aria-label={t('deleteLabel', { title: item.title })}
+                          onClick={() => void writeDeleteItem(db, item.id)}
+                        >
+                          <Trash2 size={20} strokeWidth={2} />
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })}
+      <TabBar tripId={tripId} active={null} />
+    </section>
+  )
+}

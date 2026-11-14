@@ -1,0 +1,160 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppRouter } from '../../app/router'
+import { i18n } from '../../shared/i18n'
+import { db } from '../../shared/offline/db'
+
+const TRIP = '11111111-1111-4111-8111-111111111111'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada' }
+const MEMBERS = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+]
+type Role = 'owner' | 'editor' | 'viewer'
+
+function item(id: string, position: number, over: Record<string, unknown> = {}) {
+  return {
+    id, version: 1, deleted_at: null, trip_id: TRIP, title: id, category: null, assignee_user_id: null,
+    checked_at: null, checked_by_user_id: null, position, created_at: '2026-11-09T10:00:00Z', ...over,
+  }
+}
+
+async function setup(role: Role, rows: Record<string, unknown>[] = []) {
+  await db.clearAll()
+  await db.setMeta('cursor', 'c0')
+  await db.trips.put({
+    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: '2026-11-10', end_date: '2026-11-12',
+    travel_style: 'road_trip', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+  })
+  await db.memberships.put({ trip_id: TRIP, role })
+  await db.checklist_items.bulkPut(rows as never)
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+    return Promise.reject(new Error(`unexpected ${url}`))
+  }))
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(client, createMemoryHistory({ initialEntries: [`/trips/${TRIP}/checklist`] }))
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('checklist page', () => {
+  it('groups items by category and shows an empty state', async () => {
+    await setup('owner', [
+      item('Tent', 0, { category: 'Gear' }),
+      item('Passport', 1, { category: 'Documents' }),
+      item('Snacks', 2),
+      item('Stove', 3, { category: 'Gear' }),
+    ])
+    renderPage()
+    const gear = await screen.findByRole('region', { name: 'Gear' })
+    expect(within(gear).getAllByRole('checkbox')).toHaveLength(2)
+    expect(within(screen.getByRole('region', { name: 'Documents' })).getByText('Passport')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Other' })).getByText('Snacks')).toBeInTheDocument()
+  })
+
+  it('shows an empty state', async () => {
+    await setup('owner')
+    renderPage()
+    expect(await screen.findByText('Nothing on the list yet.')).toBeInTheDocument()
+  })
+
+  it('adds an item with a category through the quick add', async () => {
+    await setup('editor')
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Torch')
+    await userEvent.type(screen.getByLabelText('Category'), 'Gear')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(await screen.findByRole('checkbox', { name: 'Torch' })).toBeInTheDocument()
+    expect(screen.getByLabelText('New item')).toHaveValue('')
+    const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+    expect(queued?.data).toMatchObject({ title: 'Torch', category: 'Gear' })
+  })
+
+  it('checks an item and shows who checked it', async () => {
+    await setup('editor', [item('Tent', 0)])
+    renderPage()
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Tent' }))
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked())
+    expect(await screen.findByText('Checked by Ada')).toBeInTheDocument()
+    expect((await db.outbox.get('checklist_items:Tent'))?.data.checked_at).toBeTruthy()
+  })
+
+  it('shows a checked item without a name when its checker left', async () => {
+    await setup('editor', [item('Tent', 0, { checked_at: '2026-11-09T11:00:00Z', checked_by_user_id: null })])
+    renderPage()
+    expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeChecked()
+    expect(screen.queryByText(/Checked by/)).not.toBeInTheDocument()
+  })
+
+  it('assigns an item to a member', async () => {
+    await setup('owner', [item('Tent', 0)])
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Assigned to, Tent'), 'u2')
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.assignee_user_id).toBe('u2'))
+  })
+
+  it('filters to my items', async () => {
+    await setup('owner', [item('Tent', 0, { assignee_user_id: 'u1' }), item('Stove', 1, { assignee_user_id: 'u2' })])
+    renderPage()
+    await screen.findByRole('checkbox', { name: 'Stove' })
+    await userEvent.click(screen.getByRole('button', { name: 'Mine' }))
+    expect(screen.queryByRole('checkbox', { name: 'Stove' })).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('deletes an item', async () => {
+    await setup('owner', [item('Tent', 0)])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Tent' }))
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Tent' })).not.toBeInTheDocument())
+    expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true)
+  })
+
+  it('reorders with the arrow keys on the handle', async () => {
+    await setup('owner', [item('A', 0), item('B', 1)])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder B' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => {
+      const names = screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent)
+      expect(names?.map((n) => n?.[0])).toEqual(['B', 'A'])
+    })
+    expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 })
+  })
+
+  it('is read-only for viewers', async () => {
+    await setup('viewer', [item('Tent', 0, { assignee_user_id: 'u2' })])
+    renderPage()
+    expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeDisabled()
+    expect(await screen.findByText('Bo')).toBeInTheDocument()
+    expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Assigned to, Tent')).not.toBeInTheDocument()
+  })
+
+  it('speaks German', async () => {
+    await setup('owner', [item('Zelt', 0, { category: 'Ausrüstung' })])
+    await i18n.changeLanguage('de')
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Nur meine' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zelt löschen' })).toBeInTheDocument()
+  })
+})

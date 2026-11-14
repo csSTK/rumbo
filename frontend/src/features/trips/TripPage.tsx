@@ -215,6 +215,13 @@ export function TripPage({
               {t("page.share")}
             </button>
           )}
+          <Link
+            to="/trips/$tripId/checklist"
+            params={{ tripId }}
+            className="trip-page__back"
+          >
+            {t("page.checklist")}
+          </Link>
           {desktop && (
             <>
               <Link

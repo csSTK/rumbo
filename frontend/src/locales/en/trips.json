@@ -17,6 +17,7 @@
     "shareOffline": "Sharing needs a connection.",
     "bookings": "Bookings",
     "budget": "Budget",
+    "checklist": "Packing list",
     "loadFailed": "Could not load this trip.",
     "warningsStale": "Warnings may be out of date until your edits sync.",
     "edit": "Edit trip",

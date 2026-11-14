@@ -1,0 +1,18 @@
+{
+  "back": "Zurück zur Reise",
+  "title": "Packliste",
+  "tripLoadError": "Diese Reise konnte nicht geladen werden.",
+  "newItem": "Neuer Eintrag",
+  "category": "Kategorie",
+  "add": "Eintrag hinzufügen",
+  "mine": "Nur meine",
+  "empty": "Noch nichts auf der Liste.",
+  "emptyMine": "Dir ist nichts zugewiesen.",
+  "other": "Sonstiges",
+  "checkedBy": "Abgehakt von {{name}}",
+  "assignTo": "Zugewiesen an, {{title}}",
+  "unassigned": "Nicht zugewiesen",
+  "reorder": "{{title}} verschieben",
+  "reorderHint": "Ziehen oder Pfeiltasten benutzen",
+  "deleteLabel": "{{title}} löschen"
+}

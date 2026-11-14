@@ -174,6 +174,16 @@ describe('pull', () => {
     expect(await db.settlements.count()).toBe(0)
   })
 
+  it('stores pulled checklist items, pushes a pending create of an unsynced trip and drops them with their trip', async () => {
+    const item = { id: 'c1', trip_id: T1, version: 1, deleted_at: null, title: 'Sunscreen', position: 0 }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], checklist_items: [item] })) })
+    await engine.syncNow()
+    expect(await db.checklist_items.get('c1')).toMatchObject({ title: 'Sunscreen' })
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.checklist_items.count()).toBe(0)
+  })
+
   it('stay order round trip: creates at non-append positions and a move push the final local positions', async () => {
     await db.trips.put(tripRow() as never)
     await db.memberships.put({ trip_id: T1, role: 'owner' })

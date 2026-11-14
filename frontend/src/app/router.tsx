@@ -14,6 +14,7 @@ import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
 import { BookingsPage } from '../features/bookings/BookingsPage'
 import { BudgetPage } from '../features/budget/BudgetPage'
+import { ChecklistPage } from '../features/checklist/ChecklistPage'
 import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
 import { LoginPage } from '../features/auth/LoginPage'
@@ -134,6 +135,16 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
+  const checklistRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips/$tripId/checklist',
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: function Checklist() {
+      const { tripId } = checklistRoute.useParams()
+      return <ChecklistPage tripId={tripId} />
+    },
+  })
+
   const newBookingRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId/bookings/new',
@@ -226,7 +237,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, todayRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute, todayRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, checklistRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

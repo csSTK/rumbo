@@ -1,0 +1,94 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { RumboDb } from '../../shared/offline/db'
+import {
+  readChecklist,
+  writeAddItem,
+  writeAssignItem,
+  writeCheckItem,
+  writeDeleteItem,
+  writeMoveItem,
+  writeRenameItem,
+} from './local'
+
+const TRIP = 't1'
+let db: RumboDb
+
+function row(id: string, position: number, over: Record<string, unknown> = {}) {
+  return {
+    id, version: 1, deleted_at: null, trip_id: TRIP, title: id, category: null, assignee_user_id: null,
+    checked_at: null, checked_by_user_id: null, position, ...over,
+  }
+}
+
+beforeEach(async () => {
+  db = new RumboDb(`checklist-${crypto.randomUUID()}`)
+  await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'T' })
+})
+
+const ids = async () => (await readChecklist(db, TRIP)).map((i) => i.id)
+
+describe('local checklist writes', () => {
+  it('adds an item at the end with a trimmed title and category, queued without a position', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    const id = await writeAddItem(db, TRIP, { title: '  Tent  ', category: ' Gear ' })
+    const items = await readChecklist(db, TRIP)
+    expect(items.map((i) => i.id)).toEqual(['a', id])
+    expect(items[1]).toMatchObject({ title: 'Tent', category: 'Gear', checked_at: null })
+    const entry = await db.outbox.get(`checklist_items:${id}`)
+    expect(entry?.base_version).toBeNull()
+    expect(entry?.data).toMatchObject({ trip_id: TRIP, title: 'Tent', category: 'Gear' })
+    expect(entry?.data).not.toHaveProperty('position')
+  })
+
+  it('stores an empty category as null and refuses an empty title', async () => {
+    await writeAddItem(db, TRIP, { title: 'Map', category: '  ' })
+    expect((await readChecklist(db, TRIP))[0].category).toBeNull()
+    expect(await writeAddItem(db, TRIP, { title: '   ' })).toBeNull()
+    expect(await db.checklist_items.count()).toBe(1)
+  })
+
+  it('checks and unchecks: a flag the server stamps, the local row shows who', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    await writeCheckItem(db, 'a', true, 'u1')
+    let item = (await readChecklist(db, TRIP))[0]
+    expect(item.checked_at).toBeTruthy()
+    expect(item.checked_by_user_id).toBe('u1')
+    expect((await db.outbox.get('checklist_items:a'))?.data).toEqual({ checked_at: item.checked_at })
+    await writeCheckItem(db, 'a', false, 'u1')
+    item = (await readChecklist(db, TRIP))[0]
+    expect(item).toMatchObject({ checked_at: null, checked_by_user_id: null })
+  })
+
+  it('assigns and renames', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    await writeAssignItem(db, 'a', 'u2')
+    await writeRenameItem(db, 'a', ' Sleeping bag ')
+    expect((await readChecklist(db, TRIP))[0]).toMatchObject({ assignee_user_id: 'u2', title: 'Sleeping bag' })
+    await writeAssignItem(db, 'a', null)
+    expect((await readChecklist(db, TRIP))[0].assignee_user_id).toBeNull()
+  })
+
+  it('moves an item: the others shift locally, only the moved row is queued', async () => {
+    await db.checklist_items.bulkPut([row('a', 0), row('b', 1), row('c', 2)] as never)
+    await writeMoveItem(db, 'c', 0)
+    expect(await ids()).toEqual(['c', 'a', 'b'])
+    expect((await db.outbox.toArray()).map((e) => e.key)).toEqual(['checklist_items:c'])
+    expect((await db.outbox.get('checklist_items:c'))?.data).toEqual({ position: 0 })
+    await writeMoveItem(db, 'c', 2)
+    expect(await ids()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('deletes with a tombstone that readers hide', async () => {
+    await db.checklist_items.bulkPut([row('a', 0), row('b', 1)] as never)
+    await writeDeleteItem(db, 'a')
+    expect(await ids()).toEqual(['b'])
+    expect((await db.outbox.get('checklist_items:a'))?.deleted).toBe(true)
+  })
+
+  it('hides items of a deleted trip', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    await db.trips.update(TRIP, { deleted_at: '2026-01-01T00:00:00Z' })
+    expect(await ids()).toEqual([])
+  })
+})
