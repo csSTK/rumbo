@@ -1,97 +1,56 @@
 name: CI
 
+# Dev and PR checks: lint, types and only the tests affected by the change (see tests.yml).
+# The full suite, the production build, e2e and visual tests run in release.yml on every push to prd.
+
 on:
   push:
     branches: [dev]
   pull_request:
     branches: [dev]
+    paths-ignore: ['**/*.md', 'renovate.json', 'LICENSE*', '.vscode/**', '.claude/**', 'docs/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # dorny/paths-filter reads the changed files of a pull request via the API
+  pull-requests: read
 
 jobs:
-  backend:
-    name: backend
+  changes:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy src
-      # Testcontainers starts a PostGIS container; Docker is preinstalled on ubuntu-latest.
-      - run: uv run pytest
 
-  frontend:
-    name: frontend
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm exec tsc -b
-      - run: pnpm test
-      - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
-      # Runs both Playwright projects (chromium dev server and pwa preview). The pwa project
-      # serves the dist/ from the build step above, so it skips its own build.
-      - run: pnpm e2e
-        env:
-          E2E_SKIP_BUILD: '1'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: playwright-test-results
-          path: frontend/test-results
-          retention-days: 7
-          if-no-files-found: ignore
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/tests.yml'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/tests.yml'
+              - '.github/workflows/ci.yml'
 
-  # Screenshot tests run in the official Playwright image (via the same script as local runs), so
-  # the committed baselines match byte for byte regardless of the runner's fonts and GPU.
-  visual:
-    name: visual
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm e2e:visual
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: visual-test-results
-          path: frontend/test-results
-          retention-days: 7
-          if-no-files-found: ignore
+  tests:
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' }}
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+    with:
+      backend: ${{ needs.changes.outputs.backend == 'true' }}
+      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+      e2e: false
+      # Empty or all zeros (new branch) means: no base, run everything of the area.
+      base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}

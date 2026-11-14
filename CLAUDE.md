@@ -108,6 +108,11 @@ The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.
 - **Focused backend run** collects the touched feature packages (`uv run pytest tests/trips tests/bookings`). Run the full backend suite instead if `pyproject.toml`, `uv.lock`, `src/rumbo/config.py`, `src/rumbo/common/`, `migrations/` or `tests/conftest.py` (or other test config) changed.
 - **Focused frontend run** passes the changed dirs (`pnpm vitest run src/features/trips src/shared/api`). Run `pnpm test` instead if `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `src/app/` or `src/test/` changed.
 
+### CI
+
+- `ci.yml` (push/PR to `dev`): path filter, then `tests.yml` with lint, types and only the affected tests (no build): backend `tests/<pkg>` targets from `backend/scripts/affected_tests.py` (import graph; `FULL` for common/, migrations, config, conftest, workflow changes), frontend `vitest run --changed BASE` plus the tests that scan sources via fs (`frontend/scripts/fsTests.mjs`). No base, an all-zero base or a failed `git diff BASE...HEAD` runs the full area. No e2e or visual tests on `dev`.
+- `release.yml` (push to `prd`): the full suite, production build (in the e2e job), Playwright e2e and visual tests via `tests.yml`.
+
 ### E2E conventions (Playwright, `frontend/`)
 
 - Specs live in `frontend/e2e/`, one per feature flow (`<feature>.spec.ts`). The `/api` is mocked at the network level: import `test` and `expect` from `e2e/fixtures/api.ts` and register responses with `api.mock(method, path, { status, body })` (path without query string); an unmocked `/api` call fails the test. Shared fixtures and mock data go in `e2e/fixtures/`.

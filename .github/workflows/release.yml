@@ -1,0 +1,26 @@
+name: Release
+
+# On every push to prd (a fast-forward of dev) the complete suite runs: full backend and
+# frontend tests, Playwright e2e and the visual screenshot tests. No path filter, no selection.
+on:
+  push:
+    branches: [prd]
+
+permissions:
+  contents: read
+
+# A release run is never cancelled halfway; newer runs queue behind it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+    with:
+      backend: true
+      frontend: true
+      e2e: true

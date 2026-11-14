@@ -185,6 +185,7 @@ One line per file or folder: `path: what it is`.
 - frontend/.gitignore: ignores node_modules, dist, tsbuildinfo, Playwright output
 - frontend/pnpm-lock.yaml: pnpm lockfile
 - frontend/vite.config.ts: Vite + React plugin, VitePWA (strategy injectManifest with src/sw.ts, prompt updates, precache config), /api dev proxy to backend :8000, Vitest config (jsdom)
+- frontend/scripts/fsTests.mjs: lists test files that read sources via fs (directly or through a helper) so CI runs them next to `vitest --changed`; frontend/scripts/fsTests.test.ts: its test
 - frontend/tsconfig*.json: strict TypeScript project references (app, sw with the WebWorker lib for src/sw.ts + sw-push.ts, test with Node types, node)
 - frontend/index.html: Vite entry HTML
 - frontend/pwa-manifest.ts: web app manifest (name, standalone, portrait, token-based theme/background colors, icons); pwa-manifest.test.ts checks it against tokens.css
@@ -329,7 +330,9 @@ One line per file or folder: `path: what it is`.
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
-- .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
+- .github/workflows/ci.yml: CI on push/PR to dev; paths-filter (backend, frontend) calls tests.yml with the diff base, no e2e/visual
+- .github/workflows/tests.yml: reusable test jobs `backend` (ruff, mypy src scripts, pytest on the targets of backend/scripts/affected_tests.py), `frontend` (lint, tsc, `vitest --changed BASE` plus fsTests.mjs), `e2e`, `visual`; empty or zero base or failed diff runs the full area
+- .github/workflows/release.yml: on push to prd, calls tests.yml with everything (full backend and frontend, Playwright e2e, visual)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - .claude/wavework.json: wavework config (base branch, checks, models) that renders the next-task pipeline
 - .claude/wavework.lock.json: hashes of the files wavework rendered
