@@ -6,6 +6,8 @@ import { useLive } from "../../../shared/offline/useLive";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { typeLabel } from "../../bookings/api";
 import { useBookings } from "../../bookings/hooks";
+import { isMine, useMineFilter, useMyId } from "../../bookings/mine";
+import { ScopeToggle } from "../../bookings/ScopeToggle";
 import { TicketView } from "../../bookings/TicketView";
 import { useTransportStatuses, type TransportStatus } from "../../bookings/transportStatus";
 import { TransportStatusBadge } from "../../bookings/TransportStatusBadge";
@@ -39,14 +41,17 @@ function Entry({ tripId, entry, stored, status }: { tripId: string; entry: Today
 export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
   const { t, i18n } = useTranslation("today");
   const bookings = useBookings(tripId);
+  const me = useMyId();
+  const [mine, setMine] = useMineFilter(tripId);
   const statuses = useTransportStatuses(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
-  const entries = useMemo(() => (bookings ? todaysBookings(bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
-    [bookings, date, timeZone, i18n.language]);
+  const entries = useMemo(() => (bookings ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
+    [bookings, mine, me, date, timeZone, i18n.language]);
   if (!bookings) return null;
   return (
     <section className="today__bookings" aria-labelledby="today-bookings-title">
       <h2 id="today-bookings-title" className="today__section-title">{t("bookings.title")}</h2>
+      {bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
       {entries.length === 0 ? (
         <p className="today__done">{t("bookings.none")}</p>
       ) : (

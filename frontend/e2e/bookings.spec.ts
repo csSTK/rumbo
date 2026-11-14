@@ -41,6 +41,12 @@ function backend(api: Parameters<typeof serveSync>[0], role = 'owner') {
     details: { seat: '12A' },
   })
   server.addBooking('b-kayak', TRIP_ID, { type: 'activity', provider: 'Kayak tour' })
+  api.mock('GET', `/api/trips/${TRIP_ID}/members`, {
+    body: [
+      { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+      { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+    ],
+  })
   serveSync(api, server)
   return server
 }
@@ -77,6 +83,27 @@ test('lists bookings by day, creates and edits one', async ({ page, api }) => {
     flight_number: 'TP123',
     seat: '3C',
   })
+})
+
+test('picks travellers and filters the list to Mine, remembered per trip', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  server.addBooking('b-bo', TRIP_ID, { type: 'activity', provider: 'Bo Surf', traveller_ids: ['u2'] })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await expect(page.getByText('Bo Surf')).toBeVisible()
+  await page.getByRole('button', { name: 'Mine' }).click()
+  await expect(page.getByText('Bo Surf')).toBeHidden()
+  await expect(page.getByText('Kayak tour')).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Bo Surf')).toBeHidden()
+
+  await page.getByRole('link', { name: 'Add booking' }).click()
+  await page.getByLabel('Provider').fill('Ada Tour')
+  await page.getByRole('group', { name: 'Who is it for?' }).getByRole('checkbox', { name: 'Ada' }).check()
+  await page.getByRole('button', { name: 'Save booking' }).click()
+  await expect.poll(() => server.bookings.find((b) => b.provider === 'Ada Tour')?.traveller_ids).toEqual(['u1'])
 })
 
 test('uploads a ticket and views it as an image', async ({ page, api }) => {

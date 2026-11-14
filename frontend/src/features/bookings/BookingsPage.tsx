@@ -7,6 +7,8 @@ import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { timeOfDay } from './dates'
 import { groupBookings } from './group'
+import { isMine, useMineFilter, useMyId } from './mine'
+import { ScopeToggle } from './ScopeToggle'
 import { useTransportStatuses } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
@@ -24,8 +26,11 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const bookings = useBookings(tripId)
   const days = useDays(tripId)
   const statuses = useTransportStatuses(tripId)
+  const me = useMyId()
+  const [mine, setMine] = useMineFilter(tripId)
+  const shown = bookings && mine && me ? bookings.filter((b) => isMine(b, me)) : bookings
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
-  const groups = bookings && days ? groupBookings(bookings, days.length, trip.data?.start_date ?? null) : []
+  const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null) : []
 
   return (
     <section className="bookings" data-bar={desktop ? undefined : 'true'}>
@@ -43,8 +48,10 @@ export function BookingsPage({ tripId }: { tripId: string }) {
           {t('list.add')}
         </Link>
       )}
+      {bookings && bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
       {bookings === undefined && !trip.missing && <div aria-busy="true" />}
       {bookings?.length === 0 && <p className="bookings__empty">{t('list.empty')}</p>}
+      {bookings && bookings.length > 0 && shown?.length === 0 && <p className="bookings__empty">{t('scope.noneMine')}</p>}
       {groups.map((g) => (
         <section key={g.key} className="bookings__group" aria-labelledby={`group-${g.key}`}>
           <h2 id={`group-${g.key}`} className="bookings__group-title">

@@ -24,6 +24,7 @@ function toBooking(row: SyncedRow): Booking {
     details: {},
     has_attachment: false,
     source: 'manual',
+    traveller_ids: [],
     ...(rest as unknown as Partial<Booking>),
     id: row.id,
     version: row.version,

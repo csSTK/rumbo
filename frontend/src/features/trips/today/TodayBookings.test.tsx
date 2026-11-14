@@ -34,6 +34,38 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("TodayBookings Mine filter", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await db.setMeta("userId", "u1");
+  });
+  it("Mine keeps bookings for everyone and for me and remembers the choice", async () => {
+    await put(
+      row("all", "bus", "2027-06-02T06:00:00Z"),
+      row("mine", "bus", "2027-06-02T07:00:00Z", null, { traveller_ids: ["u1"] }),
+      row("bo", "bus", "2027-06-02T08:00:00Z", null, { traveller_ids: ["u2"] }),
+    );
+    const view = renderIt();
+    await screen.findByText("P-bo");
+    await userEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(screen.getByText("P-all")).toBeInTheDocument();
+    expect(screen.getByText("P-mine")).toBeInTheDocument();
+    expect(screen.queryByText("P-bo")).not.toBeInTheDocument();
+    view.unmount();
+    renderIt();
+    expect(await screen.findByText("P-mine")).toBeInTheDocument();
+    expect(screen.queryByText("P-bo")).not.toBeInTheDocument();
+  });
+  it("works offline with rows that predate travellers", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await put(row("old", "bus", "2027-06-02T06:00:00Z"), row("bo", "bus", "2027-06-02T08:00:00Z", null, { traveller_ids: ["u2"] }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: "Mine" }));
+    expect(screen.getByText("P-old")).toBeInTheDocument();
+    expect(screen.queryByText("P-bo")).not.toBeInTheDocument();
+  });
+});
+
 describe("TodayBookings", () => {
   it("lists today's bookings in time order with event labels, each opening the booking", async () => {
     await put(

@@ -32,6 +32,8 @@ export interface Booking {
   details: Record<string, unknown>
   has_attachment: boolean
   source: string
+  /** Members the booking is for, sorted; empty = everyone. Absent on rows pulled before this existed (read as everyone). */
+  traveller_ids?: string[]
 }
 
 /** The editable columns (what a create or an edit writes). */
@@ -45,7 +47,7 @@ export type BookingInput = Pick<
   | 'price_minor'
   | 'currency'
   | 'details'
-> & { type: BookingType }
+> & { type: BookingType; traveller_ids?: string[] }
 
 export interface DetailField {
   /** Also the key of the label in the `bookings` catalog (`field.<key>`). */

@@ -24,6 +24,23 @@ const input = {
 }
 
 describe('bookings local store', () => {
+  it('reads rows pulled before travellers existed as for everyone, and keeps stored traveller ids', async () => {
+    await db.bookings.put({ id: 'old', version: 1, deleted_at: null, trip_id: T1, type: 'train' } as never)
+    await db.bookings.put({ id: 'new', version: 1, deleted_at: null, trip_id: T1, type: 'train', traveller_ids: ['u1'] } as never)
+    expect((await readBooking(db, 'old'))?.traveller_ids).toEqual([])
+    expect((await readBooking(db, 'new'))?.traveller_ids).toEqual(['u1'])
+  })
+
+  it('queues create and patch with traveller_ids', async () => {
+    const id = await writeCreateBooking(db, T1, { ...input, traveller_ids: ['u1', 'u2'] })
+    const [created] = await db.outbox.where('table').equals('bookings').toArray()
+    expect(created.data).toMatchObject({ traveller_ids: ['u1', 'u2'] })
+    await db.bookings.put({ id, version: 1, deleted_at: null, trip_id: T1, type: 'train' } as never)
+    await writePatchBooking(db, id, { traveller_ids: [] })
+    const [patched] = await db.outbox.where('table').equals('bookings').toArray()
+    expect(patched.data).toMatchObject({ traveller_ids: [] })
+  })
+
   it('creates a booking locally and queues it with the trip id', async () => {
     const id = await writeCreateBooking(db, T1, input)
     const list = await readBookings(db, T1)

@@ -50,7 +50,7 @@ export class FakeSyncServer {
     this.bookings.push({
       id, version: 1, trip_id, stop_id: null, type: 'other', provider: null, confirmation_code: null,
       starts_at: null, ends_at: null, start_place_id: null, end_place_id: null, price_minor: null,
-      currency: null, details: {}, has_attachment: false, source: 'manual',
+      currency: null, details: {}, has_attachment: false, source: 'manual', traveller_ids: [],
       created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
     })
   }
@@ -158,6 +158,7 @@ export class FakeSyncServer {
         delete row.position
         row.source = 'manual'
         row.has_attachment = false
+        row.traveller_ids = [...((row.traveller_ids as string[] | undefined) ?? [])].sort()
       }
       if (c.table === 'expenses') {
         // The server converts and splits; the fake treats every currency as 1:1 and splits equally.

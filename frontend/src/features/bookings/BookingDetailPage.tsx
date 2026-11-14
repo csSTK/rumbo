@@ -1,10 +1,12 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDays, useTrip } from '../trips/hooks'
+import { membersQuery } from '../trips/members/api'
 import {
   deleteAttachment,
   fetchBooking,
@@ -30,6 +32,14 @@ function errorText(error: unknown): string {
   return anyErrorText(error)
 }
 
+/** Names of the booking's travellers ('' = everyone); null while names are unknown (members not loaded). */
+function travellerNames(booking: Booking, members: { user_id: string; display_name: string; email: string }[] | undefined): string | null {
+  const ids = booking.traveller_ids ?? []
+  if (ids.length === 0) return ''
+  if (!members) return null
+  return ids.map((id) => members.find((m) => m.user_id === id)).filter((m) => m !== undefined).map((m) => m.display_name || m.email).join(', ')
+}
+
 /** One booking: details, ticket, and (for editors) edit, delete and ticket upload. */
 export function BookingDetailPage({ tripId, bookingId }: { tripId: string; bookingId: string }) {
   const { t } = useTranslation('bookings')
@@ -38,6 +48,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const trip = useTrip(tripId)
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
+  const members = useQuery(membersQuery(tripId)).data
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
   const [editing, setEditing] = useState(false)
@@ -151,6 +162,12 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
               <>
                 <dt>{t('detail.price')}</dt>
                 <dd>{formatPrice(booking.price_minor, booking.currency)}</dd>
+              </>
+            )}
+            {travellerNames(booking, members) !== null && (
+              <>
+                <dt>{t('detail.travellers')}</dt>
+                <dd>{travellerNames(booking, members) || t('detail.everyone')}</dd>
               </>
             )}
             {stop && (

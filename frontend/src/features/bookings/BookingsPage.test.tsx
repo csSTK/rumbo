@@ -21,6 +21,11 @@ function booking(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
+const MEMBERS = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+]
+
 interface Call { method: string; url: string; body?: unknown }
 
 async function setup(role: Role, rows: Record<string, unknown>[] = [], attachment?: { type: string }, serverRow?: Record<string, unknown>) {
@@ -31,6 +36,7 @@ async function setup(role: Role, rows: Record<string, unknown>[] = [], attachmen
     travel_style: 'road_trip', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
   })
   await db.memberships.put({ trip_id: TRIP, role })
+  await db.setMeta('userId', 'u1')
   await db.days.bulkPut([
     { id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null },
     { id: 'd2', version: 1, deleted_at: null, trip_id: TRIP, position: 1, title: null, notes: null, overnight_stop_id: null },
@@ -42,6 +48,7 @@ async function setup(role: Role, rows: Record<string, unknown>[] = [], attachmen
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+    if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
     if (method === 'GET' && url.endsWith('/attachment') && attachment)
       return Promise.resolve(new Response(new Blob(['x'], { type: attachment.type }), { headers: { 'Content-Type': attachment.type } }))
     calls.push({ method, url, body: init?.body })
@@ -107,6 +114,81 @@ describe('bookings list', () => {
     renderAt(`/trips/${TRIP}/bookings`)
     expect(await screen.findByText(/no bookings yet/i)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Add booking' })).not.toBeInTheDocument()
+  })
+})
+
+describe('everyone / mine', () => {
+  const rows = () => [
+    booking('b-all', { provider: 'Everyone Bus' }),
+    booking('b-me', { provider: 'My Flight', traveller_ids: ['u1'] }),
+    booking('b-bo', { provider: 'Bo Ferry', traveller_ids: ['u2'] }),
+  ]
+
+  it('Mine keeps bookings for everyone and for me, hides others; the choice is remembered per trip', async () => {
+    localStorage.clear()
+    await setup('viewer', rows())
+    const user = userEvent.setup()
+    const view = renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByText('Bo Ferry')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Mine' }))
+    expect(screen.getByText('Everyone Bus')).toBeInTheDocument()
+    expect(screen.getByText('My Flight')).toBeInTheDocument()
+    expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
+    view.navigate({ to: '/trips/$tripId', params: { tripId: TRIP }, search: { overview: true } })
+    await screen.findByRole('heading', { name: 'Lofoten', level: 1 })
+    await view.navigate({ to: '/trips/$tripId/bookings', params: { tripId: TRIP } })
+    expect(await screen.findByText('My Flight')).toBeInTheDocument()
+    expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Everyone' }))
+    expect(screen.getByText('Bo Ferry')).toBeInTheDocument()
+  })
+
+  it('shows travellers on the booking for viewers without edit controls', async () => {
+    await setup('viewer', [booking('b-bo', { provider: 'Bo Ferry', traveller_ids: ['u2'] })])
+    renderAt(`/trips/${TRIP}/bookings/b-bo`)
+    expect(await screen.findByText('Bo')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('works offline from local data', async () => {
+    await setup('editor', rows())
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByText('Bo Ferry')
+    await user.click(screen.getByRole('button', { name: 'Mine' }))
+    expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
+    expect(screen.getByText('My Flight')).toBeInTheDocument()
+  })
+})
+
+describe('traveller picker', () => {
+  it('writes the chosen travellers on create; nobody chosen means everyone', async () => {
+    await setup('editor')
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/new`)
+    const group = await screen.findByRole('group', { name: 'Who is it for?' })
+    await user.click(await within(group).findByRole('checkbox', { name: 'Bo' }))
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    await screen.findByRole('heading', { name: 'Bookings' })
+    const [entry] = await db.outbox.where('table').equals('bookings').toArray()
+    expect(entry.data).toMatchObject({ traveller_ids: ['u2'] })
+  })
+
+  it('edits travellers of an existing booking and can reset to everyone', async () => {
+    await setup('editor', [booking('b1', { traveller_ids: ['u2'] })])
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const bo = await screen.findByRole('checkbox', { name: 'Bo' })
+    expect(bo).toBeChecked()
+    await user.click(bo)
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    await waitFor(async () => {
+      const entries = await db.outbox.where('table').equals('bookings').toArray()
+      expect(entries[0]?.data).toMatchObject({ traveller_ids: [] })
+    })
   })
 })
 

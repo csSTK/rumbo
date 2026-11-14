@@ -219,6 +219,7 @@ function DraftReview({
       <BookingForm
         tripId={tripId}
         hideStop
+        hideTravellers
         initial={{
           type: isBookingType(draft.type) ? draft.type : 'other',
           provider: draft.provider,

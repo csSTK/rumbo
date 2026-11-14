@@ -1,6 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 import { useDays } from '../trips/hooks'
+import { membersQuery } from '../trips/members/api'
 import {
   BOOKING_TYPES,
   DETAIL_FIELDS,
@@ -39,6 +41,8 @@ interface Props {
   submitLabel?: string
   /** Hide the linked-stop picker (e.g. while the target trip is still being chosen). */
   hideStop?: boolean
+  /** Hide the traveller picker (import review: the importing user is the default traveller). */
+  hideTravellers?: boolean
   /** Extra buttons next to the submit button. */
   actions?: ReactNode
   /** Disable the submit button (e.g. offline). */
@@ -54,6 +58,7 @@ export function BookingForm({
   onCancel,
   submitLabel,
   hideStop,
+  hideTravellers,
   actions,
   submitDisabled,
 }: Props) {
@@ -72,6 +77,8 @@ export function BookingForm({
   const [details, setDetails] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(initial?.details ?? {}).map(([k, v]) => [k, String(v ?? '')])),
   )
+  const members = useQuery({ ...membersQuery(tripId), enabled: !hideTravellers }).data
+  const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
   const [error, setError] = useState<string | null>(null)
 
   const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: t('dayLabel', { n: d.position + 1, date: s.place.name }) })))
@@ -119,6 +126,8 @@ export function BookingForm({
       price_minor: priceMinor,
       currency: code3,
       details: cleaned,
+      // only sent when the picker was shown, so an offline edit keeps what the server has
+      ...(members && !hideTravellers ? { traveller_ids: members.map((m) => m.user_id).filter((id) => travellers.includes(id)) } : {}),
     })
   }
 
@@ -174,6 +183,22 @@ export function BookingForm({
           ))}
         </select>
       </label>
+      )}
+      {!hideTravellers && members && members.length > 0 && (
+        <fieldset className="booking-form__details booking-form__travellers">
+          <legend>{t('form.travellers')}</legend>
+          {members.map((m) => (
+            <label key={m.user_id} className="booking-form__check">
+              <input
+                type="checkbox"
+                checked={travellers.includes(m.user_id)}
+                onChange={(e) => setTravellers(e.target.checked ? [...travellers, m.user_id] : travellers.filter((id) => id !== m.user_id))}
+              />
+              <span>{m.display_name || m.email}</span>
+            </label>
+          ))}
+          <p className="bookings__hint">{t('form.travellersHint')}</p>
+        </fieldset>
       )}
       <fieldset className="booking-form__details">
         <legend>{t('form.details', { type: typeLabel(type) })}</legend>

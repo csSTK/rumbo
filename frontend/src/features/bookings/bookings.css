@@ -278,3 +278,19 @@
     transform: none;
   }
 }
+
+.booking-form__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--size-touch);
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  color: var(--color-ink);
+}
+
+.booking-form__check input {
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  accent-color: var(--color-accent);
+}

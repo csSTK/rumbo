@@ -68,7 +68,9 @@
       "endBeforeStart": "Das Ende darf nicht vor dem Beginn liegen.",
       "currency": "Die Währung muss ein Code aus 3 Buchstaben sein, z. B. EUR.",
       "price": "Der Preis muss eine Zahl wie 120,50 sein."
-    }
+    },
+    "travellers": "Für wen ist das?",
+    "travellersHint": "Wenn niemand ausgewählt ist, gilt es für alle."
   },
   "detail": {
     "back": "Alle Buchungen",
@@ -88,7 +90,9 @@
     "cancel": "Abbrechen",
     "confirmDelete": "Löschen bestätigen",
     "delete": "Löschen",
-    "edit": "Bearbeiten"
+    "edit": "Bearbeiten",
+    "travellers": "Für",
+    "everyone": "Alle"
   },
   "ticketView": {
     "unavailable": "Dieses Ticket ist nicht auf diesem Gerät gespeichert. Verbinde dich mit dem Internet, um es zu öffnen, oder mach die Reise offline verfügbar.",
@@ -114,5 +118,11 @@
       "arrived": "Angekommen",
       "diverted": "Umgeleitet"
     }
+  },
+  "scope": {
+    "label": "Buchungen anzeigen",
+    "everyone": "Alle",
+    "mine": "Meine",
+    "noneMine": "Keine Buchungen für dich."
   }
 }
