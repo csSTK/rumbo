@@ -290,7 +290,7 @@ One item of a trip's shared packing list.
 | checked_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Only set on a checked item (CHECK). Membership of the checker is validated by the service |
 | position | int | `>= 0`; unique per trip among live rows (a soft-deleted item frees its position) |
 
-Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables. Trade-off: removing a member who is still assigned is blocked at DB level until the service (ko6.2) clears `assignee_user_id`.
+Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables. Trade-off: removing a member who is still assigned is blocked at DB level until the service clears `assignee_user_id` (`trips.service.remove_member` does, in the same transaction).
 
 Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
 
@@ -408,7 +408,7 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - ExpenseShare and Settlement sync like Expense.
 - Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
-- ChecklistItem syncs like Expense (synced row); the sync registry entry is not added yet.
+- ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
 - Notification and PushSubscription are online only (never in the sync registry).
 
 ## Not in the MVP

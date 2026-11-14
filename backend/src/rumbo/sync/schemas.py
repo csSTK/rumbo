@@ -20,6 +20,7 @@ TableName = Literal[
     "route_legs",
     "expenses",
     "settlements",
+    "checklist_items",
     "transport_status",
 ]
 MAX_CHANGES = 500
@@ -138,6 +139,18 @@ class SettlementRow(SyncRow):
     settled_on: date
 
 
+class ChecklistItemRow(SyncRow):
+    """`checked_at` / `checked_by_user_id` are server-stamped: a client only says checked or not."""
+
+    trip_id: uuid.UUID
+    title: str
+    category: str | None
+    assignee_user_id: uuid.UUID | None
+    checked_at: datetime | None
+    checked_by_user_id: uuid.UUID | None
+    position: int
+
+
 class TransportStatusRow(SyncRow):
     """Live status of a transport booking (server-written, read-only for clients). The
     notification bookkeeping columns (`notified_*`) stay on the server."""
@@ -169,6 +182,7 @@ AnyRow = (
     | RouteLegRow
     | ExpenseRow
     | SettlementRow
+    | ChecklistItemRow
     | TransportStatusRow
 )
 
@@ -220,6 +234,7 @@ class SyncPullResponse(BaseModel):
     transport_status: list[TransportStatusRow]
     expenses: list[ExpenseRow]
     settlements: list[SettlementRow]
+    checklist_items: list[ChecklistItemRow]
 
 
 class SyncChange(BaseModel):

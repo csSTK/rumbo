@@ -1,0 +1,40 @@
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+
+
+class ChecklistItemCreate(BaseModel):
+    """`checked_at` only says whether the item starts checked (the server stamps the time and
+    records the caller as the checker); `position` default: append, larger values are clamped."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID | None = None
+    title: Title
+    category: Category | None = None
+    assignee_user_id: uuid.UUID | None = None
+    checked_at: datetime | None = None
+    position: Annotated[int, Field(ge=0, le=100_000)] | None = None
+
+
+class ChecklistItemUpdate(BaseModel):
+    """Only sent fields change. `checked_at` null unchecks, any value checks (the server stamps
+    the time and the checker); an already checked item keeps its first checker."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    category: Category | None = None
+    assignee_user_id: uuid.UUID | None = None
+    checked_at: datetime | None = None
+    position: Annotated[int, Field(ge=0, le=100_000)] | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("title", "position"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")

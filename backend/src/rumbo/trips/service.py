@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.budget.service import member_has_entries
+from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
 from rumbo.trips import legs
@@ -184,5 +185,6 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
         raise conflict("A trip needs at least one owner")
     if await member_has_entries(db, access.trip.id, user_id):
         raise _MemberHasBudgetEntries()
+    await clear_assignments(db, access.trip.id, user_id)
     await db.delete(member)
     await db.commit()

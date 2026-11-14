@@ -28,12 +28,16 @@ from rumbo.budget.fx import get_rate_source
 from rumbo.budget.models import Expense, Settlement
 from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate, SettlementCreate
 from rumbo.budget.splits import SplitError, allocate
+from rumbo.checklist import service as checklist
+from rumbo.checklist.models import ChecklistItem
+from rumbo.checklist.schemas import ChecklistItemCreate, ChecklistItemUpdate
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
+    ChecklistItemRow,
     DayRow,
     ExpenseRow,
     PlaceCreate,
@@ -506,6 +510,51 @@ async def _delete_settlement(ctx: Ctx, row: Settlement, access: TripAccess) -> N
     await budget.delete_settlement(ctx.db, access, row.id)
 
 
+# --- checklist items (checked_at / checked_by are server-stamped; clients send checked or not) ---
+
+
+def _checklist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return ChecklistItem.trip_id.in_(_member_trips(uid))
+
+
+def _checklist_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_checklist_visible(uid), _fresh(ChecklistItem, lo, ChecklistItem.trip_id.in_(full)))
+
+
+async def _trip_id_of_checklist(ctx: Ctx, row: ChecklistItem) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_checklist(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await checklist.create_item(ctx.db, access, ChecklistItemCreate(id=id, **data))
+
+
+def _checklist_same(row: ChecklistItem, current: dict[str, Any], data: Data) -> bool:
+    """A retried create matches when the content is the same; for `checked_at` only checked or
+    not counts (the stored time is the server's, not the client's)."""
+    return all(
+        (v is not None) == (row.checked_at is not None)
+        if k == "checked_at"
+        else current.get(k, _MISSING) == v
+        for k, v in data.items()
+        if k != "position"
+    )
+
+
+async def _update_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "A checklist item cannot move to another trip")
+    await checklist.update_item(ctx.db, access, row.id, ChecklistItemUpdate(**data))
+
+
+async def _delete_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess) -> None:
+    await checklist.delete_item(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -610,6 +659,19 @@ TABLES: dict[str, SyncTable] = {
             trip_id_of=_trip_id_of_settlement,
             create=_create_settlement,
             delete=_delete_settlement,
+        ),
+        SyncTable(
+            "checklist_items",
+            ChecklistItem,
+            ChecklistItemRow.model_validate,
+            _checklist_visible,
+            _checklist_changed,
+            ignored=frozenset({"checked_by_user_id"}),
+            same=_checklist_same,
+            trip_id_of=_trip_id_of_checklist,
+            create=_create_checklist,
+            update=_update_checklist,
+            delete=_delete_checklist,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(
