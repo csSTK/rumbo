@@ -24,7 +24,8 @@
     "delete": "Delete trip",
     "deleteTitle": "Delete this trip?",
     "deleteMessage": "The trip with all its days and stops is removed for everyone on it.",
-    "deleteConfirm": "Delete"
+    "deleteConfirm": "Delete",
+    "story": "Trip story"
   },
   "form": {
     "searchPlaceholder": "Search a place",

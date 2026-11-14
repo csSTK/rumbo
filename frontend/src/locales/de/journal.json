@@ -56,5 +56,17 @@
     "deleteMessage": "Das Foto wird für alle auf der Reise entfernt.",
     "deleteConfirm": "Löschen",
     "deleteFailed": "Das Foto konnte nicht gelöscht werden."
+  },
+  "story": {
+    "back": "Zurück zur Reise",
+    "print": "Als PDF speichern",
+    "loading": "Die Geschichte wird geladen…",
+    "notFound": "Diese Reise ist nicht auf diesem Gerät.",
+    "overviewAlt": "Karte der ganzen Reise",
+    "day": "Tag {{n}}",
+    "dayTitled": "Tag {{n}}: {{title}}",
+    "stay": "Unterkunft in {{name}}",
+    "stops": "Stationen",
+    "dayMapAlt": "Karte von Tag {{n}}"
   }
 }

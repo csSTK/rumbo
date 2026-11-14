@@ -56,5 +56,17 @@
     "deleteMessage": "The photo is removed for everyone on the trip.",
     "deleteConfirm": "Delete",
     "deleteFailed": "Could not delete the photo."
+  },
+  "story": {
+    "back": "Back to trip",
+    "print": "Save as PDF",
+    "loading": "Loading the story…",
+    "notFound": "This trip is not on this device.",
+    "overviewAlt": "Map of the whole trip",
+    "day": "Day {{n}}",
+    "dayTitled": "Day {{n}}: {{title}}",
+    "stay": "Stay in {{name}}",
+    "stops": "Stops",
+    "dayMapAlt": "Map of day {{n}}"
   }
 }

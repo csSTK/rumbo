@@ -1,0 +1,54 @@
+/*
+ * Print layout of the trip story: A4, no app chrome, one page (or more) per day.
+ * The page margin is the only physical unit (mm): @page takes no custom properties, so the
+ * space tokens cannot express it.
+ */
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  /* App chrome: banners, prompts, and the story's own toolbar. */
+  .story__toolbar,
+  .offline-banner,
+  .update-prompt,
+  .sync-warning {
+    display: none;
+  }
+
+  body {
+    background: none;
+    color: var(--color-ink);
+  }
+
+  .story {
+    max-width: none;
+    padding: 0;
+    gap: 0;
+  }
+
+  .story__cover {
+    break-after: page;
+  }
+
+  .story__day {
+    break-before: page;
+  }
+
+  .story__day:first-of-type {
+    break-before: auto;
+  }
+
+  .story__day-title,
+  .story__map,
+  .story__stops {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .story__text {
+    orphans: 3;
+    widows: 3;
+  }
+}
