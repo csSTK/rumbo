@@ -1,0 +1,71 @@
+"""Shared packing list: checklist_items (one row per item of a trip's list).
+
+`position` orders the items within a trip (partial unique over live rows, so a soft-deleted item
+frees its position).
+
+The assignee must be a trip member: composite FK `(trip_id, assignee_user_id) -> trip_members`, the
+same pattern as the budget tables. It uses the default NO ACTION, so removing a member who is still
+assigned fails at DB level until the service clears `assignee_user_id`. Deleting a whole trip still
+cascades.
+
+`checked_by_user_id` is a plain FK to users (ON DELETE SET NULL): checked items are shared state, so
+removing the member who checked an item leaves it checked with no checker. Checker membership is
+validated by the service.
+
+Sync: ChecklistItem is a synced row (SyncMixin).
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from rumbo.common.db import Base, SyncMixin
+
+
+class ChecklistItem(SyncMixin, Base):
+    __tablename__ = "checklist_items"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position"),
+        # A checker is only recorded for a checked item (a checked item may lose its checker).
+        CheckConstraint(
+            "checked_by_user_id IS NULL OR checked_at IS NOT NULL",
+            name="checked_by_needs_checked_at",
+        ),
+        ForeignKeyConstraint(
+            ["trip_id", "assignee_user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_checklist_items_trip_id_assignee_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        # Soft-deleted items free their position again.
+        Index(
+            "uq_checklist_items_trip_id_position",
+            "trip_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str | None] = mapped_column(String(50), default=None)
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    checked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
+    position: Mapped[int]

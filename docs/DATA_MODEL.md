@@ -22,6 +22,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      └─< TransportStatus
                         ├─< Expense >── (optional) Booking
                         │      └─< ExpenseShare >── User
+                        ├─< ChecklistItem >── (optional) User (assignee, checker)
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription
@@ -274,6 +275,25 @@ A recorded payment between members; it counts towards the balances. `currency` i
 ### FxRate and FxFetch
 Cache tables, not trip data and not synced. `fx_rates (rate_date, currency, rate)`: ECB daily reference rates, units of `currency` per 1 EUR. `fx_fetches (fetch_date, kind)`: one row per day and kind (`daily` | `history`) an upstream fetch was attempted, success or not, so the ECB is called at most once a day per kind.
 
+### ChecklistItem
+
+One item of a trip's shared packing list.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade, indexed |
+| title | text (max 200) | |
+| category | text, nullable (max 50) | free text, e.g. "documents", "clothing" |
+| assignee_user_id | uuid, nullable | must be a trip member (composite FK) |
+| checked_at | timestamptz, nullable | set when the item is checked off |
+| checked_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Only set on a checked item (CHECK). Membership of the checker is validated by the service |
+| position | int | `>= 0`; unique per trip among live rows (a soft-deleted item frees its position) |
+
+Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables. Trade-off: removing a member who is still assigned is blocked at DB level until the service (ko6.2) clears `assignee_user_id`.
+
+Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
+
 ### TransportStatus
 
 Live status of a train, bus, ferry or flight booking, polled from a status provider. Providers: free status sources cover Germany and Switzerland only (`db`, `sbb`), so flights are not covered yet.
@@ -388,6 +408,7 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - ExpenseShare and Settlement sync like Expense.
 - Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
+- ChecklistItem syncs like Expense (synced row); the sync registry entry is not added yet.
 - Notification and PushSubscription are online only (never in the sync registry).
 
 ## Not in the MVP
