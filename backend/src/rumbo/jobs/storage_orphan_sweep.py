@@ -6,8 +6,8 @@ between the blob write and the commit at upload). This sweep removes them. It on
 storage root's shard directories (the inbound-mail subdirectory has its own sweep) and spares
 blobs younger than ORPHAN_GRACE, which may belong to an upload whose row is not committed yet.
 A blob is kept when any document, booking (soft-deleted too) or inbound mail row references it
-(older installs kept raw mails in the root). Idempotent; stale `.tmp` files
-are handled by the inbound mail purge job.
+(older installs kept raw mails in the root) or a journal photo or thumbnail. Idempotent;
+stale `.tmp` files are handled by the inbound mail purge job.
 """
 
 import logging
@@ -22,6 +22,7 @@ from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import get_settings
 from rumbo.documents.models import Document
 from rumbo.jobs.runner import Job
+from rumbo.journal.models import JournalPhoto
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,8 @@ async def sweep_storage_orphans(_session: AsyncSession, now: datetime) -> int:
                 Document.storage_key,
                 Booking.attachment_key,
                 InboundEmail.raw_object_key,
+                JournalPhoto.storage_key,
+                JournalPhoto.thumb_key,
             ):
                 referenced.update((await db.scalars(select(column).where(column.in_(chunk)))).all())
         for key in chunk:

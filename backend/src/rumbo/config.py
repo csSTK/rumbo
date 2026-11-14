@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     document_max_bytes: int = Field(
         default=10 * 1024 * 1024, gt=0, validation_alias="RUMBO_DOCUMENT_MAX_BYTES"
     )
+    # Largest accepted journal photo upload (before it is resized and re-encoded).
+    photo_max_bytes: int = Field(
+        default=15 * 1024 * 1024, gt=0, validation_alias="RUMBO_PHOTO_MAX_BYTES"
+    )
 
     # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
     # local Ollama on the same host). Off by default (SSRF protection).

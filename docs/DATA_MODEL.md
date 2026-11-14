@@ -318,10 +318,10 @@ A photo attached to a day. Online only (uploads need a connection).
 | day_id | uuid | FK days, cascade, indexed |
 | uploader_user_id | uuid, nullable | FK users, ON DELETE SET NULL |
 | storage_key | text, unique | original in `RUMBO_STORAGE_DIR`, encrypted like booking attachments, EXIF stripped |
-| thumb_key | text, unique | thumbnail file, same storage |
-| width, height | int | CHECK > 0 |
+| thumb_key | text, unique | thumbnail file (400 px longest side, WebP), same storage, encrypted |
+| width, height | int | CHECK > 0; size of the stored file (original resized to at most 2560 px longest side) |
 | taken_at | timestamptz, nullable | kept from EXIF; EXIF itself is not stored |
-| caption | text, nullable | |
+| caption | text, nullable | at most 500 characters (API rule) |
 | content_type | text | CHECK one of `image/jpeg`, `image/png`, `image/webp` |
 
 Photos have no sync columns: they are hard-deleted (the file goes with the row).
@@ -456,7 +456,7 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
 - Notification and PushSubscription are online only (never in the sync registry).
-- JournalEntry is a synced row (editors write, viewers read; the sync registry entry comes with the journal sync task). JournalPhoto and TripTrack are online only.
+- JournalEntry is a synced row (editors write, viewers read; registered in the sync registry; the author is set by the server on create and never changed, pull visibility goes via day -> trip, text is trimmed and capped at 20000 chars). JournalPhoto and TripTrack are online only.
 
 ## Not in the MVP
 

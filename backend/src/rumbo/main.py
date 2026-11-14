@@ -19,6 +19,7 @@ from rumbo.common.errors import register_error_handlers
 from rumbo.common.log_redaction import install_access_log_redaction
 from rumbo.common.security_headers import ReferrerPolicyMiddleware, with_referrer_policy
 from rumbo.documents.router import router as documents_router
+from rumbo.journal.router import router as journal_router
 from rumbo.notifications.router import push_router
 from rumbo.notifications.router import router as notifications_router
 from rumbo.planner.router import router as planner_router
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     api.include_router(share_link_router)
     api.include_router(shared_router)
     api.include_router(bookings_router)
+    api.include_router(journal_router)
     api.include_router(inbox_router)
     api.include_router(budget_router)
     api.include_router(planner_router)

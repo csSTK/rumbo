@@ -12,7 +12,8 @@ from rumbo.common.storage import FileStorage
 from rumbo.documents.models import Document
 from rumbo.jobs.registry import JOBS
 from rumbo.jobs.storage_orphan_sweep import JOB, sweep_storage_orphans
-from rumbo.trips.models import Trip
+from rumbo.journal.models import JournalPhoto
+from rumbo.trips.models import Day, Trip
 from tests.bookings.conftest import make_inbox_user
 
 NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
@@ -162,3 +163,40 @@ async def test_symlinked_shard_is_not_listed(storage: FileStorage, tmp_path) -> 
     storage._root.mkdir(parents=True, exist_ok=True)  # noqa: SLF001
     (storage._root / "ab").symlink_to(shard, target_is_directory=True)  # noqa: SLF001
     assert await storage.list_blobs() == []
+
+
+async def test_journal_photo_and_thumb_kept(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    photo_key = await storage.put(b"p")
+    thumb_key = await storage.put(b"t")
+    for k in (photo_key, thumb_key):
+        age(storage, k, timedelta(days=30))
+    async with maker() as s:
+        trip = Trip(title="t", travel_style="road_trip")
+        s.add(trip)
+        await s.flush()
+        day = Day(trip_id=trip.id, position=0)
+        s.add(day)
+        await s.flush()
+        s.add(
+            JournalPhoto(
+                day_id=day.id,
+                storage_key=photo_key,
+                thumb_key=thumb_key,
+                width=1,
+                height=1,
+                content_type="image/jpeg",
+            )
+        )
+        await s.commit()
+        trip_id = trip.id
+    try:
+        assert await run(maker) == 0
+        assert {k for k, _ in await storage.list_blobs()} == {photo_key, thumb_key}
+    finally:
+        async with maker() as s:
+            trip = await s.get(Trip, trip_id)
+            if trip:
+                await s.delete(trip)
+            await s.commit()

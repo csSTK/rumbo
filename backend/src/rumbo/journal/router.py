@@ -1,0 +1,197 @@
+"""Journal photo routes under a trip: upload (editor), list, file and thumbnail (any member),
+caption and delete (uploader or owner)."""
+
+import uuid
+from collections.abc import AsyncGenerator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+
+from rumbo.common.db import get_session
+from rumbo.common.ratelimit import RateLimiter
+from rumbo.common.storage import FileStorage
+from rumbo.common.uploads import declared_length
+from rumbo.config import Settings, get_settings
+from rumbo.journal import photos as service
+from rumbo.journal.schemas import PhotoOut, PhotoUpdate
+from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
+from rumbo.trips.models import TripMember
+
+router = APIRouter(prefix="/trips/{trip_id}", tags=["journal"])
+
+Db = Annotated[AsyncSession, Depends(get_session)]
+AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
+Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
+_CHUNK = 64 * 1024
+_MULTIPART_SLACK = 64 * 1024
+_UPLOAD_LIMIT = 30
+_UPLOAD_WINDOW_SECONDS = 60.0
+_UPLOAD_BODY: dict[str, object] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {"file": {"type": "string", "format": "binary"}},
+                }
+            }
+        },
+    }
+}
+
+
+def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> FileStorage:
+    return FileStorage(settings.storage_dir)
+
+
+Storage = Annotated[FileStorage, Depends(get_storage)]
+AppSettings = Annotated[Settings, Depends(get_settings)]
+
+
+def _rate_limit(request: Request, user_id: uuid.UUID) -> None:
+    state = request.app.state
+    if not hasattr(state, "photo_upload_limiter"):
+        state.photo_upload_limiter = RateLimiter(_UPLOAD_LIMIT, _UPLOAD_WINDOW_SECONDS)
+    if not state.photo_upload_limiter.allow(str(user_id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many uploads, try again later",
+            headers={"Retry-After": str(int(_UPLOAD_WINDOW_SECONDS))},
+        )
+
+
+@router.get("/days/{day_id}/photos")
+async def list_photos(
+    trip_id: uuid.UUID, day_id: uuid.UUID, access: AnyMember, db: Db
+) -> list[PhotoOut]:
+    rows = await service.list_photos(db, access.trip.id, day_id)
+    return [PhotoOut.model_validate(r) for r in rows]
+
+
+async def _read_limited(file: UploadFile, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(_CHUNK):
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.post(
+    "/days/{day_id}/photos", status_code=status.HTTP_201_CREATED, openapi_extra=_UPLOAD_BODY
+)
+async def upload_photo(
+    trip_id: uuid.UUID,
+    day_id: uuid.UUID,
+    request: Request,
+    access: Editor,
+    db: Db,
+    storage: Storage,
+    settings: AppSettings,
+) -> PhotoOut:
+    # Membership, role and the day are checked before any of the body is read, and the body is
+    # counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
+    _rate_limit(request, access.user.id)
+    await service.get_day(db, access.trip.id, day_id)
+    # Release the pooled connection while a slow client sends the body.
+    await db.commit()
+    max_body = settings.photo_max_bytes + _MULTIPART_SLACK
+    declared = declared_length(request)
+    if declared is not None and declared > max_body:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
+
+    async def capped() -> AsyncGenerator[bytes]:
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_body:
+                raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+            yield chunk
+
+    try:
+        form = await MultiPartParser(request.headers, capped(), max_files=1, max_fields=5).parse()
+    except MultiPartException:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid multipart form"
+        ) from None
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
+        data = await _read_limited(file, settings.photo_max_bytes)
+        # Membership and role may have changed while the body streamed: check again from the
+        # database (the identity map still holds the rows from the dependency).
+        user = access.user
+        trip = access.trip.id
+        member = await db.get(TripMember, (trip, user.id))
+        if member is not None:
+            db.expire(member)
+        db.expire(access.trip)
+        access = await get_trip_access(db, user, trip, "editor")
+        photo = await service.add_photo(
+            db,
+            storage,
+            access,
+            day_id,
+            data,
+            file.content_type or "",
+            max_bytes=settings.photo_max_bytes,
+        )
+        return PhotoOut.model_validate(photo)
+    finally:
+        await form.close()
+
+
+def _image_response(opened: service.StoredPhoto, photo_id: uuid.UUID, name: str) -> Response:
+    extension = opened.content_type.split("/", 1)[1].replace("jpeg", "jpg")
+    return Response(
+        opened.data,
+        media_type=opened.content_type,
+        headers={
+            "Content-Disposition": f'inline; filename="{name}-{photo_id}.{extension}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-cache",
+        },
+    )
+
+
+@router.get("/photos/{photo_id}/file")
+async def download_photo(
+    trip_id: uuid.UUID, photo_id: uuid.UUID, access: AnyMember, db: Db, storage: Storage
+) -> Response:
+    opened = await service.read_photo(db, storage, access, photo_id, thumb=False)
+    return _image_response(opened, photo_id, "photo")
+
+
+@router.get("/photos/{photo_id}/thumb")
+async def download_thumb(
+    trip_id: uuid.UUID, photo_id: uuid.UUID, access: AnyMember, db: Db, storage: Storage
+) -> Response:
+    opened = await service.read_photo(db, storage, access, photo_id, thumb=True)
+    return _image_response(opened, photo_id, "thumb")
+
+
+@router.patch("/photos/{photo_id}")
+async def update_photo(
+    trip_id: uuid.UUID, photo_id: uuid.UUID, body: PhotoUpdate, access: Editor, db: Db
+) -> PhotoOut:
+    photo = await service.set_caption(db, access, photo_id, body.caption)
+    return PhotoOut.model_validate(photo)
+
+
+@router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_photo(
+    trip_id: uuid.UUID, photo_id: uuid.UUID, access: Editor, db: Db, storage: Storage
+) -> Response:
+    await service.delete_photo(db, storage, access, photo_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

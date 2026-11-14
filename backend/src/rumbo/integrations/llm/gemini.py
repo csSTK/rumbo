@@ -141,7 +141,7 @@ class GeminiClient(LlmClient):
         await self.complete(request)
 
 
-def _params(request: LlmRequest) -> tuple[list[gt.Content], gt.GenerateContentConfig]:
+def _params(request: LlmRequest) -> tuple[list[gt.ContentUnion], gt.GenerateContentConfig]:
     names = {
         p.id: p.name
         for m in request.messages
