@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { BalancesSection } from './BalancesSection'
+import { MySummary } from './MySummary'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { useExpenses, useTripCurrency } from './hooks'
@@ -112,6 +113,16 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           </section>
         )
       })}
+      {expenses !== undefined && (
+        <MySummary
+          tripId={tripId}
+          currency={currency}
+          expenses={expenses}
+          tripStart={trip.data?.start_date ?? null}
+          dayCount={days?.length ?? 0}
+          budgetMinor={budget}
+        />
+      )}
       {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
       {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
       {deleting && (

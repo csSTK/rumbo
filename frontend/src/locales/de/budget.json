@@ -60,6 +60,16 @@
       "date": "Wähle das Datum der Ausgabe."
     }
   },
+  "mySummary": {
+    "title": "Meine Übersicht",
+    "paid": "Ich habe bezahlt",
+    "share": "Mein Anteil",
+    "balance": "Mein Saldo",
+    "toGetBack": "bekomme ich",
+    "toPay": "zahle ich",
+    "even": "ausgeglichen",
+    "averageDaily": "Ø pro Tag"
+  },
   "balances": {
     "someone": "Jemand",
     "title": "Salden",

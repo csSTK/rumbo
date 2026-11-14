@@ -433,3 +433,106 @@
     animation: none;
   }
 }
+
+/* ---- my summary --------------------------------------------------------------------------- */
+
+.my-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.my-summary__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin: 0;
+  padding: var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.my-summary__stat {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.my-summary__stat dt,
+.my-summary__stat dd {
+  margin: 0;
+}
+
+.my-summary__label {
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  color: var(--color-ink-muted);
+}
+
+.my-summary__value {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.my-summary__balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.my-summary__direction {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+.my-summary__daily {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-7);
+}
+
+.my-summary__daily-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.my-summary__meter {
+  height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+}
+
+.my-summary__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  transition: width var(--duration-base) var(--ease-out);
+}
+
+.my-summary__fill--over {
+  background: var(--color-danger-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .my-summary__fill {
+    transition: none;
+  }
+}

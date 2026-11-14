@@ -60,6 +60,16 @@
       "date": "Pick the date of the expense."
     }
   },
+  "mySummary": {
+    "title": "My summary",
+    "paid": "I paid",
+    "share": "My share",
+    "balance": "My balance",
+    "toGetBack": "to get back",
+    "toPay": "to pay",
+    "even": "even",
+    "averageDaily": "Average per day"
+  },
   "balances": {
     "someone": "Someone",
     "title": "Balances",
