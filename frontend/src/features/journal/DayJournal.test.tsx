@@ -1,0 +1,296 @@
+import 'fake-indexeddb/auto'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { meQuery } from '../auth/api'
+import { onUnauthorized } from '../../shared/api/unauthorized'
+import { db } from '../../shared/offline/db'
+import { stubApi } from '../assistant/testUtil'
+import { DayJournal } from './DayJournal'
+import type { JournalPhoto } from './api'
+
+const TRIP = 't1'
+const DAY = 'd1'
+const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const }
+const MEMBERS = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+]
+
+function photo(id: string, over: Partial<JournalPhoto> = {}): JournalPhoto {
+  return { id, day_id: DAY, uploader_user_id: 'u1', width: 800, height: 600, taken_at: null, caption: null, content_type: 'image/jpeg', created_at: '2026-11-10T10:00:00Z', ...over }
+}
+
+/** XMLHttpRequest stand-in: the test drives progress and the final response. */
+class FakeXhr {
+  static last: FakeXhr | null = null
+  static all: FakeXhr[] = []
+  method = ''
+  url = ''
+  headers: Record<string, string> = {}
+  withCredentials = false
+  upload: { onprogress: ((e: unknown) => void) | null } = { onprogress: null }
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+  status = 0
+  responseText = ''
+  retryAfter: string | null = null
+  body: FormData | null = null
+  open(method: string, url: string) { this.method = method; this.url = url }
+  setRequestHeader(k: string, v: string) { this.headers[k] = v }
+  getResponseHeader(name: string) { return name === 'Retry-After' ? this.retryAfter : null }
+  send(body: FormData) { this.body = body; FakeXhr.last = this; FakeXhr.all.push(this) }
+  progress(loaded: number, total: number) { act(() => this.upload.onprogress?.({ lengthComputable: true, loaded, total })) }
+  respond(status: number, json: unknown = {}, retryAfter: string | null = null) {
+    this.status = status
+    this.responseText = JSON.stringify(json)
+    this.retryAfter = retryAfter
+    act(() => this.onload?.())
+  }
+}
+
+type Role = 'owner' | 'editor' | 'viewer'
+
+function setOnline(value: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value })
+  act(() => void window.dispatchEvent(new Event(value ? 'online' : 'offline')))
+}
+
+async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: Parameters<typeof stubApi>[0] = {}) {
+  await db.clearAll()
+  await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+  const calls = stubApi({
+    [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json(photos),
+    [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'not_found', message: 'none' }, { status: 404 }),
+    [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
+    ...extra,
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(meQuery.queryKey, ME)
+  render(
+    <QueryClientProvider client={client}>
+      <DayJournal tripId={TRIP} dayId={DAY} role={role} />
+    </QueryClientProvider>,
+  )
+  return { calls, client }
+}
+
+beforeEach(() => {
+  FakeXhr.last = null
+  FakeXhr.all = []
+  document.cookie = 'rumbo_csrf=tok%2F123; path=/'
+  vi.stubGlobal('XMLHttpRequest', FakeXhr)
+  setOnline(true)
+})
+afterEach(() => {
+  cleanup()
+  document.cookie = 'rumbo_csrf=; path=/; max-age=0'
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  setOnline(true)
+})
+
+const image = (name = 'a.jpg') => new File(['x'], name, { type: 'image/jpeg' })
+
+describe('note autosave', () => {
+  it('writes the note to the local store after a pause, and says so', async () => {
+    await setup('editor')
+    await userEvent.type(await screen.findByLabelText('Your note for this day'), 'Lovely beach')
+    await waitFor(async () => expect((await db.journal_entries.toArray()).map((e) => e.text)).toEqual(['Lovely beach']), { timeout: 3000 })
+    expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+    const queued = await db.outbox.toArray()
+    expect(queued).toHaveLength(1)
+    expect(queued[0].data).toEqual({ day_id: DAY, text: 'Lovely beach' })
+  })
+
+  it('autosaves offline and saves right away when the field loses focus', async () => {
+    setOnline(false)
+    await setup('owner')
+    const box = await screen.findByLabelText('Your note for this day')
+    await userEvent.type(box, 'Offline thoughts')
+    await userEvent.tab()
+    await waitFor(async () => expect((await db.journal_entries.toArray())[0]?.text).toBe('Offline thoughts'))
+  })
+
+  it('shows my saved note and the notes of others read-only', async () => {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.journal_entries.bulkPut([
+      { id: 'e1', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u1', text: 'Mine', created_at: '2026-11-10T10:00:00Z' },
+      { id: 'e2', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u2', text: 'From Bo', created_at: '2026-11-10T11:00:00Z' },
+    ] as never)
+    stubApi({
+      [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([]),
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'nf', message: 'x' }, { status: 404 }),
+      [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role="editor" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByDisplayValue('Mine')).toBeInTheDocument()
+    expect(await screen.findByText('From Bo')).toBeInTheDocument()
+    expect(await screen.findByText('Bo')).toBeInTheDocument()
+  })
+
+  it('viewers get no editor, upload or GPX import, only the notes', async () => {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.journal_entries.put({ id: 'e2', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u2', text: 'From Bo' } as never)
+    stubApi({
+      [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([photo('p1')]),
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'nf', message: 'x' }, { status: 404 }),
+      [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role="viewer" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('From Bo')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add photos' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Import GPX' })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo 1' }))
+    const dialog = screen.getByRole('dialog', { name: 'Photo viewer' })
+    expect(within(dialog).queryByRole('button', { name: 'Delete photo' })).toBeNull()
+    expect(within(dialog).queryByRole('textbox')).toBeNull()
+  })
+})
+
+describe('photo upload', () => {
+  it('shows progress, then refreshes the grid', async () => {
+    const { calls } = await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image('beach.jpg'))
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    const xhr = FakeXhr.last!
+    expect(xhr.method).toBe('POST')
+    expect(xhr.url).toBe(`/api/trips/${TRIP}/days/${DAY}/photos`)
+    expect(xhr.withCredentials).toBe(true)
+    expect(xhr.headers['X-CSRF-Token']).toBe('tok/123')
+    expect((xhr.body!.get('file') as File).name).toBe('beach.jpg')
+    xhr.progress(50, 100)
+    const bar = await screen.findByRole('progressbar', { name: 'Uploading beach.jpg' })
+    expect((bar as HTMLProgressElement).value).toBe(50)
+    const before = calls.filter((c) => c.key.endsWith('/photos')).length
+    xhr.respond(201, photo('p9'))
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+    await waitFor(() => expect(calls.filter((c) => c.key.endsWith('/photos')).length).toBeGreaterThan(before))
+  })
+
+  it.each([
+    [413, undefined, 'a.jpg is too large (15 MB at most).'],
+    [415, undefined, 'a.jpg is not a JPEG, PNG or WebP image.'],
+    [429, '12', 'Too many uploads. Try again in 12 seconds.'],
+    [500, undefined, 'a.jpg could not be uploaded.'],
+  ])('explains a %i answer', async (status, retryAfter, message) => {
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image())
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.respond(status, { code: 'x', message: 'x' }, retryAfter ?? null)
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('reports a 401 to the session-expiry handler', async () => {
+    const seen = vi.fn()
+    const off = onUnauthorized(seen)
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image())
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.respond(401, { code: 'unauthorized', message: 'x' })
+    await screen.findByRole('alert')
+    expect(seen).toHaveBeenCalledWith(`/trips/${TRIP}/days/${DAY}/photos`)
+    off()
+  })
+
+  it('disables upload and GPX import offline and says why', async () => {
+    setOnline(false)
+    await setup('editor')
+    expect(await screen.findByRole('button', { name: 'Add photos' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Import GPX' })).toBeDisabled()
+    expect(screen.getByText('Photos and track imports need a connection.')).toBeInTheDocument()
+  })
+})
+
+describe('GPX import', () => {
+  it('uploads the file and shows the point count; an invalid file is explained', async () => {
+    await setup('editor')
+    const gpx = new File(['<gpx/>'], 'ride.gpx', { type: 'application/gpx+xml' })
+    await userEvent.upload(await screen.findByTestId('journal-track-input'), gpx)
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    expect(FakeXhr.last!.url).toBe(`/api/trips/${TRIP}/days/${DAY}/track`)
+    expect(FakeXhr.last!.headers['X-CSRF-Token']).toBe('tok/123')
+    FakeXhr.last!.respond(422, { code: 'invalid_gpx', message: 'bad' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('ride.gpx is not a valid GPX file.')
+  })
+
+  it('shows an existing track', async () => {
+    await setup('owner', [], {
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () =>
+        Response.json({ id: 'tr', day_id: DAY, point_count: 42, source: 'gpx', created_at: 'x', geometry: { type: 'LineString', coordinates: [] } }),
+    })
+    expect(await screen.findByText('Track imported, 42 points')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace GPX' })).toBeInTheDocument()
+  })
+})
+
+describe('photo viewer', () => {
+  const photos = [photo('p1', { caption: 'Sunrise' }), photo('p2', { uploader_user_id: 'u2' }), photo('p3', { uploader_user_id: 'u2' })]
+
+  it('opens full size, steps with the keyboard and closes with Escape', async () => {
+    await setup('owner', photos)
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo 1' }))
+    const dialog = screen.getByRole('dialog', { name: 'Photo viewer' })
+    expect(within(dialog).getByRole('img')).toHaveAttribute('src', `/api/trips/${TRIP}/photos/p1/file`)
+    expect(within(dialog).getByText('1 of 3')).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(within(dialog).getByRole('img')).toHaveAttribute('src', `/api/trips/${TRIP}/photos/p2/file`)
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(within(dialog).getByText('1 of 3')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Photo viewer' })).toBeNull()
+  })
+
+  it('steps on a horizontal swipe', async () => {
+    await setup('owner', photos)
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo 1' }))
+    const stage = screen.getByTestId('journal-viewer-stage')
+    fireEvent.pointerDown(stage, { clientX: 300, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(stage, { clientX: 100, clientY: 110, pointerId: 1 })
+    expect(screen.getByText('2 of 3')).toBeInTheDocument()
+  })
+
+  it('lets the owner caption and delete any photo', async () => {
+    const { calls } = await setup('owner', photos, {
+      [`PATCH /api/trips/${TRIP}/photos/p2`]: () => Response.json(photo('p2', { caption: 'Dinner' })),
+      [`DELETE /api/trips/${TRIP}/photos/p2`]: () => new Response(null, { status: 204 }),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo 2' }))
+    const box = screen.getByLabelText('Caption')
+    await userEvent.type(box, 'Dinner')
+    await userEvent.tab()
+    await waitFor(() => expect(calls.some((c) => c.key === `PATCH /api/trips/${TRIP}/photos/p2`)).toBe(true))
+    expect(JSON.parse(calls.find((c) => c.key.startsWith('PATCH'))!.init!.body as string)).toEqual({ caption: 'Dinner' })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete photo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(calls.some((c) => c.key.startsWith('DELETE'))).toBe(true))
+  })
+
+  it('lets an editor delete only their own photos', async () => {
+    await setup('editor', photos)
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo 1' }))
+    expect(screen.getByRole('button', { name: 'Delete photo' })).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.queryByRole('button', { name: 'Delete photo' })).toBeNull()
+    expect(screen.queryByLabelText('Caption')).toBeNull()
+  })
+})

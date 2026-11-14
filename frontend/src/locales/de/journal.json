@@ -1,0 +1,60 @@
+{
+  "title": "Tagebuch",
+  "today": {
+    "open": "Über heute schreiben",
+    "close": "Tagebuch ausblenden"
+  },
+  "note": {
+    "label": "Deine Notiz für diesen Tag",
+    "placeholder": "Was ist heute passiert?",
+    "saving": "Speichern …",
+    "saved": "Auf diesem Gerät gespeichert",
+    "othersLabel": "Notizen der Gruppe",
+    "authorUnknown": "Jemand",
+    "empty": "Noch keine Notizen für diesen Tag."
+  },
+  "photos": {
+    "title": "Fotos",
+    "add": "Fotos hinzufügen",
+    "empty": "Noch keine Fotos.",
+    "open": "Foto {{n}} öffnen",
+    "alt": "Foto {{n}}",
+    "needsConnection": "Fotos und der Import von Tracks brauchen eine Verbindung.",
+    "loadFailed": "Die Fotos konnten nicht geladen werden.",
+    "uploading": "{{name}} wird hochgeladen",
+    "dismiss": "Schließen"
+  },
+  "upload": {
+    "tooLarge": "{{name}} ist zu groß (höchstens 15 MB).",
+    "wrongType": "{{name}} ist kein JPEG-, PNG- oder WebP-Bild.",
+    "rateLimited": "Zu viele Uploads. Versuche es in {{count}} Sekunden erneut.",
+    "rateLimitedNow": "Zu viele Uploads. Versuche es gleich erneut.",
+    "failed": "{{name}} konnte nicht hochgeladen werden."
+  },
+  "track": {
+    "title": "Track",
+    "import": "GPX importieren",
+    "replace": "GPX ersetzen",
+    "imported_one": "Track importiert, {{count}} Punkt",
+    "imported_other": "Track importiert, {{count}} Punkte",
+    "none": "Noch kein Track importiert.",
+    "invalid": "{{name}} ist keine gültige GPX-Datei.",
+    "tooLarge": "{{name}} ist zu groß (höchstens 2 MB).",
+    "failed": "{{name}} konnte nicht importiert werden."
+  },
+  "viewer": {
+    "label": "Fotoansicht",
+    "close": "Schließen",
+    "previous": "Voriges Foto",
+    "next": "Nächstes Foto",
+    "position": "{{n}} von {{total}}",
+    "caption": "Bildunterschrift",
+    "captionPlaceholder": "Bildunterschrift hinzufügen",
+    "captionFailed": "Die Bildunterschrift konnte nicht gespeichert werden.",
+    "delete": "Foto löschen",
+    "deleteTitle": "Dieses Foto löschen?",
+    "deleteMessage": "Das Foto wird für alle auf der Reise entfernt.",
+    "deleteConfirm": "Löschen",
+    "deleteFailed": "Das Foto konnte nicht gelöscht werden."
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "title": "Journal",
+  "today": {
+    "open": "Write about today",
+    "close": "Hide journal"
+  },
+  "note": {
+    "label": "Your note for this day",
+    "placeholder": "What happened today?",
+    "saving": "Saving…",
+    "saved": "Saved on this device",
+    "othersLabel": "Notes from the group",
+    "authorUnknown": "Someone",
+    "empty": "No notes for this day yet."
+  },
+  "photos": {
+    "title": "Photos",
+    "add": "Add photos",
+    "empty": "No photos yet.",
+    "open": "Open photo {{n}}",
+    "alt": "Photo {{n}}",
+    "needsConnection": "Photos and track imports need a connection.",
+    "loadFailed": "Could not load the photos.",
+    "uploading": "Uploading {{name}}",
+    "dismiss": "Dismiss"
+  },
+  "upload": {
+    "tooLarge": "{{name}} is too large (15 MB at most).",
+    "wrongType": "{{name}} is not a JPEG, PNG or WebP image.",
+    "rateLimited": "Too many uploads. Try again in {{count}} seconds.",
+    "rateLimitedNow": "Too many uploads. Try again in a moment.",
+    "failed": "{{name}} could not be uploaded."
+  },
+  "track": {
+    "title": "Track",
+    "import": "Import GPX",
+    "replace": "Replace GPX",
+    "imported_one": "Track imported, {{count}} point",
+    "imported_other": "Track imported, {{count}} points",
+    "none": "No track imported.",
+    "invalid": "{{name}} is not a valid GPX file.",
+    "tooLarge": "{{name}} is too large (2 MB at most).",
+    "failed": "{{name}} could not be imported."
+  },
+  "viewer": {
+    "label": "Photo viewer",
+    "close": "Close",
+    "previous": "Previous photo",
+    "next": "Next photo",
+    "position": "{{n}} of {{total}}",
+    "caption": "Caption",
+    "captionPlaceholder": "Add a caption",
+    "captionFailed": "Could not save the caption.",
+    "delete": "Delete photo",
+    "deleteTitle": "Delete this photo?",
+    "deleteMessage": "The photo is removed for everyone on the trip.",
+    "deleteConfirm": "Delete",
+    "deleteFailed": "Could not delete the photo."
+  }
+}

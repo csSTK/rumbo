@@ -12,6 +12,7 @@ import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { CityExplore } from "../../pois/CityExplore";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
+import { DayJournal } from "../../journal/DayJournal";
 import { PollsSection } from "../../polls/PollsSection";
 import { useVoteTray } from "../../polls/useVoteTray";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -385,6 +386,7 @@ export function DaySheet({
             tray={tray}
             onMarkers={onPollMarkers}
           />
+          <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
     </GlassSheet>

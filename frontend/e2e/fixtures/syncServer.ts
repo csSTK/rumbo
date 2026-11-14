@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items'
+  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries'
   id: string
   base_version: number | null
   deleted: boolean
@@ -27,6 +27,7 @@ export class FakeSyncServer {
   expenses: Row[] = []
   settlements: Row[] = []
   checklist_items: Row[] = []
+  journal_entries: Row[] = []
   legs: Row[] = []
   transportStatus: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
@@ -109,6 +110,7 @@ export class FakeSyncServer {
       expenses: this.expenses,
       settlements: this.settlements,
       checklist_items: this.checklist_items,
+      journal_entries: this.journal_entries,
       route_legs: this.legs,
       transport_status: this.transportStatus,
     }
@@ -173,6 +175,11 @@ export class FakeSyncServer {
         // Appends; the server stamps the checker of a checked item.
         row.position = this.checklist_items.filter((r) => !r.deleted_at).length
         row.checked_by_user_id = row.checked_at ? 'u1' : null
+      }
+      if (c.table === 'journal_entries') {
+        // The server stamps the caller as author.
+        delete row.position
+        row.author_user_id = 'u1'
       }
       if (c.table === 'settlements') {
         delete row.position
