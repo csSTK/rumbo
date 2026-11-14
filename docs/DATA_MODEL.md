@@ -23,6 +23,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         ├─< Expense >── (optional) Booking
                         │      └─< ExpenseShare >── User
                         ├─< ChecklistItem >── (optional) User (assignee, checker)
+                        ├─< JournalEntry, JournalPhoto, TripTrack (per day, cascade with the day)
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription
@@ -294,6 +295,51 @@ Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip
 
 Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
 
+### JournalEntry
+
+A per-day note of the trip journal. Synced like the other day content.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| day_id | uuid | FK days, cascade, indexed |
+| author_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Plain FK, not a trip member composite, so removing a member never blocks on it |
+| text | text | required |
+
+Also `version` and `deleted_at` (SyncMixin).
+
+### JournalPhoto
+
+A photo attached to a day. Online only (uploads need a connection).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| day_id | uuid | FK days, cascade, indexed |
+| uploader_user_id | uuid, nullable | FK users, ON DELETE SET NULL |
+| storage_key | text, unique | original in `RUMBO_STORAGE_DIR`, encrypted like booking attachments, EXIF stripped |
+| thumb_key | text, unique | thumbnail file, same storage |
+| width, height | int | CHECK > 0 |
+| taken_at | timestamptz, nullable | kept from EXIF; EXIF itself is not stored |
+| caption | text, nullable | |
+| content_type | text | CHECK one of `image/jpeg`, `image/png`, `image/webp` |
+
+Photos have no sync columns: they are hard-deleted (the file goes with the row).
+
+### TripTrack
+
+The GPX track imported for a day. It replaces the planned route in the trip story.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| day_id | uuid | FK days, cascade, UNIQUE (one track per day) |
+| geometry | geography(LineString, 4326) | the track points, in order |
+| point_count | int | CHECK >= 2 |
+| source | text | CHECK `gpx` (the only source) |
+
+Online only, no sync columns.
+
 ### TransportStatus
 
 Live status of a train, bus, ferry or flight booking, polled from a status provider. Providers: free status sources cover Germany and Switzerland only (`db`, `sbb`), so flights are not covered yet.
@@ -410,6 +456,7 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
 - Notification and PushSubscription are online only (never in the sync registry).
+- JournalEntry is a synced row (editors write, viewers read; the sync registry entry comes with the journal sync task). JournalPhoto and TripTrack are online only.
 
 ## Not in the MVP
 
