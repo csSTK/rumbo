@@ -237,8 +237,14 @@ export async function verifyTripTiles(tripId: string): Promise<TripTiles | undef
     complete: trip.complete && !missing,
     updatedAt: Date.now(),
   }
-  await index.trips.put(next)
-  return next
+  // Write only if the entry is still the one we checked: a concurrent delete (Remove offline map)
+  // or a fresh download must not be undone by this late write.
+  return index.transaction('rw', index.trips, async () => {
+    const current = await index.trips.get(tripId)
+    if (!current || current.updatedAt !== trip.updatedAt) return current
+    await index.trips.put(next)
+    return next
+  })
 }
 
 async function urlsOfOtherTrips(tripId: string): Promise<Set<string>> {

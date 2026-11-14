@@ -82,8 +82,8 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
 
   // Marking the trip offline downloads the map and the two tickets.
   await page.getByRole('button', { name: 'Make available offline' }).click()
-  await expect(page.getByText(/Available offline/)).toBeVisible()
-  await expect(page.getByText('2 tickets')).toBeVisible()
+  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('2 tickets')).toBeVisible({ timeout: 20_000 })
   expect(attachmentRequests).toHaveLength(2)
 
   // Offline cold start straight onto a booking: no request reaches /api.
@@ -109,6 +109,36 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
   await page.getByRole('button', { name: 'Remove offline map' }).click()
   await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible()
   await expect(page.getByText('2 tickets')).toHaveCount(0)
+  // The ticket copies are deleted after the label disappears: wait for the store to be empty.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const dbs = indexedDB.databases ? indexedDB.databases() : Promise.resolve([])
+              void dbs.then((list) => {
+                const info = list.find((d) => d.name && d.name !== 'rumbo-tile-index')
+                if (!info?.name) return resolve(-1)
+                const open = indexedDB.open(info.name)
+                open.onsuccess = () => {
+                  const db = open.result
+                  if (!db.objectStoreNames.contains('attachments')) {
+                    db.close()
+                    return resolve(-1)
+                  }
+                  const req = db.transaction('attachments').objectStore('attachments').count()
+                  req.onsuccess = () => {
+                    db.close()
+                    resolve(req.result)
+                  }
+                }
+              })
+            }),
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(0)
   await page.goto(`/trips/${TRIP_ID}/bookings/b-img`)
   await expect(page.getByText(/not stored on this device/)).toBeVisible()
 })

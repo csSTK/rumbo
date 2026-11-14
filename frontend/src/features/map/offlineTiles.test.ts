@@ -190,6 +190,21 @@ describe('verifyTripTiles', () => {
     expect((await verifyTripTiles('t1'))?.complete).toBe(false)
   })
 
+  it('does not resurrect a trip removed while it was being verified', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const urls = (await readTripTiles('t1'))!.urls
+    cache.store.delete(urls[0]) // forces a write at the end of verify
+    const realMatch = cache.match.bind(cache)
+    let removed: Promise<void> | undefined
+    cache.match = async (req: string | Request) => {
+      removed ??= deleteTripTiles('t1')
+      await removed
+      return realMatch(req)
+    }
+    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
   it('returns undefined for an unknown trip', async () => {
     expect(await verifyTripTiles('nope')).toBeUndefined()
   })

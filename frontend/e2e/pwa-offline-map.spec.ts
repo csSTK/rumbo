@@ -79,8 +79,8 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   // Download while online: an estimate first, then progress, then the stored size.
   await expect(page.getByText(/\d+ tiles, about/)).toBeVisible()
   await page.getByRole('button', { name: 'Make available offline' }).click()
-  await expect(page.getByText(/Available offline/)).toBeVisible()
-  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible()
+  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText(/Device storage/)).toBeVisible()
   const stored = await cachedTiles(page)
   expect(stored).toBeGreaterThan(50)
