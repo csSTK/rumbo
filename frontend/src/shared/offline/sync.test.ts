@@ -184,6 +184,50 @@ describe('pull', () => {
     expect(await db.checklist_items.count()).toBe(0)
   })
 
+  it('stores pulled journal entries, round-trips a local entry and drops entries with their trip', async () => {
+    const day = { id: D1, trip_id: T1, version: 1, deleted_at: null, position: 0 }
+    const entry = { id: 'j1', day_id: D1, version: 1, deleted_at: null, author_user_id: 'u1', text: 'Sunny' }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], days: [day], journal_entries: [entry] })) })
+    await engine.syncNow()
+    expect(await db.journal_entries.get('j1')).toMatchObject({ text: 'Sunny' })
+
+    // A local entry is queued, pushed after the days, and replaced by the server row (author set).
+    const { writeCreateEntry } = await import('../../features/journal/local')
+    const id = (await writeCreateEntry(db, D1, ' Evening walk ', 'u1'))!
+    let pushed: Record<string, unknown>[] = []
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow()], days: [day] })),
+      post: (body) => {
+        pushed = body.changes
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table, id: c.id, status: 'applied',
+            row: { id: c.id, version: 1, deleted_at: null, day_id: D1, author_user_id: 'u1', text: 'Evening walk' },
+          })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(pushed.map((c) => c.table)).toEqual(['journal_entries'])
+    expect(pushed[0].data).toEqual({ day_id: D1, text: 'Evening walk' })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.journal_entries.get(id)).toMatchObject({ version: 1, author_user_id: 'u1' })
+
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.journal_entries.count()).toBe(0)
+  })
+
+  it('keeps the trip of a pending journal entry create whose day is unsynced', async () => {
+    await db.trips.put(tripRow({ id: T1 }) as never)
+    await db.days.put({ id: D1, version: 1, trip_id: T1, deleted_at: null } as never)
+    await enqueueChange(db, 'journal_entries', 'j2', { day_id: D1, text: 'Offline note' })
+    route({ get: () => Response.json(pullBody({ memberships: [] })), post: () => new Response('down', { status: 503 }) })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toBeTruthy()
+    expect(await db.outbox.get('journal_entries:j2')).toBeTruthy()
+  })
+
   it('stay order round trip: creates at non-append positions and a move push the final local positions', async () => {
     await db.trips.put(tripRow() as never)
     await db.memberships.put({ trip_id: T1, role: 'owner' })

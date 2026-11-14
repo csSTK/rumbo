@@ -34,12 +34,16 @@ from rumbo.checklist.schemas import ChecklistItemCreate, ChecklistItemUpdate
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
+from rumbo.journal import entries as journal
+from rumbo.journal.models import JournalEntry
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
     ChecklistItemRow,
     DayRow,
     ExpenseRow,
+    JournalEntryRow,
+    JournalEntryWrite,
     PlaceCreate,
     PlaceRow,
     RouteLegRow,
@@ -555,6 +559,57 @@ async def _delete_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess) ->
     await checklist.delete_item(ctx.db, access, row.id)
 
 
+# --- journal entries (author = creator, set by the server; text only) ---
+
+
+def _journal_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return JournalEntry.day_id.in_(_days_of(_member_trips(uid)))
+
+
+def _journal_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(
+        _journal_visible(uid), _fresh(JournalEntry, lo, JournalEntry.day_id.in_(_days_of(full)))
+    )
+
+
+async def _trip_id_of_journal(ctx: Ctx, row: JournalEntry) -> uuid.UUID:
+    trip_id = await ctx.db.scalar(select(Day.trip_id).where(Day.id == row.day_id))
+    if trip_id is None:
+        raise SyncRejected(404, "not_found", "Day not found")
+    return trip_id
+
+
+async def _create_journal(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    day_id = _uuid(data, "day_id")
+    trip_id = await ctx.db.scalar(select(Day.trip_id).where(Day.id == day_id))
+    if trip_id is None:
+        raise SyncRejected(404, "not_found", "Day not found")
+    access = await _access(ctx, trip_id, "editor")
+    body = JournalEntryWrite(**data)
+    await journal.create_entry(ctx.db, access, id, day_id, body.text)
+
+
+def _journal_same(row: JournalEntry, current: dict[str, Any], data: Data) -> bool:
+    """A retried create matches when the (trimmed) text and the day are the same."""
+    return all(
+        (v.strip() if k == "text" and isinstance(v, str) else v) == current.get(k, _MISSING)
+        for k, v in data.items()
+    )
+
+
+async def _update_journal(ctx: Ctx, row: JournalEntry, access: TripAccess, data: Data) -> None:
+    if "day_id" in data:
+        raise SyncRejected(422, "invalid", "A journal entry cannot move to another day")
+    body = JournalEntryWrite(**data)
+    await journal.update_entry(ctx.db, access, row.id, body.text)
+
+
+async def _delete_journal(ctx: Ctx, row: JournalEntry, access: TripAccess) -> None:
+    await journal.delete_entry(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -672,6 +727,19 @@ TABLES: dict[str, SyncTable] = {
             create=_create_checklist,
             update=_update_checklist,
             delete=_delete_checklist,
+        ),
+        SyncTable(
+            "journal_entries",
+            JournalEntry,
+            JournalEntryRow.model_validate,
+            _journal_visible,
+            _journal_changed,
+            ignored=frozenset({"author_user_id"}),
+            same=_journal_same,
+            trip_id_of=_trip_id_of_journal,
+            create=_create_journal,
+            update=_update_journal,
+            delete=_delete_journal,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

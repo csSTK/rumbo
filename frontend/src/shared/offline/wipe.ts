@@ -2,12 +2,13 @@ import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlin
 import { stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { syncEngine } from './instance'
+import { clearPhotoThumbs } from './photoThumbs'
 
 let pending: Promise<void> | null = null
 
 /**
  * Wipes all local data (every Dexie table incl. outbox, document and ticket copies, plus map
- * tiles) after stopping the sync engines, which waits for a run in flight. One wipe at a time
+ * tiles and journal photo thumbnails) after stopping the sync engines, which waits for a run in flight. One wipe at a time
  * for the whole app: calls while one is pending share it.
  */
 export function wipeLocalData(): Promise<void> {
@@ -16,7 +17,7 @@ export function wipeLocalData(): Promise<void> {
     await Promise.all([syncEngine.stop(), stopAttachmentSync()])
     // A running tile download would re-create cache/index entries after the wipe.
     await abortTileDownloads()
-    await Promise.all([db.clearAll(), clearOfflineTiles()])
+    await Promise.all([db.clearAll(), clearOfflineTiles(), clearPhotoThumbs()])
   })()
   const tracked = run.finally(() => {
     if (pending === tracked) pending = null

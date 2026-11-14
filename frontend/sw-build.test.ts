@@ -33,4 +33,8 @@ describe.skipIf(!required && !existsSync(swPath))('built service worker', () => 
     expect(sw).toContain('notificationclick')
     expect(sw).toContain('SKIP_WAITING')
   })
+
+  it('caches journal photo thumbnails', () => {
+    expect(sw).toContain('rumbo-photo-thumbs')
+  })
 })

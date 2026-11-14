@@ -172,4 +172,27 @@ describe('RumboDb upgrade from v6', () => {
     expect(await db.checklist_items.count()).toBe(0)
     await db.delete()
   })
+
+  it('adds the journal_entries table and drops the cursor', async () => {
+    const name = `upgrade10-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(9).stores({ checklist_items: 'id, trip_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c10' })
+    await old.table('days').put({ id: 'd1', trip_id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.days.count()).toBe(1)
+    expect(await db.journal_entries.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.journal_entries.put({ id: 'j1', version: 1, day_id: 'd1' })
+    expect(await db.journal_entries.where('day_id').equals('d1').count()).toBe(1)
+    await db.clearAll()
+    expect(await db.journal_entries.count()).toBe(0)
+    await db.delete()
+  })
 })

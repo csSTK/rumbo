@@ -26,6 +26,14 @@ describe('wipeLocalData', () => {
     expect(clearTiles).toHaveBeenCalledTimes(1)
   })
 
+  it('deletes the journal photo thumbnail cache', async () => {
+    const del = vi.fn(async () => true)
+    vi.stubGlobal('caches', { delete: del })
+    await wipeLocalData()
+    vi.unstubAllGlobals()
+    expect(del).toHaveBeenCalledWith('rumbo-photo-thumbs')
+  })
+
   it('leaves no Dexie table out of the wipe', async () => {
     for (const table of db.tables) {
       if (table.name === 'meta') await db.setMeta('k', 1)

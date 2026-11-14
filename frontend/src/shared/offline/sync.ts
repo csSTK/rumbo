@@ -34,6 +34,7 @@ interface PullResponse {
   expenses?: SyncedRow[]
   settlements?: SyncedRow[]
   checklist_items?: SyncedRow[]
+  journal_entries?: SyncedRow[]
   transport_status?: SyncedRow[]
   route_legs: SyncedRow[]
 }
@@ -298,7 +299,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
         else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
-        else if (e.table === 'stops' && typeof e.data.day_id === 'string') {
+        else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
           if (typeof day?.trip_id === 'string') allowed.add(day.trip_id)
         }
@@ -307,6 +308,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (goneTrips.length > 0) {
         const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
+        const journalIds = await db.journal_entries.where('day_id').anyOf(dayIds).primaryKeys()
         const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
         const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
@@ -318,6 +320,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.trips.bulkDelete(goneTrips)
         await db.days.bulkDelete(dayIds)
         await db.stops.bulkDelete(stopIds)
+        await db.journal_entries.bulkDelete(journalIds)
         await db.route_legs.bulkDelete(legIds)
         await db.bookings.bulkDelete(bookingIds)
         await db.expenses.bulkDelete(expenseIds)
@@ -329,6 +332,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...goneTrips.map((id) => `trips:${id}`),
           ...dayIds.map((id) => `days:${id}`),
           ...stopIds.map((id) => `stops:${id}`),
+          ...journalIds.map((id) => `journal_entries:${id}`),
           ...legIds.map((id) => `route_legs:${id}`),
           ...bookingIds.map((id) => `bookings:${id}`),
           ...expenseIds.map((id) => `expenses:${id}`),

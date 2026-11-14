@@ -5,6 +5,7 @@ import { CacheableResponsePlugin } from 'workbox-cacheable-response'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
+import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH } from './shared/offline/photoThumbs'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | { url: string; revision: string | null }> }
@@ -12,7 +13,7 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | {
 precacheAndRoute(self.__WB_MANIFEST, { ignoreURLParametersMatching: [/^utm_/, /^fbclid$/] })
 cleanupOutdatedCaches()
 
-// App shell for navigations. /api is never cached and never answered with the shell.
+// App shell for navigations. /api is never answered with the shell (only photo thumbnails are cached, below).
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/^\/api\//] }))
 
 // Offline map: the style's TileJSON and tiles from the tile host are served from the `rumbo-tiles`
@@ -25,6 +26,17 @@ registerRoute(
     cacheName: 'rumbo-tiles',
     plugins: [new CacheableResponsePlugin({ headers: { 'x-rumbo-never-cached': '1' } })],
     matchOptions: { ignoreVary: true },
+  }),
+)
+
+// Journal photo thumbnails: the only /api responses the worker caches (GET, 200 only). A photo's
+// thumbnail never changes (new id per upload), so cache-first; the cache is wiped on sign-out
+// (wipeLocalData). Full-size photos are not cached.
+registerRoute(
+  ({ url, request }) => request.method === 'GET' && PHOTO_THUMB_PATH.test(url.pathname),
+  new CacheFirst({
+    cacheName: PHOTO_THUMB_CACHE,
+    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
   }),
 )
 

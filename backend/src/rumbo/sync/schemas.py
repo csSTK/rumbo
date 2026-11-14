@@ -21,6 +21,7 @@ TableName = Literal[
     "expenses",
     "settlements",
     "checklist_items",
+    "journal_entries",
     "transport_status",
 ]
 MAX_CHANGES = 500
@@ -151,6 +152,28 @@ class ChecklistItemRow(SyncRow):
     position: int
 
 
+class JournalEntryRow(SyncRow):
+    """`author_user_id` is server-set (the creator) and never changed by clients."""
+
+    day_id: uuid.UUID
+    author_user_id: uuid.UUID | None
+    text: str
+
+
+JOURNAL_TEXT_MAX = 20000
+JournalText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=JOURNAL_TEXT_MAX)
+]
+
+
+class JournalEntryWrite(BaseModel):
+    """Client-editable columns of a journal entry (`day_id` is consumed separately on create)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: JournalText
+
+
 class TransportStatusRow(SyncRow):
     """Live status of a transport booking (server-written, read-only for clients). The
     notification bookkeeping columns (`notified_*`) stay on the server."""
@@ -183,6 +206,7 @@ AnyRow = (
     | ExpenseRow
     | SettlementRow
     | ChecklistItemRow
+    | JournalEntryRow
     | TransportStatusRow
 )
 
@@ -235,6 +259,7 @@ class SyncPullResponse(BaseModel):
     expenses: list[ExpenseRow]
     settlements: list[SettlementRow]
     checklist_items: list[ChecklistItemRow]
+    journal_entries: list[JournalEntryRow]
 
 
 class SyncChange(BaseModel):
