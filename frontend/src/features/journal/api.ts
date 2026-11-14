@@ -28,11 +28,15 @@ export interface JournalPhoto {
   created_at: string
 }
 
-/** The GPX track imported for a day (online-only; GET .../days/{day}/track, 404 = none). The track bead extends this. */
+/** The GPX track imported for a day (online-only; GET .../days/{day}/track, 404 = none). */
 export interface JournalTrack {
   id: string
   day_id: string
   point_count: number
+  source: string
+  created_at: string
+  /** GeoJSON LineString, [lon, lat] pairs, already simplified to at most 5000 points. */
+  geometry: { type: 'LineString'; coordinates: [number, number][] }
 }
 
 export const thumbUrl = (tripId: string, photoId: string) => `/api/trips/${tripId}/photos/${photoId}/thumb`

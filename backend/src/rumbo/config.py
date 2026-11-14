@@ -118,6 +118,10 @@ class Settings(BaseSettings):
     photo_max_bytes: int = Field(
         default=15 * 1024 * 1024, gt=0, validation_alias="RUMBO_PHOTO_MAX_BYTES"
     )
+    # Largest accepted GPX track upload.
+    gpx_max_bytes: int = Field(
+        default=2 * 1024 * 1024, gt=0, validation_alias="RUMBO_GPX_MAX_BYTES"
+    )
 
     # Allow AI provider base URLs that resolve to private/loopback addresses (e.g. a
     # local Ollama on the same host). Off by default (SSRF protection).

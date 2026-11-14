@@ -1,5 +1,5 @@
-"""Journal photo routes under a trip: upload (editor), list, file and thumbnail (any member),
-caption and delete (uploader or owner)."""
+"""Journal routes under a trip. Photos: upload (editor), list, file and thumbnail (any member),
+caption and delete (uploader or owner). GPX track: upload/replace (editor), read as GeoJSON."""
 
 import uuid
 from collections.abc import AsyncGenerator
@@ -16,7 +16,8 @@ from rumbo.common.storage import FileStorage
 from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
 from rumbo.journal import photos as service
-from rumbo.journal.schemas import PhotoOut, PhotoUpdate
+from rumbo.journal import tracks
+from rumbo.journal.schemas import PhotoOut, PhotoUpdate, TrackOut
 from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
 from rumbo.trips.models import TripMember
 
@@ -53,11 +54,11 @@ Storage = Annotated[FileStorage, Depends(get_storage)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
-def _rate_limit(request: Request, user_id: uuid.UUID) -> None:
+def _rate_limit(request: Request, user_id: uuid.UUID, name: str = "photo_upload_limiter") -> None:
     state = request.app.state
-    if not hasattr(state, "photo_upload_limiter"):
-        state.photo_upload_limiter = RateLimiter(_UPLOAD_LIMIT, _UPLOAD_WINDOW_SECONDS)
-    if not state.photo_upload_limiter.allow(str(user_id)):
+    if not hasattr(state, name):
+        setattr(state, name, RateLimiter(_UPLOAD_LIMIT, _UPLOAD_WINDOW_SECONDS))
+    if not getattr(state, name).allow(str(user_id)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many uploads, try again later",
@@ -195,3 +196,69 @@ async def delete_photo(
 ) -> Response:
     await service.delete_photo(db, storage, access, photo_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/days/{day_id}/track")
+async def get_day_track(
+    trip_id: uuid.UUID, day_id: uuid.UUID, access: AnyMember, db: Db
+) -> TrackOut:
+    """404 when the day has no imported track."""
+    return TrackOut.from_track(await tracks.get_track(db, access.trip.id, day_id))
+
+
+@router.post(
+    "/days/{day_id}/track", status_code=status.HTTP_201_CREATED, openapi_extra=_UPLOAD_BODY
+)
+async def upload_track(
+    trip_id: uuid.UUID,
+    day_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    access: Editor,
+    db: Db,
+    settings: AppSettings,
+) -> TrackOut:
+    """Import a GPX file as the day's track (201), or replace the existing one (200)."""
+    # Same order as the photo upload: role and day first, then a body counted as it streams.
+    _rate_limit(request, access.user.id, "track_upload_limiter")
+    await service.get_day(db, access.trip.id, day_id)
+    await db.commit()
+    max_body = settings.gpx_max_bytes + _MULTIPART_SLACK
+    declared = declared_length(request)
+    if declared is not None and declared > max_body:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
+
+    async def capped() -> AsyncGenerator[bytes]:
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_body:
+                raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
+            yield chunk
+
+    try:
+        form = await MultiPartParser(request.headers, capped(), max_files=1, max_fields=5).parse()
+    except MultiPartException:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid multipart form"
+        ) from None
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
+        data = await _read_limited(file, settings.gpx_max_bytes)
+        user = access.user
+        trip = access.trip.id
+        member = await db.get(TripMember, (trip, user.id))
+        if member is not None:
+            db.expire(member)
+        db.expire(access.trip)
+        access = await get_trip_access(db, user, trip, "editor")
+        saved = await tracks.save_track(db, access, day_id, data)
+        if not saved.created:
+            response.status_code = status.HTTP_200_OK
+        return TrackOut.from_track(saved.track)
+    finally:
+        await form.close()

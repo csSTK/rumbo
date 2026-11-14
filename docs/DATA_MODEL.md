@@ -334,7 +334,7 @@ The GPX track imported for a day. It replaces the planned route in the trip stor
 | --- | --- | --- |
 | id | uuid | |
 | day_id | uuid | FK days, cascade, UNIQUE (one track per day) |
-| geometry | geography(LineString, 4326) | the track points, in order |
+| geometry | geography(LineString, 4326) | the track points, in order; from an uploaded GPX (`trkpt`, else `rtept`; max 2 MB and 50,000 points), simplified to at most 5000 points |
 | point_count | int | CHECK >= 2 |
 | source | text | CHECK `gpx` (the only source) |
 
