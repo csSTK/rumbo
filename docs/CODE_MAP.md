@@ -327,6 +327,10 @@ One line per file or folder: `path: what it is`.
 - backend/.gitignore: ignores venv and tool caches
 - .github/workflows/ci.yml: CI on push/PR to dev; jobs `backend` (uv, ruff, mypy, pytest) and `frontend` (pnpm, lint, tsc, vitest, build, Playwright)
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
+- .claude/wavework.json: wavework config (base branch, checks, models) that renders the next-task pipeline
+- .claude/wavework.lock.json: hashes of the files wavework rendered
+- .claude/scripts/: red-green-check.sh (new tests must fail on old code) and its test, rendered by wavework
+- .claude/wavework/dashboard/: pipeline dashboard (recorder, hooks, server, UI), rendered by wavework
 - docs/CODE_MAP.md: this file
 - backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg` (incl. ISO `countries`), `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv, foot=foot-walking (no countryinfo, no tolls); requests `countryinfo`, maps European ORS country ids to ISO codes; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py)
 - backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair, `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array) and `TripShareLink` (trip cascade, unique `token_hash`, creator SET NULL, `revoked_at`)

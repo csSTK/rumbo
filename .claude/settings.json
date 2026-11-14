@@ -22,6 +22,15 @@
           }
         ],
         "matcher": ""
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/session-start.mjs\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -33,6 +42,17 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/db-write-guard.py\"",
             "timeout": 10,
             "statusMessage": "Checking for database writes"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/subagent-stop.mjs\"",
+            "timeout": 10
           }
         ]
       }

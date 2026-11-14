@@ -1,0 +1,68 @@
+{
+  "lockVersion": 1,
+  "version": "0.2.0",
+  "files": {
+    "agents/implementer-haiku.md": "b179c921d6ae6b044adca3741712f890448957d2e54b245c6d3c796c2d5a93f8",
+    "agents/implementer-sonnet.md": "7fc04cef6923a8718a47549aead0929b9b5868d24bc5b51e3de0177e95a8249c",
+    "scripts/red-green-check.sh": "9d9d755fae71611330f62fabc0791d979cd5fe234353cd3957fc95d77d89519e",
+    "scripts/red-green-check.test.sh": "b82e337314218d9e9798ddccb6a1596bf8414aa25b6c059e38f7ee529e7b3f59",
+    "skills/next-task-batch/SKILL.md": "29060e703502129e996b3199676e04cb6714f04c8e3547d67263f405ce6a15fc",
+    "skills/next-task-beads/SKILL.md": "0229c68b2a5c77a84f64c4f953eac2e824da6bc72f789f71644a84eeb7de0fb0",
+    "skills/next-task-branch/SKILL.md": "3ccb5e7599817b0569542afcc35fc0f22138e3fe105d2c0a49d445a4de9d41d2",
+    "skills/next-task-code/SKILL.md": "c94307b3ea39a559d9d18956c0b127de9972f820c367640dcc79b0f4f403ed65",
+    "skills/next-task-deps/SKILL.md": "005d5b32416781ef367691d153f6a04fd0894cc6b7a5237f0b2e54ef7ad4c960",
+    "skills/next-task-e2e/SKILL.md": "8346a6baee2cc79fcc94d6d090a950095c8b8b4c45e4182dfb72f6114fab038b",
+    "skills/next-task-findings/SKILL.md": "9ca20243bf89d45f7922c553d54d99f6189e3d912ef19a2ef9fd8ea325d80070",
+    "skills/next-task-finish/SKILL.md": "02fd0e2ff176af262f9585dfc29063583abebb136fbb92b2255f437e0dace705",
+    "skills/next-task-implement/SKILL.md": "c7a9377ecfb9079b64a33dc800a1c96b9b97b03f37f928b1911a15a14d401a86",
+    "skills/next-task-plan/SKILL.md": "34ce3c839f41c05f093948878244282cacf0c8a9d65c27c7b1c32a0e447034e4",
+    "skills/next-task-review/SKILL.md": "916e2765cb976d559a3a1fb91d1b1c8328237ca666a84386a0981b9d7c5e1b49",
+    "skills/next-task-test/SKILL.md": "0ac8198802d6eacae2a45876f81f36b114529a0532944e9d8a89398d2b91e7c5",
+    "skills/next-task-write-tests/SKILL.md": "89f28e6b309d28296c2e5fb1591d9241c2f2f603f487c9b84b28537775fd5ab3",
+    "skills/next-task/SKILL.md": "94ab5969c4b9301b271e27a8e5b8c508d37648ab378e8234bf83ce81b2655c77",
+    "skills/text-to-task/SKILL.md": "fd662ce76156a543953cd943f6baab9bfbb5a4a7898fffa61f8f0c192c9afde8",
+    "skills/watch-ci/SKILL.md": "10a05fe25882d1ef2b270832297371fbfff78c650014de9eee3198df92729834",
+    "wavework/dashboard/README.md": "c834fa870b939dd4eecb1751e08dc9fd3e724c342fca4981a301a01db7d1bb88",
+    "wavework/dashboard/config.json": "6567107edc5263cdc85c3a2c2835cb422c9b054b2201d1ac3acb69805d3b1e6c",
+    "wavework/dashboard/hooks/session-start.mjs": "2e3f412bc5ef3303ccec5b921964633bd72fceb029b0b345e9d47f2de0300dfb",
+    "wavework/dashboard/hooks/subagent-stop.mjs": "8400cb20af108a7beefa5a2c2bee449cef97ada7f05c867d03777e41e07a2a48",
+    "wavework/dashboard/lib/ci.mjs": "70566fa9c296f1f76f08859af43a1e4b42e4a8036a0cc92c483aacced48fd8e2",
+    "wavework/dashboard/lib/derive.mjs": "7cc6be2494334f72c2f16e58b98ee767d79f10d572bf69cf9711f79562c7b972",
+    "wavework/dashboard/lib/settings.mjs": "24306c1393fe544c2ee1f82ef0ac0814b1e7e485a05af12afcf72988d6307172",
+    "wavework/dashboard/lib/tokens.mjs": "b99b99608924055c8778ef9644a56c5668d71566185bf1e21ab361fe9155cf04",
+    "wavework/dashboard/pricing.json": "9535737a8d186efc13dbb53fd65a4b1d80a9c7cedc462d864f88ad07d3c91e8d",
+    "wavework/dashboard/public/app.css": "c2ab04859acde257b3b5c3b8e6c70c0300cf95a64ec8989d00cbc63eb400dcaa",
+    "wavework/dashboard/public/app.js": "8f8e4cab5e5c31abe70cf6f8ded42e185dfd90910c20c727a299e242147fcc6d",
+    "wavework/dashboard/public/default-theme.css": "8668bde2fee6a67822dac11d8fd113c43d7fedc74ed8fc1db9142d27f7ffeea8",
+    "wavework/dashboard/public/format.mjs": "f599d7dc611326c1bb2c771a6635a07f98609b9e425a88b3c621218aa65d1016",
+    "wavework/dashboard/public/index.html": "0499d36b6a522c05f5dd445425653d2ebf9f4f97461892074a14cb5d494535cb",
+    "wavework/dashboard/record.mjs": "9004ba6468b988ecda2024782dcac40b08f8045d86d852ded680e3064ab12d63",
+    "wavework/dashboard/server.mjs": "38f8b8ea52005607a84483cf460756020b4e8a94e5bb189f284e94b06661a295"
+  },
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "entry": {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/session-start.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    },
+    {
+      "event": "SubagentStop",
+      "entry": {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/subagent-stop.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    }
+  ]
+}

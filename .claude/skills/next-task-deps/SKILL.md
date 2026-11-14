@@ -1,31 +1,33 @@
 ---
 name: next-task-deps
-description: Step 3 of /next-task. Installs backend and frontend dependencies and applies safe (non-major) updates as a separate, verified commit. Normally invoked by the next-task skill, not directly.
+description: Step 3 of /next-task. Installs the dependencies of every area and applies safe (non-major) updates as a separate, verified commit. Normally invoked by the next-task skill, not directly.
 ---
 
 # next-task-deps
 
 The goal is a working install with current patch and minor versions, without mixing dependency churn into feature commits or taking on breaking upgrades unannounced.
 
-## Frontend (`frontend/`, only if it exists)
+## Areas
 
-1. `pnpm install --frozen-lockfile` checks that the lockfile matches `package.json`.
-   - If it fails, run `pnpm install` and include the lockfile in the update commit.
-2. `pnpm update` updates within the semver ranges in `package.json`. Never use `--latest`.
-3. `pnpm outdated` shows what's left: major versions not taken.
+- `backend` (`backend`, only if it exists)
+- `frontend` (`frontend`, only if it exists)
 
-## Backend (`backend/`, only if it exists)
+CLAUDE.md gives the project's dependency-update commands and what to leave alone; follow it.
 
-1. `uv sync --locked` checks that `uv.lock` matches `pyproject.toml`.
-   - If it fails, run `uv sync` and include the lockfile in the update commit.
-2. `uv lock --upgrade` updates within the ranges in `pyproject.toml` (dependencies are capped below the next major, e.g. `fastapi>=0.115,<1`). Then `uv sync`.
-3. `uv tree --outdated --depth 1` shows what's left: major versions not taken.
+For each area that exists, with the project's own package manager:
+
+1. Install exactly what the lockfile says (frozen or locked mode where the tool has one).
+   - If the lockfile is out of date, run a normal install and include the lockfile in the update commit.
+2. Update within the version ranges the manifest already declares. Never use a "latest" or major-bumping flag.
+3. List what is still outdated: major versions not taken.
+   - Apply only patch and minor bumps of versions pinned directly in the project's manifests.
+   - Leave versions managed by a framework parent or BOM alone. Bumping that itself, including a minor bump, is a separate decision.
 
 ## Verify and commit
 
 - If anything changed, run the full checks once:
-  - `pnpm lint && pnpm test && pnpm build` in `frontend/`
-  - `uv run ruff check . && uv run mypy src && uv run pytest` in `backend/`
-- If they pass, commit only the dependency files (`package.json`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`) as `Update dependencies (patch/minor)`.
+  - `backend`: `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest`
+  - `frontend`: `pnpm lint && pnpm test && pnpm build`
+- If they pass, commit only the dependency files (manifests and lockfiles) as `Update dependencies (patch/minor)`.
 - If they fail, revert the updates (`git checkout -- <files>`), keep the plain install, and mention it in the report.
-- **Major updates** are listed in the report, never applied here. Offer to file a bead for them.
+- **Major updates** and framework parent bumps are listed in the report, never applied here. Offer to file a bead for them.

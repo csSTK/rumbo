@@ -1,0 +1,63 @@
+{
+  "baseBranch": "dev",
+  "worktree": {
+    "pathPattern": "../{repo}-{unit}",
+    "branchPattern": "{prefix}/{unit}-{slug}"
+  },
+  "checks": [
+    {
+      "name": "backend",
+      "dir": "backend",
+      "whenPaths": [
+        "backend/"
+      ],
+      "focused": "uv run pytest tests/<pkg> && uv run ruff check . && uv run ruff format --check . && uv run mypy src",
+      "full": "uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest",
+      "lint": "uv run ruff check . && uv run ruff format --check . && uv run mypy src"
+    },
+    {
+      "name": "frontend",
+      "dir": "frontend",
+      "whenPaths": [
+        "frontend/"
+      ],
+      "focused": "pnpm vitest run <changed dirs> && pnpm lint && pnpm exec tsc -b",
+      "full": "pnpm lint && pnpm test && pnpm build",
+      "lint": "pnpm lint",
+      "build": "pnpm build",
+      "e2e": "pnpm e2e"
+    }
+  ],
+  "models": {
+    "planning": "opus",
+    "orchestration": "opus",
+    "implementers": {
+      "default": "sonnet",
+      "rules": {
+        "haiku": "Small, well-specified, low-risk changes: boilerplate, simple entities/DTOs, renames, config tweaks, docs, straightforward tests. Never for auth, sessions, sharing or permissions, crypto, AI keys, LLM calls, inbound email, offline sync or geo/routing logic.",
+        "sonnet": "Everything else: multi-file features, non-trivial logic, debugging, refactors, streaming, and always auth, sessions, sharing or permissions, crypto, AI keys, LLM calls and prompt handling, inbound email parsing, offline sync and geo/routing logic. When unsure, use sonnet."
+      }
+    }
+  },
+  "tracker": {
+    "kind": "beads",
+    "idPrefix": "rumbo"
+  },
+  "codeMap": {
+    "path": "docs/CODE_MAP.md"
+  },
+  "uiSkill": {
+    "name": "apple-design",
+    "appliesTo": [
+      "frontend/"
+    ]
+  },
+  "attribution": {
+    "allowAiTrailer": false
+  },
+  "dashboard": {
+    "enabled": true,
+    "port": 4690,
+    "tokensFile": "frontend/src/shared/styles/tokens.css"
+  }
+}

@@ -92,6 +92,34 @@ pnpm lint && pnpm build      # Lint and production build
 pnpm e2e                     # Playwright (one-time: pnpm exec playwright install chromium)
 ```
 
+## Pipeline (wavework)
+
+The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.claude/scripts/` and `.claude/wavework/` are rendered by [wavework](https://github.com/csSTK/wavework) from `.claude/wavework.json` and tracked in `.claude/wavework.lock.json`. Change the config and run `npx wavework@<version> update`, don't hand-edit rendered files (see `.wavework-new` handling in the wavework README). The skills defer to the conventions below.
+
+- **HANDOFF.md:** open decisions and the build order live there; `text-to-task` and `next-task-plan` respect both. `next-task-finish` ticks the decisions a run settled and removes items that are now fully covered.
+- **Users and roles** for goals in `text-to-task`: road tripper, backpacker, city tripper, trip owner or collaborator.
+
+### Testing conventions
+
+- **Backend** (`backend/tests/<feature>/`): pytest, one module per module under test (`test_<module>.py`). API tests use `httpx.AsyncClient` against the FastAPI app. Anything touching the database uses the PostGIS Testcontainers fixture from `tests/conftest.py`; no ad-hoc containers. Mock only at the `integrations/` adapters (routing, LLM, email, fx); never the code under test or SQLAlchemy. Docker must be running; if it isn't, report it, don't skip.
+- **Frontend** (test next to the code as `<name>.test.ts(x)`): Vitest with Testing Library. Mock the network at the `apiFetch` boundary; don't mock React Query.
+- **Security cases** to cover where relevant: access to another user's trips, bookings or documents; untrusted input (inbound emails and LLM output validated against a schema); missing or invalid session; upload paths and file types.
+- **Naming:** test names state the behavior, e.g. `test_rejects_access_to_foreign_trip` or `shows error when start fails`.
+- **Focused backend run** collects the touched feature packages (`uv run pytest tests/trips tests/bookings`). Run the full backend suite instead if `pyproject.toml`, `uv.lock`, `src/rumbo/config.py`, `src/rumbo/common/`, `migrations/` or `tests/conftest.py` (or other test config) changed.
+- **Focused frontend run** passes the changed dirs (`pnpm vitest run src/features/trips src/shared/api`). Run `pnpm test` instead if `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `src/app/` or `src/test/` changed.
+
+### E2E conventions (Playwright, `frontend/`)
+
+- Specs live in `frontend/e2e/`, one per feature flow (`<feature>.spec.ts`). The `/api` is mocked at the network level: import `test` and `expect` from `e2e/fixtures/api.ts` and register responses with `api.mock(method, path, { status, body })` (path without query string); an unmocked `/api` call fails the test. Shared fixtures and mock data go in `e2e/fixtures/`.
+- Service worker / PWA specs are named `pwa*.spec.ts` and run in the Playwright project `pwa` against the production build via `vite preview`; all other specs run in `chromium` against the Vite dev server. `pnpm e2e --project=chromium` skips the build; `E2E_SKIP_BUILD=1` reuses an existing `dist/`.
+- Focused: `pnpm e2e e2e/<feature>.spec.ts`. Run the full `pnpm e2e` if `src/app/`, `src/shared/`, `e2e/fixtures/`, `playwright.config.ts`, `vite.config.ts` or `pwa-manifest.ts` changed.
+- The dev server port is derived from the checkout directory (`e2e-config/port.ts`), so parallel worktrees never collide; `E2E_PORT` overrides it.
+
+### Dependency updates (`next-task-deps`)
+
+- Frontend: `pnpm install --frozen-lockfile` (on failure `pnpm install` and commit the lockfile), `pnpm update` within ranges (never `--latest`), `pnpm outdated` for what's left.
+- Backend: `uv sync --locked` (on failure `uv sync` and commit the lockfile), `uv lock --upgrade` within ranges (dependencies are capped below the next major) then `uv sync`, `uv tree --outdated --depth 1` for what's left.
+
 ## Architecture
 
 **Package-by-feature** in `backend/src/rumbo/`, each feature with its own `models.py` (SQLAlchemy), `schemas.py` (Pydantic), `service.py` and `router.py`:
