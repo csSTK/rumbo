@@ -160,8 +160,8 @@ describe("stays in the day view", () => {
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Move Porto up" }));
     await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]));
     expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d3", "d1", "d2", "d4"]);
-    expect(within(await header("Porto")).getByRole("button", { name: "Move Porto up" })).toBeDisabled();
-    expect(within(await header("Lisbon")).getByRole("button", { name: "Move Lisbon down" })).toBeDisabled();
+    await vi.waitFor(async () => expect(within(await header("Porto")).getByRole("button", { name: "Move Porto up" })).toBeDisabled());
+    await vi.waitFor(async () => expect(within(await header("Lisbon")).getByRole("button", { name: "Move Lisbon down" })).toBeDisabled());
   });
 
   it("adds a stay from a place search with a number of nights", async () => {
