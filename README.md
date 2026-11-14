@@ -103,7 +103,7 @@ Train bookings in Germany and Switzerland can show live delay, platform and canc
 
 ## Self-hosting: persistent storage
 
-`RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments and raw inbound booking mail (`inbound_mail/`). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.
+`RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments, journal photos and thumbnails, and raw inbound booking mail (`inbound_mail/`). Photo uploads are capped by `RUMBO_PHOTO_MAX_BYTES` (15 MB) and GPX track uploads by `RUMBO_GPX_MAX_BYTES` (2 MB). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.
 
 The API (backend) and the background worker both read and write this directory, so they must use the same persistent path. Mount one persistent volume (for example a named docker volume) at the same absolute path in both services and set `RUMBO_STORAGE_DIR` to that path in `.env`, e.g. `RUMBO_STORAGE_DIR=/var/lib/rumbo/storage`. If the two services point at different paths or the directory is not persistent, uploads are split between them or lost when containers are recreated, and the worker's mail purge cannot see what the API stored. The dev compose file only starts the database, Mailpit and the optional worker, and bind-mounts `./backend`; with the backend on the host, the default path is shared through that mount.
 

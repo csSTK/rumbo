@@ -49,7 +49,7 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 - Live flight status (no free flight API; train status for DE/CH is built, see Decisions)
 - Document vault (passport, visa, insurance) with expiry reminders
 - "Today" view for on-trip use
-- Auto-generated trip story (photos + GPS track), printable photobook
+- Trip story is built (journal, photos, GPX track, printable story); still open: auto-generated photobook layouts
 - Shareable/copyable itinerary templates
 
 ## Not a business
@@ -80,6 +80,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Notifications (2026-11-13):** in-app list for all users; Web Push only with VAPID keys in `.env` (off without them). One on/off switch per device, no per-kind preferences yet. Push text is rendered server-side in the recipient's language; delivery is at-most-once (a worker crash may drop a push, never repeats one), failed sends retry with backoff for up to 24 h. Notification and PushSubscription are online only (not synced). The bell is on the home screen only for now (placement elsewhere is open: rumbo-zmi.134).
 - **Live train status (2026-11-13):** providers DB Timetables (DE) and opentransportdata.swiss OJP (CH), official free keys in `.env`, each off without its keys; provider by the start station's country; flights out. Only train bookings with a train number and start/end places are polled (every 3 h from 48 h before departure, 30 min from 24 h, 5 min from 3 h, stopped after arrival). The status syncs read-only and shows last known offline. Alerts: cancellation, delay of 10+ min (again per +10 min), platform change, and connection at risk when the expected arrival plus 10 min transfer passes the next booking's start; planned stops are not checked yet (they have no date).
 - **Shared packing list (2026-11-14):** one checklist per trip for packing and to-dos, synced like other trip data (offline via outbox). Items have a title, optional category and optional assignee (a trip member), checked state with who/when, and manual order. Editors edit and check; viewers read. Removing a member clears their assignments; items they checked stay checked without a name. Out of scope: templates across trips, AI suggestions, quantities.
+- **Trip story (2026-11-14):** per-day journal notes sync like other trip data and work offline (one note per author and day; viewers read). Photos need a connection: JPEG/PNG/WebP up to 15 MB (`RUMBO_PHOTO_MAX_BYTES`), EXIF stripped (taken_at kept), original resized to max 2560 px plus a 400 px WebP thumbnail, both encrypted like booking attachments; caption edit and delete by uploader or trip owner. One GPX track per day (2 MB, `RUMBO_GPX_MAX_BYTES`, max 50k points, simplified to <= 5000), shown in the story instead of the planned legs. Printable story at /trips/{id}/story (A4 print CSS, Save as PDF via window.print). No background GPS. Open: GPX track on the trip map (rumbo-zmi.142), photos offline (rumbo-zmi.143), who may edit other members' notes (rumbo-j9p.40).
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
