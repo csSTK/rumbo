@@ -146,3 +146,27 @@ async def test_viewer_cannot_confirm_and_nothing_is_added(make_actor, db_session
     member.role = "owner"
     await db_session.commit()
     assert await _items(db_session, tid) == []
+
+
+async def test_second_proposal_tool_in_one_turn_is_rejected(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    rename = {"op": "rename_day", "day_id": d1["id"], "title": "Beach"}
+    llm.script = [
+        reply(
+            tool("propose_changes", "p1", summary="Rename", ops=[rename]),
+            tool("propose_checklist_items", "p2", summary="Gear", items=[{"title": "Towel"}]),
+        ),
+        reply("Please confirm."),
+    ]
+    events = _events(await send_message(a, sid, "do both"))
+    cards = [d for n, d in events if n == "proposal"]
+    assert len(cards) == 1 and cards[0]["ops"][0]["op"] == "rename_day"
+    result = json.dumps(llm.requests[-1].messages[-1].model_dump())
+    assert "Only one proposal per message" in result
+    assert "proposal_created" in result
+
+
+def test_system_prompt_mentions_the_packing_list_tool() -> None:
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+
+    assert "propose_checklist_items" in SYSTEM_PROMPT

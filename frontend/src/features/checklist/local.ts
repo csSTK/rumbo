@@ -78,6 +78,11 @@ export async function readCopySources(db: RumboDb, tripId: string): Promise<Copy
   return sources.sort((a, b) => a.title.localeCompare(b.title))
 }
 
+/** Dedupe key matching the backend `normalize()`: NFKC, casefold (ß -> ss), collapsed whitespace. */
+export function normalizeTitle(title: string): string {
+  return title.normalize('NFKC').toLowerCase().replaceAll('ß', 'ss').split(/\s+/).filter(Boolean).join(' ')
+}
+
 /**
  * Adds several items at the end of the list, in order, skipping blank titles and titles already
  * on the list (case-insensitive). Returns how many were added.
@@ -87,10 +92,10 @@ export async function writeAddItems(
   tripId: string,
   items: { title: string; category?: string | null; quantity?: number | null }[],
 ): Promise<number> {
-  const seen = new Set((await readChecklist(db, tripId)).map((i) => i.title.trim().toLowerCase()))
+  const seen = new Set((await readChecklist(db, tripId)).map((i) => normalizeTitle(i.title)))
   let added = 0
   for (const source of items) {
-    const key = source.title.trim().toLowerCase()
+    const key = normalizeTitle(source.title)
     if (!key || seen.has(key)) continue
     seen.add(key)
     const id = await writeAddItem(db, tripId, source)

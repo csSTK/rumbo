@@ -172,6 +172,17 @@ describe('copying items from another trip', () => {
     expect((await readChecklist(db, TRIP)).map((i) => i.title)).toEqual(['tent', 'Stove'])
   })
 
+  it('dedupes like the server: NFKC, casefold (ss), collapsed whitespace', async () => {
+    await put(TRIP, 'own', 0, { title: 'Sonnencreme 50' })
+    await put(TRIP, 'own2', 1, { title: 'Straße' })
+    await put(OTHER, 'a', 0, { title: 'Sonnencreme   50' })
+    await put(OTHER, 'b', 1, { title: 'STRASSE' })
+    await put(OTHER, 'c', 2, { title: 'ＴＥＮＴ' })
+    await put(OTHER, 'd', 3, { title: 'tent' })
+    expect(await writeCopyItems(db, OTHER, TRIP)).toBe(1)
+    expect((await readChecklist(db, TRIP)).map((i) => i.title)).toEqual(['Sonnencreme 50', 'Straße', 'ＴＥＮＴ'])
+  })
+
   it('adds nothing when everything is already there', async () => {
     await put(TRIP, 'own', 0, { title: 'Tent' })
     await put(OTHER, 'a', 0, { title: 'Tent' })

@@ -33,6 +33,7 @@ from rumbo.assistant.prompts import (
 )
 from rumbo.assistant.schemas import ViewContext
 from rumbo.assistant.tools import ToolContext, ToolResult, run_tool, specs_for_role
+from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
 from rumbo.integrations.geocoding import Geocoder
@@ -58,6 +59,8 @@ from rumbo.planner.prompts import with_language
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess, get_trip_access
 from rumbo.trips.models import Place
+
+PROPOSAL_TOOL_NAMES = frozenset(t.name for t in PROPOSAL_TOOLS)
 
 logger = logging.getLogger(__name__)
 
@@ -294,7 +297,7 @@ async def run_turn(
             yield "tool", {"id": call.id, "name": call.name, "status": "running"}
             if tool_calls_used >= MAX_TOOL_CALLS:
                 result = ToolResult("Tool call limit for this message reached.", is_error=True)
-            elif call.name == "propose_changes" and proposal_made:
+            elif call.name in PROPOSAL_TOOL_NAMES and proposal_made:
                 result = ToolResult(
                     "Only one proposal per message. Ask the user to confirm it first.",
                     is_error=True,
