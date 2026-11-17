@@ -79,6 +79,26 @@ function renderPage(props: { onCopied?: (id: string) => void; onNeedSignIn?: () 
 }
 
 describe('SharedTripPage', () => {
+  it('fits the map to the destination bbox for a city trip without stops', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        trip: { ...shared.trip, travel_style: 'city_trip', destination: { name: 'Hamburg', longitude: 10, latitude: 53.55, bbox: [9.7, 53.4, 10.3, 53.7] } },
+        days: [{ position: 0, title: null, stops: [] }],
+        legs: [],
+      },
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
+      [9.7, 53.4],
+      [10.3, 53.7],
+    ])
+  })
+
   it('shows the City trip label', async () => {
     stubApi({}, { ...shared, trip: { ...shared.trip, travel_style: 'city_trip' } })
     renderPage()

@@ -44,7 +44,7 @@ export interface SharedTrip {
     start_date: string | null
     end_date: string | null
     travel_style: string
-    destination?: { name: string; longitude: number; latitude: number } | null
+    destination?: { name: string; longitude: number; latitude: number; bbox?: [number, number, number, number] | null } | null
   }
   days: SharedDay[]
   legs: SharedLeg[]

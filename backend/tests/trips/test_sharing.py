@@ -419,3 +419,35 @@ async def test_copy_returns_201_body_when_storing_legs_fails(
     r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
     assert r.status_code == 201, r.text
     assert r.json()["title"] == "Portugal" and r.json()["role"] == "owner"
+
+
+async def test_public_view_destination_carries_only_name_coordinates_and_bbox(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    owner, t, *_ = await _setup(make_actor, db_session)
+    dest = await _place(db_session, "Hamburg")
+    row = await db_session.get(Place, uuid.UUID(dest))
+    row.bbox = (9.7, 53.4, 10.3, 53.7)
+    trip = await db_session.get(Trip, uuid.UUID(t))
+    trip.destination_place_id = row.id
+    await db_session.commit()
+    token = await _share(owner, t)
+    body = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    assert body["trip"]["destination"] == {
+        "name": "Hamburg",
+        "longitude": row.location[0],
+        "latitude": row.location[1],
+        "bbox": [9.7, 53.4, 10.3, 53.7],
+    }
+    assert "bbox" not in body["days"][0]["stops"][0]["place"]
+
+
+async def test_public_view_destination_bbox_is_null_without_one(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, *_ = await _setup(make_actor, db_session)
+    dest = await _place(db_session, "Oslo")
+    trip = await db_session.get(Trip, uuid.UUID(t))
+    trip.destination_place_id = uuid.UUID(dest)
+    await db_session.commit()
+    token = await _share(owner, t)
+    body = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    assert body["trip"]["destination"]["bbox"] is None

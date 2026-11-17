@@ -31,12 +31,18 @@ class SharedPlace(BaseModel):
     latitude: float
 
 
+class SharedDestination(SharedPlace):
+    """The trip destination: a place plus its area, so the map can fit a city."""
+
+    bbox: tuple[float, float, float, float] | None
+
+
 class SharedTripInfo(BaseModel):
     title: str
     start_date: date | None
     end_date: date | None
     travel_style: str
-    destination: SharedPlace | None
+    destination: SharedDestination | None
 
 
 class SharedStop(BaseModel):

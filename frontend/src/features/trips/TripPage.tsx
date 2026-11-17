@@ -34,6 +34,7 @@ import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
 import { ExportMenu } from "../export/ExportMenu";
+import { cityFitBbox } from "./cityFit";
 import "./trips.css";
 
 /** Markers for one day, or the whole trip when `day` is null. Destination = overnight or last stop. */
@@ -168,6 +169,10 @@ export function TripPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
     [stayList, i18n.language],
   );
+  const fitBbox = useMemo(
+    () => (data ? cityFitBbox(data.travel_style, stayList ?? [], selectedId, data.destination) : null),
+    [data, stayList, selectedId],
+  );
   const markers = useMemo(
     () => mergeMarkers(stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
     [stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
@@ -188,7 +193,7 @@ export function TripPage({
 
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
-      <LazyTripMap markers={markers} routes={routes} inset={inset} />
+      <LazyTripMap markers={markers} routes={routes} inset={inset} fitBbox={fitBbox} />
       <div className="trip-page__header">
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">

@@ -186,7 +186,7 @@ export function SharedTripPage({
 
   return (
     <section className="shared">
-      <LazyTripMap markers={map.markers} routes={map.routes} />
+      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={trip.travel_style === 'city_trip' ? (trip.destination?.bbox ?? null) : null} />
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}

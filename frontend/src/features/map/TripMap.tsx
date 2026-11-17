@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
 import './workerUrl'
 import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers } from './mapStyle'
+import type { Bbox } from '../trips/api'
 import './map.css'
 
 export interface MapMarker {
@@ -53,6 +54,8 @@ function clampPadding(wanted: number, floor: number, opposite: number, size: num
   return Math.max(floor, capped)
 }
 const SINGLE_POINT_ZOOM = 11
+/** A city's bbox may zoom in further than a lone point. */
+const CITY_ZOOM = 14
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -78,10 +81,13 @@ export default function TripMap({
   markers,
   routes = NO_ROUTES,
   inset = NO_INSET,
+  fitBbox = null,
 }: {
   markers: MapMarker[]
   routes?: RouteLine[]
   inset?: MapInset
+  /** [min_lon, min_lat, max_lon, max_lat] the map fits to while there are no stops (a city trip's stay or destination). */
+  fitBbox?: Bbox | null
 }) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -172,21 +178,30 @@ export default function TripMap({
   // set of stops changes, so adding search results never moves the view.
   const markersRef = useRef(markers)
   markersRef.current = markers
-  const stopsKey = fitMarkers(markers)
-    .map((m) => `${m.id}:${m.lngLat[0]},${m.lngLat[1]}`)
-    .join(';')
+  const hasStops = markers.some((m) => !m.poi && !m.stay)
+  const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
+  const stopsKey =
+    fitMarkers(markers)
+      .map((m) => `${m.id}:${m.lngLat[0]},${m.lngLat[1]}`)
+      .join(';') + (bboxKey ? `|${bboxKey}` : '')
 
   useEffect(() => {
     const map = mapRef.current
     const stops = fitMarkers(markersRef.current)
-    if (!map || stops.length === 0) return
+    const area = fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay) ? fitBbox : null
+    if (!map || (stops.length === 0 && !area)) return
     const lngs = stops.map((m) => m.lngLat[0])
     const lats = stops.map((m) => m.lngLat[1])
     map.fitBounds(
-      [
-        [Math.min(...lngs), Math.min(...lats)],
-        [Math.max(...lngs), Math.max(...lats)],
-      ],
+      area
+        ? [
+            [area[0], area[1]],
+            [area[2], area[3]],
+          ]
+        : [
+            [Math.min(...lngs), Math.min(...lats)],
+            [Math.max(...lngs), Math.max(...lats)],
+          ],
       {
         padding: {
           ...FIT_PADDING,
@@ -203,7 +218,7 @@ export default function TripMap({
             container.current?.clientWidth ?? 0,
           ),
         },
-        maxZoom: SINGLE_POINT_ZOOM, animate: !prefersReducedMotion(),
+        maxZoom: area ? CITY_ZOOM : SINGLE_POINT_ZOOM, animate: !prefersReducedMotion(),
       },
     )
     // Refit when the stops change or the sheet moves to another snap point.

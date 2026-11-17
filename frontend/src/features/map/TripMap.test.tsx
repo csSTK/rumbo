@@ -168,3 +168,34 @@ describe('TripMap', () => {
     expect(MockMap.instances[0].remove).toHaveBeenCalled()
   })
 })
+
+describe('TripMap fitBbox', () => {
+  const stay: MapMarker = { id: 'st', name: 'Hamburg', lngLat: [10, 53.55], destination: false, stay: true }
+
+  it('fits to the bbox while there are no stops', () => {
+    render(<TripMap markers={[stay]} fitBbox={[9.7, 53.4, 10.3, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [9.7, 53.4],
+      [10.3, 53.7],
+    ])
+  })
+
+  it('keeps fitting the stops when there are some', () => {
+    render(<TripMap markers={[stay, lisbon, faro]} fitBbox={[9.7, 53.4, 10.3, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [-9.14, 37.02],
+      [-7.93, 38.72],
+    ])
+  })
+
+  it('fits the single stay point as before without a bbox', () => {
+    render(<TripMap markers={[stay]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [10, 53.55],
+      [10, 53.55],
+    ])
+  })
+})

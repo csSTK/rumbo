@@ -1101,6 +1101,29 @@ describe('TripPage edit and delete', () => {
     expect(screen.getByText(/City trip/)).toBeInTheDocument()
   })
 
+  it('fits the map to the destination bbox for a city trip without stops', async () => {
+    MockMap.instances.length = 0
+    await setup([], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip', destination_place_id: 'dest' })
+    await db.places.put({
+      id: 'dest',
+      version: 1,
+      deleted_at: null,
+      name: 'Hamburg',
+      longitude: 10,
+      latitude: 53.55,
+      country_code: 'DE',
+      bbox: [9.7, 53.4, 10.3, 53.7],
+    } as never)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() =>
+      expect(MockMap.instances.at(-1)?.fitBounds.mock.calls.at(-1)?.[0]).toEqual([
+        [9.7, 53.4],
+        [10.3, 53.7],
+      ]),
+    )
+  })
+
   it('switches a trip to City trip when editing, clearing the vehicle', async () => {
     await setup([], 'editor', { legs: [], issues: [] }, { vehicle_profile: 'camper' })
     renderPage()

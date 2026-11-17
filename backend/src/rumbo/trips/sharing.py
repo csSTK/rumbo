@@ -29,6 +29,7 @@ from rumbo.trips.schemas import TripOut
 from rumbo.trips.service import _out
 from rumbo.trips.sharing_schemas import (
     SharedDay,
+    SharedDestination,
     SharedLeg,
     SharedPlace,
     SharedStop,
@@ -136,10 +137,11 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
             end_date=trip.end_date,
             travel_style=trip.travel_style,
             destination=(
-                SharedPlace(
+                SharedDestination(
                     name=destination.name,
                     longitude=destination.location[0],
                     latitude=destination.location[1],
+                    bbox=destination.bbox,
                 )
                 if destination is not None and destination.deleted_at is None
                 else None
