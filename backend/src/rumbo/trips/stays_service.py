@@ -18,7 +18,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.integrations.routing import Router
 from rumbo.notes import service as private_notes
-from rumbo.trips import legs, places
+from rumbo.trips import absences, legs, places
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate, StayOut, StayUpdate
 from rumbo.trips.itinerary_service import (
@@ -181,6 +181,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
             day.deleted_at = now
             day.overnight_stop_id = None
         await private_notes.tombstone_for_targets(db, [d.id for d in gone], gone_stops)
+        await absences.clear_days(db, [d.id for d in gone])
         await db.flush()
         rest = [d for d in days if d not in gone]
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
@@ -268,6 +269,8 @@ async def delete_stay(
     if delete_days:
         await private_notes.tombstone_for_targets(db, [d.id for d in own], gone_stops)
     stay.deleted_at = now
+    if delete_days:
+        await absences.clear_days(db, [d.id for d in own])
     await db.flush()
     if delete_days:
         rest = [d for d in days if d not in own]

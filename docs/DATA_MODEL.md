@@ -24,6 +24,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      └─< ExpenseShare >── User
                         ├─< ChecklistItem >── (optional) User (assignee, checker)
                         ├─< JournalEntry, JournalPhoto, TripTrack (per day, cascade with the day)
+                        ├─< DayAbsence >── Day, User (member who skips a day)
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription, PushMute
@@ -325,6 +326,19 @@ A per-day note of the trip journal. Synced like the other day content.
 | text | text | required |
 
 Also `version` and `deleted_at` (SyncMixin).
+
+### DayAbsence
+
+A trip member who does not take part in a day. Absences are stored, not participations, so with no row everyone takes part. Synced; created by editors and owners for any member (viewers read only). Rows are immutable: undo by deleting, then create again.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade, indexed |
+| day_id | uuid | FK days, cascade |
+| user_id | uuid | FK users, cascade; must be a trip member when created (checked by the service). Plain FK, not a trip member composite: removing a member soft-deletes their rows so clients pull tombstones |
+
+Partial unique index `uq_day_absences_day_id_user_id` on `(day_id, user_id)` where `deleted_at IS NULL` (a second live absence is rejected `already_absent`). Also `version`, `deleted_at` (SyncMixin). Soft-deleted with their day (day delete, stay delete with days, nights reduced) and with their member (removal or leave).
 
 ### JournalPhoto
 

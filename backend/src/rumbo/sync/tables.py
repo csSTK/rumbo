@@ -42,6 +42,7 @@ from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
     ChecklistItemRow,
+    DayAbsenceRow,
     DayRow,
     ExpenseRow,
     JournalEntryRow,
@@ -57,6 +58,7 @@ from rumbo.sync.schemas import (
     TransportStatusRow,
     TripRow,
 )
+from rumbo.trips import absences
 from rumbo.trips import itinerary_service as itinerary
 from rumbo.trips import service as trip_service
 from rumbo.trips import stays_service as stays
@@ -69,7 +71,7 @@ from rumbo.trips.itinerary_schemas import (
     StopCreate,
     StopUpdate,
 )
-from rumbo.trips.models import Day, Place, RouteLeg, Stay, Stop, Trip, TripMember
+from rumbo.trips.models import Day, DayAbsence, Place, RouteLeg, Stay, Stop, Trip, TripMember
 from rumbo.trips.schemas import TripCreate, TripUpdate
 
 
@@ -674,6 +676,39 @@ async def _update_note(ctx: Ctx, row: PrivateNote, access: TripAccess, data: Dat
 
 async def _delete_note(ctx: Ctx, row: PrivateNote, access: TripAccess) -> None:
     await private_notes.delete_note(ctx.db, access, row.id)
+# --- day absences (editors and owners write for any member; rows are immutable) ---
+
+
+def _absence_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return DayAbsence.trip_id.in_(_member_trips(uid))
+
+
+def _absence_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_absence_visible(uid), _fresh(DayAbsence, lo, DayAbsence.trip_id.in_(full)))
+
+
+async def _trip_id_of_absence(ctx: Ctx, row: DayAbsence) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_absence(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    day_id = _uuid(data, "day_id")
+    user_id = _uuid(data, "user_id")
+    access = await _access(ctx, trip_id, "editor")
+    await absences.create_absence(ctx.db, access, id, day_id, user_id)
+
+
+async def _update_absence(ctx: Ctx, row: DayAbsence, access: TripAccess, data: Data) -> None:
+    raise SyncRejected(
+        422, "invalid", "An absence cannot be edited; delete it and create a new one"
+    )
+
+
+async def _delete_absence(ctx: Ctx, row: DayAbsence, access: TripAccess) -> None:
+    await absences.delete_absence(ctx.db, access, row.id)
 
 
 # --- shared helpers ---
@@ -822,6 +857,15 @@ TABLES: dict[str, SyncTable] = {
             delete=_delete_note,
             delete_role="viewer",
             update_role="viewer",
+            "day_absences",
+            DayAbsence,
+            DayAbsenceRow.model_validate,
+            _absence_visible,
+            _absence_changed,
+            trip_id_of=_trip_id_of_absence,
+            create=_create_absence,
+            update=_update_absence,
+            delete=_delete_absence,
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

@@ -23,6 +23,7 @@ TableName = Literal[
     "checklist_items",
     "journal_entries",
     "private_notes",
+    "day_absences",
     "transport_status",
 ]
 MAX_CHANGES = 500
@@ -195,6 +196,12 @@ class PrivateNoteWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: JournalText
+class DayAbsenceRow(SyncRow):
+    """A trip member who skips a day. Immutable: change it by deleting and creating again."""
+
+    trip_id: uuid.UUID
+    day_id: uuid.UUID
+    user_id: uuid.UUID
 
 
 class TransportStatusRow(SyncRow):
@@ -231,6 +238,7 @@ AnyRow = (
     | ChecklistItemRow
     | JournalEntryRow
     | PrivateNoteRow
+    | DayAbsenceRow
     | TransportStatusRow
 )
 
@@ -285,6 +293,7 @@ class SyncPullResponse(BaseModel):
     checklist_items: list[ChecklistItemRow]
     journal_entries: list[JournalEntryRow]
     private_notes: list[PrivateNoteRow]
+    day_absences: list[DayAbsenceRow]
 
 
 class SyncChange(BaseModel):

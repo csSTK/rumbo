@@ -267,6 +267,30 @@ class Day(SyncMixin, Base):
     )
 
 
+class DayAbsence(SyncMixin, Base):
+    """A member who does not take part in a day. Absences are stored (not participations), so the
+    default is everyone. `user_id` is a plain FK (not a composite FK to trip_members): removal of
+    a member soft-deletes their rows so clients pull tombstones. Soft-deleted rows free the
+    (day, user) pair again."""
+
+    __tablename__ = "day_absences"
+    __table_args__ = (
+        Index(
+            "uq_day_absences_day_id_user_id",
+            "day_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    day_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("days.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+
 class Stop(SyncMixin, Base):
     __tablename__ = "stops"
     __table_args__ = (
