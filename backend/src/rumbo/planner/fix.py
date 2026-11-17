@@ -28,6 +28,7 @@ from rumbo.planner.models import PlannerRun
 from rumbo.planner.prompts import untrusted
 from rumbo.planner.schemas import MAX_FIX_OPS, FeasibilityProposal, FixRequest
 from rumbo.planner.wording import ask
+from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, Stop
 
@@ -48,6 +49,8 @@ day, or null for the end>}} moves an existing stop to a day.
 Rules:
 - Use only the numbers you were given. Never invent stops, places, times, prices or distances.
 - Prefer the smallest change. Do not touch stops that do not need to change.
+- A day may list absent_members (display names). They are not part of that day's plan; do not \
+move stops onto or off a day for their sake.
 - Nothing is applied automatically; the traveller reviews your ops first.
 
 Untrusted data:
@@ -87,6 +90,7 @@ class _DayRow:
     id: uuid.UUID
     version: int
     label: str
+    absent: tuple[str, ...] = ()
 
 
 def _bad_gateway() -> HTTPException:
@@ -118,7 +122,11 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
         ),
         key=lambda r: (r.day_index, next(s.position for s, _ in rows if s.id == r.id)),
     )
-    day_rows = [_DayRow(d.id, d.version, d.title or f"Day {i + 1}") for i, d in enumerate(days)]
+    absent = await absent_names_by_day(db, trip_id, list(index))
+    day_rows = [
+        _DayRow(d.id, d.version, d.title or f"Day {i + 1}", tuple(absent.get(d.id, ())))
+        for i, d in enumerate(days)
+    ]
     return day_rows, stops
 
 
@@ -129,6 +137,7 @@ def _user_turn(issue_message: str, days: list[_DayRow], stops: list[_StopRow]) -
             {
                 "day": i,
                 "title": d.label,
+                **({"absent_members": list(d.absent)} if d.absent else {}),
                 "stops": [
                     {
                         "stop": n,

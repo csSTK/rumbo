@@ -8,7 +8,7 @@ existing place and are not geocoded; new stops are resolved like in a draft.
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import HTTPException, status
 from pydantic import Field
@@ -23,6 +23,7 @@ from rumbo.planner import service
 from rumbo.planner.draft import DraftJob, Resolved, TripSnapshot, load_destination, load_stays
 from rumbo.planner.draft_schemas import LlmDraft, LlmDraftDay, LlmDraftStop
 from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, reflow_turn
+from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.models import Day, Place, Stop, Trip
 
 
@@ -85,7 +86,7 @@ async def snapshot_job(
         for i in await service.check_trip(db, trip)
         if i.day_id == day.id
     ]
-    day_data = {
+    day_data: dict[str, Any] = {
         "title": day.title,
         "stops": [
             {
@@ -101,6 +102,9 @@ async def snapshot_job(
             for i, (stop, place) in enumerate(rows)
         ],
     }
+    absent = (await absent_names_by_day(db, trip.id, [day.id])).get(day.id)
+    if absent:
+        day_data["absent_members"] = absent
     snapshot = TripSnapshot(
         title=trip.title,
         travel_style=trip.travel_style,

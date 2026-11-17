@@ -123,6 +123,8 @@ duration_minutes and reason (one sentence). The last stop of the day is where th
 sleeps (kind "sleep") unless the day clearly ends elsewhere.
 - region: the country or area of the day, as you would write it for a map search.
 - assumptions: short notes about choices you made that the user did not state.
+- The day may list absent_members (display names). They are not part of this day's plan: plan \
+it for the remaining travellers and do not schedule things for the absent ones.
 - Respect the trip data (vehicle, maximum drive time per day, daily budget). Our code computes \
 drive times and checks opening hours afterwards, so do not state them.
 - Later you may get a list of feasibility issues for your result (day_index 0 and 0-based \

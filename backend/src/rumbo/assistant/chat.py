@@ -57,6 +57,7 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.planner.prompts import with_language
 from rumbo.trips import itinerary_service
+from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.access import TripAccess, get_trip_access
 from rumbo.trips.models import Place
 
@@ -132,6 +133,14 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
             f"{first}{n}. {untrusted(stay['place'])}: {stay['nights']} nights "
             f"(id {stay['id']}, {span})"
         )
+    absent = await absent_names_by_day(db, trip.id, list(day_by_id))
+    for d in days:
+        if names := absent.get(d.id):
+            lines.append(
+                f"Absent on day {d.position + 1}: "
+                + ", ".join(untrusted(n) for n in names)
+                + " (not part of that day's plan)"
+            )
     if view is not None:
         if view.day_id is not None and view.day_id not in day_by_id:
             raise HTTPException(

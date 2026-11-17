@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
+from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, DayAbsence, TripMember
@@ -78,3 +79,34 @@ async def clear_days(db: AsyncSession, day_ids: Collection[uuid.UUID]) -> None:
     """Soft-delete the absences of days that were just soft-deleted. Does not commit."""
     if day_ids:
         await _soft_delete(db, DayAbsence.day_id.in_(day_ids))
+
+
+BLANK_NAME = "A member"
+
+
+async def absent_names_by_day(
+    db: AsyncSession, trip_id: uuid.UUID, day_ids: Collection[uuid.UUID] | None = None
+) -> dict[uuid.UUID, list[str]]:
+    """Display names of the members absent per live day (live absences only), sorted. For prompts:
+    never emails or ids; a member without a display name shows as "A member". The names are user
+    text, so callers wrap them as untrusted. Days without absences are not in the result."""
+    query = (
+        select(DayAbsence.day_id, User.display_name)
+        .join(Day, Day.id == DayAbsence.day_id)
+        .join(User, User.id == DayAbsence.user_id)
+        .join(
+            TripMember,
+            (TripMember.trip_id == DayAbsence.trip_id) & (TripMember.user_id == DayAbsence.user_id),
+        )
+        .where(
+            DayAbsence.trip_id == trip_id,
+            DayAbsence.deleted_at.is_(None),
+            Day.deleted_at.is_(None),
+        )
+    )
+    if day_ids is not None:
+        query = query.where(DayAbsence.day_id.in_(day_ids))
+    out: dict[uuid.UUID, list[str]] = {}
+    for day_id, name in (await db.execute(query)).all():
+        out.setdefault(day_id, []).append(name.strip() or BLANK_NAME)
+    return {k: sorted(v) for k, v in out.items()}
