@@ -26,7 +26,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         ├─< JournalEntry, JournalPhoto, TripTrack (per day, cascade with the day)
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
-User ─< Notification, PushSubscription
+User ─< Notification, PushSubscription, PushMute
 User ── UserAiSettings (0..1) ─< UserAiProviderConfig
 User ─< ChatSession >── Trip
              └─< ChatMessage
@@ -409,6 +409,16 @@ Online only, never synced. Indexes: `(user_id, created_at DESC)` for the list, `
 | created_at / updated_at | timestamptz | |
 
 Online only, never synced. A user can have one subscription per device.
+
+### PushMute (`notification_push_mutes`)
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| user_id | uuid | FK users, cascade |
+| kind_group | text | `train_status` (transport_delay, transport_cancelled, platform_change, connection_at_risk), `booking_import`, `settle_up`, `document_expiry`, `poll_closed`, `trip_invite` (CHECK); unique with `user_id` |
+| created_at / updated_at | timestamptz | |
+
+Only muted groups are stored; no row means push is on. A muted kind still creates the in-app Notification; the delivery job marks it handled (`pushed_at` set, no retry) without sending. API: `GET/PUT /api/notifications/preferences` (PUT changes only the listed groups). Online only, never synced.
 
 Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). Expired endpoints (410) are deleted.
 

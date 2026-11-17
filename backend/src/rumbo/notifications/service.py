@@ -10,12 +10,18 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
-from rumbo.notifications.models import Notification, PushSubscription
-from rumbo.notifications.schemas import PushSubscriptionIn
+from rumbo.notifications.models import (
+    PUSH_KIND_GROUPS,
+    Notification,
+    PushMute,
+    PushSubscription,
+)
+from rumbo.notifications.schemas import PushPreference, PushPreferencesUpdate, PushSubscriptionIn
 
 MAX_SUBSCRIPTIONS = 10
 MAX_ENDPOINT = 2048
@@ -162,3 +168,34 @@ async def unsubscribe(session: AsyncSession, user: User, endpoint: str) -> None:
             PushSubscription.user_id == user.id, PushSubscription.endpoint == endpoint
         )
     )
+
+
+async def get_push_preferences(session: AsyncSession, user: User) -> list[PushPreference]:
+    """All groups in a fixed order; enabled unless the user muted the group."""
+    muted = set(
+        (
+            await session.scalars(select(PushMute.kind_group).where(PushMute.user_id == user.id))
+        ).all()
+    )
+    return [PushPreference(group=g, enabled=g not in muted) for g in PUSH_KIND_GROUPS]
+
+
+async def update_push_preferences(
+    session: AsyncSession, user: User, body: PushPreferencesUpdate
+) -> list[PushPreference]:
+    """Mute or unmute the listed groups for the caller; other groups stay as they are."""
+    wanted = {i.group: i.enabled for i in body.items}
+    to_mute = [g for g, enabled in wanted.items() if not enabled]
+    to_unmute = [g for g, enabled in wanted.items() if enabled]
+    if to_mute:
+        await session.execute(
+            pg_insert(PushMute)
+            .values([{"user_id": user.id, "kind_group": g} for g in to_mute])
+            .on_conflict_do_nothing(constraint="uq_notification_push_mutes_user_group")
+        )
+    if to_unmute:
+        await session.execute(
+            delete(PushMute).where(PushMute.user_id == user.id, PushMute.kind_group.in_(to_unmute))
+        )
+    await session.commit()
+    return await get_push_preferences(session, user)

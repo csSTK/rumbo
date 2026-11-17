@@ -14,7 +14,8 @@ A crash between claim and outcome loses that one push, never repeats it. Devices
 a round where another device got the push are not retried.
 
 Candidates: `pushed_at IS NULL`, created within 24 h, `push_attempts < MAX_ATTEMPTS`,
-`next_push_at` null or due. A user without subscriptions: the claim stands, nothing is sent.
+`next_push_at` null or due. A user without subscriptions, or who muted the kind's group
+(`PushMute`): the claim stands, nothing is sent and it is never retried (the in-app row stays).
 No-op without VAPID keys. The job opens its own sessions; the runner's session only holds the
 per-job advisory lock for the whole run (one worker at a time). Push text is rendered in the
 recipient's language; the payload carries no secrets.
@@ -37,7 +38,12 @@ from rumbo.integrations.push.base import PushResult, PushSender
 from rumbo.integrations.push.base import PushSubscription as SenderSubscription
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.jobs.runner import Job
-from rumbo.notifications.models import Notification, PushSubscription
+from rumbo.notifications.models import (
+    PUSH_KIND_GROUPS,
+    Notification,
+    PushMute,
+    PushSubscription,
+)
 from rumbo.notifications.texts import render_push
 
 logger = logging.getLogger(__name__)
@@ -47,6 +53,7 @@ MAX_AGE = timedelta(hours=24)
 BACKOFF = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1))
 MAX_ATTEMPTS = len(BACKOFF) + 1
 BATCH = 50
+_GROUP_OF_KIND = {k: g for g, kinds in PUSH_KIND_GROUPS.items() for k in kinds}
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,24 @@ async def _claim(maker: async_sessionmaker[AsyncSession], now: datetime) -> _Cla
             return None
         notification, locale = row
         notification.pushed_at = now
+        group = _GROUP_OF_KIND.get(notification.kind)
+        muted = group is not None and (
+            await session.scalar(
+                select(PushMute.id).where(
+                    PushMute.user_id == notification.user_id, PushMute.kind_group == group
+                )
+            )
+        )
+        if muted:
+            # Push turned off for this kind: handled (claim stands, never retried), nothing sent.
+            return _Claim(
+                id=notification.id,
+                kind=notification.kind,
+                payload={},
+                locale=locale,
+                attempts=notification.push_attempts,
+                devices=[],
+            )
         subs = (
             await session.scalars(
                 select(PushSubscription).where(PushSubscription.user_id == notification.user_id)

@@ -29,6 +29,22 @@ NOTIFICATION_KINDS = (
     "trip_invite",
 )
 
+# Push preference groups (the switches users see) and the kinds each one covers. Every kind is in
+# exactly one group.
+PUSH_KIND_GROUPS: dict[str, tuple[str, ...]] = {
+    "train_status": (
+        "transport_delay",
+        "transport_cancelled",
+        "platform_change",
+        "connection_at_risk",
+    ),
+    "booking_import": ("booking_imported",),
+    "settle_up": ("settle_up",),
+    "document_expiry": ("document_expiring",),
+    "poll_closed": ("poll_closed",),
+    "trip_invite": ("trip_invite",),
+}
+
 
 def _in(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
@@ -84,3 +100,17 @@ class PushSubscription(IdTimestampMixin, Base):
     auth: Mapped[str] = mapped_column(Text)
     user_agent: Mapped[str | None] = mapped_column(Text, default=None)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class PushMute(IdTimestampMixin, Base):
+    """A push kind group a user turned off (only muted groups are stored; no row = push on).
+    The in-app notification is created regardless. Deleted with its user."""
+
+    __tablename__ = "notification_push_mutes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind_group", name="uq_notification_push_mutes_user_group"),
+        CheckConstraint(_in("kind_group", tuple(PUSH_KIND_GROUPS)), name="kind_group"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind_group: Mapped[str] = mapped_column(Text)

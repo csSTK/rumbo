@@ -13,6 +13,8 @@ from rumbo.notifications import service
 from rumbo.notifications.schemas import (
     NotificationOut,
     NotificationPage,
+    PushPreferences,
+    PushPreferencesUpdate,
     PushPublicKey,
     PushSubscriptionDelete,
     PushSubscriptionIn,
@@ -77,6 +79,18 @@ async def list_notifications(
         unread_count=await service.unread_count(db, user),
         has_more=has_more,
     )
+
+
+@router.get("/preferences")
+async def get_preferences(user: CurrentUser, db: Db) -> PushPreferences:
+    return PushPreferences(items=await service.get_push_preferences(db, user))
+
+
+@router.put("/preferences")
+async def put_preferences(
+    body: PushPreferencesUpdate, user: CurrentUser, db: Db
+) -> PushPreferences:
+    return PushPreferences(items=await service.update_push_preferences(db, user, body))
 
 
 @router.post("/read-all", status_code=status.HTTP_204_NO_CONTENT)

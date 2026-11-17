@@ -13,7 +13,7 @@ from rumbo.integrations.push.base import PushSubscription as SenderSub
 from rumbo.jobs import push_delivery
 from rumbo.jobs.push_delivery import BACKOFF, MAX_ATTEMPTS, deliver_pushes
 from rumbo.jobs.registry import JOBS
-from rumbo.notifications.models import Notification, PushSubscription
+from rumbo.notifications.models import Notification, PushMute, PushSubscription
 from tests.helpers.push import FakePushSender
 
 Maker = async_sessionmaker[AsyncSession]
@@ -46,12 +46,16 @@ async def _sub(maker: Maker, user: User, name: str) -> PushSubscription:
 
 
 async def _note(
-    maker: Maker, user: User, age: timedelta = timedelta(0), **payload: object
+    maker: Maker,
+    user: User,
+    age: timedelta = timedelta(0),
+    notif_kind: str = "document_expiring",
+    **payload: object,
 ) -> uuid.UUID:
     async with maker() as s:
         n = Notification(
             user_id=user.id,
-            kind="document_expiring",
+            kind=notif_kind,
             payload={"url": "/documents", **payload},
             created_at=NOW - age,
         )
@@ -280,3 +284,55 @@ async def test_concurrent_runs_send_each_notification_once(maker: Maker) -> None
     assert sum(counts) == 6
     assert len(sender.sent) == 6
     assert len({p["tag"] for _, p in sender.sent}) == 6
+
+
+async def _mute(maker: Maker, user: User, group: str) -> None:
+    async with maker() as s:
+        s.add(PushMute(user_id=user.id, kind_group=group))
+        await s.commit()
+
+
+async def test_muted_kind_sends_no_push_and_is_never_retried(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    await _mute(maker, user, "document_expiry")
+    nid = await _note(maker, user)
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 1
+    assert sender.sent == []
+    n = await _get(maker, nid)
+    assert n.pushed_at == NOW and n.push_attempts == 0
+    await deliver_pushes(maker, NOW + timedelta(hours=2), sender)
+    assert sender.sent == []
+
+
+async def test_mute_covers_every_kind_of_its_group(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    await _mute(maker, user, "train_status")
+    for kind in ("transport_delay", "transport_cancelled", "platform_change", "connection_at_risk"):
+        await _note(maker, user, notif_kind=kind)
+    sender = FakePushSender()
+    await deliver_pushes(maker, NOW, sender)
+    assert sender.sent == []
+
+
+async def test_mute_leaves_other_groups_and_other_users_alone(maker: Maker) -> None:
+    muted, other = await _user(maker), await _user(maker)
+    for u in (muted, other):
+        await _sub(maker, u, "a")
+    await _mute(maker, muted, "document_expiry")
+    await _note(maker, muted, notif_kind="poll_closed")
+    await _note(maker, other)
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 2
+    assert len(sender.sent) == 2
+
+
+async def test_muted_notification_row_stays_in_the_list(maker: Maker) -> None:
+    user = await _user(maker)
+    await _mute(maker, user, "document_expiry")
+    nid = await _note(maker, user)
+    await deliver_pushes(maker, NOW, FakePushSender())
+    n = await _get(maker, nid)
+    assert n.read_at is None and n.kind == "document_expiring"

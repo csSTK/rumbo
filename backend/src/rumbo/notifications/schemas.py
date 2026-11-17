@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -51,3 +51,23 @@ class NotificationPage(BaseModel):
     items: list[NotificationOut]
     unread_count: int
     has_more: bool
+
+
+PushGroup = Literal[
+    "train_status", "booking_import", "settle_up", "document_expiry", "poll_closed", "trip_invite"
+]
+
+
+class PushPreference(BaseModel):
+    group: PushGroup
+    enabled: bool
+
+
+class PushPreferences(BaseModel):
+    items: list[PushPreference]
+
+
+class PushPreferencesUpdate(BaseModel):
+    """Only the groups listed are changed."""
+
+    items: list[PushPreference] = Field(max_length=20)
