@@ -50,6 +50,7 @@ from rumbo.integrations.llm.types import (
     LlmRequest,
     LlmResponse,
     Message,
+    OpaquePart,
     TextDelta,
     TextPart,
     ToolResultPart,
@@ -188,13 +189,19 @@ def _append(messages: list[Message], role: str, parts: list[ContentPart]) -> Non
 
 
 def to_messages(stored: list[ChatMessage]) -> list[Message]:
-    """Replay stored messages (the last MAX_HISTORY_MESSAGES, starting at a user message)."""
+    """Replay stored messages (the last MAX_HISTORY_MESSAGES, starting at a user message).
+
+    Opaque provider parts (thinking blocks, thought signatures) of earlier turns are dropped:
+    they are bound to the exact request prefix they were made in (the live first user message
+    also carried the context part, which is not stored), so replaying them is rejected.
+    Within the live tool loop they are still passed back unchanged."""
     window = stored[-MAX_HISTORY_MESSAGES:]
     while window and window[0].role != "user":
         window = window[1:]
     messages: list[Message] = []
     for m in window:
-        _append(messages, "assistant" if m.role == "assistant" else "user", _parts(m.content))
+        parts: list[ContentPart] = [p for p in _parts(m.content) if not isinstance(p, OpaquePart)]
+        _append(messages, "assistant" if m.role == "assistant" else "user", parts)
     return messages
 
 
@@ -381,6 +388,9 @@ async def event_stream(
         for kind, c, m in ERROR_EVENTS:
             if isinstance(exc, kind):
                 code, message = c, m
+                # Adapter messages are generic by design (class + "(HTTP <status>)"), never
+                # request content or keys, so they are safe to log.
+                logger.warning("chat turn failed: %s: %s", type(exc).__name__, exc)
                 break
         else:
             logger.error("chat turn failed: %s", type(exc).__name__)

@@ -182,11 +182,52 @@ async def test_tool_loop_stores_and_replays_the_full_turn(make_actor, db_session
     # second model call saw assistant tool_use + the tool result in one user turn
     step2 = llm.requests[1].messages
     assert [m.role for m in step2] == ["user", "assistant", "user"]
-    # next user message replays everything, thinking block included
+    # the live tool loop passes the opaque thinking block back unchanged
+    assert step2[1].content[0].type == "opaque"  # type: ignore[union-attr]
+    # next user message replays the turn, but earlier turns' opaque blocks (bound to the
+    # prefix of their own request) are dropped
     await send_message(a, sid, "thanks")
     replay = llm.requests[2].messages
     assert [m.role for m in replay] == ["user", "assistant", "user", "assistant", "user"]
-    assert replay[1].content[0].type == "opaque"  # type: ignore[union-attr]
+    assert all(
+        p.type != "opaque"  # type: ignore[union-attr]
+        for m in replay
+        for p in m.content
+    )
+    assert replay[1].content[0].type == "text"  # type: ignore[union-attr]
+    assert replay[1].content[1].type == "tool_use"  # type: ignore[union-attr]
+    # storage still keeps the opaque part
+    assert (await _stored(db_session, sid))[1].content[0]["type"] == "opaque"
+
+
+async def test_replay_drops_opaque_parts_of_any_provider(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, _o = await setup_chat(make_actor, db_session)
+    llm.script = [
+        reply(
+            OpaquePart(provider="gemini", data={"tool_use_id": "u1", "sig": "x"}),
+            tool("get_trip", "u1"),
+        ),
+        reply(OpaquePart(provider="anthropic", data={"type": "thinking"}), "done"),
+        reply("ok"),
+    ]
+    await send_message(a, sid, "one")
+    await send_message(a, sid, "two")
+    for m in llm.requests[2].messages:
+        assert not any(p.type == "opaque" for p in m.content)  # type: ignore[union-attr]
+
+
+async def test_provider_error_log_has_class_and_status_only(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, caplog
+) -> None:
+    from rumbo.integrations.llm.types import LlmRequestError
+
+    a, tid, d1, d2, s1, sid, place, _o = await setup_chat(make_actor, db_session)
+    llm.script = [LlmRequestError("The AI provider rejected the request (HTTP 400).")]
+    with caplog.at_level(logging.WARNING, logger="rumbo.assistant.chat"):
+        r = await send_message(a, sid, "secret prompt text")
+    assert _events(r)[-1][1]["code"] == "AI_PROVIDER_ERROR"
+    assert "LlmRequestError" in caplog.text and "HTTP 400" in caplog.text
+    assert "secret prompt text" not in caplog.text and KEY not in caplog.text
 
 
 async def test_tool_loop_is_capped(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
