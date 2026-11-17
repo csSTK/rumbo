@@ -20,6 +20,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AddStop } from "./AddStop";
 import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
+import { DayParticipants } from "./DayParticipants";
 import { DayStats } from "./DayStats";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
@@ -207,6 +208,8 @@ export function DaySheet({
           {t("sheet.saveFailed")}
         </p>
       )}
+
+      {selected && !openStop && <DayParticipants key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}
 
       {canEdit && selected && !openStop && (
         <div className="day-sheet__manage" role="group" aria-label={t("sheet.manage")}>

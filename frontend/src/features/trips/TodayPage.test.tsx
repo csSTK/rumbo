@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { meQuery } from '../auth/api'
+import { membersQuery } from './members/api'
 import { TodayPage } from './TodayPage'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
 
@@ -46,8 +48,16 @@ const days = () => [
   day('d2', 2, [stop('d', 'Porto', 3)]),
 ]
 
-function renderToday() {
+const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const }
+const MEMBERS = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' as const },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' as const },
+]
+
+function renderToday(members: typeof MEMBERS = [], viaCache = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(meQuery.queryKey, ME)
+  if (members.length > 0 && viaCache) client.setQueryData(membersQuery(TRIP_ID).queryKey, members)
   render(
     <QueryClientProvider client={client}>
       <TodayPage tripId={TRIP_ID} />
@@ -243,5 +253,42 @@ describe('TodayPage', () => {
     renderToday()
     await screen.findByRole('heading', { name: /Day 2/ })
     expect(screen.queryByText(/Night \d+ of \d+/)).not.toBeInTheDocument()
+  })
+
+  it("lists who joins today and hints when I am not joining", async () => {
+    await seed()
+    await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP_ID, day_id: 'd1', user_id: 'u2' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday(MEMBERS)
+    expect(await screen.findByText('Joining today: Ada')).toBeInTheDocument()
+    expect(screen.queryByText("You're not joining today.")).not.toBeInTheDocument()
+  })
+
+  it("tells me when I skip today", async () => {
+    await seed()
+    await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP_ID, day_id: 'd1', user_id: 'u1' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday(MEMBERS)
+    expect(await screen.findByText("You're not joining today.")).toBeInTheDocument()
+    expect(screen.getByText('Joining today: Bo')).toBeInTheDocument()
+  })
+
+  it("shows no participation for a single-member trip", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday([MEMBERS[0]])
+    await screen.findAllByText('Sintra')
+    expect(screen.queryByText(/Joining today/)).not.toBeInTheDocument()
+  })
+
+  it("shows participation offline from the stored member list", async () => {
+    await seed()
+    await db.setMeta(`members:${TRIP_ID}`, MEMBERS)
+    await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP_ID, day_id: 'd1', user_id: 'u1' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday(MEMBERS, false)
+    expect(await screen.findByText('Joining today: Bo')).toBeInTheDocument()
+    expect(screen.getByText("You're not joining today.")).toBeInTheDocument()
   })
 })

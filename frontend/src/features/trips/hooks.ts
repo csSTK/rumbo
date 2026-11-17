@@ -1,7 +1,7 @@
 import { db } from "../../shared/offline/db";
 import { useLive } from "../../shared/offline/useLive";
 import type { Day, Leg, Stay, Trip } from "./api";
-import { readDays, readLegs, readStays, readTrip, readTrips } from "./local";
+import { type DayAbsence, readAbsences, readDays, readLegs, readStays, readTrip, readTrips } from "./local";
 
 /** Trips on this device (what sync has stored plus local edits). */
 export function useTrips(): { data: Trip[] | undefined; isPending: boolean } {
@@ -38,4 +38,9 @@ export function useLegs(tripId: string): Leg[] | undefined {
 /** Number of local changes not yet confirmed by the server. */
 export function usePendingChanges(): number | undefined {
   return useLive(() => db.outbox.count(), []);
+}
+
+/** Who skips which day, from this device (works offline). */
+export function useAbsences(tripId: string): DayAbsence[] | undefined {
+  return useLive(() => readAbsences(db, tripId), [tripId]);
 }

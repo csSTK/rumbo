@@ -259,6 +259,38 @@ describe('pull', () => {
     expect(await db.outbox.get('private_notes:n2')).toBeTruthy()
   })
 
+  it('stores pulled day absences, pushes a local one after the days and drops them with their trip', async () => {
+    const day = { id: D1, trip_id: T1, version: 1, deleted_at: null, position: 0 }
+    const absence = { id: 'x1', trip_id: T1, day_id: D1, user_id: 'u1', version: 1, deleted_at: null }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], days: [day], day_absences: [absence] })) })
+    await engine.syncNow()
+    expect(await db.day_absences.get('x1')).toMatchObject({ user_id: 'u1' })
+
+    await enqueueChange(db, 'day_absences', 'x2', { trip_id: T1, day_id: D1, user_id: 'u2' })
+    let pushed: Record<string, unknown>[] = []
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow()], days: [day] })),
+      post: (body) => {
+        pushed = body.changes
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table, id: c.id, status: 'applied',
+            row: { id: c.id, version: 1, deleted_at: null, trip_id: T1, day_id: D1, user_id: 'u2' },
+          })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(pushed.map((c) => c.table)).toEqual(['day_absences'])
+    expect(await db.outbox.count()).toBe(0)
+
+    await db.setMeta(`members:${T1}`, [])
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.day_absences.count()).toBe(0)
+    expect(await db.getMeta(`members:${T1}`)).toBeUndefined()
+  })
+
   it('keeps the trip of a pending journal entry create whose day is unsynced', async () => {
     await db.trips.put(tripRow({ id: T1 }) as never)
     await db.days.put({ id: D1, version: 1, trip_id: T1, deleted_at: null } as never)

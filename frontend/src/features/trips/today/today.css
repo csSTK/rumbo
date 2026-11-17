@@ -315,3 +315,16 @@
   background: var(--color-danger-bg);
   color: var(--color-danger-ink);
 }
+
+.today__participants {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.today__skip {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-accent);
+}

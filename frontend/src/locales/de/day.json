@@ -166,5 +166,10 @@
     "stay_unresolved": "Der Aufenthaltsort „{{name}}“ wurde auf der Karte nicht gefunden.",
     "toll": "Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in {{countries}}.",
     "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
+  },
+  "participants": {
+    "title": "Wer ist an diesem Tag dabei",
+    "joining": "{{name}}, ist dabei",
+    "notJoining": "{{name}}, ist nicht dabei"
   }
 }

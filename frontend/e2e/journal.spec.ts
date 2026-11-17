@@ -99,7 +99,7 @@ test('a viewer reads the journal but cannot write or upload', async ({ page, api
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByText('Great food')).toBeVisible()
-  await expect(page.getByText('Bo', { exact: true })).toBeVisible()
+  await expect(page.locator('.journal__author', { hasText: 'Bo' })).toBeVisible()
   await expect(page.getByLabel('Your note for this day')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Add photos' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Open photo 1' }).click()

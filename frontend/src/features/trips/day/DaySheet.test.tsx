@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
+import { meQuery } from "../../auth/api";
+import { type Member, membersQuery } from "../members/api";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { DaySheet } from "./DaySheet";
@@ -342,5 +344,48 @@ describe("DaySheet private notes", () => {
   it("lets a viewer write their own private note", async () => {
     await setup([day("d1", 0, [])], null, "city_trip", null, { role: "viewer" });
     expect(await screen.findByRole("textbox", { name: "My private note" })).toBeEnabled();
+  });
+});
+
+describe("DaySheet participants", () => {
+  async function renderSheet(members: Member[]) {
+    await seedItinerary(trip, "owner", structuredClone([day("d1", 0, [])]));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "nf", message: "no" }, { status: 404 }))));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(meQuery.queryKey, { id: "u1", email: "a@x.de", display_name: "Ada", home_currency: "EUR", locale: "en", theme: "system" });
+    client.setQueryData(membersQuery(TRIP_ID).queryKey, members);
+    render(
+      <QueryClientProvider client={client}>
+        <DaySheet
+          tripId={TRIP_ID}
+          days={await readDays(db, TRIP_ID)}
+          selectedId="d1"
+          onSelect={vi.fn()}
+          canEdit
+          role="owner"
+          legs={[]}
+          travelStyle="city_trip"
+          issues={[]}
+          dailyBudget={null}
+          onRetryLegs={vi.fn()}
+          retryingLegs={false}
+          onPoiMarkers={vi.fn()}
+          onChargerMarkers={vi.fn()}
+          onPollMarkers={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows the participants row for a group trip and hides it for one member", async () => {
+    await renderSheet([
+      { user_id: "u1", email: "a@x.de", display_name: "Ada", role: "owner" },
+      { user_id: "u2", email: "b@x.de", display_name: "Bo", role: "editor" },
+    ]);
+    expect(await screen.findByRole("group", { name: "Who joins this day" })).toBeInTheDocument();
+    cleanup();
+    await renderSheet([{ user_id: "u1", email: "a@x.de", display_name: "Ada", role: "owner" }]);
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Who joins this day" })).not.toBeInTheDocument();
   });
 });

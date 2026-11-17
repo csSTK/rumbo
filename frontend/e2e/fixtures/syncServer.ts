@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes'
+  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes' | 'day_absences'
   id: string
   base_version: number | null
   deleted: boolean
@@ -29,6 +29,7 @@ export class FakeSyncServer {
   checklist_items: Row[] = []
   journal_entries: Row[] = []
   private_notes: Row[] = []
+  day_absences: Row[] = []
   legs: Row[] = []
   transportStatus: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
@@ -113,6 +114,7 @@ export class FakeSyncServer {
       checklist_items: this.checklist_items,
       journal_entries: this.journal_entries,
       private_notes: this.private_notes,
+      day_absences: this.day_absences,
       route_legs: this.legs,
       transport_status: this.transportStatus,
     }
@@ -179,6 +181,7 @@ export class FakeSyncServer {
         row.position = this.checklist_items.filter((r) => !r.deleted_at).length
         row.checked_by_user_id = row.checked_at ? 'u1' : null
       }
+      if (c.table === 'day_absences') delete row.position
       if (c.table === 'journal_entries') {
         // The server stamps the caller as author.
         delete row.position
@@ -282,6 +285,13 @@ export class FakeSyncServer {
 
 /** Routes GET and POST /api/sync to `server`. */
 export function serveSync(api: ApiMock, server: FakeSyncServer) {
+  // The day view and Today read the members (for the participants row); by default the trip has one.
+  // A spec that needs more registers its own members mock after this call.
+  for (const trip of server.trips) {
+    api.mock('GET', `/api/trips/${trip.id}/members`, {
+      body: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: server.memberships[0]?.role ?? 'owner' }],
+    })
+  }
   api.mock('GET', '/api/sync', { respond: () => server.pull() })
   api.mock('POST', '/api/sync', {
     respond: (request) => server.push((request.postDataJSON() as { changes: Change[] }).changes),

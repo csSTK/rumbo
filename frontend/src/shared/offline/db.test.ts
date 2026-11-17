@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { describe, expect, it } from 'vitest'
-import { RumboDb } from './db'
+import { RumboDb, SYNC_TABLES } from './db'
 
 describe('RumboDb', () => {
   it('clearAll removes offline document files too', async () => {
@@ -216,6 +216,29 @@ describe('RumboDb upgrade from v6', () => {
     expect(await db.private_notes.where('trip_id').equals('t1').count()).toBe(1)
     await db.clearAll()
     expect(await db.private_notes.count()).toBe(0)
+    await db.delete()
+  })
+
+  it('adds the day_absences table and drops the cursor', async () => {
+    const name = `upgrade12-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(10).stores({ journal_entries: 'id, day_id' })
+    old.version(11).stores({ private_notes: 'id, trip_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c12' })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.day_absences.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.day_absences.put({ id: 'a1', version: 1, trip_id: 't1' })
+    expect(await db.day_absences.where('trip_id').equals('t1').count()).toBe(1)
+    expect(SYNC_TABLES.indexOf('day_absences')).toBe(SYNC_TABLES.indexOf('days') + 1)
+    await db.clearAll()
+    expect(await db.day_absences.count()).toBe(0)
     await db.delete()
   })
 })

@@ -166,5 +166,10 @@
     "stay_unresolved": "The stay place '{{name}}' could not be found on the map.",
     "toll": "The drive to this stop needs a toll or vignette in {{countries}}.",
     "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems."
+  },
+  "participants": {
+    "title": "Who joins this day",
+    "joining": "{{name}}, joining",
+    "notJoining": "{{name}}, not joining"
   }
 }

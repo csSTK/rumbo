@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
-export const SYNC_TABLES = ['trips', 'places', 'stays', 'days', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
+export const SYNC_TABLES = ['trips', 'places', 'stays', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
@@ -74,6 +74,8 @@ export interface AttachmentFile {
 export class RumboDb extends Dexie {
   trips!: EntityTable<SyncedRow, 'id'>
   days!: EntityTable<SyncedRow, 'id'>
+  /** Who skips a day (rows are immutable: toggling creates or tombstones one). Scoped by `trip_id`. */
+  day_absences!: EntityTable<SyncedRow, 'id'>
   stays!: EntityTable<SyncedRow, 'id'>
   stops!: EntityTable<SyncedRow, 'id'>
   places!: EntityTable<SyncedRow, 'id'>
@@ -147,6 +149,10 @@ export class RumboDb extends Dexie {
     // Private notes never synced before: same, so earlier ones are pulled.
     this.version(11)
       .stores({ private_notes: 'id, trip_id' })
+      .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // Day absences never synced before: same, so earlier ones are pulled.
+    this.version(12)
+      .stores({ day_absences: 'id, trip_id' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 

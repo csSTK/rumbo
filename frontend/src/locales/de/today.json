@@ -45,5 +45,10 @@
     "transport": { "start": "Abfahrt", "end": "Ankunft", "ongoing": "Unterwegs" },
     "rental": { "start": "Abholung", "end": "Rückgabe", "ongoing": "Gemietet" },
     "generic": { "start": "Beginn", "end": "Ende", "ongoing": "Läuft" }
+  },
+  "participants": {
+    "joining": "Heute dabei: {{names}}",
+    "nobody": "Heute ist niemand dabei.",
+    "skipping": "Du bist heute nicht dabei."
   }
 }

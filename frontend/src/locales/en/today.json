@@ -45,5 +45,10 @@
     "transport": { "start": "Departs", "end": "Arrives", "ongoing": "In progress" },
     "rental": { "start": "Pick-up", "end": "Return", "ongoing": "Rented" },
     "generic": { "start": "Starts", "end": "Ends", "ongoing": "In progress" }
+  },
+  "participants": {
+    "joining": "Joining today: {{names}}",
+    "nobody": "Nobody is joining today.",
+    "skipping": "You're not joining today."
   }
 }

@@ -6,7 +6,9 @@ import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQuery, STOP_KIND_LABEL, type StopKind } from "./api";
 import { useDays, useLegs, useStays, useTrip } from "./hooks";
 import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from "./day/stats";
+import { useParticipants } from "./day/DayParticipants";
 import { etaLabel } from "./day/StopRow";
+import { meQuery } from "../auth/api";
 import { localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
@@ -27,6 +29,26 @@ function etaFor(stop: Stop, computed: StopEta | undefined): StopEta {
     unknown: false,
     next_day: false,
   };
+}
+
+/** Who joins today (group trips only), and a hint when I skip the day. */
+function TodayParticipants({ tripId, dayId }: { tripId: string; dayId: string }) {
+  const { t } = useTranslation("today");
+  const me = useQuery(meQuery).data?.id;
+  const participants = useParticipants(tripId, dayId);
+  if (!participants) return null;
+  const joining = participants.filter((p) => p.joining);
+  const skipping = participants.some((p) => p.userId === me && !p.joining);
+  return (
+    <div className="today__participants">
+      <p className="today__stay">
+        {joining.length > 0
+          ? t("participants.joining", { names: joining.map((p) => p.name).join(", ") })
+          : t("participants.nobody")}
+      </p>
+      {skipping && <p className="today__skip">{t("participants.skipping")}</p>}
+    </div>
+  );
 }
 
 function Empty({ title, text, tripId }: { title: string; text: string; tripId: string }) {
@@ -176,6 +198,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
       {back}
       <h1 className="today__title">{trip.title}</h1>
       {stayLine && <p className="today__stay">{stayLine}</p>}
+      {day && <TodayParticipants tripId={tripId} dayId={day.id} />}
       {body}
     </section>
   );

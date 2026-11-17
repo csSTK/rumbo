@@ -25,6 +25,8 @@ import {
   writeDeleteStay,
   writeMoveStay,
   writeSetStayNights,
+  readAbsences,
+  writeSetAbsent,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -701,6 +703,51 @@ describe('stays', () => {
     await expect(writeSetStayNights(db, 'A', 3)).rejects.toBeInstanceOf(ForbiddenError)
     await expect(writeMoveStay(db, 'B', 0)).rejects.toBeInstanceOf(ForbiddenError)
     await expect(writeDeleteStay(db, 'A', true)).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('day absences', () => {
+  const absence = (id: string, day_id: string, user_id: string, extra: Record<string, unknown> = {}) => ({
+    id, version: 1, trip_id: T, day_id, user_id, created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
+  })
+
+  it('reads live absences of live days only', async () => {
+    await db.days.put(day('d3', 2, { deleted_at: NOW }))
+    await db.day_absences.bulkPut([
+      absence('a1', 'd1', 'u1'),
+      absence('a2', 'd2', 'u2', { deleted_at: NOW }),
+      absence('a3', 'd3', 'u1'),
+    ])
+    expect(await readAbsences(db, T)).toEqual([{ id: 'a1', day_id: 'd1', user_id: 'u1' }])
+  })
+
+  it('marking absent queues an immutable create; marking present again tombstones it', async () => {
+    await writeSetAbsent(db, 'd1', 'u1', true)
+    const [row] = await readAbsences(db, T)
+    expect(row).toMatchObject({ day_id: 'd1', user_id: 'u1' })
+    expect(await db.outbox.get(`day_absences:${row.id}`)).toMatchObject({
+      base_version: null, data: { trip_id: T, day_id: 'd1', user_id: 'u1' },
+    })
+    // A second absent for the same pair does not queue another row.
+    await writeSetAbsent(db, 'd1', 'u1', true)
+    expect(await readAbsences(db, T)).toHaveLength(1)
+    // Not synced yet: toggling back just forgets the create.
+    await writeSetAbsent(db, 'd1', 'u1', false)
+    expect(await readAbsences(db, T)).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('deleting a synced absence queues a tombstone', async () => {
+    await db.day_absences.put(absence('a1', 'd1', 'u1'))
+    await writeSetAbsent(db, 'd1', 'u1', false)
+    expect(await readAbsences(db, T)).toEqual([])
+    expect(await db.outbox.get('day_absences:a1')).toMatchObject({ deleted: true, base_version: 1 })
+  })
+
+  it('refuses a viewer', async () => {
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    await expect(writeSetAbsent(db, 'd1', 'u1', true)).rejects.toBeInstanceOf(ForbiddenError)
     expect(await db.outbox.count()).toBe(0)
   })
 })

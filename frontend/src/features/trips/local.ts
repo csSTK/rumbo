@@ -534,13 +534,54 @@ export async function writeCreateTripWithStays(db: RumboDb, body: TripCreate, ci
 
 /** Tombstones a day. Stops the server never saw must not be pushed into a day that is gone. */
 async function removeDay(db: RumboDb, dayId: string): Promise<void> {
+  const day = await db.days.get(dayId);
+  if (!day) return;
   for (const stop of await liveStops(db, dayId)) {
     const queuedStop = await db.outbox.get(outboxKey("stops", stop.id));
     if (queuedStop && queuedStop.base_version === null) {
       await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
     }
   }
+  // Absences the server never saw would be pushed into a day that is gone; the server tombstones the rest.
+  for (const row of await db.day_absences.where("trip_id").equals(day.trip_id as string).toArray()) {
+    if (row.day_id !== dayId) continue;
+    const queued = await db.outbox.get(outboxKey("day_absences", row.id));
+    if (queued && queued.base_version === null) await enqueueChange(db, "day_absences", row.id, {}, { deleted: true });
+  }
   await enqueueChange(db, "days", dayId, {}, { deleted: true });
+}
+
+// ---- day absences ------------------------------------------------------------------------
+//
+// A member who skips a day has one live absence row for (day, user). Rows are immutable on the
+// server: skipping creates a row (new id), joining again tombstones it.
+
+export interface DayAbsence {
+  id: string;
+  day_id: string;
+  user_id: string;
+}
+
+/** The trip's live absences on live days. */
+export async function readAbsences(db: RumboDb, tripId: string): Promise<DayAbsence[]> {
+  const liveDayIds = new Set((await liveDays(db, tripId)).map((d) => d.id));
+  return (await db.day_absences.where("trip_id").equals(tripId).toArray())
+    .filter((r) => live(r) && liveDayIds.has(r.day_id as string))
+    .map((r) => ({ id: r.id, day_id: r.day_id as string, user_id: r.user_id as string }));
+}
+
+/** Marks `userId` as skipping (`absent`) or joining a day. Editors and owners only (as the server). */
+export async function writeSetAbsent(db: RumboDb, dayId: string, userId: string, absent: boolean): Promise<void> {
+  const tripId = await tripOfDay(db, dayId);
+  await requireRole(db, tripId);
+  if (tripId === undefined) return;
+  const current = (await readAbsences(db, tripId)).filter((a) => a.day_id === dayId && a.user_id === userId);
+  if (absent) {
+    if (current.length > 0) return;
+    await enqueueChange(db, "day_absences", crypto.randomUUID(), { trip_id: tripId, day_id: dayId, user_id: userId });
+  } else {
+    for (const a of current) await enqueueChange(db, "day_absences", a.id, {}, { deleted: true });
+  }
 }
 
 // ---- stays -------------------------------------------------------------------------------
