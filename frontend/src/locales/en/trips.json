@@ -46,7 +46,17 @@
     "to": "To",
     "later": "Name, budget and members can be set later.",
     "create": "Create trip",
-    "defaultTitle": "New trip"
+    "defaultTitle": "New trip",
+    "cities": "Cities",
+    "addCity": "Add another city",
+    "nights_one": "{{count}} night",
+    "nights_other": "{{count}} nights",
+    "nightsIn": "Nights in {{place}}",
+    "fewerNights": "Fewer nights in {{place}}",
+    "moreNights": "More nights in {{place}}",
+    "removeCity": "Remove {{place}}",
+    "totalNights_one": "{{count}} night in total. The end date follows from the nights.",
+    "totalNights_other": "{{count}} nights in total. The end date follows from the nights."
   },
   "edit": {
     "title": "Edit trip",

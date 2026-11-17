@@ -28,6 +28,7 @@ async function setup(page: import('@playwright/test').Page, api: Parameters<Para
   server.trips = []
   server.memberships = []
   server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addPlace('p-lis', 'Lisbon', -9.14, 38.72)
   serveSync(api, server)
   await page.route('https://tiles.openfreemap.org/**', (route) =>
     route.request().url().endsWith('/planet')
@@ -35,22 +36,16 @@ async function setup(page: import('@playwright/test').Page, api: Parameters<Para
       : route.fulfill({ status: 200, body: '' }),
   )
   await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
-  await page.route('**/api/places/search*', (route) =>
-    route.fulfill({
+  await page.route('**/api/places/search*', (route) => {
+    const lisbon = new URL(route.request().url()).searchParams.get('q')?.startsWith('Lis')
+    return route.fulfill({
       json: [
-        {
-          id: 'p-porto',
-          name: 'Porto',
-          longitude: -8.61,
-          latitude: 41.15,
-          address: 'Porto, Portugal',
-          country_code: 'PT',
-          timezone: 'Europe/Lisbon',
-          category: 'city',
-        },
+        lisbon
+          ? { id: 'p-lis', name: 'Lisbon', longitude: -9.14, latitude: 38.72, address: 'Lisbon, Portugal', country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city' }
+          : { id: 'p-porto', name: 'Porto', longitude: -8.61, latitude: 41.15, address: 'Porto, Portugal', country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city' },
       ],
-    }),
-  )
+    })
+  })
   return server
 }
 
@@ -145,4 +140,33 @@ test('created offline, the trip syncs when the connection returns', async ({ pag
   await context.setOffline(false)
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect.poll(() => server.pushes.flat().map((c) => c.table)).toEqual(['trips', 'days'])
+})
+
+test('city trip with several cities: stays in order with nights, matching days, title from the cities', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('radio', { name: 'City trip' }).check({ force: true })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Lis')
+  await dialog.getByRole('button', { name: /Lisbon/ }).click()
+  await dialog.getByRole('button', { name: 'Add another city' }).click()
+  await dialog.getByRole('searchbox', { name: 'Add another city' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await dialog.getByRole('button', { name: 'More nights in Porto' }).click()
+  await dialog.getByLabel('From').fill('2027-06-01')
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Lisbon & Porto' })).toBeVisible()
+  await expect.poll(() => server.pushes.flat().filter((c) => c.table === 'days').length).toBe(3)
+  const pushed = server.pushes.flat()
+  const stays = pushed.filter((c) => c.table === 'stays')
+  expect(stays.map((c) => [c.data.place_id, c.data.nights, c.data.position])).toEqual([
+    ['p-lis', 1, 0],
+    ['p-porto', 2, 1],
+  ])
+  expect(pushed.find((c) => c.table === 'trips')?.data).toMatchObject({
+    destination_place_id: 'p-lis',
+    end_date: '2027-06-03',
+  })
 })

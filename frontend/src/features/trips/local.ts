@@ -467,6 +467,55 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
   }
 }
 
+export interface NewCity {
+  place: PlaceResult;
+  nights: number;
+}
+
+/** Nights per city after the day cap: every city keeps at least one night, the later ones give way first. */
+export function capNights(cities: NewCity[]): NewCity[] {
+  const kept = cities.slice(0, MAX_GENERATED_DAYS);
+  let used = 0;
+  return kept.map((c, i) => {
+    const room = MAX_GENERATED_DAYS - used - (kept.length - 1 - i);
+    const nights = Math.max(1, Math.min(Math.floor(c.nights), room));
+    used += nights;
+    return { place: c.place, nights };
+  });
+}
+
+/**
+ * Creates a multi-city city trip: destination = first city, one stay per city in order (explicit
+ * positions) with its nights, and one day per night in total (explicit positions, each owned by
+ * its stay). With a start date the end date is start + days - 1. Queued as trip, stays, days; the
+ * engine pushes stays before the days that reference them.
+ */
+export async function writeCreateTripWithStays(db: RumboDb, body: TripCreate, cities: NewCity[]): Promise<void> {
+  if (cities.length === 0) throw new RangeError("A multi-city trip needs at least one city.");
+  const plan = capNights(cities);
+  const total = plan.reduce((sum, c) => sum + c.nights, 0);
+  const end =
+    body.start_date === null || body.start_date === undefined
+      ? (body.end_date ?? null)
+      : new Date(Date.parse(`${body.start_date}T00:00:00Z`) + (total - 1) * 86_400_000).toISOString().slice(0, 10);
+  await db.transaction("rw", [...db.tables], async () => {
+    for (const c of plan) await cachePlace(db, c.place);
+    await writeCreateTrip(db, { ...body, travel_style: "city_trip", end_date: end, destination_place_id: plan[0].place.id });
+    let day = 0;
+    for (const [position, c] of plan.entries()) {
+      const stayId = crypto.randomUUID();
+      await enqueueChange(db, "stays", stayId, {
+        trip_id: body.id,
+        place_id: c.place.id,
+        position,
+        nights: c.nights,
+        notes: null,
+      });
+      for (let n = 0; n < c.nights; n++) await addDay(db, body.id, stayId, day++);
+    }
+  });
+}
+
 /** Tombstones a day. Stops the server never saw must not be pushed into a day that is gone. */
 async function removeDay(db: RumboDb, dayId: string): Promise<void> {
   for (const stop of await liveStops(db, dayId)) {

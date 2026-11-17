@@ -9,11 +9,23 @@ import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
 import LazyTripMap from "../map/LazyTripMap";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
-import { exceedsDayCap, MAX_GENERATED_DAYS, writeCreateTripWithDestination } from "./local";
+import {
+  exceedsDayCap,
+  MAX_GENERATED_DAYS,
+  writeCreateTripWithDestination,
+  writeCreateTripWithStays,
+  type NewCity,
+} from "./local";
 import "./create-trip-sheet.css";
 import "./new-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
+
+/** "A", "A & B", "A, B & C": language-neutral so the title reads the same in every catalog. */
+function joinCityNames(names: string[]): string {
+  if (names.length <= 2) return names.join(" & ");
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
 
 /**
  * "Where to?": the new-trip flow over a full-bleed map. Picking a place pins it on the map and
@@ -41,6 +53,12 @@ export function NewTripSheet({
   const [style, setStyle] = useState<TravelStyle>("road_trip");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  /** City trips: cities after the first (each with nights), and the first city's nights once there are several. */
+  const [extra, setExtra] = useState<NewCity[]>([]);
+  const [firstNights, setFirstNights] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [addText, setAddText] = useState("");
+  const [addQ, setAddQ] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -52,16 +70,53 @@ export function NewTripSheet({
     return () => clearTimeout(t);
   }, [text]);
 
+  useEffect(() => {
+    const t = setTimeout(() => setAddQ(addText.trim()), 250);
+    return () => clearTimeout(t);
+  }, [addText]);
+
+  const multi = style === "city_trip" && !!place && extra.length > 0;
+  const cities: NewCity[] = useMemo(
+    () => (multi && place ? [{ place, nights: firstNights }, ...extra] : []),
+    [multi, place, firstNights, extra],
+  );
+  const totalNights = cities.reduce((sum, c) => sum + c.nights, 0);
+  const atCap = totalNights >= MAX_GENERATED_DAYS;
+  const addEnabled = online && adding && addQ.length >= 2;
+  const addResults = useQuery({ ...placeSearchQuery(addQ, null), enabled: addEnabled });
+
+  function setNights(index: number, nights: number) {
+    if (index === 0) setFirstNights(nights);
+    else setExtra((list) => list.map((c, i) => (i === index - 1 ? { ...c, nights } : c)));
+  }
+
+  function resetCities() {
+    setExtra([]);
+    setFirstNights(1);
+    setAdding(false);
+    setAddText("");
+    setAddQ("");
+  }
+
+  const picked = new Set([place?.id, ...extra.map((c) => c.place.id)]);
+
+  function addCity(p: PlaceResult) {
+    if (picked.has(p.id)) return;
+    if (cities.length === 0) setFirstNights(1);
+    setExtra((list) => [...list, { place: p, nights: 1 }]);
+    setAdding(false);
+    setAddText("");
+    setAddQ("");
+  }
+
   const enabled = online && !place && q.length >= 2;
   const results = useQuery({ ...placeSearchQuery(q, null), enabled });
 
-  const markers = useMemo<MapMarker[]>(
-    () =>
-      place
-        ? [{ id: place.id, name: place.name, lngLat: [place.longitude, place.latitude], destination: true }]
-        : [],
-    [place],
-  );
+  const markers = useMemo<MapMarker[]>(() => {
+    if (!place) return [];
+    const list = multi ? cities.map((c) => c.place) : [place];
+    return list.map((p, i) => ({ id: p.id, name: p.name, lngLat: [p.longitude, p.latitude], destination: i === 0 }));
+  }, [place, multi, cities]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,19 +127,19 @@ export function NewTripSheet({
     setFailed(false);
     setSaving(true);
     const id = tripId;
-    writeCreateTripWithDestination(
-      db,
-      {
-        id,
-        title: place?.name ?? t("new.defaultTitle"),
-        start_date: start || null,
-        end_date: end || null,
-        travel_style: style,
-        vehicle_profile: null,
-        daily_budget_minor: null,
-        daily_budget_currency: null,
-      },
-      place,
+    const body = {
+      id,
+      title: multi ? joinCityNames(cities.map((c) => c.place.name)) : (place?.name ?? t("new.defaultTitle")),
+      start_date: start || null,
+      end_date: multi ? null : end || null,
+      travel_style: style,
+      vehicle_profile: null,
+      daily_budget_minor: null,
+      daily_budget_currency: null,
+    };
+    (multi
+      ? writeCreateTripWithStays(db, body, cities)
+      : writeCreateTripWithDestination(db, body, place)
     ).then(
       () => onCreated(id),
       () => {
@@ -132,7 +187,10 @@ export function NewTripSheet({
             value={text}
             onChange={(e) => {
               setText(e.target.value);
-              if (place) setPlace(null);
+              if (place) {
+                setPlace(null);
+                resetCities();
+              }
             }}
           />
           {!online && <p className="sheet__text">{t("form.needsConnection")}</p>}
@@ -146,23 +204,13 @@ export function NewTripSheet({
           )}
           {enabled && results.data?.length === 0 && <p className="sheet__text">{t("form.noPlaces")}</p>}
           {enabled && results.data && results.data.length > 0 && (
-            <ul className="new-trip__results">
-              {results.data.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className="new-trip__result"
-                    onClick={() => {
-                      setPlace(p);
-                      setText(p.name);
-                    }}
-                  >
-                    <span className="new-trip__result-name">{p.name}</span>
-                    <span className="new-trip__result-meta">{p.address ?? p.country_code}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <ResultList
+              places={results.data}
+              onPick={(p) => {
+                setPlace(p);
+                setText(p.name);
+              }}
+            />
           )}
         </div>
 
@@ -176,12 +224,94 @@ export function NewTripSheet({
                 className="sheet__radio"
                 value={s}
                 checked={style === s}
-                onChange={() => setStyle(s)}
+                onChange={() => {
+                  setStyle(s);
+                  if (s !== "city_trip") resetCities();
+                }}
               />
               <span className="sheet__segment-label">{STYLE_LABEL[s]}</span>
             </label>
           ))}
         </fieldset>
+
+        {style === "city_trip" && place && (
+          <div className="new-trip__cities">
+            {multi && (
+              <ol className="new-trip__city-list" aria-label={t("new.cities")}>
+                {cities.map((c, i) => (
+                  <li key={c.place.id} className="new-trip__city">
+                    <span className="new-trip__city-name">{c.place.name}</span>
+                    <div className="new-trip__stepper" role="group" aria-label={t("new.nightsIn", { place: c.place.name })}>
+                      <button
+                        type="button"
+                        className="new-trip__step"
+                        aria-label={t("new.fewerNights", { place: c.place.name })}
+                        disabled={c.nights <= 1}
+                        onClick={() => setNights(i, c.nights - 1)}
+                      >
+                        −
+                      </button>
+                      <span className="new-trip__nights">{t("new.nights", { count: c.nights })}</span>
+                      <button
+                        type="button"
+                        className="new-trip__step"
+                        aria-label={t("new.moreNights", { place: c.place.name })}
+                        disabled={atCap}
+                        onClick={() => setNights(i, c.nights + 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        className="new-trip__step"
+                        aria-label={t("new.removeCity", { place: c.place.name })}
+                        onClick={() => setExtra((list) => list.filter((_, j) => j !== i - 1))}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {adding ? (
+              <>
+                <input
+                  type="search"
+                  className="sheet__input"
+                  aria-label={t("new.addCity")}
+                  placeholder={t("form.searchPlaceholder")}
+                  autoComplete="off"
+                  autoFocus
+                  disabled={!online}
+                  value={addText}
+                  onChange={(e) => setAddText(e.target.value)}
+                />
+                {addEnabled && addResults.data && addResults.data.every((p) => picked.has(p.id)) && <p className="sheet__text">{t("form.noPlaces")}</p>}
+                {addEnabled && addResults.isError && (
+                  <p role="alert" className="sheet__notice">
+                    {t("form.searchFailed")}
+                  </p>
+                )}
+                {addEnabled && addResults.data && addResults.data.some((p) => !picked.has(p.id)) && (
+                  <ResultList places={addResults.data.filter((p) => !picked.has(p.id))} onPick={addCity} />
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                className="sheet__button sheet__button--quiet"
+                disabled={!online || (multi && atCap)}
+                onClick={() => setAdding(true)}
+              >
+                {t("new.addCity")}
+              </button>
+            )}
+            {multi && <p className="sheet__text">{t("new.totalNights", { count: totalNights })}</p>}
+          </div>
+        )}
 
         <div className="sheet__row">
           <div className="sheet__field">
@@ -196,21 +326,23 @@ export function NewTripSheet({
               onChange={(e) => setStart(e.target.value)}
             />
           </div>
-          <div className="sheet__field">
-            <label className="sheet__label" htmlFor="new-trip-to">
-              {t("new.to")}
-            </label>
-            <input
-              id="new-trip-to"
-              className="sheet__input"
-              type="date"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </div>
+          {!multi && (
+            <div className="sheet__field">
+              <label className="sheet__label" htmlFor="new-trip-to">
+                {t("new.to")}
+              </label>
+              <input
+                id="new-trip-to"
+                className="sheet__input"
+                type="date"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </div>
+          )}
         </div>
 
-        {exceedsDayCap(start, end) && (
+        {!multi && exceedsDayCap(start, end) && (
           <p className="sheet__text">{t("form.dayCapHint", { max: MAX_GENERATED_DAYS })}</p>
         )}
 
@@ -232,5 +364,20 @@ export function NewTripSheet({
         </div>
       </form>
     </div>
+  );
+}
+
+function ResultList({ places, onPick }: { places: PlaceResult[]; onPick: (p: PlaceResult) => void }) {
+  return (
+    <ul className="new-trip__results">
+      {places.map((p) => (
+        <li key={p.id}>
+          <button type="button" className="new-trip__result" onClick={() => onPick(p)}>
+            <span className="new-trip__result-name">{p.name}</span>
+            <span className="new-trip__result-meta">{p.address ?? p.country_code}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

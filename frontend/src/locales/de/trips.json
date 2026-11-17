@@ -46,7 +46,17 @@
     "to": "Bis",
     "later": "Name, Budget und Mitglieder kannst du später festlegen.",
     "create": "Reise anlegen",
-    "defaultTitle": "Neue Reise"
+    "defaultTitle": "Neue Reise",
+    "cities": "Städte",
+    "addCity": "Weitere Stadt hinzufügen",
+    "nights_one": "{{count}} Nacht",
+    "nights_other": "{{count}} Nächte",
+    "nightsIn": "Nächte in {{place}}",
+    "fewerNights": "Weniger Nächte in {{place}}",
+    "moreNights": "Mehr Nächte in {{place}}",
+    "removeCity": "{{place}} entfernen",
+    "totalNights_one": "Insgesamt {{count}} Nacht. Das Enddatum ergibt sich aus den Nächten.",
+    "totalNights_other": "Insgesamt {{count}} Nächte. Das Enddatum ergibt sich aus den Nächten."
   },
   "edit": {
     "title": "Reise bearbeiten",

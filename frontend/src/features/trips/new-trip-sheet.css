@@ -103,3 +103,84 @@
     transition: none;
   }
 }
+
+/* Several cities (city trip): ordered list with a nights stepper per city. */
+.new-trip__cities {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.new-trip__city-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.new-trip__city {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+}
+
+.new-trip__city-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  color: var(--color-ink);
+}
+
+.new-trip__stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.new-trip__nights {
+  min-width: var(--size-touch);
+  text-align: center;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+.new-trip__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.new-trip__step:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.new-trip__step:disabled {
+  color: var(--color-ink-muted);
+  cursor: default;
+}
+
+.new-trip__step:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-trip__step {
+    transition: none;
+  }
+}

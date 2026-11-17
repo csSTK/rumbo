@@ -13,6 +13,18 @@ vi.mock("../map/TripMap", () => ({
   },
 }));
 
+const lisbon = {
+  id: "p-lis",
+  name: "Lisbon",
+  longitude: -9.14,
+  latitude: 38.72,
+  address: "Lisbon, Portugal",
+  country_code: "PT",
+  timezone: "Europe/Lisbon",
+  category: "city",
+};
+const faro = { ...lisbon, id: "p-far", name: "Faro" };
+
 const porto = {
   id: "p-porto",
   name: "Porto",
@@ -32,9 +44,11 @@ beforeEach(async () => {
     "fetch",
     vi.fn((url: string) => {
       if (url.startsWith("/api/places/search")) {
+        const q = new URL(url, "http://x").searchParams.get("q") ?? "";
+        const found = q.startsWith("Lis") ? [lisbon] : q.startsWith("Far") ? [faro] : [porto];
         return Promise.resolve(
           searchStatus === 200
-            ? Response.json([porto])
+            ? Response.json(found)
             : Response.json({ code: "x", message: "nope" }, { status: searchStatus }),
         );
       }
@@ -204,5 +218,109 @@ describe("NewTripSheet", () => {
     await user.type(screen.getByLabelText("From"), "2027-01-01");
     await user.type(screen.getByLabelText("To"), "2027-06-01");
     expect(screen.getByText(/first 60 days/i)).toBeInTheDocument();
+  });
+
+  describe("several cities", () => {
+    async function pickFirstCity(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole("radio", { name: "City trip" }));
+      await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Lis");
+      await user.click(await screen.findByRole("button", { name: /Lisbon/ }));
+    }
+    async function addCity(user: ReturnType<typeof userEvent.setup>, query: string, name: RegExp) {
+      await user.click(screen.getByRole("button", { name: "Add another city" }));
+      await user.type(screen.getByRole("searchbox", { name: "Add another city" }), query);
+      await user.click(await screen.findByRole("button", { name: name }));
+    }
+
+    it("offers Add another city only for city trips with a picked city", async () => {
+      const { user } = setup();
+      expect(screen.queryByRole("button", { name: "Add another city" })).not.toBeInTheDocument();
+      await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Lis");
+      await user.click(await screen.findByRole("button", { name: /Lisbon/ }));
+      expect(screen.queryByRole("button", { name: "Add another city" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("radio", { name: "City trip" }));
+      expect(screen.getByRole("button", { name: "Add another city" })).toBeInTheDocument();
+    });
+
+    it("creates one stay per city in order with its nights and the matching days", async () => {
+      const { user, onCreated } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      await addCity(user, "Far", /Faro/);
+      await user.click(screen.getByRole("button", { name: "More nights in Porto" }));
+      await user.click(screen.getByRole("button", { name: "More nights in Porto" }));
+      await user.type(screen.getByLabelText("From"), "2027-06-01");
+      expect(screen.queryByLabelText("To")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      const outbox = await db.outbox.toArray();
+      const tripEntry = outbox.find((e) => e.table === "trips")!;
+      expect(tripEntry.data).toMatchObject({
+        title: "Lisbon, Porto & Faro",
+        travel_style: "city_trip",
+        destination_place_id: "p-lis",
+        start_date: "2027-06-01",
+      });
+      const stays = outbox.filter((e) => e.table === "stays").sort((a, b) => Number(a.data.position) - Number(b.data.position));
+      expect(stays.map((s) => [s.data.place_id, s.data.nights])).toEqual([
+        ["p-lis", 1],
+        ["p-porto", 3],
+        ["p-far", 1],
+      ]);
+      expect(outbox.filter((e) => e.table === "days")).toHaveLength(5);
+      expect(tripEntry.data.end_date).toBe("2027-06-05");
+    });
+
+    it("names a two-city trip A & B and keeps the first city as the destination offline", async () => {
+      const { user, onCreated } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      await user.click(screen.getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      expect((await db.outbox.toArray()).find((e) => e.table === "trips")!.data).toMatchObject({
+        title: "Lisbon & Porto",
+        destination_place_id: "p-lis",
+      });
+    });
+
+    it("drops the extra cities when the first city is changed", async () => {
+      const { user } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      const search = screen.getByRole("searchbox", { name: "Where to?" });
+      await user.clear(search);
+      await user.type(search, "Far");
+      await user.click(await screen.findByRole("button", { name: /Faro/ }));
+      expect(screen.queryByRole("button", { name: "More nights in Porto" })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("To")).toBeInTheDocument();
+    });
+
+    it("drops the extra cities when the style leaves city trip", async () => {
+      const { user } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      await user.click(screen.getByRole("radio", { name: "Road trip" }));
+      await user.click(screen.getByRole("radio", { name: "City trip" }));
+      expect(screen.queryByRole("button", { name: "More nights in Porto" })).not.toBeInTheDocument();
+    });
+
+    it("does not offer an already picked city again", async () => {
+      const { user } = setup();
+      await pickFirstCity(user);
+      await user.click(screen.getByRole("button", { name: "Add another city" }));
+      await user.type(screen.getByRole("searchbox", { name: "Add another city" }), "Lis");
+      expect(await screen.findByText("No places found.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Lisbon/ })).not.toBeInTheDocument();
+    });
+
+    it("removes a city and refuses fewer than one night", async () => {
+      const { user } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      expect(screen.getByRole("button", { name: "Fewer nights in Porto" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Remove Porto" }));
+      expect(screen.queryByRole("button", { name: "More nights in Porto" })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("To")).toBeInTheDocument();
+    });
   });
 });
