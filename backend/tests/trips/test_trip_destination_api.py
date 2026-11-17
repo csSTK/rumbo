@@ -87,7 +87,7 @@ async def test_private_place_used_by_own_trip_is_a_valid_destination(  # type: i
     assert r.status_code == 200 and r.json()["destination_place_id"] == mine
 
 
-async def test_public_view_includes_destination_name_and_coordinates(  # type: ignore[no-untyped-def]
+async def test_public_view_includes_destination_name_coordinates_and_bbox(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
     a = await make_actor("a@example.com")
@@ -100,6 +100,7 @@ async def test_public_view_includes_destination_name_and_coordinates(  # type: i
         "name": "Lisboa",
         "longitude": -9.14,
         "latitude": 38.72,
+        "bbox": None,
     }
     assert str(place.id) not in str(body)
 
