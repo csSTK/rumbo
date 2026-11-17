@@ -34,11 +34,10 @@ async def test_member_removal_deletes_their_absences(make_actor, db_session) -> 
     d = await _day(a, t)
     mine = await _absent(a, t, d, uid["a"])
     theirs = await _absent(a, t, d, uid["b"])
-    since = (await pull(a))["cursor"]
     r = await a.delete(f"/api/trips/{t}/members/{uid['b']}")
     assert r.status_code == 204, r.text
     assert await _live(a) == {mine["id"]}
-    changed = {x["id"]: x for x in (await pull(a, since))["day_absences"]}
+    changed = {x["id"]: x for x in (await pull(a))["day_absences"]}
     assert changed[theirs["id"]]["deleted_at"] is not None
     assert changed[theirs["id"]]["version"] == theirs["version"] + 1
 
