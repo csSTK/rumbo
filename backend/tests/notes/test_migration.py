@@ -24,7 +24,7 @@ def test_private_notes_migration_upgrades_and_downgrades(database_url: str) -> N
     command.upgrade(config, "head")
     assert "private_notes" in _tables(url)
 
-    command.downgrade(config, "-1")
+    command.downgrade(config, "0032")
     assert "private_notes" not in _tables(url)
     assert TRIP_TABLES <= _tables(url)
 
