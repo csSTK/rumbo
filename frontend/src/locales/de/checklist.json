@@ -19,5 +19,13 @@
   "quantityGroup": "Menge, {{title}}",
   "quantityDecrease": "Menge verringern, {{title}}",
   "quantityIncrease": "Menge erhöhen, {{title}}",
-  "quantityUnset": "–"
+  "quantityUnset": "–",
+  "copyFrom": "Einträge kopieren von…",
+  "copyHint": "Wähle eine Reise, deren Packliste du kopieren möchtest. Einträge, die schon auf dieser Liste stehen, werden übersprungen.",
+  "copySourceCount_one": "{{count}} Eintrag",
+  "copySourceCount_other": "{{count}} Einträge",
+  "copyAdded_one": "{{count}} Eintrag hinzugefügt",
+  "copyAdded_other": "{{count}} Einträge hinzugefügt",
+  "copyNothing": "Nichts Neues hinzuzufügen",
+  "copyClose": "Schließen"
 }

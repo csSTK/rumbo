@@ -19,5 +19,13 @@
   "quantityGroup": "Quantity, {{title}}",
   "quantityDecrease": "Decrease quantity, {{title}}",
   "quantityIncrease": "Increase quantity, {{title}}",
-  "quantityUnset": "–"
+  "quantityUnset": "–",
+  "copyFrom": "Copy items from…",
+  "copyHint": "Pick a trip to copy its packing list from. Items already on this list are skipped.",
+  "copySourceCount_one": "{{count}} item",
+  "copySourceCount_other": "{{count}} items",
+  "copyAdded_one": "{{count}} item added",
+  "copyAdded_other": "{{count}} items added",
+  "copyNothing": "Nothing new to add",
+  "copyClose": "Close"
 }

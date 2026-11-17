@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
 import {
   readChecklist,
+  readCopySources,
+  writeCopyItems,
   writeAddItem,
   writeAssignItem,
   writeCheckItem,
@@ -119,5 +121,77 @@ describe('local checklist writes', () => {
     await db.checklist_items.put(row('a', 0, { quantity: 4 }) as never)
     await writeAssignItem(db, 'a', 'u1')
     expect((await db.outbox.get('checklist_items:a'))?.data).not.toHaveProperty('quantity')
+  })
+})
+
+describe('copying items from another trip', () => {
+  const OTHER = 't2'
+  const put = (tripId: string, id: string, position: number, over: Record<string, unknown> = {}) =>
+    db.checklist_items.put(row(id, position, { trip_id: tripId, ...over }) as never)
+
+  beforeEach(async () => {
+    await db.trips.put({ id: OTHER, version: 1, deleted_at: null, title: 'Alps' })
+  })
+
+  it('lists my other trips that have items with their counts, not this trip or empty or deleted ones', async () => {
+    await db.trips.put({ id: 't3', version: 1, deleted_at: null, title: 'Empty' })
+    await db.trips.put({ id: 't4', version: 1, deleted_at: '2026-11-01T00:00:00Z', title: 'Gone' })
+    await put(TRIP, 'own', 0)
+    await put(OTHER, 'a', 0)
+    await put(OTHER, 'b', 1)
+    await put(OTHER, 'c', 2, { deleted_at: '2026-11-01T00:00:00Z' })
+    await put('t4', 'd', 0)
+    expect(await readCopySources(db, TRIP)).toEqual([{ id: OTHER, title: 'Alps', count: 2 }])
+  })
+
+  it('copies title, category and quantity as unchecked, unassigned items appended in order', async () => {
+    await put(TRIP, 'own', 0, { title: 'Own' })
+    await put(OTHER, 'a', 0, { title: 'Tent', category: 'Gear', quantity: 2, checked_at: 'x', checked_by_user_id: 'u1', assignee_user_id: 'u2' })
+    await put(OTHER, 'b', 1, { title: 'Stove' })
+    expect(await writeCopyItems(db, OTHER, TRIP)).toBe(2)
+    const items = await readChecklist(db, TRIP)
+    expect(items.map((i) => i.title)).toEqual(['Own', 'Tent', 'Stove'])
+    expect(items[1]).toMatchObject({ category: 'Gear', quantity: 2, checked_at: null, assignee_user_id: null })
+    expect(items[2].quantity).toBeNull()
+    // The outbox is keyed by random id, so order the entries by the local list position.
+    const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+    expect(queued).toHaveLength(2)
+    queued.sort((a, b) => items.findIndex((i) => i.id === a.id) - items.findIndex((i) => i.id === b.id))
+    expect(queued[0].data).toEqual({ trip_id: TRIP, title: 'Tent', category: 'Gear', quantity: 2, position: 1 })
+    expect(queued[1].data).toMatchObject({ title: 'Stove', position: 2 })
+    expect(queued[0].data).not.toHaveProperty('assignee_user_id')
+  })
+
+  it('skips titles already on the list, case-insensitively, and duplicates within the source', async () => {
+    await put(TRIP, 'own', 0, { title: 'tent' })
+    await put(OTHER, 'a', 0, { title: ' TENT ' })
+    await put(OTHER, 'b', 1, { title: 'Stove' })
+    await put(OTHER, 'c', 2, { title: 'stove' })
+    expect(await writeCopyItems(db, OTHER, TRIP)).toBe(1)
+    expect((await readChecklist(db, TRIP)).map((i) => i.title)).toEqual(['tent', 'Stove'])
+  })
+
+  it('adds nothing when everything is already there', async () => {
+    await put(TRIP, 'own', 0, { title: 'Tent' })
+    await put(OTHER, 'a', 0, { title: 'Tent' })
+    expect(await writeCopyItems(db, OTHER, TRIP)).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('does not copy deleted items or from the same trip', async () => {
+    await put(OTHER, 'a', 0, { title: 'Tent', deleted_at: '2026-11-01T00:00:00Z' })
+    expect(await writeCopyItems(db, OTHER, TRIP)).toBe(0)
+    await put(TRIP, 'own', 0)
+    expect(await writeCopyItems(db, TRIP, TRIP)).toBe(0)
+  })
+
+  it('queues every copied create with its list position so a push converges on the source order', async () => {
+    await put(OTHER, 'a', 0, { title: 'Tent' })
+    await put(OTHER, 'b', 1, { title: 'Stove' })
+    await put(OTHER, 'c', 2, { title: 'Torch' })
+    await writeCopyItems(db, OTHER, TRIP)
+    const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+    const pushed = queued.sort((x, y) => (x.data.position as number) - (y.data.position as number))
+    expect(pushed.map((e) => [e.data.title, e.data.position])).toEqual([['Tent', 0], ['Stove', 1], ['Torch', 2]])
   })
 })

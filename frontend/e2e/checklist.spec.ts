@@ -101,3 +101,53 @@ test('viewers see the list read-only', async ({ page, api }) => {
   await expect(page.getByLabel('New item')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
 })
+
+test('copies items from another trip while offline, then syncs them', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  const OTHER = '22222222-2222-4222-8222-222222222222'
+  server.trips.push({ ...server.trips[0], id: OTHER, title: 'Alps' })
+  server.memberships.push({ trip_id: OTHER, role: 'owner' })
+  for (const [i, [title, category, quantity]] of [['Tent', 'Gear', null], ['Boots', 'Clothes', 2], ['Socks', 'Clothes', null], ['Torch', 'Gear', null], ['Hat', null, null]].entries()) {
+    server.checklist_items.push({
+      id: `c-${i}`, version: 1, trip_id: OTHER, title, category, quantity, assignee_user_id: 'u2',
+      checked_at: NOW, checked_by_user_id: 'u2', position: i, created_at: NOW, updated_at: NOW, deleted_at: null,
+    } as never)
+  }
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  offline = true
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Copy items from…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Alps/ }).click()
+  await expect(page.getByText('4 items added')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Boots/ })).not.toBeChecked()
+  await expect(page.getByText('2×')).toBeVisible()
+
+  offline = false
+  await context.setOffline(false)
+  const copied = () => server.checklist_items.find((i) => i.trip_id === TRIP_ID && i.title === 'Boots')
+  await expect.poll(copied).toMatchObject({ category: 'Clothes', quantity: 2 })
+  const order = () =>
+    server.checklist_items
+      .filter((i) => i.trip_id === TRIP_ID && !i.deleted_at)
+      .sort((a, b) => (a.position as number) - (b.position as number))
+      .map((i) => i.title)
+  await expect.poll(order).toEqual(['Tent', 'Boots', 'Socks', 'Torch', 'Hat'])
+  expect(copied()?.assignee_user_id ?? null).toBeNull()
+  expect(copied()?.checked_at ?? null).toBeNull()
+})
+
+test('viewers do not get the copy action', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api, 'viewer')
+  server.trips.push({ ...server.trips[0], id: '22222222-2222-4222-8222-222222222222', title: 'Alps' })
+  server.memberships.push({ trip_id: '22222222-2222-4222-8222-222222222222', role: 'owner' })
+  server.checklist_items.push({ ...server.checklist_items[0], id: 'c-x', trip_id: '22222222-2222-4222-8222-222222222222' })
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy items from…' })).toHaveCount(0)
+})

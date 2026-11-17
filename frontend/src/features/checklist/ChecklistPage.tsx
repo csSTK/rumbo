@@ -5,13 +5,25 @@ import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useDesktopLayout } from '../../shared/styles/layout'
+import { useLive } from '../../shared/offline/useLive'
+import { Sheet } from '../../shared/ui/Sheet'
+import '../trips/create-trip-sheet.css'
 import { meQuery } from '../auth/api'
 import { TabBar } from '../trips/TabBar'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem } from './api'
 import { useChecklist } from './hooks'
-import { writeAddItem, writeAssignItem, writeCheckItem, writeDeleteItem, writeMoveItem, writeQuantityItem } from './local'
+import {
+  readCopySources,
+  writeAddItem,
+  writeAssignItem,
+  writeCheckItem,
+  writeCopyItems,
+  writeDeleteItem,
+  writeMoveItem,
+  writeQuantityItem,
+} from './local'
 import './checklist.css'
 
 /** The trip's shared packing list: grouped by category, check off, assign, reorder, delete. */
@@ -25,6 +37,9 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState('')
   const [mine, setMine] = useState(false)
+  const [copying, setCopying] = useState(false)
+  const [copied, setCopied] = useState<number | null>(null)
+  const sources = useLive(() => readCopySources(db, tripId), [tripId])
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
@@ -44,6 +59,11 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     if (!title.trim()) return
     void writeAddItem(db, tripId, { title, category })
     setTitle('')
+  }
+
+  async function copyFrom(sourceId: string) {
+    setCopying(false)
+    setCopied(await writeCopyItems(db, sourceId, tripId))
   }
 
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
@@ -119,6 +139,35 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
             {t('add')}
           </button>
         </form>
+      )}
+      {canEdit && sources !== undefined && sources.length > 0 && (
+        <button type="button" className="checklist__chip checklist__chip--toggle" onClick={() => setCopying(true)}>
+          {t('copyFrom')}
+        </button>
+      )}
+      {copied !== null && (
+        <p role="status" className="checklist__meta">
+          {copied > 0 ? t('copyAdded', { count: copied }) : t('copyNothing')}
+        </p>
+      )}
+      {copying && sources && (
+        <Sheet label={t('copyFrom')} onClose={() => setCopying(false)}>
+          <h2 className="sheet__title">{t('copyFrom')}</h2>
+          <p className="checklist__meta">{t('copyHint')}</p>
+          <ul className="checklist__list">
+            {sources.map((s) => (
+              <li key={s.id}>
+                <button type="button" className="checklist__source" onClick={() => void copyFrom(s.id)}>
+                  <span className="checklist__name">{s.title}</span>
+                  <span className="checklist__meta">{t('copySourceCount', { count: s.count })}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="checklist__button" onClick={() => setCopying(false)}>
+            {t('copyClose')}
+          </button>
+        </Sheet>
       )}
       {me && all.length > 0 && (
         <button

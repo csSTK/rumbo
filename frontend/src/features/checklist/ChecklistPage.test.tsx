@@ -203,4 +203,57 @@ describe('checklist page', () => {
     expect(tent).toHaveTextContent('–')
     expect(within(screen.getByRole('group', { name: 'Quantity, Stove' })).getByText('4')).toBeInTheDocument()
   })
+
+  describe('copy from another trip', () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    async function withOther(role: Role, own: Record<string, unknown>[] = []) {
+      await setup(role, own)
+      await db.trips.put({
+        id: OTHER, version: 1, deleted_at: null, title: 'Alps', start_date: null, end_date: null,
+        travel_style: 'road_trip', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+      } as never)
+      await db.checklist_items.bulkPut([
+        item('Tent', 0, { trip_id: OTHER, category: 'Gear', quantity: 2 }),
+        item('Stove', 1, { trip_id: OTHER }),
+      ] as never)
+    }
+
+    it('copies the chosen trip items, reports the count and queues them offline', async () => {
+      await withOther('editor', [item('own-stove', 0, { title: 'stove' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Copy items from…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Copy items from…' })
+      await userEvent.click(within(dialog).getByRole('button', { name: /Alps/ }))
+      expect(await screen.findByRole('status')).toHaveTextContent('1 item added')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(await screen.findByRole('checkbox', { name: /Tent/ })).not.toBeChecked()
+      expect(screen.getByText('2×')).toBeInTheDocument()
+      const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+      expect(queued.map((e) => e.data.title)).toEqual(['Tent'])
+    })
+
+    it('shows the counts per trip and says when nothing new was added', async () => {
+      await withOther('owner', [item('a', 0, { title: 'Tent' }), item('b', 1, { title: 'Stove' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Copy items from…' }))
+      const choice = await screen.findByRole('button', { name: /Alps/ })
+      expect(choice).toHaveTextContent('2 items')
+      await userEvent.click(choice)
+      expect(await screen.findByRole('status')).toHaveTextContent('Nothing new to add')
+    })
+
+    it('hides the action from viewers and when no other trip has items', async () => {
+      await withOther('viewer')
+      renderPage()
+      await screen.findByText('Nothing on the list yet.')
+      expect(screen.queryByRole('button', { name: 'Copy items from…' })).not.toBeInTheDocument()
+    })
+
+    it('hides the action for editors without a source trip', async () => {
+      await setup('editor')
+      renderPage()
+      await screen.findByText('Nothing on the list yet.')
+      expect(screen.queryByRole('button', { name: 'Copy items from…' })).not.toBeInTheDocument()
+    })
+  })
 })
