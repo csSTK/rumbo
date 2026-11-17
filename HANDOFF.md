@@ -45,7 +45,7 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 - Deferred: public transport routing, stored city bounding boxes, several destinations per trip
 
 ## Later ideas (post-MVP)
-- Group travel: voting and per-person views are built; open: per-member day participation, private notes
+- Group travel: voting, per-person views and private planning notes are built; open: per-member day participation
 - Live flight status (no free flight API; train status for DE/CH is built, see Decisions)
 - Document vault (passport, visa, insurance) with expiry reminders
 - "Today" view for on-trip use
@@ -82,6 +82,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Shared packing list (2026-11-14):** one checklist per trip for packing and to-dos, synced like other trip data (offline via outbox). Items have a title, optional category and optional assignee (a trip member), checked state with who/when, and manual order. Editors edit and check; viewers read. Removing a member clears their assignments; items they checked stay checked without a name. Out of scope: templates across trips, AI suggestions, quantities.
 - **Trip story (2026-11-14):** per-day journal notes sync like other trip data and work offline (one note per author and day; viewers read). Photos need a connection: JPEG/PNG/WebP up to 15 MB (`RUMBO_PHOTO_MAX_BYTES`), EXIF stripped (taken_at kept), original resized to max 2560 px plus a 400 px WebP thumbnail, both encrypted like booking attachments; caption edit and delete by uploader or trip owner. One GPX track per day (2 MB, `RUMBO_GPX_MAX_BYTES`, max 50k points, simplified to <= 5000), shown in the story instead of the planned legs. Printable story at /trips/{id}/story (A4 print CSS, Save as PDF via window.print). No background GPS. Open: GPX track on the trip map (rumbo-zmi.142), photos offline (rumbo-zmi.143), who may edit other members' notes (rumbo-j9p.40).
 - **Per-person views (2026-11-14):** bookings get optional travellers (trip members, stored in booking_travellers); an empty list means the booking is for everyone. Email imports default to the importing user; removing a member drops their traveller rows. Bookings and Today have an Everyone / Mine toggle (Mine = bookings I travel on plus everyone-bookings), remembered per trip on the device. Budget gets a My summary from local data (paid, my share, balance like the balances section, my average share per elapsed trip day vs. the trip daily budget). Open: whether the daily budget is per person (rumbo-zmi.145), unsplit personal expenses in My summary (rumbo-zmi.146).
+- **Private planning notes (2026-11-17):** each member can keep one private note per trip, day and stop (`private_notes`, separate from the journal). Only the author reads and writes it (viewers too); sync pulls only the caller's own notes and treats another author's note like an unknown id. Removing a member deletes their notes, deleting a day or stop tombstones notes on it. Never in share links, trip copies, the story, exports or AI context. Plain text, no sharing.
 
 ## Next step
 All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
