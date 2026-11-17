@@ -27,5 +27,14 @@
   "copyAdded_one": "{{count}} Eintrag hinzugefügt",
   "copyAdded_other": "{{count}} Einträge hinzugefügt",
   "copyNothing": "Nichts Neues hinzuzufügen",
-  "copyClose": "Schließen"
+  "copyClose": "Schließen",
+  "suggest": "Einträge vorschlagen",
+  "suggestHint": "Ideen passend zu deiner Reise. Entferne den Haken bei allem, was du nicht brauchst; erst nach deiner Bestätigung wird etwas hinzugefügt.",
+  "suggestLoading": "Ich überlege, was du brauchen könntest…",
+  "suggestNone": "Keine neuen Vorschläge.",
+  "suggestRetry": "Erneut versuchen",
+  "suggestAdd": "Auswahl hinzufügen ({{count}})",
+  "suggestOffline": "Benötigt eine Verbindung.",
+  "suggestNoKey": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um Vorschläge zu erhalten.",
+  "suggestSetup": "KI-Einstellungen öffnen"
 }

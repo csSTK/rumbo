@@ -256,4 +256,128 @@ describe('checklist page', () => {
       expect(screen.queryByRole('button', { name: 'Copy items from…' })).not.toBeInTheDocument()
     })
   })
+
+  describe('suggest items with AI', () => {
+    const SUGGESTIONS = {
+      items: [
+        { title: 'Rain jacket', category: 'Clothing', quantity: 1 },
+        { title: 'Sunscreen', category: 'Health', quantity: null },
+        { title: 'Socks', category: 'Clothing', quantity: 3 },
+        { title: 'Power bank', category: null, quantity: null },
+      ],
+    }
+    const KEY_OK = { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid' }] }
+    const NO_KEY = { active_provider: null, providers: [] }
+
+    function stubAi(ai: unknown, suggestions: () => Response = () => Response.json(SUGGESTIONS)) {
+      const calls: string[] = []
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === '/api/ai-settings') return Promise.resolve(Response.json(ai))
+        if (url === `/api/trips/${TRIP}/checklist/suggestions` && init?.method === 'POST') {
+          calls.push(url)
+          return Promise.resolve(suggestions())
+        }
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+      return calls
+    }
+
+    const outboxTitles = async () => (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items').map((e) => e.data.title)
+
+    it('shows the suggestions grouped by category, ticked, and adds only the ticked ones on confirm', async () => {
+      await setup('editor')
+      stubAi(KEY_OK)
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      expect(await within(dialog).findByRole('heading', { name: 'Clothing' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('heading', { name: 'Other' })).toBeInTheDocument()
+      for (const box of within(dialog).getAllByRole('checkbox')) expect(box).toBeChecked()
+      // Nothing is written before the user confirms.
+      expect(await outboxTitles()).toEqual([])
+      await userEvent.click(within(dialog).getByRole('checkbox', { name: /Socks/ }))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (3)' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(await screen.findByRole('status')).toHaveTextContent('3 items added')
+      expect((await outboxTitles()).sort()).toEqual(['Power bank', 'Rain jacket', 'Sunscreen'])
+    })
+
+    it('names a suggestion group with a multi-word category', async () => {
+      await setup('owner')
+      stubAi(KEY_OK, () => Response.json({ items: [{ title: 'Poncho', category: 'Rain gear', quantity: null }] }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      expect(await within(dialog).findByRole('region', { name: 'Rain gear' })).toBeInTheDocument()
+    })
+
+    it('adds nothing when closed without confirming', async () => {
+      await setup('owner')
+      stubAi(KEY_OK)
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      expect(await outboxTitles()).toEqual([])
+    })
+
+    it('disables confirm when nothing is ticked', async () => {
+      await setup('owner')
+      stubAi(KEY_OK)
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      for (const box of within(dialog).getAllByRole('checkbox')) await userEvent.click(box)
+      expect(within(dialog).getByRole('button', { name: 'Add selected (0)' })).toBeDisabled()
+    })
+
+    it('says so when the AI has nothing to add', async () => {
+      await setup('owner')
+      stubAi(KEY_OK, () => Response.json({ items: [] }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      expect(await screen.findByText('No new suggestions.')).toBeInTheDocument()
+    })
+
+    it('maps a server error to text and allows a retry', async () => {
+      await setup('owner')
+      stubAi(KEY_OK, () => Response.json({ code: 'AI_DAILY_LIMIT', message: 'limit' }, { status: 429 }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+
+    it('disables the button with a reason and sends no request without a valid key', async () => {
+      await setup('owner')
+      const calls = stubAi(NO_KEY)
+      renderPage()
+      const button = await screen.findByRole('button', { name: 'Suggest items' })
+      expect(button).toBeDisabled()
+      expect(await screen.findByText(/Add your API key in the AI settings/)).toBeInTheDocument()
+      expect(calls).toEqual([])
+    })
+
+    it('disables the button with a reason while offline', async () => {
+      await setup('owner')
+      stubAi(KEY_OK)
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      renderPage()
+      const button = await screen.findByRole('button', { name: 'Suggest items' })
+      expect(button).toBeDisabled()
+      expect(screen.getByText('Needs a connection.')).toBeInTheDocument()
+    })
+
+    it('hides the button from viewers', async () => {
+      await setup('viewer')
+      stubAi(KEY_OK)
+      renderPage()
+      await screen.findByText('Nothing on the list yet.')
+      expect(screen.queryByRole('button', { name: 'Suggest items' })).not.toBeInTheDocument()
+    })
+  })
 })

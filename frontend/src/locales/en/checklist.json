@@ -27,5 +27,14 @@
   "copyAdded_one": "{{count}} item added",
   "copyAdded_other": "{{count}} items added",
   "copyNothing": "Nothing new to add",
-  "copyClose": "Close"
+  "copyClose": "Close",
+  "suggest": "Suggest items",
+  "suggestHint": "Ideas based on your trip. Untick what you don't need; nothing is added until you confirm.",
+  "suggestLoading": "Thinking of what you might need…",
+  "suggestNone": "No new suggestions.",
+  "suggestRetry": "Try again",
+  "suggestAdd": "Add selected ({{count}})",
+  "suggestOffline": "Needs a connection.",
+  "suggestNoKey": "Add your API key in the AI settings to get suggestions.",
+  "suggestSetup": "Open AI settings"
 }

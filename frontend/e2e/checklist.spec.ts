@@ -151,3 +151,38 @@ test('viewers do not get the copy action', async ({ page, api }) => {
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy items from…' })).toHaveCount(0)
 })
+
+test('suggests items with AI, adds only the ticked ones and syncs them', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid' }] },
+  })
+  api.mock('POST', `/api/trips/${TRIP_ID}/checklist/suggestions`, {
+    body: {
+      items: [
+        { title: 'Rain jacket', category: 'Clothing', quantity: 1 },
+        { title: 'Sunscreen', category: 'Health', quantity: null },
+        { title: 'Power bank', category: null, quantity: null },
+      ],
+    },
+  })
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByRole('button', { name: 'Suggest items' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Suggest items' })
+  await expect(dialog.getByRole('heading', { name: 'Clothing' })).toBeVisible()
+  await dialog.getByRole('checkbox', { name: /Sunscreen/ }).click()
+  expect(server.pushes).toHaveLength(0)
+  await dialog.getByRole('button', { name: 'Add selected (2)' }).click()
+  await expect(page.getByText('2 items added')).toBeVisible()
+  await expect.poll(() => server.checklist_items.map((i) => i.title).sort()).toEqual(['Power bank', 'Rain jacket', 'Tent'])
+})
+
+test('disables suggestions without an AI key', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers: [] } })
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('button', { name: 'Suggest items' })).toBeDisabled()
+  await expect(page.getByText(/Add your API key in the AI settings/)).toBeVisible()
+})

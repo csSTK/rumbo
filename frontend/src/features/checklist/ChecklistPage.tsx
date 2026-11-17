@@ -4,19 +4,23 @@ import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { useLive } from '../../shared/offline/useLive'
 import { Sheet } from '../../shared/ui/Sheet'
 import '../trips/create-trip-sheet.css'
 import { meQuery } from '../auth/api'
 import { TabBar } from '../trips/TabBar'
+import { aiSettingsQuery } from '../settings/ai/api'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
-import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem } from './api'
+import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
 import { useChecklist } from './hooks'
+import { SuggestSheet } from './SuggestSheet'
 import {
   readCopySources,
   writeAddItem,
+  writeAddItems,
   writeAssignItem,
   writeCheckItem,
   writeCopyItems,
@@ -38,7 +42,12 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const [category, setCategory] = useState('')
   const [mine, setMine] = useState(false)
   const [copying, setCopying] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [copied, setCopied] = useState<number | null>(null)
+  const online = useOnlineStatus()
+  const ai = useQuery({ ...aiSettingsQuery, enabled: online })
+  const activeAi = ai.data?.providers.find((p) => p.provider === ai.data.active_provider)
+  const keyOk = activeAi?.status === 'valid'
   const sources = useLive(() => readCopySources(db, tripId), [tripId])
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
 
@@ -64,6 +73,11 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   async function copyFrom(sourceId: string) {
     setCopying(false)
     setCopied(await writeCopyItems(db, sourceId, tripId))
+  }
+
+  async function addSuggested(chosen: SuggestedItem[]) {
+    setSuggesting(false)
+    setCopied(await writeAddItems(db, tripId, chosen))
   }
 
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
@@ -145,6 +159,32 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           {t('copyFrom')}
         </button>
       )}
+      {canEdit && (
+        <>
+          <button
+            type="button"
+            className="checklist__chip checklist__chip--toggle"
+            disabled={!online || !keyOk}
+            onClick={() => setSuggesting(true)}
+          >
+            {t('suggest')}
+          </button>
+          {!online ? (
+            <p className="checklist__meta">{t('suggestOffline')}</p>
+          ) : (
+            ai.data &&
+            !keyOk && (
+              <p className="checklist__meta">
+                {t('suggestNoKey')}{' '}
+                <Link to="/settings/ai" className="checklist__link">
+                  {t('suggestSetup')}
+                </Link>
+              </p>
+            )
+          )}
+        </>
+      )}
+      {suggesting && <SuggestSheet tripId={tripId} onClose={() => setSuggesting(false)} onAdd={(c) => void addSuggested(c)} />}
       {copied !== null && (
         <p role="status" className="checklist__meta">
           {copied > 0 ? t('copyAdded', { count: copied }) : t('copyNothing')}

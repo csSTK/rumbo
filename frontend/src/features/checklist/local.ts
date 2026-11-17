@@ -79,27 +79,39 @@ export async function readCopySources(db: RumboDb, tripId: string): Promise<Copy
 }
 
 /**
+ * Adds several items at the end of the list, in order, skipping blank titles and titles already
+ * on the list (case-insensitive). Returns how many were added.
+ */
+export async function writeAddItems(
+  db: RumboDb,
+  tripId: string,
+  items: { title: string; category?: string | null; quantity?: number | null }[],
+): Promise<number> {
+  const seen = new Set((await readChecklist(db, tripId)).map((i) => i.title.trim().toLowerCase()))
+  let added = 0
+  for (const source of items) {
+    const key = source.title.trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const id = await writeAddItem(db, tripId, source)
+    if (!id) continue
+    // Send the local position: the outbox has no order of its own (random ids) and the server
+    // appends creates in arrival order, so without it a batch would end up shuffled.
+    const position = (await db.checklist_items.get(id))?.position
+    if (typeof position === 'number') await enqueueChange(db, 'checklist_items', id, { position })
+    added += 1
+  }
+  return added
+}
+
+/**
  * Copies another trip's items (title, category, quantity) onto the end of this list as new
  * unchecked, unassigned items, skipping titles already present (case-insensitive). Returns how
  * many were added.
  */
 export async function writeCopyItems(db: RumboDb, fromTripId: string, toTripId: string): Promise<number> {
   if (fromTripId === toTripId) return 0
-  const seen = new Set((await readChecklist(db, toTripId)).map((i) => i.title.trim().toLowerCase()))
-  let added = 0
-  for (const source of await readChecklist(db, fromTripId)) {
-    const key = source.title.trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    const id = await writeAddItem(db, toTripId, source)
-    if (!id) continue
-    // Send the local position: the outbox has no order of its own (random ids) and the server
-    // appends creates in arrival order, so without it the copy would end up shuffled.
-    const position = (await db.checklist_items.get(id))?.position
-    if (typeof position === 'number') await enqueueChange(db, 'checklist_items', id, { position })
-    added += 1
-  }
-  return added
+  return writeAddItems(db, toTripId, await readChecklist(db, fromTripId))
 }
 
 export async function writeCheckItem(db: RumboDb, id: string, checked: boolean, userId: string | null): Promise<void> {

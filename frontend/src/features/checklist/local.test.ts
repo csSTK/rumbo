@@ -6,6 +6,7 @@ import {
   readCopySources,
   writeCopyItems,
   writeAddItem,
+  writeAddItems,
   writeAssignItem,
   writeCheckItem,
   writeDeleteItem,
@@ -193,5 +194,34 @@ describe('copying items from another trip', () => {
     const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
     const pushed = queued.sort((x, y) => (x.data.position as number) - (y.data.position as number))
     expect(pushed.map((e) => [e.data.title, e.data.position])).toEqual([['Tent', 0], ['Stove', 1], ['Torch', 2]])
+  })
+
+  describe('writeAddItems', () => {
+    it('adds several items at the end, queued with explicit increasing positions', async () => {
+      await db.checklist_items.put(row('a', 0) as never)
+      const added = await writeAddItems(db, TRIP, [
+        { title: 'Tent', category: 'Gear', quantity: 2 },
+        { title: 'Stove' },
+        { title: 'Torch', category: null, quantity: null },
+      ])
+      expect(added).toBe(3)
+      expect((await readChecklist(db, TRIP)).map((i) => [i.title, i.position])).toEqual([['a', 0], ['Tent', 1], ['Stove', 2], ['Torch', 3]])
+      const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+      const pushed = queued.sort((x, y) => (x.data.position as number) - (y.data.position as number))
+      expect(pushed.map((e) => [e.data.title, e.data.position])).toEqual([['Tent', 1], ['Stove', 2], ['Torch', 3]])
+      expect(pushed[0].data).toMatchObject({ category: 'Gear', quantity: 2 })
+    })
+
+    it('skips blank titles and titles already on the list or repeated, case-insensitively', async () => {
+      await db.checklist_items.put(row('own', 0, { title: 'Tent' }) as never)
+      const added = await writeAddItems(db, TRIP, [{ title: ' tent ' }, { title: '  ' }, { title: 'Stove' }, { title: 'STOVE' }])
+      expect(added).toBe(1)
+      expect((await readChecklist(db, TRIP)).map((i) => i.title)).toEqual(['Tent', 'Stove'])
+    })
+
+    it('queues nothing for an empty selection', async () => {
+      expect(await writeAddItems(db, TRIP, [])).toBe(0)
+      expect(await db.outbox.count()).toBe(0)
+    })
   })
 })

@@ -324,6 +324,23 @@
   line-height: var(--text-label-leading);
 }
 
+/* Disabled chips (AI suggestions without a key or offline). */
+.checklist__chip--toggle:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.checklist__link {
+  color: var(--color-accent);
+}
+
+.checklist__sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .checklist__button,
   .checklist__chip--toggle,
@@ -334,7 +351,7 @@
   }
 
   .checklist__button:active:not(:disabled),
-  .checklist__chip--toggle:active,
+  .checklist__chip--toggle:active:not(:disabled),
   .checklist__icon:active,
   .checklist__source:active,
   .checklist__card[data-dragging='true'] {

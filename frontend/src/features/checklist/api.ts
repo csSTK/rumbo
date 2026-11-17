@@ -1,3 +1,5 @@
+import { apiFetch } from '../../shared/api/apiFetch'
+
 /** A packing-list item as the UI sees it (a row of the synced `checklist_items` table). */
 export interface ChecklistItem {
   id: string
@@ -35,3 +37,13 @@ export function groupByCategory(items: ChecklistItem[]): ChecklistGroup[] {
   }
   return [...groups.filter((g) => g.category !== null), ...groups.filter((g) => g.category === null)]
 }
+
+export interface SuggestedItem {
+  title: string
+  category: string | null
+  quantity: number | null
+}
+
+/** AI packing suggestions for the trip; nothing is saved by the server. */
+export const fetchSuggestions = (tripId: string) =>
+  apiFetch<{ items: SuggestedItem[] }>(`/trips/${tripId}/checklist/suggestions`, { method: 'POST' })
