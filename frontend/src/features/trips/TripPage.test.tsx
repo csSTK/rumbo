@@ -1034,7 +1034,10 @@ describe('suggest chargers for EV range warnings', () => {
     expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Campsites' }))
     expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1)
+    // The place-search marker (a button) replaces the charger marker (an img) in an effect that runs
+    // after the result row renders, so wait for that final state instead of asserting synchronously.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1))
+    expect(screen.queryByRole('img', { name: 'Ionity Sintra' })).not.toBeInTheDocument()
   })
 
   it('allows only one pick per warning', async () => {
