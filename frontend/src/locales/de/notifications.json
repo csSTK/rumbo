@@ -33,6 +33,20 @@
     "denied": "Benachrichtigungen sind in deinen Browser-Einstellungen blockiert. Erlaube sie dort für Rumbo und schalte das dann hier ein.",
     "offline": "Du bist offline. Zum Ein- und Ausschalten brauchst du eine Verbindung.",
     "enableError": "Benachrichtigungen konnten nicht aktiviert werden. Versuche es erneut.",
-    "disableError": "Benachrichtigungen konnten nicht deaktiviert werden. Versuche es erneut."
+    "disableError": "Benachrichtigungen konnten nicht deaktiviert werden. Versuche es erneut.",
+    "prefsHeading": "Was gesendet wird",
+    "prefsIntro": "Wähle, welche Neuigkeiten dich als Push-Nachricht erreichen. Die Liste in der App zeigt immer alles.",
+    "prefsLoading": "Lädt …",
+    "prefsLoadError": "Deine Benachrichtigungs-Auswahl konnte nicht geladen werden.",
+    "prefsOffline": "Du bist offline. Zum Ändern brauchst du eine Verbindung.",
+    "prefsSaveError": "Die Änderung konnte nicht gespeichert werden. Sie wurde zurückgesetzt.",
+    "groups": {
+      "train_status": {"title": "Zugstatus", "description": "Verspätungen, Ausfälle, Gleiswechsel und verpasste Anschlüsse."},
+      "booking_import": {"title": "Importierte Buchungen", "description": "Eine Buchung aus deiner E-Mail wartet auf deine Prüfung."},
+      "settle_up": {"title": "Ausgleichen", "description": "Erinnerungen an offene Salden in deinen Reisen."},
+      "document_expiry": {"title": "Ablauf von Dokumenten", "description": "Ein Dokument wie dein Reisepass läuft bald ab."},
+      "poll_closed": {"title": "Beendete Abstimmungen", "description": "Eine Abstimmung in einer deiner Reisen ist beendet."},
+      "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein."}
+    }
   }
 }

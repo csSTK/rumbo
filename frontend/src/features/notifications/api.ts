@@ -79,3 +79,28 @@ export const registerSubscription = (body: PushSubscriptionBody) =>
 
 export const removeSubscription = (endpoint: string) =>
   apiFetch<void>('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) })
+
+export const PUSH_GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite'] as const
+export type PushGroup = (typeof PUSH_GROUPS)[number]
+
+export interface PushPreference {
+  group: PushGroup
+  enabled: boolean
+}
+
+export interface PushPreferences {
+  items: PushPreference[]
+}
+
+export const pushPreferencesKey = ['notifications', 'preferences'] as const
+
+/** Which kind groups may send a push to this user (the in-app list is unaffected). */
+export const pushPreferencesQuery = queryOptions({
+  queryKey: pushPreferencesKey,
+  queryFn: () => apiFetch<PushPreferences>('/notifications/preferences'),
+  networkMode: 'always',
+})
+
+/** Changes only the listed groups; the answer is the full list. */
+export const savePushPreferences = (items: PushPreference[]) =>
+  apiFetch<PushPreferences>('/notifications/preferences', { method: 'PUT', body: JSON.stringify({ items }) })

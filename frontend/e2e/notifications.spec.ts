@@ -9,6 +9,9 @@ const me = {
   theme: 'system',
 }
 
+const groups = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite']
+const prefs = { items: groups.map((group) => ({ group, enabled: true })) }
+
 const list = {
   items: [
     {
@@ -53,7 +56,28 @@ test('notifications: settings explain that push is not set up on the server', as
   api.signedIn()
   api.mock('GET', '/api/auth/me', { body: me })
   api.mock('GET', '/api/push/public-key', { body: { configured: false, public_key: null } })
+  api.mock('GET', '/api/notifications/preferences', { body: prefs })
   await page.goto('/settings')
   await expect(page.getByText(/Push isn't set up on this server/)).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Notifications on this device' })).toBeDisabled()
+})
+
+test('notifications: settings switch a kind group off and send the change with CSRF', async ({ page, api, context }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/push/public-key', { body: { configured: false, public_key: null } })
+  api.mock('GET', '/api/notifications/preferences', { body: prefs })
+  api.mock('PUT', '/api/notifications/preferences', {
+    body: { items: groups.map((group) => ({ group, enabled: group !== 'settle_up' })) },
+  })
+  await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
+  await page.goto('/settings')
+  const sw = page.getByRole('switch', { name: /Settle up/ })
+  await expect(sw).toBeChecked()
+  const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/notifications/preferences'))
+  await sw.click()
+  const req = await put
+  expect(req.headers()['x-csrf-token']).toBe('csrf-123')
+  expect(req.postDataJSON()).toEqual({ items: [{ group: 'settle_up', enabled: false }] })
+  await expect(sw).not.toBeChecked()
 })

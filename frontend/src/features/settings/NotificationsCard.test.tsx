@@ -12,7 +12,11 @@ interface Env {
   existing?: boolean
   config?: { configured: boolean; public_key: string | null }
   subscribePost?: Response
+  prefs?: Record<string, boolean>
+  prefsPut?: (body: { items: { group: string; enabled: boolean }[] }) => Response | Promise<Response>
 }
+
+const GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite']
 
 function setup(env: Env = {}) {
   const subJson = { endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } }
@@ -35,6 +39,22 @@ function setup(env: Env = {}) {
       return Promise.resolve(env.subscribePost ?? Response.json({ id: 's1' }, { status: 201 }))
     if (url === '/api/push/subscriptions' && init?.method === 'DELETE')
       return Promise.resolve(new Response(null, { status: 204 }))
+    if (url === '/api/notifications/preferences' && !init?.method)
+      return Promise.resolve(
+        Response.json({ items: GROUPS.map((group) => ({ group, enabled: env.prefs?.[group] ?? true })) }),
+      )
+    if (url === '/api/notifications/preferences' && init?.method === 'PUT') {
+      const body = JSON.parse(init.body as string) as { items: { group: string; enabled: boolean }[] }
+      if (env.prefsPut) return Promise.resolve(env.prefsPut(body))
+      return Promise.resolve(
+        Response.json({
+          items: GROUPS.map((group) => ({
+            group,
+            enabled: body.items.find((i) => i.group === group)?.enabled ?? env.prefs?.[group] ?? true,
+          })),
+        }),
+      )
+    }
     return Promise.reject(new Error(`unexpected ${url}`))
   })
   vi.stubGlobal('fetch', fn)
@@ -129,5 +149,51 @@ describe('NotificationsCard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not turn on notifications.')
     expect(subscription.unsubscribe).toHaveBeenCalled()
     expect(toggle).not.toBeChecked()
+  })
+
+  describe('per-kind switches', () => {
+    it('loads the switches from the server with their descriptions', async () => {
+      setup({ prefs: { settle_up: false } })
+      renderInApp(<NotificationsCard />)
+      expect(await screen.findByRole('switch', { name: /Train status/ })).toBeChecked()
+      expect(screen.getAllByRole('switch', { name: /^(?!Notifications on)/ })).toHaveLength(6)
+      expect(screen.getByRole('switch', { name: /Settle up/ })).not.toBeChecked()
+      expect(screen.getByText('Reminders about open balances in your trips.')).toBeInTheDocument()
+    })
+
+    it('saves a changed group with PUT and keeps it switched off', async () => {
+      const { fn } = setup()
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /Closed polls/ })
+      await userEvent.click(sw)
+      await waitFor(() => expect(sw).not.toBeChecked())
+      const put = fn.mock.calls.find(([url, init]) => url === '/api/notifications/preferences' && init?.method === 'PUT')
+      expect(JSON.parse(put![1]!.body as string)).toEqual({ items: [{ group: 'poll_closed', enabled: false }] })
+    })
+
+    it('reverts the switch and shows an error when saving fails', async () => {
+      setup({ prefsPut: () => Response.json({ code: 'rate_limited', message: 'x' }, { status: 500 }) })
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /Settle up/ })
+      await userEvent.click(sw)
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save that change. It was reverted.')
+      expect(sw).toBeChecked()
+    })
+
+    it('disables the switches with a hint while offline', async () => {
+      setup()
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      renderInApp(<NotificationsCard />)
+      expect(await screen.findByText(/Changing these needs a connection/)).toBeInTheDocument()
+      expect(await screen.findByRole('switch', { name: /Train status/ })).toBeDisabled()
+      for (const sw of screen.getAllByRole('switch', { name: /^(?!Notifications on)/ })) expect(sw).toBeDisabled()
+    })
+
+    it('shows the switches in German', async () => {
+      setup()
+      renderInApp(<NotificationsCard />, { language: 'de' })
+      expect(await screen.findByRole('switch', { name: /Zugstatus/ })).toBeChecked()
+      expect(screen.getByText('Erinnerungen an offene Salden in deinen Reisen.')).toBeInTheDocument()
+    })
   })
 })

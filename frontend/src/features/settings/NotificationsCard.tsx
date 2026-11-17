@@ -1,5 +1,14 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import {
+  pushPreferencesKey,
+  pushPreferencesQuery,
+  savePushPreferences,
+  type PushGroup,
+  type PushPreferences,
+} from '../notifications/api'
 import { usePushSubscription, type PushStatus } from '../notifications/push'
 
 const HINTS: Partial<Record<PushStatus, string>> = {
@@ -36,9 +45,72 @@ export function NotificationsCard() {
           {t('push.offline')}
         </p>
       )}
+      <KindSwitches online={online} />
       {failed && (
         <p role="alert" className="settings__notice">
           {failed === 'enable' ? t('push.enableError') : t('push.disableError')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** One switch per kind group: which news may arrive as push (online only, optimistic with rollback). */
+function KindSwitches({ online }: { online: boolean }) {
+  const { t } = useTranslation('notifications')
+  const client = useQueryClient()
+  const { data, isPending, isError } = useQuery(pushPreferencesQuery)
+  const [failed, setFailed] = useState(false)
+  const setGroup = (group: PushGroup, enabled: boolean) =>
+    client.setQueryData<PushPreferences>(pushPreferencesKey, (old) =>
+      old && { items: old.items.map((i) => (i.group === group ? { ...i, enabled } : i)) },
+    )
+  const save = useMutation({
+    mutationFn: (vars: { group: PushGroup; enabled: boolean }) =>
+      savePushPreferences([{ group: vars.group, enabled: vars.enabled }]),
+    onMutate: (vars) => {
+      setFailed(false)
+      setGroup(vars.group, vars.enabled)
+    },
+    onError: (_error, vars) => {
+      setGroup(vars.group, !vars.enabled)
+      setFailed(true)
+    },
+  })
+  return (
+    <div className="settings__kinds">
+      <h3 className="settings__subheading">{t('push.prefsHeading')}</h3>
+      <p className="settings__text">{t('push.prefsIntro')}</p>
+      {isPending && <p className="settings__text">{t('push.prefsLoading')}</p>}
+      {isError && (
+        <p role="status" className="settings__text">
+          {t('push.prefsLoadError')}
+        </p>
+      )}
+      {!online && (
+        <p role="status" className="settings__text">
+          {t('push.prefsOffline')}
+        </p>
+      )}
+      {data?.items.map(({ group, enabled }) => (
+        <label key={group} className="settings__row settings__switch-row">
+          <span className="settings__kind-text">
+            <span>{t(`push.groups.${group}.title`)}</span>
+            <span className="settings__hint">{t(`push.groups.${group}.description`)}</span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="settings__switch"
+            checked={enabled}
+            disabled={!online}
+            onChange={(e) => save.mutate({ group, enabled: e.target.checked })}
+          />
+        </label>
+      ))}
+      {failed && (
+        <p role="alert" className="settings__notice">
+          {t('push.prefsSaveError')}
         </p>
       )}
     </div>

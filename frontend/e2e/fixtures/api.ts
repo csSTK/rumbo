@@ -51,6 +51,14 @@ export const test = base.extend<{ api: ApiMock }>({
     mocks.set('GET /api/notifications', { body: { items: [], unread_count: 0, has_more: false } })
     // Settings asks whether push is set up; by default it is not.
     mocks.set('GET /api/push/public-key', { body: { configured: false, public_key: null } })
+    // Settings also asks which push kinds are on; by default all six are.
+    mocks.set('GET /api/notifications/preferences', {
+      body: {
+        items: ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite'].map(
+          (group) => ({ group, enabled: true }),
+        ),
+      },
+    })
     const unmocked: string[] = []
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {

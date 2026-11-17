@@ -33,6 +33,20 @@
     "denied": "Notifications are blocked in your browser settings. Allow them for Rumbo there, then come back and turn this on.",
     "offline": "You're offline. Turning notifications on or off needs a connection.",
     "enableError": "Could not turn on notifications. Try again.",
-    "disableError": "Could not turn off notifications. Try again."
+    "disableError": "Could not turn off notifications. Try again.",
+    "prefsHeading": "What to send",
+    "prefsIntro": "Choose which kinds of news reach you as push notifications. The list in the app always shows everything.",
+    "prefsLoading": "Loading…",
+    "prefsLoadError": "Could not load your notification choices.",
+    "prefsOffline": "You're offline. Changing these needs a connection.",
+    "prefsSaveError": "Could not save that change. It was reverted.",
+    "groups": {
+      "train_status": {"title": "Train status", "description": "Delays, cancellations, platform changes and missed connections."},
+      "booking_import": {"title": "Imported bookings", "description": "A booking from your email is ready to review."},
+      "settle_up": {"title": "Settle up", "description": "Reminders about open balances in your trips."},
+      "document_expiry": {"title": "Document expiry", "description": "A document such as your passport expires soon."},
+      "poll_closed": {"title": "Closed polls", "description": "A vote in one of your trips has ended."},
+      "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip."}
+    }
   }
 }
