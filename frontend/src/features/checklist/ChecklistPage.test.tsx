@@ -82,8 +82,10 @@ describe('checklist page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
     expect(await screen.findByRole('checkbox', { name: 'Torch' })).toBeInTheDocument()
     expect(screen.getByLabelText('New item')).toHaveValue('')
-    const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
-    expect(queued?.data).toMatchObject({ title: 'Torch', category: 'Gear' })
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Torch', category: 'Gear' })
+    })
   })
 
   it('checks an item and shows who checked it', async () => {
@@ -92,7 +94,7 @@ describe('checklist page', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Tent' }))
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked())
     expect(await screen.findByText('Checked by Ada')).toBeInTheDocument()
-    expect((await db.outbox.get('checklist_items:Tent'))?.data.checked_at).toBeTruthy()
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.checked_at).toBeTruthy())
   })
 
   it('shows a checked item without a name when its checker left', async () => {
@@ -124,7 +126,7 @@ describe('checklist page', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Tent' }))
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Tent' })).not.toBeInTheDocument())
-    expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true)
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true))
   })
 
   it('reorders with the arrow keys on the handle', async () => {
@@ -136,7 +138,7 @@ describe('checklist page', () => {
       const names = screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent)
       expect(names?.map((n) => n?.[0])).toEqual(['B', 'A'])
     })
-    expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 })
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 }))
   })
 
   it('is read-only for viewers', async () => {
@@ -170,13 +172,16 @@ describe('checklist page', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Increase quantity, Tent' }))
     expect(await screen.findByText('1×')).toBeInTheDocument()
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(1))
     await userEvent.click(screen.getByRole('button', { name: 'Increase quantity, Tent' }))
     expect(await screen.findByText('2×')).toBeInTheDocument()
-    expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(2)
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(2))
     await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
+    expect(await screen.findByText('1×')).toBeInTheDocument()
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(1))
     await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
     await waitFor(() => expect(screen.queryByText('1×')).not.toBeInTheDocument())
-    expect((await db.outbox.get('checklist_items:Tent'))?.data).toHaveProperty('quantity', null)
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toHaveProperty('quantity', null))
   })
 
   it('shows quantities read only to viewers', async () => {
@@ -227,9 +232,11 @@ describe('checklist page', () => {
       expect(await screen.findByRole('status')).toHaveTextContent('1 item added')
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(await screen.findByRole('checkbox', { name: /Tent/ })).not.toBeChecked()
-      expect(screen.getByText('2×')).toBeInTheDocument()
-      const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
-      expect(queued.map((e) => e.data.title)).toEqual(['Tent'])
+      expect(await screen.findByText('2×')).toBeInTheDocument()
+      await waitFor(async () => {
+        const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+        expect(queued.map((e) => e.data.title)).toEqual(['Tent'])
+      })
     })
 
     it('shows the counts per trip and says when nothing new was added', async () => {
@@ -301,7 +308,7 @@ describe('checklist page', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (3)' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(await screen.findByRole('status')).toHaveTextContent('3 items added')
-      expect((await outboxTitles()).sort()).toEqual(['Power bank', 'Rain jacket', 'Sunscreen'])
+      await waitFor(async () => expect((await outboxTitles()).sort()).toEqual(['Power bank', 'Rain jacket', 'Sunscreen']))
     })
 
     it('names a suggestion group with a multi-word category', async () => {
@@ -321,6 +328,7 @@ describe('checklist page', () => {
       const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(await outboxTitles()).toEqual([])
     })
 
