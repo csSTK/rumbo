@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../shared/offline/db";
+import { readStays, readTrip } from "./local";
 import { NewTripSheet } from "./NewTripSheet";
 
 const markerSpy = vi.fn();
@@ -22,8 +23,9 @@ const lisbon = {
   country_code: "PT",
   timezone: "Europe/Lisbon",
   category: "city",
+  bbox: [-9.3, 38.6, -9.0, 38.8],
 };
-const faro = { ...lisbon, id: "p-far", name: "Faro" };
+const faro = { ...lisbon, id: "p-far", name: "Faro", bbox: [-8.0, 37.0, -7.9, 37.1] };
 
 const porto = {
   id: "p-porto",
@@ -34,6 +36,7 @@ const porto = {
   country_code: "PT",
   timezone: "Europe/Lisbon",
   category: "city",
+  bbox: [-8.7, 41.1, -8.5, 41.2],
 };
 
 let searchStatus = 200;
@@ -45,6 +48,8 @@ beforeEach(async () => {
     vi.fn((url: string) => {
       if (url.startsWith("/api/places/search")) {
         const q = new URL(url, "http://x").searchParams.get("q") ?? "";
+        if (q.startsWith("Zz"))
+          return Promise.resolve(Response.json([{ ...porto, id: `p-${q}`, name: `${"Y".repeat(50)}${q}` }]));
         const found = q.startsWith("Lis") ? [lisbon] : q.startsWith("Far") ? [faro] : [porto];
         return Promise.resolve(
           searchStatus === 200
@@ -269,6 +274,28 @@ describe("NewTripSheet", () => {
       ]);
       expect(outbox.filter((e) => e.table === "days")).toHaveLength(5);
       expect(tripEntry.data.end_date).toBe("2027-06-05");
+    });
+
+    it("keeps the search bbox on the destination and on every stay place", async () => {
+      const { user, onCreated } = setup();
+      await pickFirstCity(user);
+      await addCity(user, "Por", /Porto/);
+      await addCity(user, "Far", /Faro/);
+      await user.click(screen.getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      const tripId = onCreated.mock.calls[0][0] as string;
+      expect((await readTrip(db, tripId)).trip!.destination!.bbox).toEqual(lisbon.bbox);
+      expect((await readStays(db, tripId)).map((s) => s.place.bbox)).toEqual([lisbon.bbox, porto.bbox, faro.bbox]);
+    });
+
+    it("keeps a default title within 200 characters for many long city names", async () => {
+      const { user, onCreated } = setup();
+      await pickFirstCity(user);
+      for (const n of [1, 2, 3, 4, 5]) await addCity(user, `Zz${n}`, new RegExp(`Y+Zz${n}`));
+      await user.click(screen.getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      const title = (await db.outbox.toArray()).find((e) => e.table === "trips")!.data.title as string;
+      expect(title.length).toBeLessThanOrEqual(200);
     });
 
     it("names a two-city trip A & B and keeps the first city as the destination offline", async () => {

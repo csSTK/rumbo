@@ -48,6 +48,8 @@
     "create": "Reise anlegen",
     "defaultTitle": "Neue Reise",
     "cities": "Städte",
+    "moreCities_one": "{{count}} weitere",
+    "moreCities_other": "{{count}} weitere",
     "addCity": "Weitere Stadt hinzufügen",
     "nights_one": "{{count}} Nacht",
     "nights_other": "{{count}} Nächte",

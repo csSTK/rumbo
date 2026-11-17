@@ -158,6 +158,8 @@ export interface PlaceResult {
   country_code: string;
   timezone: string | null;
   category: string | null;
+  /** The geocoder's area of the place, when it has one. */
+  bbox?: Bbox | null;
 }
 
 /** `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before. */

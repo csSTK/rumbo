@@ -286,7 +286,13 @@ export async function writeAddStop(
 
 /** Caches a searched place locally; it exists on the server already, so it is not queued. */
 async function cachePlace(db: RumboDb, place: PlaceResult): Promise<void> {
-  if (await db.places.get(place.id)) return;
+  const bbox = toBbox(place.bbox);
+  const existing = await db.places.get(place.id);
+  if (existing) {
+    // Fill in a missing area only; the row keeps its version so sync never sees a local change.
+    if (bbox && !toBbox(existing.bbox)) await db.places.update(place.id, { bbox });
+    return;
+  }
   await db.places.put({
     id: place.id,
     version: 1,
@@ -297,6 +303,7 @@ async function cachePlace(db: RumboDb, place: PlaceResult): Promise<void> {
     country_code: place.country_code,
     timezone: place.timezone,
     category: place.category,
+    ...(bbox ? { bbox } : {}),
     deleted_at: null,
   });
 }

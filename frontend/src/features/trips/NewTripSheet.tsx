@@ -21,10 +21,19 @@ import "./new-trip-sheet.css";
 
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 
-/** "A", "A & B", "A, B & C": language-neutral so the title reads the same in every catalog. */
-function joinCityNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" & ");
-  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+const MAX_TITLE = 200;
+
+/** "A", "A & B", "A, B & C"; with too many cities "A, B & 3 more", always within the backend title limit. */
+function joinCityNames(names: string[], more: (count: number) => string): string {
+  const join = (list: string[]) =>
+    list.length <= 2 ? list.join(" & ") : `${list.slice(0, -1).join(", ")} & ${list[list.length - 1]}`;
+  const full = join(names);
+  if (full.length <= MAX_TITLE) return full;
+  for (let keep = names.length - 1; keep >= 1; keep--) {
+    const title = `${names.slice(0, keep).join(", ")} & ${more(names.length - keep)}`;
+    if (title.length <= MAX_TITLE) return title;
+  }
+  return names[0].slice(0, MAX_TITLE);
 }
 
 /**
@@ -129,7 +138,10 @@ export function NewTripSheet({
     const id = tripId;
     const body = {
       id,
-      title: multi ? joinCityNames(cities.map((c) => c.place.name)) : (place?.name ?? t("new.defaultTitle")),
+      title: multi ? joinCityNames(
+            cities.map((c) => c.place.name),
+            (count) => t("new.moreCities", { count }),
+          ) : (place?.name.slice(0, MAX_TITLE) ?? t("new.defaultTitle")),
       start_date: start || null,
       end_date: multi ? null : end || null,
       travel_style: style,

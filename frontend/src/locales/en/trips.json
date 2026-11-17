@@ -48,6 +48,8 @@
     "create": "Create trip",
     "defaultTitle": "New trip",
     "cities": "Cities",
+    "moreCities_one": "{{count}} more",
+    "moreCities_other": "{{count}} more",
     "addCity": "Add another city",
     "nights_one": "{{count}} night",
     "nights_other": "{{count}} nights",

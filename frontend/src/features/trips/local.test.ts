@@ -193,6 +193,43 @@ describe('writing', () => {
   const porto = { ...lisbon, id: 'p-por', name: 'Porto' }
   const faro = { ...lisbon, id: 'p-far', name: 'Faro' }
 
+  const lisbonBox: [number, number, number, number] = [-9.3, 38.6, -9.0, 38.8]
+
+  it('stores the search result bbox so the destination and every stay place carry it', async () => {
+    await writeCreateTripWithStays(
+      db,
+      { id: 'bb', title: 'x', travel_style: 'city_trip' },
+      [
+        { place: { ...lisbon, bbox: lisbonBox }, nights: 1 },
+        { place: { ...porto, bbox: [-8.7, 41.1, -8.5, 41.2] }, nights: 1 },
+        { place: { ...faro, bbox: [-8.0, 37.0, -7.9, 37.1] }, nights: 1 },
+      ],
+    )
+    expect((await readTrip(db, 'bb')).trip!.destination!.bbox).toEqual(lisbonBox)
+    const stays = await readStays(db, 'bb')
+    expect(stays.map((s) => s.place.bbox)).toEqual([lisbonBox, [-8.7, 41.1, -8.5, 41.2], [-8.0, 37.0, -7.9, 37.1]])
+  })
+
+  it('ignores an invalid bbox on a search result', async () => {
+    await writeCreateTripWithDestination(
+      db,
+      { id: 'bad', title: 'x', travel_style: 'city_trip' },
+      { ...lisbon, bbox: [1, 2, 0, 3] },
+    )
+    expect((await readTrip(db, 'bad')).trip!.destination!.bbox).toBeUndefined()
+  })
+
+  it('fills in the bbox of a cached place that has none without touching its other fields or version', async () => {
+    await db.places.put({ ...place('p-lis', 'Lisbon cached'), version: 1 })
+    await writeCreateTripWithDestination(
+      db,
+      { id: 'fill', title: 'x', travel_style: 'city_trip' },
+      { ...lisbon, bbox: lisbonBox },
+    )
+    const row = await db.places.get('p-lis')
+    expect(row).toMatchObject({ name: 'Lisbon cached', version: 1, bbox: lisbonBox })
+  })
+
   it('multi-city trip: one stay per city in order with its nights and one day per night, destination = first city', async () => {
     await writeCreateTripWithStays(
       db,
