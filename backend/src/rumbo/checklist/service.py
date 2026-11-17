@@ -71,7 +71,7 @@ def _set_checked(item: ChecklistItem, checked: bool, user_id: uuid.UUID) -> None
 
 
 async def create_item(
-    db: AsyncSession, access: TripAccess, body: ChecklistItemCreate
+    db: AsyncSession, access: TripAccess, body: ChecklistItemCreate, *, commit: bool = True
 ) -> ChecklistItem:
     trip_id = access.trip.id
     await _lock_trip(db, trip_id)
@@ -96,8 +96,11 @@ async def create_item(
     await _resequence(db, order, new=item)
     item.position = order.index(item)
     db.add(item)
-    await db.commit()
-    await db.refresh(item)
+    if commit:
+        await db.commit()
+        await db.refresh(item)
+    else:
+        await db.flush()  # the caller owns the transaction
     return item
 
 

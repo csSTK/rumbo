@@ -20,16 +20,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service
 from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.tools.proposals import (
+    AddChecklistItems,
     AddStop,
     MoveStop,
     Op,
     RemoveStop,
     RenameDay,
     SetStayNights,
+    dedupe_items,
     doomed_days,
+    live_titles,
     touches,
 )
 from rumbo.auth.models import User
+from rumbo.checklist import service as checklist_service
+from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs, stays_service
 from rumbo.trips.access import TripAccess, get_trip_access
@@ -123,6 +128,8 @@ async def _validate(
             case RenameDay():
                 if op.day_id not in days:
                     raise StaleProposal
+            case AddChecklistItems():
+                pass  # duplicates are skipped when applied
 
 
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
@@ -150,6 +157,17 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                 await itinerary_service.update_day(
                     db, access, None, op.day_id, DayUpdate(title=op.title), commit=False
                 )
+            case AddChecklistItems():
+                fresh = dedupe_items(op.items, await live_titles(db, access.trip.id))
+                for item in fresh:
+                    await checklist_service.create_item(
+                        db,
+                        access,
+                        ChecklistItemCreate(
+                            title=item.title, category=item.category, quantity=item.quantity
+                        ),
+                        commit=False,
+                    )
 
 
 async def _load_pending(

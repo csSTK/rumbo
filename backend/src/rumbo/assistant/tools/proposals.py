@@ -13,6 +13,9 @@ from sqlalchemy import select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.read import Args
+from rumbo.checklist.models import ChecklistItem
+from rumbo.checklist.prompts import MAX_SUGGESTIONS
+from rumbo.checklist.suggestions import SuggestionItem, normalize
 from rumbo.trips import itinerary_service, stays_service
 from rumbo.trips.itinerary_schemas import DayTitle, Minutes, Position, StopKind
 from rumbo.trips.models import Place
@@ -58,8 +61,18 @@ class SetStayNights(_Op):
     nights: Annotated[int, Field(ge=1, le=MAX_STAY_NIGHTS, description="New number of nights.")]
 
 
-Op = Annotated[
+class AddChecklistItems(_Op):
+    op: Literal["add_checklist_items"]
+    items: list[SuggestionItem] = Field(min_length=1, max_length=MAX_SUGGESTIONS)
+
+
+# What `propose_changes` accepts (itinerary edits only) and what may be stored and applied.
+ItineraryOp = Annotated[
     AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights, Field(discriminator="op")
+]
+Op = Annotated[
+    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddChecklistItems,
+    Field(discriminator="op"),
 ]
 
 
@@ -67,7 +80,7 @@ class ProposeChangesArgs(Args):
     summary: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
     ] = Field(description="One or two sentences for the user: what this change does.")
-    ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
+    ops: list[ItineraryOp] = Field(min_length=1, max_length=MAX_OPS)
 
 
 def doomed_days(
@@ -198,6 +211,55 @@ async def set_stay_nights(ctx: ToolContext, args: SetStayNightsArgs) -> Output:
     )
 
 
+class ProposeChecklistItemsArgs(Args):
+    summary: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="One or two sentences for the user: what this adds.")
+    items: list[SuggestionItem] = Field(
+        min_length=1, max_length=MAX_SUGGESTIONS, description="Packing items to add."
+    )
+
+
+def dedupe_items(items: Iterable[SuggestionItem], existing: Iterable[str]) -> list[SuggestionItem]:
+    """Drops titles the list already has or that repeat inside `items`."""
+    seen = {normalize(t) for t in existing}
+    out: list[SuggestionItem] = []
+    for item in items:
+        key = normalize(item.title)
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+async def live_titles(db: Any, trip_id: uuid.UUID) -> list[str]:
+    rows = await db.scalars(
+        select(ChecklistItem.title).where(
+            ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None)
+        )
+    )
+    return list(rows)
+
+
+async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsArgs) -> Output:
+    items = dedupe_items(args.items, await live_titles(ctx.db, ctx.trip.id))
+    if not items:
+        raise ToolError("All of these items are already on the packing list.")
+    op = AddChecklistItems(op="add_checklist_items", items=items)
+    item = op.model_dump(mode="json", exclude_none=True)
+    names = ", ".join(i.title for i in items[:5]) + (", ..." if len(items) > 5 else "")
+    item["label"] = f"Add {len(items)} packing item(s): {names}"
+    return Output(
+        {
+            "status": "proposal_created",
+            "message": "The proposal is shown to the user as a card. Nothing is added until "
+            "the user confirms; tell them what you propose and ask them to confirm.",
+            "items": len(items),
+        },
+        {"summary": args.summary, "ops": [item]},
+    )
+
+
 # TODO(lt4 follow-up): propose_expense and get_budget_summary once the budget epic exists.
 PROPOSAL_TOOLS = [
     Tool(
@@ -216,6 +278,15 @@ PROPOSAL_TOOLS = [
         "confirm first.",
         SetStayNightsArgs,
         set_stay_nights,
+        "editor",
+    ),
+    Tool(
+        "propose_checklist_items",
+        "Propose items for the shared packing list (title, optional category and quantity). "
+        "Titles already on the list are skipped. This saves nothing; the user must confirm "
+        "first. Items are added unchecked and unassigned at the end of the list.",
+        ProposeChecklistItemsArgs,
+        propose_checklist_items,
         "editor",
     ),
 ]

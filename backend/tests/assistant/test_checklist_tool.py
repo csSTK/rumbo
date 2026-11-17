@@ -1,0 +1,148 @@
+import json
+import uuid
+
+from sqlalchemy import select
+
+from rumbo.assistant.models import ChatMessage
+from rumbo.auth.models import User
+from rumbo.checklist.models import ChecklistItem
+from rumbo.trips.models import TripMember
+from tests.helpers.assistant import send_message, setup_chat
+from tests.helpers.llm import reply, tool
+
+
+def _events(response) -> list[tuple[str, dict]]:  # type: ignore[no-untyped-def]
+    out = []
+    for block in response.text.strip().split("\n\n"):
+        if block:
+            name, data = block.split("\n", 1)
+            out.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return out
+
+
+async def _items(db, tid):  # type: ignore[no-untyped-def]
+    db.expire_all()
+    rows = await db.scalars(
+        select(ChecklistItem)
+        .where(ChecklistItem.trip_id == uuid.UUID(tid), ChecklistItem.deleted_at.is_(None))
+        .order_by(ChecklistItem.position)
+    )
+    return [
+        {
+            "title": i.title,
+            "category": i.category,
+            "quantity": i.quantity,
+            "checked_at": i.checked_at,
+            "assignee_user_id": i.assignee_user_id,
+        }
+        for i in rows
+    ]
+
+
+async def _add(db, tid, title, position):  # type: ignore[no-untyped-def]
+    db.add(ChecklistItem(trip_id=uuid.UUID(tid), title=title, position=position))
+    await db.commit()
+
+
+async def _propose(a, llm, sid, items):  # type: ignore[no-untyped-def]
+    llm.script = [
+        reply(tool("propose_checklist_items", "c1", summary="Beach gear", items=items)),
+        reply("Please confirm."),
+    ]
+    events = _events(await send_message(a, sid, "what to pack"))
+    return next((d for n, d in events if n == "proposal"), None)
+
+
+async def test_proposal_saves_nothing_until_confirm_then_appends_unchecked(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add(db_session, tid, "Passport", 0)
+    card = await _propose(
+        a,
+        llm,
+        sid,
+        [
+            {"title": "Sunscreen", "category": "Health", "quantity": 2},
+            {"title": "passport"},
+            {"title": "Towel"},
+            {"title": "towel"},
+        ],
+    )
+    assert card is not None and card["ops"][0]["op"] == "add_checklist_items"
+    msg = await db_session.get(ChatMessage, uuid.UUID(card["message_id"]))
+    assert msg is not None and msg.proposal is not None
+    assert [i["title"] for i in msg.proposal["ops"][0]["items"]] == ["Sunscreen", "Towel"]
+    assert [i["title"] for i in await _items(db_session, tid)] == ["Passport"]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    items = await _items(db_session, tid)
+    assert [i["title"] for i in items] == ["Passport", "Sunscreen", "Towel"]
+    assert items[1]["quantity"] == 2 and items[1]["category"] == "Health"
+    assert all(i["checked_at"] is None and i["assignee_user_id"] is None for i in items[1:])
+
+
+async def test_confirm_skips_titles_added_since_the_proposal(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    card = await _propose(a, llm, sid, [{"title": "Sunscreen"}, {"title": "Towel"}])
+    assert card is not None
+    await _add(db_session, tid, "SUNSCREEN", 0)
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in await _items(db_session, tid)] == ["SUNSCREEN", "Towel"]
+
+
+def _tool_result(llm) -> str:  # type: ignore[no-untyped-def]
+    """The tool result the model got back on its last request."""
+    return json.dumps(llm.requests[-1].messages[-1].content[0].model_dump())
+
+
+async def test_rejects_invalid_tool_input(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    bad = [
+        ([], "items"),
+        ([{"title": ""}], "title"),
+        ([{"title": "x" * 201}], "title"),
+        ([{"title": "a", "quantity": 0}], "quantity"),
+        ([{"title": "a", "quantity": 1000}], "quantity"),
+        ([{"title": "a", "category": "c" * 51}], "category"),
+        ([{"title": f"item {i}"} for i in range(31)], "items"),
+        (["not an object"], "items.0"),
+    ]
+    for items, field in bad:
+        assert await _propose(a, llm, sid, items) is None
+        result = _tool_result(llm)
+        assert "Invalid arguments" in result and field in result, (items, result)
+    assert await _items(db_session, tid) == []
+    assert await _propose(a, llm, sid, [{"title": "Sunscreen", "quantity": 2}]) is not None
+    assert "proposal_created" in _tool_result(llm)
+
+
+async def test_all_duplicates_creates_no_proposal(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add(db_session, tid, "Passport", 0)
+    assert await _propose(a, llm, sid, [{"title": "passport"}]) is None
+    assert "All of these items are already on the packing list." in _tool_result(llm)
+    msgs = (
+        await db_session.scalars(
+            select(ChatMessage).where(ChatMessage.session_id == uuid.UUID(sid))
+        )
+    ).all()
+    assert msgs and all(m.proposal is None for m in msgs)
+
+
+async def test_viewer_cannot_confirm_and_nothing_is_added(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    card = await _propose(a, llm, sid, [{"title": "Sunscreen"}])
+    assert card is not None
+    uid = (
+        await db_session.execute(select(User.id).where(User.email == "a@example.com"))
+    ).scalar_one()
+    member = await db_session.get(TripMember, (uuid.UUID(tid), uid))
+    assert member is not None
+    member.role = "viewer"
+    await db_session.commit()
+    assert (await a.post(f"/api/chat-messages/{card['message_id']}/confirm")).status_code == 403
+    member.role = "owner"
+    await db_session.commit()
+    assert await _items(db_session, tid) == []

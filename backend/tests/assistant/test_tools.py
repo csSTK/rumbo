@@ -12,7 +12,7 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
 
 READ = {"get_trip", "get_day", "search_places", "get_route_leg", "run_feasibility"}
-WRITE = {"propose_changes", "set_stay_nights"}
+WRITE = {"propose_changes", "set_stay_nights", "propose_checklist_items"}
 
 
 class FakeGeocoder:
