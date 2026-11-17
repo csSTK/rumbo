@@ -6,6 +6,7 @@ import { parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
+import { useParticipants } from '../trips/day/DayParticipants'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import {
   CATEGORIES,
@@ -86,11 +87,16 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
 
   // Editing an equal split starts with exactly the people it was split with.
   const originalPeople = expense?.split_method === 'equal' && expense.shares.length > 0 ? expense.shares : null
-  const isIncluded = (id: string) => included[id] ?? (originalPeople ? originalPeople.some((s) => s.user_id === id) : true)
+  // A new expense starts with the people joining the day of its date (everyone without a day or absences)
+  // until the user changes the split; editing never touches the saved split.
+  const participants = useParticipants(tripId, dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null) ?? '')
+  const defaultIn = (id: string) => editing || (participants?.find((p) => p.userId === id)?.joining ?? true)
+  const isIncluded = (id: string) =>
+    included[id] ?? (originalPeople ? originalPeople.some((s) => s.user_id === id) : defaultIn(id))
 
   // Editing a shares split starts members it left out at weight 0.
   const weightOf = (id: string) =>
-    weights[id] ?? (expense?.split_method === 'shares' && expense.shares.length > 0 ? '0' : '1')
+    weights[id] ?? ((expense?.split_method === 'shares' && expense.shares.length > 0) || !defaultIn(id) ? '0' : '1')
 
   function buildShares(total: number, list: Member[], code: string): ShareInput[] | string {
     if (method === 'none') return []
@@ -256,7 +262,13 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                         <input
                           type="checkbox"
                           checked={isIncluded(m.user_id)}
-                          onChange={(e) => setIncluded({ ...included, [m.user_id]: e.target.checked })}
+                          onChange={(e) =>
+                            setIncluded({
+                              ...Object.fromEntries(members.map((x) => [x.user_id, isIncluded(x.user_id)])),
+                              ...included,
+                              [m.user_id]: e.target.checked,
+                            })
+                          }
                         />
                         <span>{name(m)}</span>
                       </label>
@@ -268,7 +280,13 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                           className="budget-sheet__input"
                           inputMode="numeric"
                           value={weightOf(m.user_id)}
-                          onChange={(e) => setWeights({ ...weights, [m.user_id]: e.target.value })}
+                          onChange={(e) =>
+                            setWeights({
+                              ...Object.fromEntries(members.map((x) => [x.user_id, weightOf(x.user_id)])),
+                              ...weights,
+                              [m.user_id]: e.target.value,
+                            })
+                          }
                         />
                       </label>
                     )}

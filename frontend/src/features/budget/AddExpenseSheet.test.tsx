@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { meQuery } from '../auth/api'
+import { membersQuery, type Member } from '../trips/members/api'
+import type { Expense } from './api'
 import { AddExpenseSheet } from './AddExpenseSheet'
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }))
@@ -42,5 +45,84 @@ describe('add expense sheet focus', () => {
     await userEvent.keyboard('{Escape}')
     expect(second).toHaveBeenCalledTimes(1)
     expect(first).not.toHaveBeenCalled()
+  })
+})
+
+const TRIP = 't1'
+const MEMBERS: Member[] = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+  { user_id: 'u3', email: 'cy@example.com', display_name: 'Cy', role: 'editor' },
+]
+const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const }
+
+async function setupSplit(opts: { expense?: Expense; date?: string } = {}) {
+  await db.clearAll()
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+  await db.trips.put({
+    id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12',
+    travel_style: 'road_trip',
+  } as never)
+  await db.days.bulkPut([
+    { id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0 },
+    { id: 'd2', version: 1, deleted_at: null, trip_id: TRIP, position: 1 },
+  ] as never)
+  // Bo skips day 1 only.
+  await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(meQuery.queryKey, ME)
+  client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
+  render(
+    <QueryClientProvider client={client}>
+      <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" date={opts.date} expense={opts.expense} onClose={() => undefined} />
+    </QueryClientProvider>,
+  )
+  await userEvent.click(await screen.findByRole('radio', { name: 'Equally' }))
+}
+
+const checked = (n: string) => (screen.getByRole('checkbox', { name: n }) as HTMLInputElement).checked
+
+describe('default split from day participants', () => {
+  it('leaves out a member who is absent on the expense date', async () => {
+    await setupSplit({ date: '2026-11-10' })
+    await waitFor(() => expect(checked('Bo')).toBe(false))
+    expect(checked('Ada')).toBe(true)
+    expect(checked('Cy')).toBe(true)
+  })
+
+  it('splits between everyone when the date has no trip day', async () => {
+    await setupSplit({ date: '2026-11-12' })
+    expect(checked('Bo')).toBe(true)
+  })
+
+  it('re-applies the default when the date changes before the split was touched', async () => {
+    await setupSplit({ date: '2026-11-10' })
+    await waitFor(() => expect(checked('Bo')).toBe(false))
+    await userEvent.clear(screen.getByLabelText('Date'))
+    await userEvent.type(screen.getByLabelText('Date'), '2026-11-11')
+    await waitFor(() => expect(checked('Bo')).toBe(true))
+  })
+
+  it('keeps the users own split when the date changes afterwards', async () => {
+    await setupSplit({ date: '2026-11-10' })
+    await waitFor(() => expect(checked('Bo')).toBe(false))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Cy' }))
+    await userEvent.clear(screen.getByLabelText('Date'))
+    await userEvent.type(screen.getByLabelText('Date'), '2026-11-11')
+    await waitFor(() => expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2026-11-11'))
+    expect(checked('Bo')).toBe(false)
+    expect(checked('Cy')).toBe(false)
+  })
+
+  it('keeps the split of an existing expense on edit', async () => {
+    const expense = {
+      id: 'e1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', booking_id: null, paid_by_user_id: 'u1',
+      category: 'food', amount_minor: 3000, currency: 'EUR', amount_trip_minor: 3000, fx_rate: '1',
+      spent_on: '2026-11-10', note: null, split_method: 'equal',
+      shares: [{ user_id: 'u1' }, { user_id: 'u2' }, { user_id: 'u3' }], created_at: '', updated_at: '',
+    } as unknown as Expense
+    await setupSplit({ expense })
+    expect(checked('Bo')).toBe(true)
+    expect(checked('Ada')).toBe(true)
   })
 })
