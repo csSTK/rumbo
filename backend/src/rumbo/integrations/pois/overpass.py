@@ -36,6 +36,7 @@ _SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
     PoiCategory.SIGHT: (
         '["tourism"~"^(attraction|viewpoint)$"]',
         '["historic"~"^(monument|memorial|castle|ruins|archaeological_site)$"]',
+        '["tourism"~"^(zoo|aquarium|theme_park)$"]',
     ),
     PoiCategory.MUSEUM: ('["tourism"~"^(museum|gallery)$"]',),
     PoiCategory.FOOD: ('["amenity"~"^(restaurant|fast_food)$"]',),
@@ -196,7 +197,7 @@ def _category(tags: dict[str, Any]) -> PoiCategory | None:
         return PoiCategory.CHARGING
     if tourism in ("museum", "gallery"):
         return PoiCategory.MUSEUM
-    if tourism in ("attraction", "viewpoint") or historic in (
+    if tourism in ("attraction", "viewpoint", "zoo", "aquarium", "theme_park") or historic in (
         "monument",
         "memorial",
         "castle",

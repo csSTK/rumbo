@@ -54,6 +54,19 @@ async def test_search_sends_key_query_and_proximity() -> None:
     assert url.params["proximity"] == "-9.1,38.7"
 
 
+async def test_search_sends_explicit_types_including_poi() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    await _geocoder(httpx.MockTransport(handler)).search("kopenhagen zoo")
+    types = seen[0].url.params["types"].split(",")
+    assert "poi" in types
+    assert {"country", "municipality", "locality", "address", "road", "postal_code"} <= set(types)
+
+
 async def test_search_skips_features_without_country_or_point() -> None:
     no_country = {**CABO, "id": "poi.2", "context": []}
     no_point = {**CABO, "id": "poi.3", "center": None}

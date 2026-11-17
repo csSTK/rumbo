@@ -322,6 +322,7 @@ async def test_addr_country_tag_is_passed_through_normalized() -> None:
             [
                 '["tourism"~"^(attraction|viewpoint)$"]',
                 '["historic"~"^(monument|memorial|castle|ruins|archaeological_site)$"]',
+                '["tourism"~"^(zoo|aquarium|theme_park)$"]',
             ],
         ),
         (PoiCategory.MUSEUM, ['["tourism"~"^(museum|gallery)$"]']),
@@ -344,6 +345,9 @@ async def test_city_category_selectors(category: PoiCategory, needles: list[str]
     [
         ({"tourism": "viewpoint"}, PoiCategory.SIGHT),
         ({"tourism": "attraction"}, PoiCategory.SIGHT),
+        ({"tourism": "zoo"}, PoiCategory.SIGHT),
+        ({"tourism": "aquarium"}, PoiCategory.SIGHT),
+        ({"tourism": "theme_park"}, PoiCategory.SIGHT),
         ({"historic": "castle"}, PoiCategory.SIGHT),
         ({"historic": "archaeological_site"}, PoiCategory.SIGHT),
         ({"tourism": "museum"}, PoiCategory.MUSEUM),

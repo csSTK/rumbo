@@ -19,6 +19,12 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BASE_URL = "https://api.maptiler.com/geocoding"
 MAX_RESULTS = 10
+# Always sent explicitly: relying on MapTiler's default type set misses named POIs (zoos, museums).
+SEARCH_TYPES = (
+    "country,region,subregion,county,joint_municipality,joint_submunicipality,"
+    "municipality,municipal_district,locality,neighbourhood,place,postal_code,"
+    "address,road,poi"
+)
 
 
 class MapTilerGeocoder:
@@ -43,7 +49,11 @@ class MapTilerGeocoder:
     ) -> list[GeocodedPlace]:
         if not self._api_key:
             raise GeocodingNotConfiguredError("Place search is not configured")
-        params: dict[str, str] = {"key": self._api_key, "limit": str(MAX_RESULTS)}
+        params: dict[str, str] = {
+            "key": self._api_key,
+            "limit": str(MAX_RESULTS),
+            "types": SEARCH_TYPES,
+        }
         if near is not None:
             params["proximity"] = f"{near[0]},{near[1]}"
         url = f"{BASE_URL}/{quote(query, safe='')}.json"
