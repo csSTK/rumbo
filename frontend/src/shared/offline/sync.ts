@@ -35,6 +35,7 @@ interface PullResponse {
   settlements?: SyncedRow[]
   checklist_items?: SyncedRow[]
   journal_entries?: SyncedRow[]
+  private_notes?: SyncedRow[]
   transport_status?: SyncedRow[]
   route_legs: SyncedRow[]
 }
@@ -297,7 +298,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'private_notes') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -314,6 +315,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
         const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
         const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const noteIds = await db.private_notes.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
         const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
@@ -326,6 +328,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.expenses.bulkDelete(expenseIds)
         await db.settlements.bulkDelete(settlementIds)
         await db.checklist_items.bulkDelete(checklistIds)
+        await db.private_notes.bulkDelete(noteIds)
         await db.stays.bulkDelete(stayIds)
         await db.transport_status.bulkDelete(statusIds)
         const gone = new Set<string>([
@@ -338,6 +341,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...expenseIds.map((id) => `expenses:${id}`),
           ...settlementIds.map((id) => `settlements:${id}`),
           ...checklistIds.map((id) => `checklist_items:${id}`),
+          ...noteIds.map((id) => `private_notes:${id}`),
           ...stayIds.map((id) => `stays:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))

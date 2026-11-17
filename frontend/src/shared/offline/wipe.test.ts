@@ -34,6 +34,14 @@ describe('wipeLocalData', () => {
     expect(del).toHaveBeenCalledWith('rumbo-photo-thumbs')
   })
 
+  it('removes private notes and their queued writes on a user switch', async () => {
+    await db.private_notes.put({ id: 'n1', version: 1, trip_id: 't1', text: 'secret' })
+    await db.outbox.put({ key: 'private_notes:n2', table: 'private_notes', id: 'n2', base_version: null, deleted: false, data: { text: 'x' }, rev: 1 })
+    await wipeLocalData()
+    expect(await db.private_notes.count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
   it('leaves no Dexie table out of the wipe', async () => {
     for (const table of db.tables) {
       if (table.name === 'meta') await db.setMeta('k', 1)

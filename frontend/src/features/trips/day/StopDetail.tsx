@@ -7,10 +7,12 @@ import {
   type StopKind,
   type StopPatch,
 } from "../api";
+import { PrivateNote } from "../../notes/PrivateNote";
 import { ChevronLeftIcon, TrashIcon } from "./icons";
 import { timeLabel } from "./StopRow";
 
 interface Props {
+  tripId: string;
   stop: Stop;
   canEdit: boolean;
   onBack: () => void;
@@ -19,7 +21,7 @@ interface Props {
 }
 
 /** Place, kind, times and notes of one stop; editors can edit or remove it. */
-export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
+export function StopDetail({ tripId, stop, canEdit, onBack, onSave, onRemove }: Props) {
   const { t } = useTranslation("day");
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
@@ -121,6 +123,7 @@ export function StopDetail({ stop, canEdit, onBack, onSave, onRemove }: Props) {
           )}
         </>
       )}
+      <PrivateNote key={stop.id} tripId={tripId} target={{ kind: "stop", id: stop.id }} />
     </section>
   );
 }

@@ -218,6 +218,47 @@ describe('pull', () => {
     expect(await db.journal_entries.count()).toBe(0)
   })
 
+  it('stores pulled private notes, pushes a local note and drops notes with their trip', async () => {
+    const note = { id: 'n1', trip_id: T1, day_id: null, stop_id: null, version: 1, deleted_at: null, author_user_id: 'u1', text: 'Mine' }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], private_notes: [note] })) })
+    await engine.syncNow()
+    expect(await db.private_notes.get('n1')).toMatchObject({ text: 'Mine' })
+
+    const { writeSaveNote } = await import('../../features/notes/local')
+    const id = (await writeSaveNote(db, T1, { kind: 'day', id: D1 }, ' Evening '))!
+    let pushed: Record<string, unknown>[] = []
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow()] })),
+      post: (body) => {
+        pushed = body.changes
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table, id: c.id, status: 'applied',
+            row: { id: c.id, version: 1, deleted_at: null, trip_id: T1, day_id: D1, stop_id: null, author_user_id: 'u1', text: 'Evening' },
+          })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(pushed.map((c) => c.table)).toEqual(['private_notes'])
+    expect(pushed[0].data).toEqual({ trip_id: T1, day_id: D1, text: 'Evening' })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.private_notes.get(id)).toMatchObject({ version: 1, author_user_id: 'u1' })
+
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.private_notes.count()).toBe(0)
+  })
+
+  it('keeps the trip of a pending private note create', async () => {
+    await db.trips.put(tripRow({ id: T1 }) as never)
+    await enqueueChange(db, 'private_notes', 'n2', { trip_id: T1, text: 'Offline' })
+    route({ get: () => Response.json(pullBody({ memberships: [] })), post: () => new Response('down', { status: 503 }) })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toBeTruthy()
+    expect(await db.outbox.get('private_notes:n2')).toBeTruthy()
+  })
+
   it('keeps the trip of a pending journal entry create whose day is unsynced', async () => {
     await db.trips.put(tripRow({ id: T1 }) as never)
     await db.days.put({ id: D1, version: 1, trip_id: T1, deleted_at: null } as never)

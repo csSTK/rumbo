@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries'
+  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes'
   id: string
   base_version: number | null
   deleted: boolean
@@ -28,6 +28,7 @@ export class FakeSyncServer {
   settlements: Row[] = []
   checklist_items: Row[] = []
   journal_entries: Row[] = []
+  private_notes: Row[] = []
   legs: Row[] = []
   transportStatus: Row[] = []
   memberships: { trip_id: string; role: string }[] = []
@@ -111,6 +112,7 @@ export class FakeSyncServer {
       settlements: this.settlements,
       checklist_items: this.checklist_items,
       journal_entries: this.journal_entries,
+      private_notes: this.private_notes,
       route_legs: this.legs,
       transport_status: this.transportStatus,
     }
@@ -181,6 +183,13 @@ export class FakeSyncServer {
         // The server stamps the caller as author.
         delete row.position
         row.author_user_id = 'u1'
+      }
+      if (c.table === 'private_notes') {
+        // The server stamps the caller as author; the target ids are explicit (null when absent).
+        delete row.position
+        row.author_user_id = 'u1'
+        row.day_id = row.day_id ?? null
+        row.stop_id = row.stop_id ?? null
       }
       if (c.table === 'settlements') {
         delete row.position

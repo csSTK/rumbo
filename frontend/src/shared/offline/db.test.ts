@@ -195,4 +195,27 @@ describe('RumboDb upgrade from v6', () => {
     expect(await db.journal_entries.count()).toBe(0)
     await db.delete()
   })
+
+  it('adds the private_notes table and drops the cursor', async () => {
+    const name = `upgrade11-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(10).stores({ journal_entries: 'id, day_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c11' })
+    await old.table('days').put({ id: 'd1', trip_id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.days.count()).toBe(1)
+    expect(await db.private_notes.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.private_notes.put({ id: 'n1', version: 1, trip_id: 't1', text: 'x' })
+    expect(await db.private_notes.where('trip_id').equals('t1').count()).toBe(1)
+    await db.clearAll()
+    expect(await db.private_notes.count()).toBe(0)
+    await db.delete()
+  })
 })

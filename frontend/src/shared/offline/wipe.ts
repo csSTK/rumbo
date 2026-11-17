@@ -7,7 +7,7 @@ import { clearPhotoThumbs } from './photoThumbs'
 let pending: Promise<void> | null = null
 
 /**
- * Wipes all local data (every Dexie table incl. outbox, document and ticket copies, plus map
+ * Wipes all local data (every Dexie table incl. outbox, document and ticket copies, private notes, plus map
  * tiles and journal photo thumbnails) after stopping the sync engines, which waits for a run in flight. One wipe at a time
  * for the whole app: calls while one is pending share it.
  */

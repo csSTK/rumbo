@@ -85,8 +85,10 @@ async function setup(
   destination: { lng: number; lat: number } | null,
   style: "city_trip" | "road_trip" = "city_trip",
   stayDayIds: string[] | null = null,
+  opts: { selectedId?: string | null; role?: "owner" | "editor" | "viewer" } = {},
 ) {
-  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, "owner", structuredClone(days));
+  const role = opts.role ?? "owner";
+  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days));
   if (destination) {
     await db.places.put({
       id: "p-dest",
@@ -122,10 +124,10 @@ async function setup(
       <DaySheet
         tripId={TRIP_ID}
         days={await readDays(db, TRIP_ID)}
-        selectedId="d1"
+        selectedId={opts.selectedId === undefined ? "d1" : opts.selectedId}
         onSelect={vi.fn()}
-        canEdit
-        role="owner"
+        canEdit={role !== "viewer"}
+        role={role}
         legs={await readLegs(db, TRIP_ID)}
         travelStyle={style}
         issues={[]}
@@ -219,5 +221,48 @@ describe("DaySheet place discovery", () => {
     await setup([day("d1", 0, [])], null, "road_trip");
     expect(await screen.findByRole("heading", { name: "Find along the way" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Explore nearby" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DaySheet private notes", () => {
+  it("offers a private note on the day and saves it for that day", async () => {
+    await setup([day("d1", 0, [])], null);
+    await userEvent.type(await screen.findByRole("textbox", { name: "My private note" }), "Book the early ferry");
+    await userEvent.tab();
+    await vi.waitFor(async () =>
+      expect((await db.private_notes.toArray()).map((n) => [n.trip_id, n.day_id, n.text])).toEqual([
+        [TRIP_ID, "d1", "Book the early ferry"],
+      ]),
+    );
+    expect(screen.getByText("Only you can see this")).toBeInTheDocument();
+  });
+
+  it("offers a private note on the trip overview and saves it for the trip", async () => {
+    await setup([day("d1", 0, [])], null, "city_trip", null, { selectedId: null });
+    await userEvent.type(await screen.findByRole("textbox", { name: "My private note" }), "Surprise for Sam");
+    await userEvent.tab();
+    await vi.waitFor(async () => {
+      const rows = await db.private_notes.toArray();
+      expect(rows.map((n) => [n.trip_id, n.day_id ?? null, n.stop_id ?? null, n.text])).toEqual([
+        [TRIP_ID, null, null, "Surprise for Sam"],
+      ]);
+    });
+  });
+
+  it("offers a private note in the stop detail and saves it for that stop", async () => {
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], null);
+    await userEvent.click(await screen.findByRole("button", { name: "Details for Belem" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "My private note" }), "Try the pasteis");
+    await userEvent.tab();
+    await vi.waitFor(async () =>
+      expect((await db.private_notes.toArray()).map((n) => [n.stop_id, n.day_id ?? null, n.text])).toEqual([
+        ["s1", null, "Try the pasteis"],
+      ]),
+    );
+  });
+
+  it("lets a viewer write their own private note", async () => {
+    await setup([day("d1", 0, [])], null, "city_trip", null, { role: "viewer" });
+    expect(await screen.findByRole("textbox", { name: "My private note" })).toBeEnabled();
   });
 });

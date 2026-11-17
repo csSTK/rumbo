@@ -12,6 +12,7 @@ import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { CityExplore } from "../../pois/CityExplore";
 import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
+import { PrivateNote } from "../../notes/PrivateNote";
 import { DayJournal } from "../../journal/DayJournal";
 import { PollsSection } from "../../polls/PollsSection";
 import { useVoteTray } from "../../polls/useVoteTray";
@@ -295,9 +296,12 @@ export function DaySheet({
         />
       )}
 
+      {!selected && <PrivateNote key="note-trip" tripId={tripId} target={{ kind: "trip" }} />}
+
       {selected && openStop && (
         <StopDetail
           key={openStop.id}
+          tripId={tripId}
           stop={openStop}
           canEdit={canEdit}
           onBack={() => setOpenStopId(null)}
@@ -386,6 +390,7 @@ export function DaySheet({
             tray={tray}
             onMarkers={onPollMarkers}
           />
+          <PrivateNote key={`note-${selected.id}`} tripId={tripId} target={{ kind: "day", id: selected.id }} />
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
