@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+Quantity = Annotated[int, Field(strict=True, ge=1, le=999)]
 
 
 class ChecklistItemCreate(BaseModel):
@@ -17,6 +18,7 @@ class ChecklistItemCreate(BaseModel):
     id: uuid.UUID | None = None
     title: Title
     category: Category | None = None
+    quantity: Quantity | None = None
     assignee_user_id: uuid.UUID | None = None
     checked_at: datetime | None = None
     position: Annotated[int, Field(ge=0, le=100_000)] | None = None
@@ -30,6 +32,7 @@ class ChecklistItemUpdate(BaseModel):
 
     title: Title | None = None
     category: Category | None = None
+    quantity: Quantity | None = None
     assignee_user_id: uuid.UUID | None = None
     checked_at: datetime | None = None
     position: Annotated[int, Field(ge=0, le=100_000)] | None = None

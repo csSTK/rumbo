@@ -231,3 +231,44 @@ async def test_leave_clears_own_assignments(make_actor, db_session) -> None:  # 
     assert r.status_code == 204, r.text
     after = (await pull(a))["checklist_items"][0]
     assert after["id"] == row["id"] and after["assignee_user_id"] is None
+
+
+async def test_quantity_syncs_both_ways_and_null_means_none(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    plain = await _create(a, t, title="Passport")
+    assert plain["quantity"] is None
+    row = await _create(a, t, title="Socks", quantity=5)
+    assert row["quantity"] == 5
+    pulled = {r["title"]: r["quantity"] for r in (await pull(b))["checklist_items"]}
+    assert pulled == {"Passport": None, "Socks": 5}
+    upd = (await push(b, item_change(row["id"], t, row["version"], quantity=12))).json()["results"][
+        0
+    ]
+    assert upd["status"] == "applied" and upd["row"]["quantity"] == 12
+    cleared = (
+        await push(a, item_change(row["id"], t, upd["row"]["version"], quantity=None))
+    ).json()["results"][0]
+    assert cleared["status"] == "applied" and cleared["row"]["quantity"] is None
+
+
+async def test_quantity_outside_range_is_rejected(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, _ = await _two_user_trip(make_actor, db_session)
+    for qty in (0, -1, 1000, "3"):
+        res = (await push(a, item_change(_id(), t, quantity=qty))).json()["results"][0]
+        assert res["status"] == "rejected" and res["code"] == "invalid", (qty, res)
+    row = await _create(a, t, quantity=999)
+    assert row["quantity"] == 999
+    res = (await push(a, item_change(row["id"], t, row["version"], quantity=0))).json()["results"][
+        0
+    ]
+    assert res["status"] == "rejected" and res["code"] == "invalid", res
+
+
+async def test_update_without_quantity_keeps_stored_quantity(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _create(a, t, title="Socks", quantity=4)
+    res = (await push(a, item_change(row["id"], t, row["version"], title="Wool socks"))).json()[
+        "results"
+    ][0]
+    assert res["status"] == "applied"
+    assert res["row"]["title"] == "Wool socks" and res["row"]["quantity"] == 4

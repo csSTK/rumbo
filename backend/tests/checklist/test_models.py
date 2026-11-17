@@ -181,3 +181,18 @@ async def test_member_with_assigned_item_cannot_be_removed(db_session: AsyncSess
         await db_session.execute(
             delete(TripMember).where(TripMember.trip_id == trip.id, TripMember.user_id == a.id)
         )
+
+
+async def test_item_quantity_is_nullable_and_bounded(db_session: AsyncSession) -> None:
+    _, _, trip = await _setup(db_session)
+    none = _item(trip, position=0)
+    low = _item(trip, position=1, quantity=1)
+    high = _item(trip, position=2, quantity=999)
+    db_session.add_all([none, low, high])
+    await db_session.flush()
+    assert none.quantity is None and low.quantity == 1 and high.quantity == 999
+    for position, bad in ((3, 0), (4, 1000)):
+        async with db_session.begin_nested():
+            db_session.add(_item(trip, position=position, quantity=bad))
+            with pytest.raises(IntegrityError):
+                await db_session.flush()

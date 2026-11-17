@@ -83,6 +83,7 @@ async def create_item(
         trip_id=trip_id,
         title=body.title,
         category=body.category,
+        quantity=body.quantity,
         assignee_user_id=body.assignee_user_id,
         position=0,
     )

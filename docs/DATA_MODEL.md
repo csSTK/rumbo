@@ -287,6 +287,7 @@ One item of a trip's shared packing list.
 | trip_id | uuid | FK trips, cascade, indexed |
 | title | text (max 200) | |
 | category | text, nullable (max 50) | free text, e.g. "documents", "clothing" |
+| quantity | int, nullable | 1..999 (CHECK `quantity`); null = no quantity. An update that omits it keeps the stored value, an explicit null clears it |
 | assignee_user_id | uuid, nullable | must be a trip member (composite FK) |
 | checked_at | timestamptz, nullable | set when the item is checked off |
 | checked_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Only set on a checked item (CHECK). Membership of the checker is validated by the service |

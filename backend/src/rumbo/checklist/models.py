@@ -36,6 +36,7 @@ class ChecklistItem(SyncMixin, Base):
     __tablename__ = "checklist_items"
     __table_args__ = (
         CheckConstraint("position >= 0", name="position"),
+        CheckConstraint("quantity IS NULL OR (quantity >= 1 AND quantity <= 999)", name="quantity"),
         # A checker is only recorded for a checked item (a checked item may lose its checker).
         CheckConstraint(
             "checked_by_user_id IS NULL OR checked_at IS NOT NULL",
@@ -69,3 +70,4 @@ class ChecklistItem(SyncMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
     position: Mapped[int]
+    quantity: Mapped[int | None] = mapped_column(default=None)

@@ -147,6 +147,7 @@ class ChecklistItemRow(SyncRow):
     trip_id: uuid.UUID
     title: str
     category: str | None
+    quantity: int | None
     assignee_user_id: uuid.UUID | None
     checked_at: datetime | None
     checked_by_user_id: uuid.UUID | None

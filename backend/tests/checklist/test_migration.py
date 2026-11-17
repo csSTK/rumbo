@@ -86,3 +86,29 @@ def test_checklist_check_constraints_are_named(database_url: str) -> None:
     names = asyncio.run(constraint_names())
     assert "ck_checklist_items_checked_by_needs_checked_at" in names
     assert "ck_checklist_items_checked_together" not in names
+
+
+def test_checklist_quantity_migration_adds_and_drops_column(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+
+    async def columns() -> set[str]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'checklist_items'"
+                    )
+                )
+                return {str(r[0]) for r in rows}
+        finally:
+            await engine.dispose()
+
+    command.upgrade(config, "head")
+    assert "quantity" in asyncio.run(columns())
+    command.downgrade(config, "0034")
+    assert "quantity" not in asyncio.run(columns())
+    command.upgrade(config, "head")
+    assert "quantity" in asyncio.run(columns())
