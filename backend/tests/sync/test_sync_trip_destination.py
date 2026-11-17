@@ -80,3 +80,20 @@ async def test_destination_can_be_a_private_place_used_by_a_stop_of_the_trip(
         a, trip_change(s["trip"], base=2, title="Again", destination_place_id=s["place"])
     )
     assert r.json()["results"][0]["status"] == "applied", r.text
+
+
+async def test_pull_carries_place_bbox(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session, bbox=(-9.3, 38.6, -8.9, 38.9))
+    t = _id()
+    await push(a, trip_change(t, destination_place_id=str(place.id)))
+    [row] = [p for p in (await pull(a))["places"] if p["id"] == str(place.id)]
+    assert row["bbox"] == [-9.3, 38.6, -8.9, 38.9]
+
+
+async def test_pull_place_without_bbox_has_null(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session)
+    await push(a, trip_change(_id(), destination_place_id=str(place.id)))
+    [row] = [p for p in (await pull(a))["places"] if p["id"] == str(place.id)]
+    assert row["bbox"] is None

@@ -96,6 +96,8 @@ class PlaceRow(SyncRow):
     opening_hours: str | None
     price_hint_minor: int | None
     price_hint_currency: str | None
+    # [min_lon, min_lat, max_lon, max_lat] of an area place (city), else null.
+    bbox: tuple[float, float, float, float] | None
 
 
 class RouteLegRow(SyncRow):

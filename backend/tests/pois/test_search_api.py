@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select, update
@@ -205,3 +207,23 @@ async def test_search_without_key_raises_not_configured() -> None:
     )
     with pytest.raises(GeocodingNotConfiguredError):
         await get_geocoder(settings).search("x")
+
+
+async def test_search_returns_and_stores_bbox(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    bbox = (-9.6, 38.7, -9.4, 38.9)
+    geocoder.results = [replace(_result(), bbox=bbox)]
+    [item] = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    assert item["bbox"] == list(bbox)
+    place = await db_session.scalar(select(Place))
+    assert place is not None and place.bbox == bbox
+
+
+async def test_search_result_without_bbox_returns_null(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    [item] = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
+    assert item["bbox"] is None

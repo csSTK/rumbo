@@ -7,8 +7,14 @@ from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.pois.service import upsert_places
 from rumbo.trips.models import Place
 
+BBOX = (-9.3, 38.6, -8.9, 38.9)
 
-def _place(ref: str = "osm:node/77", opening_hours: str | None = None) -> GeocodedPlace:
+
+def _place(
+    ref: str = "osm:node/77",
+    opening_hours: str | None = None,
+    bbox: tuple[float, float, float, float] | None = None,
+) -> GeocodedPlace:
     return GeocodedPlace(
         name="Camping Sol",
         longitude=-9.1,
@@ -19,6 +25,7 @@ def _place(ref: str = "osm:node/77", opening_hours: str | None = None) -> Geocod
         category="campsite",
         external_ref=ref,
         opening_hours=opening_hours,
+        bbox=bbox,
     )
 
 
@@ -54,3 +61,30 @@ async def test_revived_place_takes_the_new_opening_hours(db_session: AsyncSessio
     revived = await _stored(db_session, "osm:node/77")
     assert revived.deleted_at is None
     assert revived.opening_hours == "Tu 10:00-14:00"
+
+
+async def test_new_place_keeps_the_geocoder_bbox(db_session: AsyncSession) -> None:
+    [place] = await upsert_places(db_session, [_place(bbox=BBOX)])
+    assert place.bbox == BBOX
+
+
+async def test_place_without_bbox_stores_none(db_session: AsyncSession) -> None:
+    [place] = await upsert_places(db_session, [_place()])
+    assert place.bbox is None
+
+
+async def test_later_result_without_bbox_keeps_stored_bbox(db_session: AsyncSession) -> None:
+    await upsert_places(db_session, [_place(bbox=BBOX)])
+    [place] = await upsert_places(db_session, [_place(bbox=None)])
+    assert place.bbox == BBOX
+
+
+async def test_later_result_with_bbox_refreshes_it(db_session: AsyncSession) -> None:
+    await upsert_places(db_session, [_place(bbox=BBOX)])
+    [place] = await upsert_places(db_session, [_place(bbox=(-9.4, 38.5, -8.8, 39.0))])
+    assert place.bbox == (-9.4, 38.5, -8.8, 39.0)
+
+
+async def test_invalid_bbox_is_dropped_not_stored(db_session: AsyncSession) -> None:
+    [place] = await upsert_places(db_session, [_place(bbox=(-8.9, 38.6, -9.3, 38.9))])
+    assert place.bbox is None

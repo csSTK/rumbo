@@ -1,11 +1,12 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     String,
@@ -167,6 +168,15 @@ class Place(SyncMixin, Base):
         UniqueConstraint("external_ref", name="uq_places_external_ref"),
         CheckConstraint("price_hint_minor IS NULL OR price_hint_minor >= 0", name="price_hint"),
         Index("ix_places_location", "location", postgresql_using="gist"),
+        CheckConstraint(
+            "(bbox_min_lon IS NULL AND bbox_min_lat IS NULL AND bbox_max_lon IS NULL"
+            " AND bbox_max_lat IS NULL)"
+            " OR (bbox_min_lon IS NOT NULL AND bbox_min_lat IS NOT NULL"
+            " AND bbox_max_lon IS NOT NULL AND bbox_max_lat IS NOT NULL"
+            " AND bbox_min_lon >= -180 AND bbox_max_lon <= 180 AND bbox_min_lon < bbox_max_lon"
+            " AND bbox_min_lat >= -90 AND bbox_max_lat <= 90 AND bbox_min_lat < bbox_max_lat)",
+            name="bbox",
+        ),
     )
 
     name: Mapped[str] = mapped_column(String(300))
@@ -179,6 +189,27 @@ class Place(SyncMixin, Base):
     opening_hours: Mapped[str | None] = mapped_column(Text, default=None)
     price_hint_minor: Mapped[int | None] = mapped_column(default=None)
     price_hint_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # Geocoder bounding box of an area place (a city); all four set or all NULL.
+    bbox_min_lon: Mapped[float | None] = mapped_column(Float, default=None)
+    bbox_min_lat: Mapped[float | None] = mapped_column(Float, default=None)
+    bbox_max_lon: Mapped[float | None] = mapped_column(Float, default=None)
+    bbox_max_lat: Mapped[float | None] = mapped_column(Float, default=None)
+
+    @property
+    def bbox(self) -> tuple[float, float, float, float] | None:
+        """(min_lon, min_lat, max_lon, max_lat) or None."""
+        box = (self.bbox_min_lon, self.bbox_min_lat, self.bbox_max_lon, self.bbox_max_lat)
+        # The DB check keeps the four columns all NULL or all set.
+        return None if None in box else cast("tuple[float, float, float, float]", box)
+
+    @bbox.setter
+    def bbox(self, value: tuple[float, float, float, float] | None) -> None:
+        (
+            self.bbox_min_lon,
+            self.bbox_min_lat,
+            self.bbox_max_lon,
+            self.bbox_max_lat,
+        ) = value if value is not None else (None, None, None, None)
 
 
 class Stay(SyncMixin, Base):

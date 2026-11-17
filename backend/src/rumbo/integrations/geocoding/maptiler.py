@@ -11,6 +11,7 @@ from rumbo.integrations.geocoding.base import (
     GeocodedPlace,
     GeocodingError,
     GeocodingNotConfiguredError,
+    valid_bbox,
 )
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             timezone=timezone,
             category=category[:50] if category else None,
             external_ref=f"maptiler:{ref}"[:100],
+            bbox=valid_bbox(feature.get("bbox")),
         )
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return None

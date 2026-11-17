@@ -179,6 +179,7 @@ A run of nights at one place, for any travel style (existing city trips got one 
 | external_ref | text, nullable | e.g. `osm:node/123`, unique when set |
 | opening_hours | text, nullable | OSM `opening_hours` syntax, for "closed that day" checks |
 | price_hint_minor + currency | int + char(3), nullable | backpacker budget hints |
+| bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat | float, nullable | geocoder bounding box of an area place (a city); all four set or all NULL (CHECK: ranges, min < max); API and sync expose `bbox` = `[min_lon, min_lat, max_lon, max_lat]` or null; invalid provider boxes are dropped |
 
 Shared cache of places across users (OSM data is public). User-created places get no `external_ref`.
 

@@ -8,6 +8,7 @@ from tzfpy import get_tz
 from rumbo.common.ttl_cache import TtlCache
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace
+from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
 from rumbo.pois.schemas import PlaceOut, PoiOut
 from rumbo.trips.models import Place
@@ -20,6 +21,7 @@ def _apply(place: Place, g: GeocodedPlace) -> None:
     place.country_code = g.country_code
     place.timezone = g.timezone
     place.category = g.category
+    place.bbox = valid_bbox(g.bbox)
     place.deleted_at = None
 
 
@@ -34,6 +36,7 @@ def to_out(place: Place) -> PlaceOut:
         country_code=place.country_code,
         timezone=place.timezone,
         category=place.category,
+        bbox=place.bbox,
     )
 
 
@@ -66,6 +69,9 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
         if g.opening_hours is not None:
             # Hours change at the provider; a result without hours keeps what is stored.
             place.opening_hours = g.opening_hours
+        if (bbox := valid_bbox(g.bbox)) is not None:
+            # Same rule for the area box: a result without one keeps what is stored.
+            place.bbox = bbox
         places.append(place)
     await session.flush()
     return places
@@ -80,6 +86,7 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
         "timezone": g.timezone,
         "category": g.category,
         "opening_hours": g.opening_hours,
+        "bbox": valid_bbox(g.bbox),
     }
 
 

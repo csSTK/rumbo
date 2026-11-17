@@ -329,6 +329,7 @@ def _place_row(place: Place) -> PlaceRow:
         opening_hours=place.opening_hours,
         price_hint_minor=place.price_hint_minor,
         price_hint_currency=place.price_hint_currency,
+        bbox=place.bbox,
     )
 
 

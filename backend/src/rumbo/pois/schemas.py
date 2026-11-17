@@ -20,6 +20,8 @@ class PlaceOut(BaseModel):
     country_code: str
     timezone: str
     category: str | None
+    # [min_lon, min_lat, max_lon, max_lat] of an area place (city), else null.
+    bbox: tuple[float, float, float, float] | None = None
 
 
 Query = Annotated[str, Field(min_length=1, max_length=200)]

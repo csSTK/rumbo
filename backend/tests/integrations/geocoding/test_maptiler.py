@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from rumbo.integrations.geocoding import GeocodingError, MapTilerGeocoder
+from rumbo.integrations.geocoding.base import valid_bbox
 
 KEY = "super-secret-maptiler-key"
 
@@ -119,3 +120,43 @@ async def test_malformed_body_raises_geocoding_error() -> None:
 
 def test_repr_does_not_leak_key() -> None:
     assert KEY not in repr(_geocoder())
+
+
+def _with_bbox(bbox: object) -> dict[str, object]:
+    return {**CABO, "bbox": bbox}
+
+
+async def test_search_parses_feature_bbox() -> None:
+    [p] = await _geocoder(_ok([_with_bbox([-9.6, 38.7, -9.4, 38.9])])).search("cabo")
+    assert p.bbox == (-9.6, 38.7, -9.4, 38.9)
+
+
+async def test_search_without_bbox_gives_none() -> None:
+    [p] = await _geocoder(_ok([CABO])).search("cabo")
+    assert p.bbox is None
+
+
+@pytest.mark.parametrize(
+    "bbox",
+    [
+        [-9.4, 38.7, -9.6, 38.9],  # min_lon > max_lon
+        [-9.6, 38.9, -9.4, 38.7],  # min_lat > max_lat
+        [-9.5, 38.7, -9.5, 38.9],  # zero width
+        [-181, 38.7, -9.4, 38.9],  # lon out of range
+        [-9.6, -91, -9.4, 38.9],  # lat out of range
+        [-9.6, 38.7, -9.4],  # too short
+        [-9.6, 38.7, -9.4, 38.9, 1, 2],  # 3D bbox
+        ["a", 38.7, -9.4, 38.9],  # not numbers
+        "bbox",
+        {"a": 1},
+    ],
+)
+async def test_search_drops_invalid_bbox_but_keeps_place(bbox: object) -> None:
+    [p] = await _geocoder(_ok([_with_bbox(bbox)])).search("cabo")
+    assert p.name == "Cabo da Roca"
+    assert p.bbox is None
+
+
+def test_valid_bbox_rejects_non_finite_values() -> None:
+    assert valid_bbox([float("nan"), 38.7, -9.4, 38.9]) is None
+    assert valid_bbox([-9.6, 38.7, float("inf"), 38.9]) is None
