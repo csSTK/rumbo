@@ -1,0 +1,208 @@
+"""AI packing suggestions (rumbo-a2y.4). Nothing is saved: the caller reviews the result.
+
+Trip data and existing titles reach the model as untrusted text. The output is validated against
+a schema (one invalid item makes the whole output invalid, there is no partial result), titles the
+list already has are dropped and at most 30 items are returned. `SuggestionItem` is the shared
+item shape (the chat assistant reuses it)."""
+
+import logging
+import unicodedata
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any
+
+from fastapi import HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rumbo.ai_settings.deps import AiAccess
+from rumbo.ai_settings.metered import metered_client
+from rumbo.checklist.models import ChecklistItem
+from rumbo.checklist.prompts import MAX_SUGGESTIONS, SYSTEM_PROMPT, user_turn
+from rumbo.checklist.schemas import Category, Quantity, Title
+from rumbo.config import Settings
+from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, Message
+from rumbo.integrations.weather import DailyForecast, WeatherError, WeatherSource
+from rumbo.planner.prompts import with_language
+from rumbo.planner.wording import ask
+from rumbo.trips.models import Day, Place, Stay, Stop, Trip
+
+logger = logging.getLogger(__name__)
+
+MAX_TOKENS = 2_500
+MAX_EXISTING = 300  # titles sent to the model
+FORECAST_DAYS_AHEAD = 15  # Open-Meteo window: today .. today + 14
+FEATURE = "hints"  # shares the daily AI tips limit; a new key would need a migration
+
+
+class SuggestionItem(BaseModel):
+    """One suggested packing item (same limits as a checklist item)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: Title
+    category: Category | None = None
+    quantity: Quantity | None = None
+
+
+class LlmSuggestions(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    items: Annotated[list[SuggestionItem], Field(max_length=200)]
+
+
+class SuggestionsOut(BaseModel):
+    items: list[SuggestionItem]
+
+
+def normalize(title: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", title).casefold().split())
+
+
+def clean(parsed: LlmSuggestions, existing: list[str]) -> list[SuggestionItem]:
+    """Drops titles already on the list (or repeated in the answer), keeps at most 30."""
+    seen = {normalize(t) for t in existing}
+    out: list[SuggestionItem] = []
+    for item in parsed.items:
+        key = normalize(item.title)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+        if len(out) == MAX_SUGGESTIONS:
+            break
+    return out
+
+
+def _bad_gateway() -> HTTPException:
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI could not suggest items. Try again.")
+
+
+async def _existing_titles(db: AsyncSession, trip_id: uuid.UUID) -> list[str]:
+    rows = await db.scalars(
+        select(ChecklistItem.title).where(
+            ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None)
+        )
+    )
+    return list(rows)
+
+
+async def _places(db: AsyncSession, trip: Trip) -> tuple[list[Place], list[tuple[str, int]]]:
+    """Places of the trip in priority order (destination, stays, stops) and the stays' nights."""
+    ids: list[uuid.UUID] = [trip.destination_place_id] if trip.destination_place_id else []
+    stays = (
+        await db.execute(
+            select(Stay.place_id, Stay.nights)
+            .where(Stay.trip_id == trip.id, Stay.deleted_at.is_(None))
+            .order_by(Stay.position)
+        )
+    ).all()
+    ids += [p for p, _ in stays]
+    ids += list(
+        await db.scalars(
+            select(Stop.place_id)
+            .join(Day, Day.id == Stop.day_id)
+            .where(
+                Day.trip_id == trip.id,
+                Day.deleted_at.is_(None),
+                Stop.deleted_at.is_(None),
+                Stop.place_id.is_not(None),
+            )
+            .order_by(Day.position, Stop.position)
+            .limit(50)
+        )
+    )
+    found = {p.id: p for p in await db.scalars(select(Place).where(Place.id.in_(set(ids))))}
+    ordered: list[Place] = []
+    for pid in ids:
+        if pid in found and found[pid] not in ordered:
+            ordered.append(found[pid])
+    names = {p.id: p.name for p in ordered}
+    return ordered, [(names.get(pid, ""), n) for pid, n in stays]
+
+
+async def _weather(
+    trip: Trip, place: Place | None, source: WeatherSource | None, today: date | None = None
+) -> dict[str, Any] | None:
+    """A short summary for the trip dates inside the forecast window; None on any problem."""
+    if source is None or place is None or trip.start_date is None:
+        return None
+    first = today or datetime.now(UTC).date()
+    last = first + timedelta(days=FORECAST_DAYS_AHEAD - 1)
+    start = max(trip.start_date, first)
+    end = min(trip.end_date or trip.start_date + timedelta(days=13), last)
+    if start > end:
+        return None
+    lon, lat = place.location
+    try:
+        days: list[DailyForecast] = await source.forecast(
+            (round(lon, 2), round(lat, 2)), start, end
+        )
+    except WeatherError as exc:
+        logger.warning("Weather lookup failed: %s", type(exc).__name__)
+        return None
+    except Exception as exc:
+        logger.warning("Weather lookup failed: %s", type(exc).__name__)
+        return None
+    temps_max = [d.temp_max for d in days if d.temp_max is not None]
+    temps_min = [d.temp_min for d in days if d.temp_min is not None]
+    rain = [d.precipitation_probability for d in days if d.precipitation_probability is not None]
+    if not (temps_max or temps_min or rain):
+        return None
+    out: dict[str, Any] = {"place": place.name, "from": start.isoformat(), "to": end.isoformat()}
+    if temps_min:
+        out["lowest_temp_c"] = round(min(temps_min))
+    if temps_max:
+        out["highest_temp_c"] = round(max(temps_max))
+    if rain:
+        out["max_rain_probability_percent"] = max(rain)
+    return out
+
+
+async def suggest(
+    db: AsyncSession,
+    trip: Trip,
+    access: AiAccess,
+    settings: Settings,
+    weather: WeatherSource | None = None,
+    locale: str = "en",
+) -> list[SuggestionItem]:
+    """Suggestions for the trip's packing list, without the titles it already has. The daily
+    limit raises 429 before any call; AI or output problems are a 502 (nothing partial)."""
+    existing = await _existing_titles(db, trip.id)
+    places, stays = await _places(db, trip)
+    context: dict[str, Any] = {"travel_style": trip.travel_style}
+    if trip.start_date:
+        context["start_date"] = trip.start_date.isoformat()
+    if trip.end_date:
+        context["end_date"] = trip.end_date.isoformat()
+    if stays:
+        context["stays"] = [{"name": n, "nights": k} for n, k in stays]
+    countries = sorted({p.country_code for p in places})
+    if countries:
+        context["countries"] = countries
+    if forecast := await _weather(trip, places[0] if places else None, weather):
+        context["weather"] = forecast
+    request = LlmRequest(
+        system=with_language(SYSTEM_PROMPT, locale),
+        messages=[Message(role="user", content=user_turn(context, existing[:MAX_EXISTING]))],
+        response_schema=LlmSuggestions,
+        max_tokens=MAX_TOKENS,
+        effort="low",
+    )
+    try:
+        # AiDailyLimitReached (429) propagates from here, before any call is made.
+        async with metered_client(db, access, FEATURE, settings) as client:
+            try:
+                parsed = await ask(client, request, LlmSuggestions)
+            except LlmOutputError:
+                parsed = await ask(client, request, LlmSuggestions)  # retried once
+    except HTTPException:
+        raise
+    except LlmError:
+        raise _bad_gateway() from None
+    except Exception as exc:
+        logger.error("packing suggestions failed: %s", type(exc).__name__)
+        raise _bad_gateway() from None
+    return clean(parsed, existing)
