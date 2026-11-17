@@ -45,7 +45,7 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 - Deferred: public transport routing (stored city bounding boxes and several cities at creation were added 2026-11-17, see Decisions)
 
 ## Later ideas (post-MVP)
-- Group travel: voting, per-person views and private planning notes are built; open: per-member day participation
+- Group travel: voting, per-person views, private planning notes and per-member day participation are built
 - Live flight status (no free flight API; train status for DE/CH is built, see Decisions)
 - Document vault (passport, visa, insurance) with expiry reminders
 - "Today" view for on-trip use
