@@ -8,6 +8,7 @@ import {
   writeCheckItem,
   writeDeleteItem,
   writeMoveItem,
+  writeQuantityItem,
   writeRenameItem,
 } from './local'
 
@@ -90,5 +91,33 @@ describe('local checklist writes', () => {
     await db.checklist_items.put(row('a', 0) as never)
     await db.trips.update(TRIP, { deleted_at: '2026-01-01T00:00:00Z' })
     expect(await ids()).toEqual([])
+  })
+
+  it('reads a missing quantity as null and keeps a stored one', async () => {
+    await db.checklist_items.bulkPut([row('a', 0), row('b', 1, { quantity: 3 })] as never)
+    expect((await readChecklist(db, TRIP)).map((i) => i.quantity)).toEqual([null, 3])
+  })
+
+  it('queues a quantity change, clamped to 1..999, and updates the local row', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    await writeQuantityItem(db, 'a', 2)
+    expect((await readChecklist(db, TRIP))[0].quantity).toBe(2)
+    expect((await db.outbox.get('checklist_items:a'))?.data).toMatchObject({ quantity: 2 })
+    await writeQuantityItem(db, 'a', 5000)
+    expect((await db.outbox.get('checklist_items:a'))?.data.quantity).toBe(999)
+  })
+
+  it('clears the quantity with an explicit null', async () => {
+    await db.checklist_items.put(row('a', 0, { quantity: 4 }) as never)
+    await writeQuantityItem(db, 'a', null)
+    expect((await readChecklist(db, TRIP))[0].quantity).toBeNull()
+    const data = (await db.outbox.get('checklist_items:a'))?.data
+    expect(data).toHaveProperty('quantity', null)
+  })
+
+  it('does not send a quantity when other fields change', async () => {
+    await db.checklist_items.put(row('a', 0, { quantity: 4 }) as never)
+    await writeAssignItem(db, 'a', 'u1')
+    expect((await db.outbox.get('checklist_items:a'))?.data).not.toHaveProperty('quantity')
   })
 })

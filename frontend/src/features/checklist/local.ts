@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from '../../shared/offline/db'
 import { enqueueChange } from '../../shared/offline/outbox'
-import { CATEGORY_MAX, TITLE_MAX, type ChecklistItem } from './api'
+import { CATEGORY_MAX, QUANTITY_MAX, TITLE_MAX, type ChecklistItem } from './api'
 
 /**
  * The packing list as the UI sees it: read from Dexie, written to Dexie plus the outbox (same
@@ -14,6 +14,7 @@ function toItem(row: SyncedRow): ChecklistItem {
   const r = row as unknown as Partial<ChecklistItem>
   return {
     category: null,
+    quantity: null,
     assignee_user_id: null,
     checked_at: null,
     checked_by_user_id: null,
@@ -63,6 +64,13 @@ export async function writeCheckItem(db: RumboDb, id: string, checked: boolean, 
 export async function writeAssignItem(db: RumboDb, id: string, userId: string | null): Promise<void> {
   if (!(await db.checklist_items.get(id))) return
   await enqueueChange(db, 'checklist_items', id, { assignee_user_id: userId })
+}
+
+/** Sets the quantity (clamped to 1..999) or clears it with null; other edits never send the field. */
+export async function writeQuantityItem(db: RumboDb, id: string, quantity: number | null): Promise<void> {
+  if (!(await db.checklist_items.get(id))) return
+  const value = quantity === null ? null : Math.max(1, Math.min(QUANTITY_MAX, Math.round(quantity)))
+  await enqueueChange(db, 'checklist_items', id, { quantity: value })
 }
 
 export async function writeRenameItem(db: RumboDb, id: string, title: string): Promise<void> {

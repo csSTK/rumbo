@@ -161,8 +161,9 @@
 }
 
 .checklist__card {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  /* Title row, then the actions row (stepper left, handle and delete right), then meta and assignee. */
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-5);
   padding: var(--space-5) var(--space-7);
@@ -188,6 +189,8 @@
 }
 
 .checklist__check {
+  flex: 1 1 100%;
+  order: 0;
   display: flex;
   align-items: center;
   gap: var(--space-5);
@@ -202,13 +205,46 @@
   accent-color: var(--color-accent);
 }
 
+.checklist__quantity {
+  flex: none;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+}
+
+.checklist__stepper {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+}
+
+.checklist__step-value {
+  min-width: var(--space-8);
+  text-align: center;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.checklist__step:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .checklist__name {
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
-.checklist__box:checked + .checklist__name {
+.checklist__check[data-checked='true'] .checklist__name {
+  text-decoration: line-through;
+}
+
+.checklist__check[data-checked='true'] .checklist__name,
+.checklist__check[data-checked='true'] .checklist__quantity {
   color: var(--color-ink-muted);
   text-decoration: line-through;
 }
@@ -223,12 +259,19 @@
 }
 
 .checklist__meta {
-  grid-column: 1;
+  flex: 1 1 auto;
+  order: 2;
+}
+
+.checklist__card > .checklist__select,
+.checklist__card > .checklist__chip {
+  order: 2;
+  margin-left: auto;
 }
 
 .checklist__actions {
-  grid-column: 2;
-  grid-row: 1;
+  order: 1;
+  flex: 1 1 100%;
   display: flex;
   gap: var(--space-2);
 }

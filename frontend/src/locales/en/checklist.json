@@ -14,5 +14,10 @@
   "unassigned": "Unassigned",
   "reorder": "Reorder {{title}}",
   "reorderHint": "Drag, or use the arrow keys",
-  "deleteLabel": "Delete {{title}}"
+  "deleteLabel": "Delete {{title}}",
+  "quantityValue": "{{value}}×",
+  "quantityGroup": "Quantity, {{title}}",
+  "quantityDecrease": "Decrease quantity, {{title}}",
+  "quantityIncrease": "Increase quantity, {{title}}",
+  "quantityUnset": "–"
 }

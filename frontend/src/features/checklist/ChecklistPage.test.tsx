@@ -157,4 +157,50 @@ describe('checklist page', () => {
     expect(await screen.findByRole('button', { name: 'Nur meine' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Zelt löschen' })).toBeInTheDocument()
   })
+
+  it('shows the quantity before the title', async () => {
+    await setup('editor', [item('Tent', 0, { quantity: 2 }), item('Stove', 1)])
+    renderPage()
+    expect(await screen.findByText('2×')).toBeInTheDocument()
+    expect(screen.queryByText('1×')).not.toBeInTheDocument()
+  })
+
+  it('sets, changes and clears the quantity with the stepper, queued offline', async () => {
+    await setup('editor', [item('Tent', 0)])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Increase quantity, Tent' }))
+    expect(await screen.findByText('1×')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Increase quantity, Tent' }))
+    expect(await screen.findByText('2×')).toBeInTheDocument()
+    expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
+    await waitFor(() => expect(screen.queryByText('1×')).not.toBeInTheDocument())
+    expect((await db.outbox.get('checklist_items:Tent'))?.data).toHaveProperty('quantity', null)
+  })
+
+  it('shows quantities read only to viewers', async () => {
+    await setup('viewer', [item('Tent', 0, { quantity: 3 })])
+    renderPage()
+    expect(await screen.findByText('3×')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /quantity/ })).not.toBeInTheDocument()
+  })
+
+  it('marks the row checked so the quantity and the title are both muted', async () => {
+    await setup('editor', [item('Tent', 0, { quantity: 2, checked_at: '2026-11-09T11:00:00Z', checked_by_user_id: 'u1' })])
+    renderPage()
+    const box = await screen.findByRole('checkbox', { name: /Tent/ })
+    const row = box.closest('label')
+    expect(row).toHaveAttribute('data-checked', 'true')
+    expect(row?.querySelector('.checklist__quantity')).toHaveTextContent('2×')
+    expect(row?.querySelector('.checklist__name')).toHaveTextContent('Tent')
+  })
+
+  it('shows the current value between minus and plus, a dash when unset', async () => {
+    await setup('editor', [item('Tent', 0), item('Stove', 1, { quantity: 4 })])
+    renderPage()
+    const tent = (await screen.findByRole('group', { name: 'Quantity, Tent' })) as HTMLElement
+    expect(tent).toHaveTextContent('–')
+    expect(within(screen.getByRole('group', { name: 'Quantity, Stove' })).getByText('4')).toBeInTheDocument()
+  })
 })

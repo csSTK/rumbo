@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { GripVertical, Trash2 } from 'lucide-react'
+import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
@@ -9,9 +9,9 @@ import { meQuery } from '../auth/api'
 import { TabBar } from '../trips/TabBar'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
-import { CATEGORY_MAX, groupByCategory, TITLE_MAX, type ChecklistItem } from './api'
+import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem } from './api'
 import { useChecklist } from './hooks'
-import { writeAddItem, writeAssignItem, writeCheckItem, writeDeleteItem, writeMoveItem } from './local'
+import { writeAddItem, writeAssignItem, writeCheckItem, writeDeleteItem, writeMoveItem, writeQuantityItem } from './local'
 import './checklist.css'
 
 /** The trip's shared packing list: grouped by category, check off, assign, reorder, delete. */
@@ -153,7 +153,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                     data-dragging={dragging?.id === item.id ? 'true' : undefined}
                     data-over={dragging && dragging.over === item.id && dragging.id !== item.id ? 'true' : undefined}
                   >
-                    <label className="checklist__check">
+                    <label className="checklist__check" data-checked={item.checked_at !== null ? 'true' : undefined}>
                       <input
                         type="checkbox"
                         className="checklist__box"
@@ -161,6 +161,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                         disabled={!canEdit}
                         onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
                       />
+                      {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
                       <span className="checklist__name">{item.title}</span>
                     </label>
                     {item.checked_at !== null && checker && (
@@ -185,6 +186,29 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                     )}
                     {canEdit && (
                       <div className="checklist__actions">
+                        <div className="checklist__stepper" role="group" aria-label={t('quantityGroup', { title: item.title })}>
+                          <button
+                            type="button"
+                            className="checklist__icon checklist__step"
+                            aria-label={t('quantityDecrease', { title: item.title })}
+                            disabled={item.quantity === null}
+                            onClick={() => void writeQuantityItem(db, item.id, item.quantity === 1 ? null : (item.quantity ?? 1) - 1)}
+                          >
+                            <Minus size={16} strokeWidth={2} />
+                          </button>
+                          <span className="checklist__step-value" aria-hidden="true">
+                            {item.quantity ?? t('quantityUnset')}
+                          </span>
+                          <button
+                            type="button"
+                            className="checklist__icon checklist__step"
+                            aria-label={t('quantityIncrease', { title: item.title })}
+                            disabled={item.quantity === QUANTITY_MAX}
+                            onClick={() => void writeQuantityItem(db, item.id, (item.quantity ?? 0) + 1)}
+                          >
+                            <Plus size={16} strokeWidth={2} />
+                          </button>
+                        </div>
                         {canReorder && (
                           <button
                             type="button"

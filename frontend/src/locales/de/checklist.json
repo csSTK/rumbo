@@ -14,5 +14,10 @@
   "unassigned": "Nicht zugewiesen",
   "reorder": "{{title}} verschieben",
   "reorderHint": "Ziehen oder Pfeiltasten benutzen",
-  "deleteLabel": "{{title}} löschen"
+  "deleteLabel": "{{title}} löschen",
+  "quantityValue": "{{value}}×",
+  "quantityGroup": "Menge, {{title}}",
+  "quantityDecrease": "Menge verringern, {{title}}",
+  "quantityIncrease": "Menge erhöhen, {{title}}",
+  "quantityUnset": "–"
 }

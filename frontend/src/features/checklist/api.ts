@@ -5,6 +5,8 @@ export interface ChecklistItem {
   trip_id: string
   title: string
   category: string | null
+  /** 1..999, null = no quantity. */
+  quantity: number | null
   assignee_user_id: string | null
   /** Set = checked. The server stamps the time and the checker. */
   checked_at: string | null
@@ -15,6 +17,7 @@ export interface ChecklistItem {
 
 export const TITLE_MAX = 200
 export const CATEGORY_MAX = 50
+export const QUANTITY_MAX = 999
 
 export interface ChecklistGroup {
   /** Null = items without a category. */

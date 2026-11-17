@@ -79,6 +79,20 @@ test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toHaveCount(0)
 })
 
+test('sets and clears a quantity with the stepper', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByRole('button', { name: 'Increase quantity, Tent' }).click()
+  await page.getByRole('button', { name: 'Increase quantity, Tent' }).click()
+  await expect(page.getByText('2×')).toBeVisible()
+  await expect.poll(() => server.checklist_items[0].quantity).toBe(2)
+  await page.getByRole('button', { name: 'Decrease quantity, Tent' }).click()
+  await page.getByRole('button', { name: 'Decrease quantity, Tent' }).click()
+  await expect(page.getByText('1×')).toHaveCount(0)
+  await expect.poll(() => server.checklist_items[0].quantity).toBeNull()
+})
+
 test('viewers see the list read-only', async ({ page, api }) => {
   api.signedIn()
   backend(api, 'viewer')
