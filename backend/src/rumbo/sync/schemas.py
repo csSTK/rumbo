@@ -196,6 +196,8 @@ class PrivateNoteWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: JournalText
+
+
 class DayAbsenceRow(SyncRow):
     """A trip member who skips a day. Immutable: change it by deleting and creating again."""
 

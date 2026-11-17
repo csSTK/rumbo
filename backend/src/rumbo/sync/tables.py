@@ -676,6 +676,8 @@ async def _update_note(ctx: Ctx, row: PrivateNote, access: TripAccess, data: Dat
 
 async def _delete_note(ctx: Ctx, row: PrivateNote, access: TripAccess) -> None:
     await private_notes.delete_note(ctx.db, access, row.id)
+
+
 # --- day absences (editors and owners write for any member; rows are immutable) ---
 
 
@@ -857,6 +859,8 @@ TABLES: dict[str, SyncTable] = {
             delete=_delete_note,
             delete_role="viewer",
             update_role="viewer",
+        ),
+        SyncTable(
             "day_absences",
             DayAbsence,
             DayAbsenceRow.model_validate,
