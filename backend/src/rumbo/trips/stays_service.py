@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.integrations.routing import Router
+from rumbo.notes import service as private_notes
 from rumbo.trips import legs, places
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate, StayOut, StayUpdate
@@ -172,11 +173,14 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
     elif diff < 0:
         now = datetime.now(UTC)
         gone = own[diff:]
+        gone_stops: list[uuid.UUID] = []
         for day in gone:
             for stop in await _live_stops(db, day.id):
                 stop.deleted_at = now
+                gone_stops.append(stop.id)
             day.deleted_at = now
             day.overnight_stop_id = None
+        await private_notes.tombstone_for_targets(db, [d.id for d in gone], gone_stops)
         await db.flush()
         rest = [d for d in days if d not in gone]
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
@@ -251,14 +255,18 @@ async def delete_stay(
     now = datetime.now(UTC)
     days = await _live_days(db, trip_id)
     own = [d for d in days if d.stay_id == stay.id]
+    gone_stops: list[uuid.UUID] = []
     for day in own:
         if delete_days:
             for stop in await _live_stops(db, day.id):
                 stop.deleted_at = now
+                gone_stops.append(stop.id)
             day.deleted_at = now
             day.overnight_stop_id = None
         else:
             day.stay_id = None
+    if delete_days:
+        await private_notes.tombstone_for_targets(db, [d.id for d in own], gone_stops)
     stay.deleted_at = now
     await db.flush()
     if delete_days:

@@ -296,6 +296,21 @@ Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip
 
 Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
 
+### PrivateNote
+
+A planning note only its author sees. Targets the trip (`day_id` and `stop_id` both null), a day or a stop. Synced; pulls and writes are scoped to the author, so another member's note is invisible (a push for it is rejected like an unknown id). Every trip member, viewers included, writes their own. Never part of share links, trip copies, assistant/planner context or the story.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade, indexed |
+| author_user_id | uuid | FK users, ON DELETE CASCADE (deleting the user deletes the notes) |
+| day_id | uuid, nullable | FK days, cascade |
+| stop_id | uuid, nullable | FK stops, cascade |
+| text | text | trimmed, 1..20000 chars (the service) |
+
+CHECK: at most one of `day_id` / `stop_id`. Partial unique indexes: one live note per author and target (trip, day or stop); a soft-deleted note frees the target. Also `version` and `deleted_at` (SyncMixin). Cleanup: removing or leaving a member hard-deletes their notes in `trips.service.remove_member`; soft-deleting a day or stop (also through stays) soft-deletes the notes on it and clears their text, so the author's devices pull a tombstone.
+
 ### JournalEntry
 
 A per-day note of the trip journal. Synced like the other day content.

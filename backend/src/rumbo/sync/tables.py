@@ -36,6 +36,8 @@ from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.journal import entries as journal
 from rumbo.journal.models import JournalEntry
+from rumbo.notes import service as private_notes
+from rumbo.notes.models import PrivateNote
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
@@ -46,6 +48,8 @@ from rumbo.sync.schemas import (
     JournalEntryWrite,
     PlaceCreate,
     PlaceRow,
+    PrivateNoteRow,
+    PrivateNoteWrite,
     RouteLegRow,
     SettlementRow,
     StayRow,
@@ -109,6 +113,8 @@ class SyncTable:
     update: Update | None = None
     delete: Delete | None = None
     delete_role: str = "editor"
+    # Minimum role for an update (private notes: every member writes their own).
+    update_role: str = "editor"
     # Does a client's `data` equal the stored row? Default: every sent key equals the row's JSON.
     # A table overrides it when `data` is not shaped like the row (expenses: shares).
     same: Callable[[Any, dict[str, Any], Data], bool] | None = None
@@ -620,6 +626,55 @@ async def _delete_journal(ctx: Ctx, row: JournalEntry, access: TripAccess) -> No
     await journal.delete_entry(ctx.db, access, row.id)
 
 
+# --- private notes (author only: pulls and lookups never see another member's note) ---
+
+
+def _note_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return and_(PrivateNote.author_user_id == uid, PrivateNote.trip_id.in_(_member_trips(uid)))
+
+
+def _note_changed(uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]) -> ColumnElement[bool]:
+    return and_(_note_visible(uid), _fresh(PrivateNote, lo, PrivateNote.trip_id.in_(full)))
+
+
+async def _trip_id_of_note(ctx: Ctx, row: PrivateNote) -> uuid.UUID:
+    return row.trip_id
+
+
+def _opt_uuid(data: Data, key: str) -> uuid.UUID | None:
+    return None if data.get(key) is None else _uuid(data, key)
+
+
+async def _create_note(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    day_id = _opt_uuid(data, "day_id")
+    stop_id = _opt_uuid(data, "stop_id")
+    data.pop("day_id", None)
+    data.pop("stop_id", None)
+    access = await _access(ctx, trip_id, "viewer")
+    body = PrivateNoteWrite(**data)
+    await private_notes.create_note(ctx.db, access, id, body.text, day_id, stop_id)
+
+
+def _note_same(row: PrivateNote, current: dict[str, Any], data: Data) -> bool:
+    """A retried create matches when the (trimmed) text and the target are the same."""
+    return all(
+        (v.strip() if k == "text" and isinstance(v, str) else v) == current.get(k, _MISSING)
+        for k, v in data.items()
+    )
+
+
+async def _update_note(ctx: Ctx, row: PrivateNote, access: TripAccess, data: Data) -> None:
+    if data.keys() & {"trip_id", "day_id", "stop_id"}:
+        raise SyncRejected(422, "invalid", "A note cannot move to another target")
+    body = PrivateNoteWrite(**data)
+    await private_notes.update_note(ctx.db, access, row.id, body.text)
+
+
+async def _delete_note(ctx: Ctx, row: PrivateNote, access: TripAccess) -> None:
+    await private_notes.delete_note(ctx.db, access, row.id)
+
+
 # --- shared helpers ---
 
 
@@ -751,6 +806,21 @@ TABLES: dict[str, SyncTable] = {
             create=_create_journal,
             update=_update_journal,
             delete=_delete_journal,
+        ),
+        SyncTable(
+            "private_notes",
+            PrivateNote,
+            PrivateNoteRow.model_validate,
+            _note_visible,
+            _note_changed,
+            ignored=frozenset({"author_user_id"}),
+            same=_note_same,
+            trip_id_of=_trip_id_of_note,
+            create=_create_note,
+            update=_update_note,
+            delete=_delete_note,
+            delete_role="viewer",
+            update_role="viewer",
         ),
         # Derived by the server when stops change; clients only read them.
         SyncTable(

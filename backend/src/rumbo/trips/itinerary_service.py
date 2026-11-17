@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.integrations.routing import Router
+from rumbo.notes import service as private_notes
 from rumbo.trips import legs
 from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
@@ -275,10 +276,12 @@ async def delete_day(
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     now = datetime.now(UTC)
-    for stop in await _live_stops(db, day.id):
+    stops = await _live_stops(db, day.id)
+    for stop in stops:
         stop.deleted_at = now
     day.deleted_at = now
     day.overnight_stop_id = None
+    await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
     await db.flush()
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
@@ -381,6 +384,7 @@ async def delete_stop(
     stop.deleted_at = datetime.now(UTC)
     if day.overnight_stop_id == stop.id:
         day.overnight_stop_id = None
+    await private_notes.tombstone_for_targets(db, [], [stop.id])
     await db.flush()
     rest = [s for s in await _live_stops(db, day.id) if s.id != stop.id]
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])

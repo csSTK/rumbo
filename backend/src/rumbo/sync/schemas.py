@@ -22,6 +22,7 @@ TableName = Literal[
     "settlements",
     "checklist_items",
     "journal_entries",
+    "private_notes",
     "transport_status",
 ]
 MAX_CHANGES = 500
@@ -174,6 +175,25 @@ class JournalEntryWrite(BaseModel):
     text: JournalText
 
 
+class PrivateNoteRow(SyncRow):
+    """A private note: only its author ever receives it. `author_user_id` is server-set."""
+
+    trip_id: uuid.UUID
+    author_user_id: uuid.UUID
+    day_id: uuid.UUID | None
+    stop_id: uuid.UUID | None
+    text: str
+
+
+class PrivateNoteWrite(BaseModel):
+    """Client-editable column of a private note (`trip_id`, `day_id`, `stop_id` are consumed
+    separately on create; the target never changes)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: JournalText
+
+
 class TransportStatusRow(SyncRow):
     """Live status of a transport booking (server-written, read-only for clients). The
     notification bookkeeping columns (`notified_*`) stay on the server."""
@@ -207,6 +227,7 @@ AnyRow = (
     | SettlementRow
     | ChecklistItemRow
     | JournalEntryRow
+    | PrivateNoteRow
     | TransportStatusRow
 )
 
@@ -260,6 +281,7 @@ class SyncPullResponse(BaseModel):
     settlements: list[SettlementRow]
     checklist_items: list[ChecklistItemRow]
     journal_entries: list[JournalEntryRow]
+    private_notes: list[PrivateNoteRow]
 
 
 class SyncChange(BaseModel):

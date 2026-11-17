@@ -352,7 +352,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     membership = await db.get(TripMember, (trip_id, ctx.user.id))
     if membership is None:
         raise SyncRejected(404, "not_found", f"{table.name} row not found")
-    needed = table.delete_role if change.deleted else "editor"
+    needed = table.delete_role if change.deleted else table.update_role
     if ROLE_RANK[membership.role] < ROLE_RANK[needed]:
         raise SyncRejected(403, "forbidden", "Not allowed for your role")
 
@@ -370,6 +370,6 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     differing = {k: v for k, v in data.items() if current.get(k, _MISSING) != v}
     if not differing:
         return _result(table, row, "applied")  # nothing to write: no version bump
-    access = await get_trip_access(db, ctx.user, trip_id, "editor")
+    access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
     await handler(ctx, row, access, differing)  # type: ignore[call-arg,arg-type]
     return _result(table, await _load(db, table, change.id), "applied")
