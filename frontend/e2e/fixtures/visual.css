@@ -4,3 +4,8 @@
 .maplibregl-canvas {
   visibility: hidden !important;
 }
+
+/* The story's route map is a WebGL snapshot (GPU-dependent pixels); keep its space, hide its pixels. */
+.story__map {
+  visibility: hidden !important;
+}

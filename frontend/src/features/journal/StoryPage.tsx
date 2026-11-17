@@ -1,28 +1,46 @@
 import { Link } from '@tanstack/react-router'
 import { Printer } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useQueries } from '@tanstack/react-query'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateRange, type Day, type Leg, type Stay } from '../trips/api'
 import { useDays, useLegs, useStays, useTrip } from '../trips/hooks'
-import { photoUrl } from './api'
+import { fetchPhotos, photosKey, photoUrl } from './api'
 import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
+import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
 import { dayDate, dayLines, dayPoints } from './storyData'
 import './story.css'
 import './story-print.css'
 
+/** A day's text counts as long past this many characters (each stop counts as `STOP_WEIGHT` of them). */
+const LONG_TEXT = 600
+const STOP_WEIGHT = 60
+
 const NO_INPUT: SnapshotInput = { lines: [], points: [] }
 
-/** A static map image, or nothing while it renders or when the map is unavailable. */
-function useSnapshot(input: SnapshotInput): string | null {
-  const [image, setImage] = useState<string | null>(null)
+/** Pieces of the story that are still loading (maps, images, queries); Save as PDF waits for all of them. */
+const PendingContext = createContext<(key: string, pending: boolean) => void>(() => undefined)
+
+function useReportPending(pending: boolean) {
+  const key = useId()
+  const report = useContext(PendingContext)
+  useLayoutEffect(() => {
+    report(key, pending)
+    return () => report(key, false)
+  }, [key, pending, report])
+}
+
+/** A static map image, or nothing while it renders or when the map is unavailable. `pending` until it settled. */
+function useSnapshot(input: SnapshotInput): { image: string | null; pending: boolean } {
+  const [result, setResult] = useState<{ key: string; image: string | null } | null>(null)
   const key = JSON.stringify(input)
+  const wanted = input.points.length > 0 || input.lines.length > 0
   useEffect(() => {
     let live = true
-    setImage(null)
-    if (input.points.length === 0 && input.lines.length === 0) return
+    if (!wanted) return
     void snapshotRoute(input).then((url) => {
-      if (live) setImage(url)
+      if (live) setResult({ key, image: url })
     })
     return () => {
       live = false
@@ -30,76 +48,128 @@ function useSnapshot(input: SnapshotInput): string | null {
     // `key` stands for the input's content (a new array of equal data must not re-render the map).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  return image
+  const settled = result?.key === key
+  return { image: settled && wanted ? result.image : null, pending: wanted && !settled }
 }
 
 function MapImage({ input, alt }: { input: SnapshotInput; alt: string }) {
-  const image = useSnapshot(input)
+  const { image, pending } = useSnapshot(input)
+  useReportPending(pending)
   if (!image) return null
   return <img className="story__map" src={image} alt={alt} />
 }
 
-/** One day of the story; renders nothing when the day has no stops, text, photos or track. */
+/** An image that tells the story it is still loading until it loaded or failed. */
+function StoryImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [settledSrc, setSettledSrc] = useState<string | null>(null)
+  useReportPending(settledSrc !== src)
+  return <img className={className} src={src} alt={alt} onLoad={() => setSettledSrc(src)} onError={() => setSettledSrc(src)} />
+}
+
+/** The page's photos in their computed slots; every slot is a crop container. */
+function PagePhotos({ tripId, page }: { tripId: string; page: BookPage }) {
+  const { t } = useTranslation('journal')
+  return (
+    <div className="story__slots">
+      {page.slots.map((slot, i) => (
+        <figure className={`story__slot story__slot--${slot.fit}`} key={slot.photoId}>
+          <StoryImage
+            className="story__slot-img"
+            src={photoUrl(tripId, slot.photoId)}
+            alt={slot.caption ?? t('photos.alt', { n: i + 1 })}
+          />
+          {slot.caption && <figcaption>{slot.caption}</figcaption>}
+        </figure>
+      ))}
+    </div>
+  )
+}
+
+/** One day of the story, as photobook pages; renders nothing when the day has no stops, text, photos or track. */
 function DaySection({ tripId, day, number, date, stay, legs }: { tripId: string; day: Day; number: number; date: string | null; stay: Stay | undefined; legs: Leg[] }) {
   const { t } = useTranslation('journal')
   const entries = useJournalEntries(day.id)
-  const photos = useDayPhotos(tripId, day.id).data ?? []
+  const photosQuery = useDayPhotos(tripId, day.id)
+  const photos = useMemo(() => photosQuery.data ?? [], [photosQuery.data])
   const trackQuery = useDayTrack(tripId, day.id)
   const track = trackQuery.data ?? null
   const texts = (entries ?? []).map((e) => e.text.trim()).filter((text) => text !== '')
   const stops = [...day.stops].sort((a, b) => a.position - b.position)
+  // A long text block (notes, many stops) gets a sheet of its own, so the photos keep their room.
+  const longText = texts.join('').length + stops.length * STOP_WEIGHT > LONG_TEXT
+  const pages = useMemo(() => {
+    const laid = layoutDay(photos)
+    if (!longText || laid[0].slots.length === 0) return laid
+    return [{ layout: 'text' as const, direction: null, showText: true, slots: [] }, ...laid.map((p) => ({ ...p, showText: false }))]
+  }, [photos, longText])
   // No map until the track query settled: otherwise the planned legs are drawn first and then redrawn.
   const input = useMemo<SnapshotInput>(
     () => (trackQuery.isPending ? NO_INPUT : { lines: dayLines(day, legs, track), points: dayPoints(day) }),
     [day, legs, track, trackQuery.isPending],
   )
+  // A query that already failed an attempt (offline, server down) no longer holds printing back.
+  useReportPending((photosQuery.isLoading && photosQuery.failureCount === 0) || (trackQuery.isLoading && trackQuery.failureCount === 0))
 
   if (stops.length === 0 && texts.length === 0 && photos.length === 0 && !track) return null
   const when = date ? formatDateRange(date, null) : null
   return (
     <section className="story__day" aria-labelledby={`story-day-${day.id}`}>
-      <h2 className="story__day-title" id={`story-day-${day.id}`}>
-        {day.title ? t('story.dayTitled', { n: number, title: day.title }) : t('story.day', { n: number })}
-      </h2>
-      {(when || stay) && (
-        <p className="story__meta">
-          {[when, stay ? t('story.stay', { name: stay.place.name }) : null].filter(Boolean).join(' · ')}
-        </p>
-      )}
-      <MapImage input={input} alt={t('story.dayMapAlt', { n: number })} />
-      {stops.length > 0 && (
-        <ol className="story__stops" aria-label={t('story.stops')}>
-          {stops.map((s) => (
-            <li key={s.id}>{s.place.name}</li>
-          ))}
-        </ol>
-      )}
-      {texts.map((text, i) => (
-        <p className="story__text" key={i}>
-          {text}
-        </p>
-      ))}
-      {photos.length > 0 && (
-        <div className="story__photos">
-          {photos.map((p, i) => (
-            <figure className="story__photo" key={p.id}>
-              <img src={photoUrl(tripId, p.id)} alt={p.caption ?? t('photos.alt', { n: i + 1 })} />
-              {p.caption && <figcaption>{p.caption}</figcaption>}
-            </figure>
-          ))}
+      {pages.map((page, index) => (
+        <div
+          className="story__page"
+          key={index}
+          data-layout={page.layout}
+          data-direction={page.direction ?? undefined}
+        >
+          {page.showText && (
+            <div className="story__intro">
+              <h2 className="story__day-title" id={`story-day-${day.id}`}>
+                {day.title ? t('story.dayTitled', { n: number, title: day.title }) : t('story.day', { n: number })}
+              </h2>
+              {(when || stay) && (
+                <p className="story__meta">
+                  {[when, stay ? t('story.stay', { name: stay.place.name }) : null].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              <MapImage input={input} alt={t('story.dayMapAlt', { n: number })} />
+              {stops.length > 0 && (
+                <ol className="story__stops" aria-label={t('story.stops')}>
+                  {stops.map((s) => (
+                    <li key={s.id}>{s.place.name}</li>
+                  ))}
+                </ol>
+              )}
+              {texts.map((text, i) => (
+                <p className="story__text" key={i}>
+                  {text}
+                </p>
+              ))}
+            </div>
+          )}
+          {page.slots.length > 0 && <PagePhotos tripId={tripId} page={page} />}
         </div>
-      )}
+      ))}
     </section>
   )
 }
 
-/** The trip as a printable story: cover with overview map, then one section per day with something to show. */
+/** The trip as a printable photobook: cover (title, dates, hero photo, overview map), then pages per day with something to show. */
 export function StoryPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('journal')
   const trip = useTrip(tripId)
   const days = useDays(tripId)
   const stays = useStays(tripId)
   const legs = useLegs(tripId)
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set())
+  const report = useCallback((key: string, isPending: boolean) => {
+    setPending((prev) => {
+      if (prev.has(key) === isPending) return prev
+      const next = new Set(prev)
+      if (isPending) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
 
   const ordered = useMemo(() => [...(days ?? [])].sort((a, b) => a.position - b.position), [days])
   const overview = useMemo<SnapshotInput>(
@@ -109,39 +179,53 @@ export function StoryPage({ tripId }: { tripId: string }) {
     }),
     [ordered, legs],
   )
+  const dayPhotos = useQueries({
+    queries: ordered.map((d) => ({ queryKey: photosKey(tripId, d.id), queryFn: () => fetchPhotos(tripId, d.id) })),
+  })
+  // The cover's hero: the first landscape photo of the trip, in story order.
+  const hero = useMemo(() => {
+    const all = dayPhotos.flatMap((q) => (q.data ? layoutDay(q.data).flatMap((p) => p.slots.map((s) => s.photoId)) : []).map((id) => q.data?.find((p) => p.id === id)))
+    return all.find((p) => p !== undefined && orientationOf(p) === 'landscape')
+  }, [dayPhotos])
 
   if (trip.missing) return <p className="story__status" role="alert">{t('story.notFound')}</p>
   if (!trip.data || days === undefined) return <p className="story__status" role="status">{t('story.loading')}</p>
 
   const data = trip.data
   const range = formatDateRange(data.start_date, data.end_date)
+  const preparing = pending.size > 0
   return (
-    <article className="story">
-      <div className="story__toolbar">
-        <Link to="/trips/$tripId" params={{ tripId }} className="story__back">
-          {t('story.back')}
-        </Link>
-        <button type="button" className="story__print" onClick={() => window.print()}>
-          <Printer aria-hidden="true" size={18} />
-          {t('story.print')}
-        </button>
-      </div>
-      <header className="story__cover">
-        <h1 className="story__title">{data.title}</h1>
-        {range && <p className="story__dates">{range}</p>}
-        <MapImage input={overview} alt={t('story.overviewAlt')} />
-      </header>
-      {ordered.map((day, index) => (
-        <DaySection
-          key={day.id}
-          tripId={tripId}
-          day={day}
-          number={index + 1}
-          date={dayDate(data.start_date, index)}
-          stay={(stays ?? []).find((s) => s.id === day.stay_id)}
-          legs={legs ?? []}
-        />
-      ))}
-    </article>
+    <PendingContext.Provider value={report}>
+      <article className="story">
+        <div className="story__toolbar">
+          <Link to="/trips/$tripId" params={{ tripId }} className="story__back">
+            {t('story.back')}
+          </Link>
+          <button type="button" className="story__print" disabled={preparing} aria-busy={preparing} onClick={() => window.print()}>
+            <Printer aria-hidden="true" size={18} />
+            {preparing ? t('story.preparing') : t('story.print')}
+          </button>
+        </div>
+        <header className="story__page story__cover" data-layout="cover">
+          <div className="story__intro">
+            <h1 className="story__title">{data.title}</h1>
+            {range && <p className="story__dates">{range}</p>}
+          </div>
+          {hero && <StoryImage className="story__hero" src={photoUrl(tripId, hero.id)} alt={t('story.coverAlt')} />}
+          <MapImage input={overview} alt={t('story.overviewAlt')} />
+        </header>
+        {ordered.map((day, index) => (
+          <DaySection
+            key={day.id}
+            tripId={tripId}
+            day={day}
+            number={index + 1}
+            date={dayDate(data.start_date, index)}
+            stay={(stays ?? []).find((s) => s.id === day.stay_id)}
+            legs={legs ?? []}
+          />
+        ))}
+      </article>
+    </PendingContext.Provider>
   )
 }

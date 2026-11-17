@@ -20,7 +20,7 @@ async function blockTiles(page: Page) {
   await page.route(/\/api\/trips\/[^/]+\/photos\/[^/]+\/(thumb|file)$/, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
 }
 
-function backend(api: Parameters<typeof serveSync>[0], role: 'owner' | 'viewer') {
+function backend(api: Parameters<typeof serveSync>[0], role: 'owner' | 'viewer', landscapeOnDay2 = 0) {
   const server = new FakeSyncServer({ trip: { ...trip, role }, role })
   for (const [i, d] of ['d1', 'd2', 'd3'].entries()) server.addDay(d, TRIP_ID, i)
   server.addPlace('p1', 'Lisbon', -9.14, 38.72)
@@ -33,11 +33,19 @@ function backend(api: Parameters<typeof serveSync>[0], role: 'owner' | 'viewer')
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   for (const d of ['d1', 'd2', 'd3']) {
     api.mock('GET', `/api/trips/${TRIP_ID}/days/${d}/photos`, {
-      body: d === 'd2' ? [{ id: 'p1', day_id: 'd2', uploader_user_id: 'u1', width: 1, height: 1, taken_at: null, caption: 'Evora square', content_type: 'image/png', created_at: NOW }] : [],
+      body: d === 'd2' ? d2Photos(landscapeOnDay2) : [],
     })
   }
   return server
 }
+
+const photoRow = (id: string, width: number, height: number, caption: string, createdAt: string) => ({
+  id, day_id: 'd2', uploader_user_id: 'u1', width, height, taken_at: null, caption, content_type: 'image/png', created_at: createdAt,
+})
+const d2Photos = (landscape: number) =>
+  landscape === 0
+    ? [photoRow('p1', 1, 1, 'Evora square', NOW)]
+    : Array.from({ length: landscape }, (_, i) => photoRow(`l${i}`, 3, 2, `Evora wide ${i + 1}`, `2026-11-09T10:00:0${i}Z`))
 
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length
 
@@ -64,6 +72,43 @@ for (const role of ['owner', 'viewer'] as const) {
     await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeHidden()
   })
 }
+
+test('the story is a photobook: cover with hero photo, day pages split over sheets, print waits for images', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, 'owner', 5)
+  await blockTiles(page)
+
+  await page.goto(`/trips/${TRIP_ID}/story`)
+  const cover = page.locator('.story__cover')
+  await expect(cover.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect(cover.getByRole('img', { name: 'Cover photo' })).toBeVisible()
+  // Day 1 (text only) is one page, day 2's five photos make two pages (3 + 2).
+  await expect(page.locator('.story__page')).toHaveCount(4)
+  await expect(page.locator('.story__page[data-layout="one-two"] figure')).toHaveCount(3)
+  await expect(page.locator('.story__page[data-layout="pair"] figure')).toHaveCount(2)
+  await expect(page.getByRole('heading', { level: 2, name: 'Day 2' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true })
+  expect(pageCount(pdf)).toBe(4)
+})
+
+test('a long day note gets its own sheet and the photos still print on their own pages', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api, 'owner', 3)
+  server.journal_entries[0].text = 'A very long note. '.repeat(80)
+  server.journal_entries.push({ ...server.journal_entries[0], id: 'e2', day_id: 'd2', text: 'Long evora note. '.repeat(80) })
+  await blockTiles(page)
+  await page.goto(`/trips/${TRIP_ID}/story`)
+  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+  // Cover, day 1 text, day 2 text sheet, day 2 photo sheet.
+  await expect(page.locator('.story__page')).toHaveCount(4)
+  await expect(page.locator('.story__page[data-layout="one-two"] figure img')).toHaveCount(3)
+  const box = await page.locator('.story__page[data-layout="one-two"] .story__slot').first().boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThan(50)
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true })
+  expect(pageCount(pdf)).toBe(4)
+})
 
 test('the trip header links to the story', async ({ page, api }) => {
   api.signedIn()

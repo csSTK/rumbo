@@ -1,7 +1,7 @@
 /*
- * Print layout of the trip story: A4, no app chrome, one page (or more) per day.
- * The page margin is the only physical unit (mm): @page takes no custom properties, so the
- * space tokens cannot express it.
+ * Print layout of the trip story: A4, no app chrome, a cover and photobook pages, each on its own sheet.
+ * The page margin and the sheet height (A4 minus the margins, less a safety margin) are the only physical units (mm):
+ * @page takes no custom properties, so the space tokens cannot express them.
  */
 @page {
   size: A4;
@@ -28,16 +28,32 @@
     gap: 0;
   }
 
-  .story__cover {
+  /* One sheet per page; the sheet fills the printable area (A4 minus the 15mm margins, 267mm, less a safety margin so rounding never spills a
+     blank page) and grows only when a long text needs more room. */
+  .story__page {
+    max-width: none;
+    min-height: 262mm;
+    padding: 0;
+    aspect-ratio: auto;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
     break-after: page;
+    break-inside: auto;
   }
 
   .story__day {
-    break-before: page;
+    display: contents;
   }
 
-  .story__day:first-of-type {
-    break-before: auto;
+  .story > .story__page:last-child,
+  .story > .story__day:last-child > .story__page:last-child {
+    break-after: auto;
+  }
+
+  .story__slot,
+  .story__slots {
+    break-inside: avoid;
   }
 
   .story__day-title,

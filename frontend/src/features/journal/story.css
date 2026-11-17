@@ -47,8 +47,14 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.story__print:active {
+.story__print:active:not(:disabled) {
   transform: scale(var(--press-scale));
+}
+
+.story__print:disabled {
+  background: var(--color-surface-tint);
+  color: var(--color-ink-muted);
+  cursor: progress;
 }
 
 .story__print:focus-visible,
@@ -57,8 +63,28 @@
   box-shadow: var(--shadow-focus);
 }
 
-.story__cover,
+/* A sheet: A4 proportions on screen, stacked as a scroll of pages. */
+.story__page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  width: 100%;
+  max-width: var(--size-sheet);
+  margin: 0 auto;
+  padding: var(--space-9);
+  aspect-ratio: 210 / 297;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass);
+  box-shadow: var(--shadow-float);
+}
+
 .story__day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+}
+
+.story__intro {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -111,27 +137,86 @@
   white-space: pre-wrap;
 }
 
-.story__photos {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-5);
-}
-
-.story__photo {
-  margin: 0;
-  break-inside: avoid;
-}
-
-.story__photo img {
+/* The cover's hero and the page's photo slots crop to their container. */
+.story__hero {
   display: block;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
-  height: auto;
+  object-fit: cover;
   border-radius: var(--radius-chip);
 }
 
-.story__photo figcaption {
-  margin-top: var(--space-2);
-  color: var(--color-ink-muted);
+/* On the cover the hero photo and the overview map share the room; on a day page with photos the
+   map is a strip, so the photos keep most of the sheet. */
+.story__cover .story__map {
+  flex: 1 1 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.story__page:not(.story__cover):has(.story__slots) .story__map {
+  height: var(--size-map-strip);
+  object-fit: contain;
+}
+
+.story__slots {
+  display: grid;
+  flex: 1 1 0;
+  min-height: var(--size-photo-floor);
+  gap: var(--space-5);
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.story__page[data-layout='pair'][data-direction='row'] .story__slots {
+  grid-template-columns: 1fr 1fr;
+}
+
+.story__page[data-layout='pair'][data-direction='column'] .story__slots {
+  grid-template-rows: 1fr 1fr;
+}
+
+.story__page[data-layout='one-two'] .story__slots {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 2fr 1fr;
+}
+
+.story__page[data-layout='one-two'] .story__slot:first-child {
+  grid-column: 1 / -1;
+}
+
+.story__page[data-layout='grid'] .story__slots {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.story__slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-chip);
+  break-inside: avoid;
+}
+
+.story__slot-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.story__slot figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-bar);
+  color: var(--color-ink-inverse);
   font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
   line-height: var(--text-caption-leading);
 }

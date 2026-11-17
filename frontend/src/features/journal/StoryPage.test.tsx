@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, type SyncedRow } from '../../shared/offline/db'
@@ -26,9 +26,11 @@ const day = (id: string, position: number, stops: SeedStop[] = []): SeedDay => (
   id, trip_id: TRIP, position, title: null, notes: null, overnight_stop_id: null, version: 1, stops,
 })
 const TRACK = { id: 't1', day_id: 'd1', point_count: 2, source: 'gpx', created_at: 'x', geometry: { type: 'LineString', coordinates: [[1, 1], [2, 2]] } }
-const photo = (id: string, dayId: string, caption: string | null = null) => ({
-  id, day_id: dayId, uploader_user_id: 'u1', width: 1, height: 1, taken_at: null, caption, content_type: 'image/png', created_at: 'x',
+const photo = (id: string, dayId: string, caption: string | null = null, width = 1, height = 1, createdAt = 'x') => ({
+  id, day_id: dayId, uploader_user_id: 'u1', width, height, taken_at: null, caption, content_type: 'image/png', created_at: createdAt,
 })
+const at = (n: number) => `2026-11-09T10:00:0${n}Z`
+const pagesOf = (container: Element) => Array.from(container.querySelectorAll('.story__page'))
 
 interface Backend { tracks?: Record<string, unknown>; photos?: Record<string, unknown[]> }
 function stubFetch({ tracks = {}, photos = {} }: Backend = {}) {
@@ -57,7 +59,7 @@ async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<
   )
 }
 
-beforeEach(() => vi.mocked(snapshotRoute).mockClear())
+beforeEach(() => vi.mocked(snapshotRoute).mockReset().mockImplementation(() => Promise.resolve('data:image/png;base64,AAAA')))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -115,7 +117,9 @@ describe('StoryPage', () => {
   it('prints through the Save as PDF button', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
-    await userEvent.click(await screen.findByRole('button', { name: 'Save as PDF' }))
+    const button = await screen.findByRole('button', { name: 'Save as PDF' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
     expect(print).toHaveBeenCalledOnce()
     expect(screen.getByRole('link', { name: 'Back to trip' })).toHaveAttribute('href', '/trips/$tripId')
   })
@@ -123,7 +127,110 @@ describe('StoryPage', () => {
   it('speaks German', async () => {
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])], {}, [], 'de')
     expect(await screen.findByRole('heading', { name: 'Tag 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Als PDF speichern' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Als PDF speichern' })).toBeEnabled()
     expect(screen.getByText('1. Juni – 4. Juni 2027')).toBeInTheDocument()
+  })
+
+  describe('photobook pages', () => {
+    const stops = [stop('s1', 0, 'Lisbon', -9.1, 38.7)]
+
+    it('puts the first landscape photo on the cover, skipping a leading portrait', async () => {
+      const photos = { d1: [photo('pp', 'd1', null, 2, 3, at(1)), photo('pl', 'd1', 'Wide one', 3, 2, at(2))] }
+      await renderStory([day('d1', 0, stops)], { photos })
+      const cover = await waitFor(() => {
+        const el = document.querySelector('.story__cover')
+        expect(el).not.toBeNull()
+        return el as HTMLElement
+      })
+      const hero = await within(cover).findByRole('img', { name: 'Cover photo' })
+      expect(hero).toHaveAttribute('src', `/api/trips/${TRIP}/photos/pl/file`)
+      expect(within(cover).getByRole('heading', { level: 1, name: 'Portugal' })).toBeInTheDocument()
+      expect(within(cover).getByText('Jun 1 – Jun 4, 2027')).toBeInTheDocument()
+      expect(await within(cover).findByRole('img', { name: 'Map of the whole trip' })).toBeInTheDocument()
+    })
+
+    it('has no cover photo when no photo is landscape', async () => {
+      await renderStory([day('d1', 0, stops)], { photos: { d1: [photo('pp', 'd1', null, 2, 3)] } })
+      await screen.findByText('Lisbon')
+      expect(screen.queryByRole('img', { name: 'Cover photo' })).not.toBeInTheDocument()
+    })
+
+    it('lays a day without photos out as one text page', async () => {
+      await renderStory([day('d1', 0, stops)], {}, [], 'en', { d1: 'Slow morning' })
+      await screen.findByText('Slow morning')
+      const pages = pagesOf(document.body)
+      expect(pages.map((p) => p.getAttribute('data-layout'))).toEqual(['cover', 'text'])
+      expect(within(pages[1] as HTMLElement).getByRole('heading', { level: 2, name: 'Day 1' })).toBeInTheDocument()
+    })
+
+    it('splits five photos over two pages and shows the day text only on the first', async () => {
+      const photos = { d1: [1, 2, 3, 4, 5].map((n) => photo(`p${n}`, 'd1', n === 4 ? 'Fourth' : null, 3, 2, at(n))) }
+      await renderStory([day('d1', 0, stops)], { photos }, [], 'en', { d1: 'Long day' })
+      await screen.findByText('Long day')
+      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3))
+      const [, first, second] = pagesOf(document.body) as HTMLElement[]
+      expect(first.getAttribute('data-layout')).toBe('one-two')
+      expect(second.getAttribute('data-layout')).toBe('pair')
+      expect(second.getAttribute('data-direction')).toBe('column')
+      expect(first.querySelectorAll('figure')).toHaveLength(3)
+      expect(second.querySelectorAll('figure')).toHaveLength(2)
+      expect(within(first).getByText('Long day')).toBeInTheDocument()
+      expect(within(second).queryByText('Long day')).not.toBeInTheDocument()
+      expect(within(second).queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+      expect(within(second).getByText('Fourth')).toBeInTheDocument()
+      expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
+    })
+
+    it('puts a long day text on its own sheet and keeps every photo', async () => {
+      const photos = { d1: [1, 2, 3].map((n) => photo(`p${n}`, 'd1', null, 3, 2, at(n))) }
+      await renderStory([day('d1', 0, stops)], { photos }, [], 'en', { d1: 'Very long note. '.repeat(60) })
+      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3))
+      const [, textPage, photoPage] = pagesOf(document.body) as HTMLElement[]
+      expect(textPage.getAttribute('data-layout')).toBe('text')
+      expect(within(textPage).getByRole('heading', { level: 2, name: 'Day 1' })).toBeInTheDocument()
+      expect(textPage.querySelectorAll('figure')).toHaveLength(0)
+      expect(photoPage.getAttribute('data-layout')).toBe('one-two')
+      expect(photoPage.querySelectorAll('figure img')).toHaveLength(3)
+      expect(within(photoPage).queryByRole('heading')).not.toBeInTheDocument()
+    })
+
+    it('keeps a short text on the first photo page', async () => {
+      await renderStory([day('d1', 0, stops)], { photos: { d1: [photo('p1', 'd1', null, 3, 2)] } }, [], 'en', { d1: 'Short' })
+      await screen.findByText('Short')
+      expect(pagesOf(document.body)).toHaveLength(2)
+    })
+
+    it('keeps Save as PDF disabled as Preparing until maps and images have loaded', async () => {
+      await renderStory([day('d1', 0, stops)], { photos: { d1: [photo('p1', 'd1', 'Sunset')] } })
+      const preparing = await screen.findByRole('button', { name: 'Preparing…' })
+      expect(preparing).toBeDisabled()
+      const img = await screen.findByRole('img', { name: 'Sunset' })
+      expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled()
+      fireEvent.load(img)
+      expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+    })
+
+    it('stops waiting for an image that failed to load', async () => {
+      await renderStory([day('d1', 0, stops)], { photos: { d1: [photo('p1', 'd1', 'Sunset')] } })
+      fireEvent.error(await screen.findByRole('img', { name: 'Sunset' }))
+      expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+    })
+
+    it('does not hold printing back when the photo request failed', async () => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+      await seedItinerary(trip, 'owner', [day('d1', 0, stops)], [])
+      const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 60_000 } } })
+      renderWithI18n(<QueryClientProvider client={client}><StoryPage tripId={TRIP} /></QueryClientProvider>, { language: 'en' })
+      expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+    })
+
+    it('stays disabled while a map snapshot is pending', async () => {
+      let finish: (url: string | null) => void = () => undefined
+      vi.mocked(snapshotRoute).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+      await renderStory([day('d1', 0, stops)])
+      expect(await screen.findByRole('button', { name: 'Preparing…' })).toBeDisabled()
+      finish(null)
+      expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+    })
   })
 })

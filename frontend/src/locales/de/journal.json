@@ -59,6 +59,8 @@
   },
   "story": {
     "back": "Zurück zur Reise",
+    "preparing": "Wird vorbereitet…",
+    "coverAlt": "Titelfoto",
     "print": "Als PDF speichern",
     "loading": "Die Geschichte wird geladen…",
     "notFound": "Diese Reise ist nicht auf diesem Gerät.",

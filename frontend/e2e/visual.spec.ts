@@ -383,3 +383,31 @@ test.describe('German', () => {
     await shot(page, 'de-trip-detail')
   })
 })
+
+// Trip story as a photobook: the cover and a day page with a photo layout (sheets, not the whole scroll).
+test.describe('story', () => {
+  const svg = (a: string, b: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="300" height="200" fill="url(#g)"/><circle cx="210" cy="70" r="30" fill="#fff" opacity=".6"/></svg>`
+  const COLORS: Record<string, [string, string]> = { w1: ['#0b6e8f', '#9fd3e6'], w2: ['#ff6b4a', '#ffd2a8'], w3: ['#2e7d5b', '#cde9d6'] }
+
+  test('story cover and day page', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, tripServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    const photo = (id: string, caption: string, n: number) => ({
+      id, day_id: 'd1', uploader_user_id: 'u1', width: 3, height: 2, taken_at: null, caption, content_type: 'image/svg+xml', created_at: `2026-11-09T10:00:0${n}Z`,
+    })
+    api.mock('GET', `/api/trips/${TRIP_ID}/days/d1/photos`, { body: [photo('w1', 'Lisbon rooftops', 1), photo('w2', 'Sintra at dusk', 2), photo('w3', 'Road to Porto', 3)] })
+    api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/photos`, { body: [] })
+    await page.route(/\/api\/trips\/[^/]+\/photos\/(w\d)\/(thumb|file)$/, (route) => {
+      const [a, b] = COLORS[/photos\/(w\d)\//.exec(route.request().url())?.[1] ?? 'w1']
+      return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg(a, b) })
+    })
+    await page.goto(`/trips/${TRIP_ID}/story`)
+    await expect(page.getByRole('img', { name: 'Cover photo' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page.locator('.story__cover')).toHaveScreenshot('story-cover.png', { stylePath: STYLE })
+    await expect(page.locator('.story__page[data-layout="one-two"]')).toHaveScreenshot('story-day-page.png', { stylePath: STYLE })
+  })
+})
