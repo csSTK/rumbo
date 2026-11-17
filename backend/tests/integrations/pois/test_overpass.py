@@ -375,3 +375,21 @@ async def test_unnamed_city_features_are_dropped_but_old_categories_keep_fallbac
     ]
     out = await _client(_ok(elements)).search_around((0, 0), 1000, list(PoiCategory))
     assert [(r.osm_id, r.name) for r in out] == [("node/3", None)]
+
+
+async def test_bbox_query_uses_south_west_north_east_filter() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_bbox((-9.23, 38.69, -9.09, 38.8), [PoiCategory.SIGHT])
+    q = _query(seen[0])
+    assert "(38.69,-9.23,38.8,-9.09)" in q
+    assert "around" not in q
+
+
+@pytest.mark.parametrize(
+    "bbox", [(0, 0, 0, 1), (5, 0, 1, 1), (0, 0, 181, 1), (0, 0, float("nan"), 1), (0, 91, 1, 92)]
+)
+async def test_bbox_rejects_invalid_boxes(bbox: tuple[float, float, float, float]) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_bbox(bbox, [PoiCategory.SIGHT])
+    assert seen == []

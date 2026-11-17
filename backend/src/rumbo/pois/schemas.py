@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.pois.tolls import TollType
 
 
@@ -36,6 +37,15 @@ def parse_near(value: str) -> tuple[float, float]:
     if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
         raise ValueError("near is out of range")
     return lon, lat
+
+
+def parse_bbox(value: str) -> tuple[float, float, float, float]:
+    """Parse `min_lon,min_lat,max_lon,max_lat`; raises ValueError when malformed or not a valid
+    box. Client input is untrusted."""
+    box = valid_bbox(value.split(","))
+    if box is None:
+        raise ValueError("bbox must be 'min_lon,min_lat,max_lon,max_lat'")
+    return box
 
 
 class PoiOut(PlaceOut):

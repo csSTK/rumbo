@@ -8,6 +8,7 @@ from tzfpy import get_tz
 
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.geocoding.base import (
+    BBox,
     GeocodedPlace,
     GeocodingError,
     GeocodingNotConfiguredError,
@@ -46,7 +47,10 @@ class MapTilerGeocoder:
         return "MapTilerGeocoder()"
 
     async def search(
-        self, query: str, near: tuple[float, float] | None = None
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+        bbox: BBox | None = None,
     ) -> list[GeocodedPlace]:
         if not self._api_key:
             raise GeocodingNotConfiguredError("Place search is not configured")
@@ -57,6 +61,8 @@ class MapTilerGeocoder:
         }
         if near is not None:
             params["proximity"] = f"{near[0]},{near[1]}"
+        if bbox is not None and (box := valid_bbox(bbox)) is not None:
+            params["bbox"] = ",".join(str(v) for v in box)
         url = f"{BASE_URL}/{quote(query, safe='')}.json"
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:

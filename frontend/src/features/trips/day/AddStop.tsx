@@ -3,18 +3,20 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
-import { type PlaceResult, placeSearchQuery } from "../api";
+import { type Bbox, type PlaceResult, placeSearchQuery } from "../api";
 import { PlusIcon } from "./icons";
 
 interface Props {
   near: [number, number] | null;
+  /** Bounding box of the anchor's area; the search is biased to it when present. */
+  bbox?: Bbox | null;
   onPick: (place: PlaceResult) => void;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, onPick, onAddToVote }: Props) {
+export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
   const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -27,7 +29,7 @@ export function AddStop({ near, onPick, onAddToVote }: Props) {
   }, [text]);
 
   const enabled = online && q.length >= 2;
-  const results = useQuery({ ...placeSearchQuery(q, near), enabled });
+  const results = useQuery({ ...placeSearchQuery(q, near, bbox), enabled });
 
   return (
     <div className="add-stop">

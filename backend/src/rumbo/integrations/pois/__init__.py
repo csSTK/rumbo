@@ -1,4 +1,5 @@
 from rumbo.integrations.pois.base import (
+    BBox,
     LonLat,
     PoiCategory,
     PoiError,
@@ -11,6 +12,7 @@ from rumbo.integrations.pois.base import (
 from rumbo.integrations.pois.overpass import OverpassClient, get_poi_source
 
 __all__ = [
+    "BBox",
     "LonLat",
     "OverpassClient",
     "PoiCategory",

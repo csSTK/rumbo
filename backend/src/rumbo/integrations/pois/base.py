@@ -3,6 +3,7 @@ from enum import StrEnum
 from typing import Protocol
 
 LonLat = tuple[float, float]
+BBox = tuple[float, float, float, float]  # (min_lon, min_lat, max_lon, max_lat)
 
 
 class PoiCategory(StrEnum):
@@ -62,6 +63,15 @@ class PoiSource(Protocol):
         limit: int | None = None,
     ) -> list[PoiResult]:
         """POIs within `radius_m` of a (longitude, latitude) point."""
+        ...
+
+    async def search_bbox(
+        self,
+        bbox: BBox,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        """POIs inside a (min_lon, min_lat, max_lon, max_lat) box."""
         ...
 
     async def search_along(

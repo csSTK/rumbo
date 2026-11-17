@@ -37,9 +37,17 @@ from rumbo.pois.schemas import (
     PlaceOut,
     PoiOut,
     TollCountryOut,
+    parse_bbox,
     parse_near,
 )
-from rumbo.pois.service import PoiCache, find_pois, new_cache, to_out, upsert_places
+from rumbo.pois.service import (
+    PoiCache,
+    explore_bbox,
+    find_pois,
+    new_cache,
+    to_out,
+    upsert_places,
+)
 from rumbo.pois.tolls import COUNTRY_TOLLS
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.models import Day, RouteLeg
@@ -65,6 +73,19 @@ def _near(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "near: invalid value") from None
 
 
+def _bbox(
+    bbox: Annotated[
+        str | None, Query(description="min_lon,min_lat,max_lon,max_lat of the anchor area")
+    ] = None,
+) -> tuple[float, float, float, float] | None:
+    if bbox is None:
+        return None
+    try:
+        return parse_bbox(bbox)
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "bbox: invalid value") from None
+
+
 def _search_rate_limit(
     request: Request,
     user: Annotated[User, Depends(current_user)],
@@ -88,12 +109,13 @@ def _search_rate_limit(
 async def search_places(
     q: Annotated[str, Query(min_length=1, max_length=200)],
     near: Annotated[tuple[float, float] | None, Depends(_near)],
+    bbox: Annotated[tuple[float, float, float, float] | None, Depends(_bbox)],
     user: Annotated[User, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
 ) -> list[PlaceOut]:
     try:
-        results = await geocoder.search(q, near)
+        results = await geocoder.search(q, near, explore_bbox(bbox))
     except GeocodingNotConfiguredError:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Place search unavailable"
@@ -151,6 +173,15 @@ class _ChargedSource:
         self._once()
         return await self._source.search_around(point, radius_m, categories, limit)
 
+    async def search_bbox(
+        self,
+        bbox: tuple[float, float, float, float],
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        self._once()
+        return await self._source.search_bbox(bbox, categories, limit)
+
     async def search_along(
         self,
         line: list[LonLat],
@@ -173,6 +204,7 @@ async def nearby_pois(
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
     cache: Annotated[PoiCache, Depends(_poi_cache)],
+    anchor_bbox: Annotated[tuple[float, float, float, float] | None, Depends(_bbox)],
     radius_km: Annotated[float, Query(ge=0.1, le=50)] = 10,
 ) -> list[PoiOut]:
     try:
@@ -184,14 +216,19 @@ async def nearby_pois(
     point: LonLat = (round(lon, 2), round(lat, 2))
     radius_m = round(radius_km * 1000)
 
+    # A city-sized area box replaces point + radius; otherwise (no box, or too large) as before.
+    box = explore_bbox(anchor_bbox)
+
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
+        if box is not None:
+            return await _provider_input(src.search_bbox(box, cats, limit))
         return await _provider_input(src.search_around(point, radius_m, cats, limit))
+
+    key = ("bbox", box) if box is not None else ("around", point, radius_m)
 
     # A dense area always hits the cap; caching the capped answer keeps repeats (chip toggles)
     # off the shared provider.
-    return await _run(
-        session, source, cache, category, ("around", point, radius_m), search, cache_capped=True
-    )
+    return await _run(session, source, cache, category, key, search, cache_capped=True)
 
 
 @trip_router.get("/{trip_id}/pois", dependencies=[Depends(_rate_limit)])

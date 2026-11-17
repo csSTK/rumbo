@@ -40,6 +40,9 @@ class FakeSource:
             for i, off in enumerate(OFFSETS)
         ]
 
+    async def search_bbox(self, bbox, categories, limit=None):  # type: ignore[no-untyped-def]
+        raise AssertionError("not used by this test")
+
     async def search_along(self, line, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
         raise AssertionError("charging suggestions search around targets")
 

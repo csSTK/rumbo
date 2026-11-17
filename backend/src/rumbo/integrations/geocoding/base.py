@@ -46,7 +46,11 @@ class GeocodedPlace:
 
 class Geocoder(Protocol):
     async def search(
-        self, query: str, near: tuple[float, float] | None = None
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+        bbox: BBox | None = None,
     ) -> list[GeocodedPlace]:
-        """Search places; `near` is a (longitude, latitude) bias."""
+        """Search places; `near` is a (longitude, latitude) bias, `bbox` a box the provider
+        favours (e.g. the city the user is planning in)."""
         ...

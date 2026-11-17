@@ -65,7 +65,12 @@ export interface PlaceBrief {
   country_code: string;
   /** IANA zone of the place; null when unknown. Local days carry it from the stored place. */
   timezone: string | null;
+  /** [min_lon, min_lat, max_lon, max_lat] of an area place (a city); absent for points and older rows. */
+  bbox?: Bbox;
 }
+
+/** [min_lon, min_lat, max_lon, max_lat]. */
+export type Bbox = [number, number, number, number];
 
 export interface Stop {
   id: string;
@@ -155,11 +160,13 @@ export interface PlaceResult {
   category: string | null;
 }
 
-export function placeSearchQuery(q: string, near: [number, number] | null) {
+/** `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before. */
+export function placeSearchQuery(q: string, near: [number, number] | null, bbox: Bbox | null = null) {
   const params = new URLSearchParams({ q });
   if (near) params.set("near", `${near[0]},${near[1]}`);
+  if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
-    queryKey: ["places", "search", q, near],
+    queryKey: ["places", "search", q, near, bbox?.join(",") ?? ""],
     queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
     staleTime: 60_000,
   });

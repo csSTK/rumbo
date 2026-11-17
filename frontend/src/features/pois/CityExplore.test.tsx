@@ -84,6 +84,27 @@ describe('CityExplore', () => {
     )
   })
 
+  it('sends the anchor bbox and refetches for a different one', async () => {
+    const urls = stubApi()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = (bbox: [number, number, number, number] | null) => (
+      <QueryClientProvider client={client}>
+        <CityExplore near={[-9.14, 38.72]} bbox={bbox} canEdit onAdd={vi.fn()} onMarkers={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view([-9.23, 38.69, -9.09, 38.8]))
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await waitFor(() =>
+      expect(urls).toContain(
+        '/api/places/nearby?near=-9.14%2C38.72&category=museum&radius_km=1.5&bbox=-9.23%2C38.69%2C-9.09%2C38.8',
+      ),
+    )
+    rerender(view([-8.7, 41.1, -8.55, 41.19]))
+    await waitFor(() => expect(urls.some((u) => u.includes('bbox=-8.7%2C41.1%2C-8.55%2C41.19'))).toBe(true))
+    rerender(view(null))
+    await waitFor(() => expect(urls.some((u) => !u.includes('bbox'))).toBe(true))
+  })
+
   it('adds the tapped result as a stop with its category', async () => {
     stubApi()
     const { onAdd } = renderExplore()

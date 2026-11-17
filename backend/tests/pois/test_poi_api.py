@@ -57,6 +57,9 @@ class FakeSource:
     async def search_along(self, line, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
         return await self._answer("along", line, radius_m, categories, limit)
 
+    async def search_bbox(self, bbox, categories, limit=None):  # type: ignore[no-untyped-def]
+        return await self._answer("bbox", bbox, 0, categories, limit)
+
 
 @pytest.fixture
 def source() -> FakeSource:
@@ -409,3 +412,42 @@ async def test_nearby_caches_a_capped_answer_but_corridor_does_not(  # type: ign
     await alice.get(corridor)
     await alice.get(corridor)
     assert len(source.calls) == 4
+
+
+CITY_BBOX = "-9.23,38.69,-9.09,38.80"  # ~12 km x 12 km: Lisbon-sized
+
+
+async def test_nearby_with_bbox_queries_inside_the_box_not_around(alice, source) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={CITY_BBOX}&radius_km=1.5")
+    assert r.status_code == 200, r.text
+    [(kind, where, _, cats, _)] = source.calls
+    assert kind == "bbox"
+    assert where == (-9.23, 38.69, -9.09, 38.8)
+    assert cats == [PoiCategory.SIGHT]
+
+
+async def test_nearby_bbox_cache_is_separate_from_point_radius(alice, source) -> None:  # type: ignore[no-untyped-def]
+    base = f"{NEARBY}?near=-9.1,38.7&category=sight&radius_km=1.5"
+    await alice.get(base)
+    await alice.get(f"{base}&bbox={CITY_BBOX}")
+    assert [c[0] for c in source.calls] == ["around", "bbox"]
+    await alice.get(f"{base}&bbox={CITY_BBOX}")
+    assert len(source.calls) == 2  # the same box is answered from the cache
+
+
+async def test_nearby_bbox_over_the_cap_falls_back_to_point_and_radius(alice, source) -> None:  # type: ignore[no-untyped-def]
+    # ~110 km wide: a region, not a city.
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox=-10,38,-9,39&radius_km=1.5")
+    assert r.status_code == 200
+    [(kind, where, radius_m, _, _)] = source.calls
+    assert (kind, radius_m) == ("around", 1500)
+    assert where == (-9.1, 38.7)
+
+
+@pytest.mark.parametrize(
+    "bbox", ["1,2,3", "a,b,c,d", "5,5,1,1", "-181,0,0,1", "nan,0,1,1", "inf,0,1,1", "1,2,3,4,5", ""]
+)
+async def test_nearby_rejects_invalid_bbox(alice, source, bbox: str) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={bbox}")
+    assert r.status_code == 422
+    assert source.calls == []

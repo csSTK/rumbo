@@ -1,3 +1,4 @@
+import math
 from collections.abc import Awaitable, Callable, Hashable
 
 from sqlalchemy import select
@@ -110,7 +111,32 @@ _FALLBACK_NAMES = {
     PoiCategory.PARK: "Park",
 }
 
+# Explore queries inside a place's bounding box only when it is city-sized; a larger box (a
+# region or country) would be too heavy for Overpass and too wide to be useful, so those fall
+# back to point + radius.
+MAX_EXPLORE_BBOX_KM = 30
+
 PoiCache = TtlCache[list[PoiResult]]
+
+
+def bbox_span_km(box: tuple[float, float, float, float]) -> tuple[float, float]:
+    """Approximate (east-west, north-south) extent of a box in km, measured at its mid latitude."""
+    min_lon, min_lat, max_lon, max_lat = box
+    height = (max_lat - min_lat) * 111.32
+    width = (max_lon - min_lon) * 111.32 * math.cos(math.radians((min_lat + max_lat) / 2))
+    return width, height
+
+
+def explore_bbox(
+    bbox: tuple[float, float, float, float] | None,
+) -> tuple[float, float, float, float] | None:
+    """The box to search inside, or None (use point + radius) when absent or over the cap."""
+    if bbox is None:
+        return None
+    width, height = bbox_span_km(bbox)
+    if width > MAX_EXPLORE_BBOX_KM or height > MAX_EXPLORE_BBOX_KM:
+        return None
+    return bbox
 
 
 def new_cache() -> PoiCache:

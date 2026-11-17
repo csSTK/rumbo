@@ -36,11 +36,16 @@ class FakeGeocoder:
         self.results: list[GeocodedPlace] = [_result()]
         self.error: Exception | None = None
         self.calls: list[tuple[str, tuple[float, float] | None]] = []
+        self.bboxes: list[tuple[float, float, float, float] | None] = []
 
     async def search(
-        self, query: str, near: tuple[float, float] | None = None
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+        bbox: tuple[float, float, float, float] | None = None,
     ) -> list[GeocodedPlace]:
         self.calls.append((query, near))
+        self.bboxes.append(bbox)
         if self.error:
             raise self.error
         return self.results
@@ -227,3 +232,45 @@ async def test_search_result_without_bbox_returns_null(
     await sign_in(auth_client, mailer)
     [item] = (await auth_client.get("/api/places/search", params={"q": "cabo"})).json()
     assert item["bbox"] is None
+
+
+async def test_search_passes_the_anchor_bbox_to_the_geocoder(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get(
+        "/api/places/search",
+        params={"q": "zoo", "near": "12.57,55.68", "bbox": "12.45,55.6,12.7,55.75"},
+    )
+    assert r.status_code == 200
+    assert geocoder.bboxes == [(12.45, 55.6, 12.7, 55.75)]
+
+
+async def test_search_ignores_an_oversized_bbox(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get(
+        "/api/places/search", params={"q": "zoo", "near": "12.57,55.68", "bbox": "5,47,15,55"}
+    )
+    assert r.status_code == 200
+    assert geocoder.bboxes == [None]
+    assert geocoder.calls == [("zoo", (12.57, 55.68))]
+
+
+async def test_search_without_bbox_sends_none(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    await auth_client.get("/api/places/search", params={"q": "zoo", "near": "12.57,55.68"})
+    assert geocoder.bboxes == [None]
+
+
+@pytest.mark.parametrize("bbox", ["1,2,3", "x,1,2,3", "5,5,1,1", "-200,0,0,1", "nan,0,1,1", ""])
+async def test_search_rejects_invalid_bbox(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, bbox: str
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "zoo", "bbox": bbox})
+    assert r.status_code == 422
+    assert geocoder.calls == []

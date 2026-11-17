@@ -7,7 +7,9 @@ from fastapi import Depends
 
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.country import normalize_country
+from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois.base import (
+    BBox,
     LonLat,
     PoiCategory,
     PoiError,
@@ -84,7 +86,17 @@ class OverpassClient:
     ) -> PoiResults:
         radius = _radius(radius_m)
         lon, lat = _coord(point)
-        return await self._run(f"{radius},{lat},{lon}", categories, limit)
+        return await self._run(f"around:{radius},{lat},{lon}", categories, limit)
+
+    async def search_bbox(
+        self,
+        bbox: BBox,
+        categories: list[PoiCategory],
+        limit: int | None = None,
+    ) -> PoiResults:
+        min_lon, min_lat, max_lon, max_lat = _bbox(bbox)
+        # Overpass order is (south, west, north, east).
+        return await self._run(f"{min_lat},{min_lon},{max_lat},{max_lon}", categories, limit)
 
     async def search_along(
         self,
@@ -98,16 +110,14 @@ class OverpassClient:
         radius = _radius(radius_m)
         points = [_coord(p) for p in line]
         coords = ",".join(f"{lat},{lon}" for lon, lat in _sample(points, MAX_CORRIDOR_POINTS))
-        return await self._run(f"{radius},{coords}", categories, limit)
+        return await self._run(f"around:{radius},{coords}", categories, limit)
 
-    async def _run(
-        self, around: str, categories: list[PoiCategory], limit: int | None
-    ) -> PoiResults:
+    async def _run(self, area: str, categories: list[PoiCategory], limit: int | None) -> PoiResults:
         if not categories:
             return PoiResults()
         cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
         parts = "".join(
-            f"nw{selector}(around:{around});"
+            f"nw{selector}({area});"
             for c in dict.fromkeys(categories)
             for selector in _SELECTORS[c]
         )
@@ -164,6 +174,13 @@ def _radius(radius_m: int) -> int:
     if not 1 <= radius <= MAX_RADIUS_M:
         raise ValueError(f"radius must be between 1 and {MAX_RADIUS_M} metres")
     return radius
+
+
+def _bbox(bbox: BBox) -> BBox:
+    box = valid_bbox(bbox)
+    if box is None:
+        raise ValueError("invalid bounding box")
+    return box
 
 
 def _coord(point: LonLat) -> LonLat:

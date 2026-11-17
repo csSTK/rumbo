@@ -160,3 +160,17 @@ async def test_search_drops_invalid_bbox_but_keeps_place(bbox: object) -> None:
 def test_valid_bbox_rejects_non_finite_values() -> None:
     assert valid_bbox([float("nan"), 38.7, -9.4, 38.9]) is None
     assert valid_bbox([-9.6, 38.7, float("inf"), 38.9]) is None
+
+
+async def test_search_sends_bbox_when_given_and_omits_it_otherwise() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    g = _geocoder(httpx.MockTransport(handler))
+    await g.search("zoo", near=(12.57, 55.68), bbox=(12.45, 55.6, 12.7, 55.75))
+    await g.search("zoo", near=(12.57, 55.68))
+    assert seen[0].url.params["bbox"] == "12.45,55.6,12.7,55.75"
+    assert "bbox" not in seen[1].url.params

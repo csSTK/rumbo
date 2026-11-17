@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
+import type { Bbox } from "../trips/api";
 import type { MapMarker } from "../map/TripMap";
 import { PlusIcon } from "../trips/day/icons";
 import { CITY_POI_CATEGORIES, type CityPoiCategory, POI_CHIP_LABEL, type Poi, poiNearbyQuery } from "./api";
@@ -11,6 +12,8 @@ import "./pois.css";
 export interface CityExploreProps {
   /** Search anchor [lng, lat]: the day's last stop, else its stay place, else the trip destination (DaySheet). */
   near: [number, number] | null;
+  /** Bounding box of the anchor's area (stay place, else destination); Explore searches inside it when present. */
+  bbox?: Bbox | null;
   canEdit: boolean;
   onAdd: (poi: Poi, category: CityPoiCategory) => void;
   /** Collects a result as a candidate for a vote (editors). */
@@ -26,7 +29,7 @@ const isCityCategory = (value: string | null): value is CityPoiCategory =>
 const CITY_RADIUS_KM = 1.5;
 
 /** City trips: category chips, results around the anchor as list and map markers; tap to add. Online only. */
-export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: CityExploreProps) {
+export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, onMarkers }: CityExploreProps) {
   const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
@@ -34,7 +37,7 @@ export function CityExplore({ near, canEdit, onAdd, onAddToVote, onMarkers }: Ci
   const [added, setAdded] = useState<string | null>(null);
 
   const ordered = CITY_POI_CATEGORIES.filter((c) => categories.includes(c));
-  const options = online && near && ordered.length > 0 ? poiNearbyQuery(near, ordered, CITY_RADIUS_KM) : null;
+  const options = online && near && ordered.length > 0 ? poiNearbyQuery(near, ordered, CITY_RADIUS_KM, bbox) : null;
   const results = useQuery({
     ...(options ?? poiNearbyQuery([0, 0], [])),
     enabled: options !== null,

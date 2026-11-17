@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
 import { i18n } from "../../shared/i18n";
-import type { PlaceResult, StopKind } from "../trips/api";
+import type { Bbox, PlaceResult, StopKind } from "../trips/api";
 
 export type CityPoiCategory = "sight" | "museum" | "food" | "cafe" | "bar" | "park";
 export type PoiCategory = "campsite" | "fuel" | "charging" | CityPoiCategory;
@@ -48,12 +48,18 @@ function categoryParams(params: URLSearchParams, categories: PoiCategory[]) {
 }
 
 /** `radiusKm` narrows the search (city trips walk 1.5 km); omitted, the backend's road-trip default applies. */
-export function poiNearbyQuery(near: [number, number], categories: PoiCategory[], radiusKm?: number) {
+export function poiNearbyQuery(
+  near: [number, number],
+  categories: PoiCategory[],
+  radiusKm?: number,
+  bbox: Bbox | null = null,
+) {
   const params = new URLSearchParams({ near: `${near[0]},${near[1]}` });
   categoryParams(params, categories);
   if (radiusKm !== undefined) params.set("radius_km", String(radiusKm));
+  if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
-    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? "")],
+    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? ""), bbox?.join(",") ?? ""],
     queryFn: () => apiFetch<Poi[]>(`/places/nearby?${params}`),
     staleTime: 60_000,
   });

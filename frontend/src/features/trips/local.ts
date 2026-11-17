@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
-import type { Day, Leg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Bbox, Day, Leg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -30,8 +30,17 @@ export function exceedsDayCap(start: string | null | undefined, end: string | nu
   return Number.isFinite(ms) && Math.floor(ms / 86_400_000) + 1 > MAX_GENERATED_DAYS;
 }
 
+/** A stored bbox as a valid [min_lon, min_lat, max_lon, max_lat], else undefined (rows are untrusted). */
+function toBbox(value: unknown): Bbox | undefined {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((v) => Number.isFinite(v))) return undefined;
+  const [minLon, minLat, maxLon, maxLat] = value as number[];
+  return minLon < maxLon && minLat < maxLat ? [minLon, minLat, maxLon, maxLat] : undefined;
+}
+
 function toPlaceBrief(p: SyncedRow): PlaceBrief {
+  const bbox = toBbox(p.bbox);
   return {
+    ...(bbox ? { bbox } : {}),
     id: p.id,
     name: p.name as string,
     longitude: p.longitude as number,

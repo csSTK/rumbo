@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Day, type Issue, type Leg, type Stay, scheduleQuery, type TravelStyle } from "../api";
+import { type Bbox, type Day, type Issue, type Leg, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
@@ -62,17 +62,30 @@ interface Props {
   aboveBar?: boolean;
 }
 
-/** Search anchor [lng, lat]: the day's last stop, else the day's stay place, else the trip destination. */
+interface Anchor {
+  near: [number, number] | null;
+  /** The first area box on the chain last stop, stay place, destination (a point has none). */
+  bbox: Bbox | null;
+}
+
+/**
+ * Search anchor: the point is the day's last stop, else the day's stay place, else the trip
+ * destination. The area box comes from the same chain, falling through to the next place when
+ * one has none (a stop is usually a point), so search and Explore stay in the city.
+ */
 function anchorOf(
   day: Day | null | undefined,
   stay: Stay | undefined,
-  destination: { longitude: number; latitude: number } | null,
-): [number, number] | null {
-  const last = day?.stops[day.stops.length - 1];
-  if (last) return [last.place.longitude, last.place.latitude];
-  if (stay) return [stay.place.longitude, stay.place.latitude];
-  if (destination) return [destination.longitude, destination.latitude];
-  return null;
+  destination: PlaceBrief | null,
+  walking: boolean,
+): Anchor {
+  const last = day?.stops[day.stops.length - 1]?.place;
+  const point = last ?? stay?.place ?? destination;
+  return {
+    near: point ? [point.longitude, point.latitude] : null,
+    // Only city trips are bound to an area; a road trip's stops may lie in other towns.
+    bbox: walking ? (last?.bbox ?? stay?.place.bbox ?? destination?.bbox ?? null) : null,
+  };
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
@@ -114,7 +127,7 @@ export function DaySheet({
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
   const stays = useStays(tripId);
-  const near = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination);
+  const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
@@ -348,6 +361,7 @@ export function DaySheet({
           {canEdit && (
             <AddStop
               near={near}
+              bbox={bbox}
               onPick={(place) => void edits.add(selected.id, place)}
               onAddToVote={tray.add}
             />
@@ -361,6 +375,7 @@ export function DaySheet({
           />
           {walking ? (
             <CityExplore
+              bbox={bbox}
               key={`explore-${selected.id}`}
               near={near}
               canEdit={canEdit}

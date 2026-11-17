@@ -32,6 +32,30 @@ function setup(onAddToVote?: (p: unknown) => void) {
   return onPick
 }
 
+describe('AddStop bbox', () => {
+  it('sends the anchor bbox with the search and omits it when there is none', async () => {
+    const fetchMock = vi.fn((_url: string) => Promise.resolve(Response.json([found])))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = (bbox: [number, number, number, number] | null) => (
+      <QueryClientProvider client={client}>
+        <AddStop near={[12.57, 55.68]} bbox={bbox} onPick={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view([12.45, 55.6, 12.7, 55.75]))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'zoo')
+    await vi.waitFor(() => {
+      const urls = fetchMock.mock.calls.map((c) => String(c[0]))
+      expect(urls.some((u) => new URL(u, 'http://x').searchParams.get('bbox') === '12.45,55.6,12.7,55.75')).toBe(true)
+    })
+    rerender(view(null))
+    await vi.waitFor(() => {
+      const last = String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0])
+      expect(last).not.toContain('bbox')
+    })
+  })
+})
+
 describe('AddStop', () => {
   it('adds a search result to the vote without adding it as a stop', async () => {
     const onAddToVote = vi.fn()
