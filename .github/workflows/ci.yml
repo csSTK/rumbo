@@ -3,12 +3,16 @@ name: CI
 # Dev and PR checks: lint, types and only the tests affected by the change (see tests.yml).
 # The full suite, the production build, e2e and visual tests run in release.yml on every push to prd.
 
+# Docs-only pushes to dev start no run at all (the same ignore list as pull requests): a run whose only job is
+# `changes` deciding there is nothing to test still bills a full minute. The `changes` job itself stays separate
+# because `tests` is a reusable-workflow call (`uses:`), which cannot carry the path-filter step.
 on:
   push:
     branches: [dev]
+    paths-ignore: ['**/*.md', 'renovate.json', 'LICENSE*', '.vscode/**', '.claude/**', '.beads/**', 'docs/**']
   pull_request:
     branches: [dev]
-    paths-ignore: ['**/*.md', 'renovate.json', 'LICENSE*', '.vscode/**', '.claude/**', 'docs/**']
+    paths-ignore: ['**/*.md', 'renovate.json', 'LICENSE*', '.vscode/**', '.claude/**', '.beads/**', 'docs/**']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
