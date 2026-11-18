@@ -1,5 +1,7 @@
 import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { writeCreateEntry } from '../journal/local'
+import { enqueueChange } from '../../shared/offline/outbox'
 import { readNote } from '../notes/local'
 import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
@@ -519,6 +521,29 @@ describe('deleting a day with queued stop edits', () => {
     await writeDeleteStop(db, 's2')
     await writeDeleteDay(db, 'd1')
     expect(await db.outbox.get('stops:s2')).toBeUndefined()
+  })
+})
+
+describe('deleting a day with queued journal and absence changes', () => {
+  const entry = (id: string, dayId: string) => ({ id, version: 1, day_id: dayId, text: 'x', deleted_at: null })
+
+  it('drops queued journal edits and absence tombstones of the day, keeps other days', async () => {
+    await db.journal_entries.bulkPut([entry('j1', 'd1'), entry('j2', 'd2')] as never)
+    await db.day_absences.put({ id: 'a1', version: 1, trip_id: T, day_id: 'd1', user_id: 'u1', deleted_at: null } as never)
+    await enqueueChange(db, 'journal_entries', 'j1', { text: 'edit' })
+    await enqueueChange(db, 'journal_entries', 'j2', { text: 'other' })
+    await enqueueChange(db, 'day_absences', 'a1', {}, { deleted: true })
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get('journal_entries:j1')).toBeUndefined()
+    expect(await db.outbox.get('day_absences:a1')).toBeUndefined()
+    expect(await db.outbox.get('journal_entries:j2')).toMatchObject({ data: { text: 'other' } })
+    expect(await db.outbox.get('days:d1')).toMatchObject({ deleted: true })
+  })
+
+  it('forgets a never-synced journal entry created on the day', async () => {
+    const id = await writeCreateEntry(db, 'd1', 'hello', 'u1')
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get(`journal_entries:${id}`)).toBeUndefined()
   })
 })
 

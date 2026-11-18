@@ -606,11 +606,17 @@ async function removeDay(db: RumboDb, dayId: string): Promise<void> {
     if (queuedStop.base_version === null) await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
     else await db.outbox.delete(outboxKey("stops", stop.id));
   }
-  // Absences the server never saw would be pushed into a day that is gone; the server tombstones the rest.
-  for (const row of await db.day_absences.where("trip_id").equals(day.trip_id as string).toArray()) {
-    if (row.day_id !== dayId) continue;
-    const queued = await db.outbox.get(outboxKey("day_absences", row.id));
-    if (queued && queued.base_version === null) await enqueueChange(db, "day_absences", row.id, {}, { deleted: true });
+  // Journal entries and absences of the day: the server tombstones them with the day, so queued changes of
+  // synced rows would be rejected after the day tombstone: drop them. Never-synced creates are forgotten.
+  const absences = (await db.day_absences.where("trip_id").equals(day.trip_id as string).toArray()).filter((r) => r.day_id === dayId);
+  const entries = await db.journal_entries.where("day_id").equals(dayId).toArray();
+  for (const [table, rows] of [["day_absences", absences], ["journal_entries", entries]] as const) {
+    for (const row of rows) {
+      const queued = await db.outbox.get(outboxKey(table, row.id));
+      if (!queued) continue;
+      if (queued.base_version === null) await enqueueChange(db, table, row.id, {}, { deleted: true });
+      else await db.outbox.delete(outboxKey(table, row.id));
+    }
   }
   await enqueueChange(db, "days", dayId, {}, { deleted: true });
 }
