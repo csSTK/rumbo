@@ -79,3 +79,60 @@ async def test_default_mode_still_commits(make_actor, db_session, monkeypatch) -
     await itinerary_service.create_day(db_session, access, FakeRouter(), DayCreate(title="d"))
     assert commits == [1]
     assert await db_session.scalar(select(Day).where(Day.title == "d")) is not None
+
+
+def _hide_existing_id(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, model: type) -> None:
+    """Make the pre-check miss an existing id, as a concurrent insert would."""
+    original = db.get
+
+    async def get(entity, ident, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if entity is model:
+            return None
+        return await original(entity, ident, *args, **kwargs)
+
+    monkeypatch.setattr(db, "get", get)
+
+
+async def test_create_day_id_collision_keeps_earlier_uncommitted_work(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    actor = await make_actor("c@example.com")
+    trip = await _trip(actor)
+    existing = await _day(actor, trip)
+    access = await _access(actor, db_session, trip)
+    earlier = await itinerary_service.create_day(
+        db_session, access, None, DayCreate(title="earlier"), commit=False
+    )
+    _hide_existing_id(db_session, monkeypatch, Day)
+    with pytest.raises(Exception) as err:
+        await itinerary_service.create_day(
+            db_session, access, None,
+            DayCreate(id=uuid.UUID(existing["id"]), title="dup"), commit=False,
+        )  # fmt: skip
+    assert getattr(err.value, "status_code", None) == 409
+    monkeypatch.undo()
+    assert await db_session.scalar(select(Day).where(Day.id == earlier.id)) is not None
+
+
+async def test_create_stop_id_collision_keeps_earlier_uncommitted_work(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    actor = await make_actor("d@example.com")
+    trip = await _trip(actor)
+    day = await _day(actor, trip)
+    p1, p2 = await _place(db_session, "A"), await _place(db_session, "B")
+    access = await _access(actor, db_session, trip)
+    first = await itinerary_service.create_stop(
+        db_session, access, None, uuid.UUID(day["id"]), StopCreate(place_id=uuid.UUID(p1)),
+        commit=False,
+    )  # fmt: skip
+    _hide_existing_id(db_session, monkeypatch, Stop)
+    with pytest.raises(Exception) as err:
+        await itinerary_service.create_stop(
+            db_session, access, None, uuid.UUID(day["id"]),
+            StopCreate(id=first.id, place_id=uuid.UUID(p2)), commit=False,
+        )  # fmt: skip
+    assert getattr(err.value, "status_code", None) == 409
+    monkeypatch.undo()
+    assert await db_session.scalar(select(Stop).where(Stop.id == first.id)) is not None
+    assert await db_session.scalar(select(Day).where(Day.id == uuid.UUID(day["id"]))) is not None

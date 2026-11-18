@@ -198,6 +198,28 @@ async def _require_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID
         raise _invalid("stay_id must be a stay of this trip")
 
 
+async def _flush_new(db: AsyncSession, row: Day | Stop, *, commit: bool, conflict: str) -> None:
+    """Insert a new row; on an id collision raise a conflict.
+
+    With ``commit=False`` the caller owns the transaction, so only a savepoint
+    is rolled back and the caller's earlier work survives.
+    """
+    if commit:
+        db.add(row)
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            raise _conflict(conflict) from None
+        return
+    try:
+        async with db.begin_nested():
+            db.add(row)
+            await db.flush()
+    except IntegrityError:
+        raise _conflict(conflict) from None
+
+
 async def create_day(
     db: AsyncSession,
     access: TripAccess,
@@ -220,12 +242,7 @@ async def create_day(
     _insert_at(order, day, body.position)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
     day.position = order.index(day)
-    db.add(day)
-    try:
-        await db.flush()
-    except IntegrityError:
-        await db.rollback()
-        raise _conflict("A day with this id already exists") from None
+    await _flush_new(db, day, commit=commit, conflict="A day with this id already exists")
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, [])
@@ -361,12 +378,7 @@ async def create_stop(
     _insert_at(order, stop, body.position)
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
     stop.position = order.index(stop)
-    db.add(stop)
-    try:
-        await db.flush()
-    except IntegrityError:
-        await db.rollback()
-        raise _conflict("A stop with this id already exists") from None
+    await _flush_new(db, stop, commit=commit, conflict="A stop with this id already exists")
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
