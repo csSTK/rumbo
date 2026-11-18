@@ -1,14 +1,16 @@
 import { act, screen } from '@testing-library/react'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTranslation } from 'react-i18next'
 import { db } from '../offline/db'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import {
+  CACHED_LANGUAGE_TIMEOUT_MS,
   createFormatters,
   i18n,
   restoreCachedLanguage,
+  restoreCachedLanguageWithin,
   resolveLanguage,
   setLanguage,
   useFormatters,
@@ -62,6 +64,52 @@ describe('language switching', () => {
     i18n.changeLanguage('en')
     await act(() => restoreCachedLanguage())
     expect(i18n.language).toBe('de')
+  })
+
+  it('applies the cached language when the read settles in time', async () => {
+    const spy = vi.spyOn(db, 'getMeta').mockResolvedValue('de')
+    try {
+      await restoreCachedLanguageWithin()
+      expect(i18n.language).toBe('de')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('resolves at the timeout when the cached read never settles', async () => {
+    vi.useFakeTimers()
+    const spy = vi.spyOn(db, 'getMeta').mockReturnValue(new Promise(() => {}))
+    try {
+      let settled = false
+      const restore = restoreCachedLanguageWithin().then(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(CACHED_LANGUAGE_TIMEOUT_MS - 1)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await restore
+      expect(settled).toBe(true)
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('renders the app in the browser language when the cached read hangs', async () => {
+    vi.useFakeTimers()
+    const spy = vi.spyOn(db, 'getMeta').mockReturnValue(new Promise(() => {}))
+    try {
+      const restore = restoreCachedLanguageWithin()
+      await vi.advanceTimersByTimeAsync(CACHED_LANGUAGE_TIMEOUT_MS)
+      await restore
+      // what main.tsx does after the restore: mount the app, which shows the default language
+      const { unmount } = renderWithI18n(<Probe />)
+      expect(screen.getByText('City trip')).toBeInTheDocument()
+      unmount()
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('falls back to en for a key missing in de', async () => {

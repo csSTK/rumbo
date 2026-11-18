@@ -98,6 +98,23 @@ export async function restoreCachedLanguage(): Promise<void> {
   }
 }
 
+/** Longest the boot waits for the cached language; on timeout the app mounts in the browser language. */
+export const CACHED_LANGUAGE_TIMEOUT_MS = 500
+
+/**
+ * `restoreCachedLanguage` raced against a timeout, so a Dexie read that never settles (seen on some
+ * iOS PWA storage states) cannot keep the app from mounting. Never rejects. A late restore still applies.
+ */
+export function restoreCachedLanguageWithin(timeoutMs = CACHED_LANGUAGE_TIMEOUT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs)
+  })
+  return Promise.race([restoreCachedLanguage(), timeout])
+    .catch(() => undefined)
+    .finally(() => clearTimeout(timer))
+}
+
 /** Locale-aware formatters for the active language; re-renders on language change. */
 export function useFormatters() {
   const { i18n: instance } = useTranslation()
