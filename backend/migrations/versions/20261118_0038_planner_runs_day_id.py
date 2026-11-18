@@ -21,6 +21,20 @@ def upgrade() -> None:
     op.create_foreign_key(
         "planner_runs_day_id_fkey", "planner_runs", "days", ["day_id"], ["id"], ondelete="SET NULL"
     )
+    # Reflow runs created before this column carry their day in the proposal; link the ones whose
+    # day still exists (the regex guards the cast against a non-uuid value).
+    op.execute(
+        sa.text(
+            """
+            UPDATE planner_runs SET day_id = (proposal->>'day_id')::uuid
+            WHERE kind = 'reflow' AND day_id IS NULL
+              AND proposal->>'day_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+              AND EXISTS (
+                SELECT 1 FROM days WHERE days.id = (planner_runs.proposal->>'day_id')::uuid
+              )
+            """
+        )
+    )
 
 
 def downgrade() -> None:
