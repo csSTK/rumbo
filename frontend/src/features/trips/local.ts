@@ -103,9 +103,43 @@ export class ForbiddenError extends Error {
 /** Throws unless the role stored for the trip (as last synced) may write; `owner` narrows it to owners. */
 async function requireRole(db: RumboDb, tripId: string | undefined, needed: "editor" | "owner" = "editor") {
   if (tripId === undefined) return; // nothing to attach the write to; the callers no-op or the server decides
-  const role = await roleOf(db, tripId);
+  assertRole(await roleOf(db, tripId), needed);
+}
+
+/** Throws unless an already resolved role may write (the synchronous half of requireRole). */
+function assertRole(role: Trip["role"], needed: "editor" | "owner" = "editor"): void {
   if (role === "owner" || (needed === "editor" && role === "editor")) return;
   throw new ForbiddenError();
+}
+
+/** The unguarded write steps that may run inside a guarded transaction (the role was checked before it opened). */
+export interface TripTx {
+  addDay(tripId: string, stayId?: string, at?: number): Promise<string>;
+  addStop(dayId: string, place: PlaceResult, kind: StopKind): Promise<string>;
+  cachePlace(place: PlaceResult): Promise<void>;
+}
+
+/**
+ * The way to compose several writes in one transaction. The exported write helpers check the role
+ * with an async guard, and awaiting that inside `db.transaction` can commit the transaction early
+ * in real IndexedDB (PrematureCommitError; fake-indexeddb hides it). So the role is resolved here,
+ * BEFORE the transaction opens, a viewer is refused without writing anything, and `fn` only gets
+ * the unguarded steps plus the db. `tripId` undefined skips the check (nothing to attach it to).
+ */
+export async function guardedTransaction<T>(
+  db: RumboDb,
+  tripId: string | undefined,
+  needed: "editor" | "owner",
+  fn: (tx: TripTx) => Promise<T>,
+): Promise<T> {
+  if (tripId !== undefined) assertRole(await roleOf(db, tripId), needed);
+  return db.transaction("rw", [...db.tables], () =>
+    fn({
+      addDay: (t, stayId, at) => addDay(db, t, stayId, at),
+      addStop: (d, place, kind) => addStop(db, d, place, kind),
+      cachePlace: (place) => cachePlace(db, place),
+    }),
+  );
 }
 
 async function tripOfDay(db: RumboDb, dayId: string): Promise<string | undefined> {
@@ -347,10 +381,9 @@ export async function writeCreateTripWithDestination(
   place: PlaceResult | null,
 ): Promise<void> {
   // One transaction: a failed write leaves nothing behind, so a retry with the same id is safe.
-  // The role guards are skipped: the trip is new and this device is its owner. (The guards are
-  // async helpers; awaiting them inside this transaction commits it too early in real IndexedDB.)
-  await db.transaction("rw", [...db.tables], async () => {
-    if (place) await cachePlace(db, place);
+  // No role check: the trip is new and this device is its owner. The steps are the unguarded ones.
+  await guardedTransaction(db, undefined, "owner", async (tx) => {
+    if (place) await tx.cachePlace(place);
     await writeCreateTrip(db, place ? { ...body, destination_place_id: place.id } : body);
     const count = dayCountFor(body.start_date, body.end_date);
     // A city trip with a destination starts as one stay in that city covering the generated days.
@@ -366,10 +399,10 @@ export async function writeCreateTripWithDestination(
     }
     let firstDay: string | null = null;
     for (let i = 0; i < count; i++) {
-      const dayId = await addDay(db, body.id, stayId);
+      const dayId = await tx.addDay(body.id, stayId);
       firstDay ??= dayId;
     }
-    if (place && body.travel_style !== "city_trip" && firstDay) await addStop(db, firstDay, place, "other");
+    if (place && body.travel_style !== "city_trip" && firstDay) await tx.addStop(firstDay, place, "other");
   });
 }
 

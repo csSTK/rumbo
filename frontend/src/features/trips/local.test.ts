@@ -1,8 +1,10 @@
+import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { readNote } from '../notes/local'
 import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
   ForbiddenError,
+  guardedTransaction,
   MAX_GENERATED_DAYS,
   MAX_STAY_NIGHTS,
   readDays,
@@ -867,6 +869,53 @@ describe('day absences', () => {
   it('refuses a viewer', async () => {
     await db.memberships.put({ trip_id: T, role: 'viewer' })
     await expect(writeSetAbsent(db, 'd1', 'u1', true)).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('guardedTransaction (rumbo-11y.106)', () => {
+  beforeEach(async () => {
+    db = new RumboDb(`gt-${Math.random()}`)
+    await db.trips.put(trip(T))
+    await db.memberships.put({ trip_id: T, role: 'editor' })
+  })
+
+  it('resolves the role before the transaction opens and composes writes', async () => {
+    const inTx: boolean[] = []
+    const get = db.memberships.get.bind(db.memberships)
+    db.memberships.get = ((...a: Parameters<typeof get>) => {
+      inTx.push(Dexie.currentTransaction != null)
+      return get(...a)
+    }) as typeof db.memberships.get
+    await guardedTransaction(db, T, 'editor', async (tx) => {
+      await tx.addDay(T)
+      await tx.addDay(T)
+    })
+    expect(inTx).toEqual([false])
+    expect((await readDays(db, T)).length).toBe(2)
+  })
+
+  it('refuses a viewer and writes nothing', async () => {
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    await expect(guardedTransaction(db, T, 'editor', async (tx) => tx.addDay(T))).rejects.toBeInstanceOf(
+      ForbiddenError,
+    )
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('refuses an editor where an owner is needed', async () => {
+    await expect(guardedTransaction(db, T, 'owner', async (tx) => tx.addDay(T))).rejects.toBeInstanceOf(
+      ForbiddenError,
+    )
+  })
+
+  it('rolls back every write when a later step throws', async () => {
+    await expect(
+      guardedTransaction(db, T, 'editor', async (tx) => {
+        await tx.addDay(T)
+        throw new Error('boom')
+      }),
+    ).rejects.toThrow('boom')
     expect(await db.outbox.count()).toBe(0)
   })
 })
