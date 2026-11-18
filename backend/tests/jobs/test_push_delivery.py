@@ -108,7 +108,11 @@ async def test_delivers_to_all_devices_in_the_users_language(maker: Maker) -> No
     assert payload["kind"] == "document_expiring"
     assert payload["url"] == "/documents"
     assert payload["tag"]
-    assert "läuft" in payload["body"] and "2027-01-01" in payload["body"]
+    assert (
+        "läuft" in payload["body"]
+        and "Reisepass" in payload["body"]
+        and "01.01.2027" in payload["body"]
+    )
     n = await _get(maker, nid)
     assert n.pushed_at == NOW and n.push_attempts == 0
     async with maker() as s:
