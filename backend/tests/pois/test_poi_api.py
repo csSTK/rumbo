@@ -417,13 +417,43 @@ async def test_nearby_caches_a_capped_answer_but_corridor_does_not(  # type: ign
 CITY_BBOX = "-9.23,38.69,-9.09,38.80"  # ~12 km x 12 km: Lisbon-sized
 
 
+async def test_nearby_with_antimeridian_bbox_falls_back_to_point_and_radius(alice, source) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=179.9,-17&category=sight&bbox=177.2,-17.1,-179.8,-16.9")
+    assert r.status_code == 200, r.text
+    [(kind, *_)] = source.calls
+    assert kind == "around"
+
+
 async def test_nearby_with_bbox_queries_inside_the_box_not_around(alice, source) -> None:  # type: ignore[no-untyped-def]
     r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={CITY_BBOX}&radius_km=1.5")
     assert r.status_code == 200, r.text
     [(kind, where, _, cats, _)] = source.calls
     assert kind == "bbox"
-    assert where == (-9.23, 38.69, -9.09, 38.8)
+    # The box is clipped to the radius around the anchor, so the provider cap applies to the
+    # part of the city the user is near.
+    min_lon, min_lat, max_lon, max_lat = where
+    assert -9.23 < min_lon < -9.1 < max_lon <= -9.09
+    assert 38.69 <= min_lat < 38.7 < max_lat < 38.8
+    assert max_lat - min_lat < 0.04
     assert cats == [PoiCategory.SIGHT]
+
+
+async def test_nearby_bbox_results_are_sorted_by_distance_to_the_anchor(alice, source) -> None:  # type: ignore[no-untyped-def]
+    source.by_category[PoiCategory.SIGHT] = [
+        _poi("node/far", PoiCategory.SIGHT, longitude=-9.12, latitude=38.72),
+        _poi("node/near", PoiCategory.SIGHT, longitude=-9.1005, latitude=38.7005),
+        _poi("node/mid", PoiCategory.SIGHT, longitude=-9.105, latitude=38.705),
+    ]
+    r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={CITY_BBOX}&radius_km=5")
+    assert r.status_code == 200, r.text
+    assert [p["name"] for p in r.json()] == ["POI node/near", "POI node/mid", "POI node/far"]
+
+
+async def test_nearby_bbox_not_around_the_anchor_keeps_the_whole_box(alice, source) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.get(f"{NEARBY}?near=-8.0,41.0&category=sight&bbox={CITY_BBOX}&radius_km=1.5")
+    assert r.status_code == 200
+    [(_, where, _, _, _)] = source.calls
+    assert where == (-9.23, 38.69, -9.09, 38.8)
 
 
 async def test_nearby_bbox_cache_is_separate_from_point_radius(alice, source) -> None:  # type: ignore[no-untyped-def]

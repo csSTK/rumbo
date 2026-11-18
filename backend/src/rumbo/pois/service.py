@@ -22,7 +22,7 @@ def _apply(place: Place, g: GeocodedPlace) -> None:
     place.country_code = g.country_code
     place.timezone = g.timezone
     place.category = g.category
-    place.bbox = valid_bbox(g.bbox)
+    place.bbox = valid_bbox(g.bbox, allow_crossing=True)
     place.deleted_at = None
 
 
@@ -70,7 +70,7 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
         if g.opening_hours is not None:
             # Hours change at the provider; a result without hours keeps what is stored.
             place.opening_hours = g.opening_hours
-        if (bbox := valid_bbox(g.bbox)) is not None:
+        if (bbox := valid_bbox(g.bbox, allow_crossing=True)) is not None:
             # Same rule for the area box: a result without one keeps what is stored.
             place.bbox = bbox
         places.append(place)
@@ -87,7 +87,7 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
         "timezone": g.timezone,
         "category": g.category,
         "opening_hours": g.opening_hours,
-        "bbox": valid_bbox(g.bbox),
+        "bbox": valid_bbox(g.bbox, allow_crossing=True),
     }
 
 
@@ -123,7 +123,8 @@ def bbox_span_km(box: tuple[float, float, float, float]) -> tuple[float, float]:
     """Approximate (east-west, north-south) extent of a box in km, measured at its mid latitude."""
     min_lon, min_lat, max_lon, max_lat = box
     height = (max_lat - min_lat) * 111.32
-    width = (max_lon - min_lon) * 111.32 * math.cos(math.radians((min_lat + max_lat) / 2))
+    lon_span = max_lon - min_lon if max_lon >= min_lon else max_lon + 360 - min_lon
+    width = lon_span * 111.32 * math.cos(math.radians((min_lat + max_lat) / 2))
     return width, height
 
 
@@ -131,12 +132,40 @@ def explore_bbox(
     bbox: tuple[float, float, float, float] | None,
 ) -> tuple[float, float, float, float] | None:
     """The box to search inside, or None (use point + radius) when absent or over the cap."""
-    if bbox is None:
+    if bbox is None or bbox[0] > bbox[2]:
+        # No box, or one crossing the antimeridian (Overpass cannot take it): point + radius.
         return None
     width, height = bbox_span_km(bbox)
     if width > MAX_EXPLORE_BBOX_KM or height > MAX_EXPLORE_BBOX_KM:
         return None
     return bbox
+
+
+def clip_bbox_to_radius(
+    bbox: tuple[float, float, float, float], point: tuple[float, float], radius_m: int
+) -> tuple[float, float, float, float]:
+    """The box intersected with the square of half-width `radius_m` around `point`, so the
+    provider's result cap applies to the part of the city near the anchor. An anchor outside
+    the box (empty intersection) keeps the whole box."""
+    lon, lat = point
+    dlat = radius_m / 111_320
+    dlon = radius_m / (111_320 * max(math.cos(math.radians(lat)), 0.01))
+    clipped = (
+        max(bbox[0], lon - dlon),
+        max(bbox[1], lat - dlat),
+        min(bbox[2], lon + dlon),
+        min(bbox[3], lat + dlat),
+    )
+    if clipped[0] >= clipped[2] or clipped[1] >= clipped[3]:
+        return bbox
+    return clipped
+
+
+def sort_by_distance(pois: list[PoiResult], point: tuple[float, float]) -> list[PoiResult]:
+    """Nearest to `point` first (equirectangular distance; enough for ordering)."""
+    lon, lat = point
+    k = math.cos(math.radians(lat))
+    return sorted(pois, key=lambda p: ((p.longitude - lon) * k) ** 2 + (p.latitude - lat) ** 2)
 
 
 def new_cache() -> PoiCache:

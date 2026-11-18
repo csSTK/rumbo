@@ -214,6 +214,15 @@ describe('writing', () => {
     expect(stays.map((s) => s.place.bbox)).toEqual([lisbonBox, [-8.7, 41.1, -8.5, 41.2], [-8.0, 37.0, -7.9, 37.1]])
   })
 
+  it('drops a bbox crossing the antimeridian so the map and search use the point', async () => {
+    await writeCreateTripWithDestination(
+      db,
+      { id: 'fj', title: 'x', travel_style: 'city_trip' },
+      { ...lisbon, bbox: [177.2, -17, -179.8, -16] },
+    )
+    expect((await readTrip(db, 'fj')).trip!.destination!.bbox).toBeUndefined()
+  })
+
   it('ignores an invalid bbox on a search result', async () => {
     await writeCreateTripWithDestination(
       db,

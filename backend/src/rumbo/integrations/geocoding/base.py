@@ -11,12 +11,20 @@ class GeocodingNotConfiguredError(GeocodingError):
     """No provider key is configured."""
 
 
-BBox = tuple[float, float, float, float]  # (min_lon, min_lat, max_lon, max_lat)
+# (min_lon, min_lat, max_lon, max_lat). A box that crosses the antimeridian (Fiji, Chukotka) has
+# min_lon > max_lon and spans east from min_lon over +-180 to max_lon.
+BBox = tuple[float, float, float, float]
+
+# A crossing box wider than this is treated as an inverted box, not as a real area.
+MAX_CROSSING_WIDTH_DEG = 180
 
 
-def valid_bbox(value: object) -> BBox | None:
+def valid_bbox(value: object, *, allow_crossing: bool = False) -> BBox | None:
     """Return the box as four floats, or None when it is not a usable [min_lon, min_lat, max_lon,
-    max_lat] (wrong shape, non-finite, out of range, or min >= max). Provider data is untrusted."""
+    max_lat] (wrong shape, non-finite, out of range, or min >= max). Provider data is untrusted.
+    With `allow_crossing` a box with min_lon > max_lon is kept as an antimeridian-crossing box if
+    its wrapped width is at most 180 degrees; callers that cannot handle those (query parameters,
+    Overpass) leave it off."""
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         return None
     try:
@@ -25,7 +33,12 @@ def valid_bbox(value: object) -> BBox | None:
         return None
     if not all(math.isfinite(v) for v in (min_lon, min_lat, max_lon, max_lat)):
         return None
-    if not (-180 <= min_lon < max_lon <= 180 and -90 <= min_lat < max_lat <= 90):
+    if not (-180 <= min_lon <= 180 and -180 <= max_lon <= 180 and -90 <= min_lat < max_lat <= 90):
+        return None
+    if min_lon > max_lon:
+        if not allow_crossing or max_lon + 360 - min_lon > MAX_CROSSING_WIDTH_DEG:
+            return None
+    elif min_lon == max_lon:
         return None
     return (min_lon, min_lat, max_lon, max_lat)
 

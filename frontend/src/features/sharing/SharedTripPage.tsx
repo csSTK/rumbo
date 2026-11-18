@@ -59,8 +59,10 @@ const POINT_FIT_SPAN = 0.08
 /** The area the map shows while the trip has no stops: the destination's bbox, else a small box around it. */
 function destinationFit(destination: SharedPlace | null): [number, number, number, number] | null {
   if (!destination) return null
+  // A box crossing the antimeridian (min_lon > max_lon) is not fitted; the point view is used instead.
+  const box = destination.bbox && destination.bbox[0] < destination.bbox[2] ? destination.bbox : null
   return (
-    destination.bbox ?? [
+    box ?? [
       destination.longitude - POINT_FIT_SPAN,
       destination.latitude - POINT_FIT_SPAN,
       destination.longitude + POINT_FIT_SPAN,

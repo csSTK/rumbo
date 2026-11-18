@@ -173,7 +173,9 @@ class Place(SyncMixin, Base):
             " AND bbox_max_lat IS NULL)"
             " OR (bbox_min_lon IS NOT NULL AND bbox_min_lat IS NOT NULL"
             " AND bbox_max_lon IS NOT NULL AND bbox_max_lat IS NOT NULL"
-            " AND bbox_min_lon >= -180 AND bbox_max_lon <= 180 AND bbox_min_lon < bbox_max_lon"
+            " AND bbox_min_lon >= -180 AND bbox_min_lon <= 180"
+            " AND bbox_max_lon >= -180 AND bbox_max_lon <= 180 AND bbox_min_lon <> bbox_max_lon"
+            " AND (bbox_min_lon < bbox_max_lon OR bbox_max_lon + 360 - bbox_min_lon <= 180)"
             " AND bbox_min_lat >= -90 AND bbox_max_lat <= 90 AND bbox_min_lat < bbox_max_lat)",
             name="bbox",
         ),

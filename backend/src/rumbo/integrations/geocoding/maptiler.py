@@ -110,7 +110,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             timezone=timezone,
             category=category[:50] if category else None,
             external_ref=f"maptiler:{ref}"[:100],
-            bbox=valid_bbox(feature.get("bbox")),
+            bbox=valid_bbox(feature.get("bbox"), allow_crossing=True),
         )
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return None

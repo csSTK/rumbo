@@ -157,6 +157,18 @@ async def test_search_drops_invalid_bbox_but_keeps_place(bbox: object) -> None:
     assert p.bbox is None
 
 
+async def test_search_keeps_antimeridian_bbox() -> None:
+    [p] = await _geocoder(_ok([_with_bbox([177.2, -17.0, -179.8, -16.0])])).search("suva")
+    assert p.bbox == (177.2, -17.0, -179.8, -16.0)
+
+
+def test_valid_bbox_crossing_only_when_allowed_and_not_wider_than_half_the_globe() -> None:
+    fiji = [177.2, -17.0, -179.8, -16.0]
+    assert valid_bbox(fiji) is None
+    assert valid_bbox(fiji, allow_crossing=True) == tuple(fiji)
+    assert valid_bbox([50, -1, -100, 1], allow_crossing=True) is None
+
+
 def test_valid_bbox_rejects_non_finite_values() -> None:
     assert valid_bbox([float("nan"), 38.7, -9.4, 38.9]) is None
     assert valid_bbox([-9.6, 38.7, float("inf"), 38.9]) is None

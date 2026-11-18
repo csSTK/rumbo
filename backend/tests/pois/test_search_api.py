@@ -274,3 +274,14 @@ async def test_search_rejects_invalid_bbox(
     r = await auth_client.get("/api/places/search", params={"q": "zoo", "bbox": bbox})
     assert r.status_code == 422
     assert geocoder.calls == []
+
+
+async def test_search_with_antimeridian_bbox_searches_without_a_box(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get(
+        "/api/places/search", params={"q": "zoo", "bbox": "177.2,-17.1,-179.8,-16.9"}
+    )
+    assert r.status_code == 200
+    assert geocoder.bboxes == [None]

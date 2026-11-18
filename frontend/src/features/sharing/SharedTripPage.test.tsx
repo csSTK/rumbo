@@ -99,6 +99,26 @@ describe('SharedTripPage', () => {
     ])
   })
 
+  it('centres on the point for a destination bbox crossing the antimeridian', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        trip: { ...shared.trip, travel_style: 'city_trip', destination: { name: 'Suva', longitude: 178.4, latitude: -18.1, bbox: [177.2, -19, -179.8, -17] } },
+        days: [{ position: 0, title: null, stops: [] }],
+        legs: [],
+      },
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    const [[w], [e]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
+    expect(w).toBeLessThan(e)
+    expect(w).toBeLessThan(178.4)
+    expect(e).toBeGreaterThan(178.4)
+  })
+
   it('shows the destination name and centres the map on it for a trip without stops or bbox', async () => {
     MockMap.instances.length = 0
     stubApi(

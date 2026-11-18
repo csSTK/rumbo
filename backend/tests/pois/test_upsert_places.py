@@ -88,3 +88,9 @@ async def test_later_result_with_bbox_refreshes_it(db_session: AsyncSession) -> 
 async def test_invalid_bbox_is_dropped_not_stored(db_session: AsyncSession) -> None:
     [place] = await upsert_places(db_session, [_place(bbox=(-8.9, 38.6, -9.3, 38.9))])
     assert place.bbox is None
+
+
+async def test_antimeridian_bbox_is_stored(db_session: AsyncSession) -> None:
+    fiji = (177.2, -17.0, -179.8, -16.0)
+    [place] = await upsert_places(db_session, [_place(bbox=fiji)])
+    assert place.bbox == fiji

@@ -18,6 +18,7 @@ from rumbo.integrations.geocoding import (
     GeocodingNotConfiguredError,
     get_geocoder,
 )
+from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
@@ -42,9 +43,11 @@ from rumbo.pois.schemas import (
 )
 from rumbo.pois.service import (
     PoiCache,
+    clip_bbox_to_radius,
     explore_bbox,
     find_pois,
     new_cache,
+    sort_by_distance,
     to_out,
     upsert_places,
 )
@@ -83,6 +86,10 @@ def _bbox(
     try:
         return parse_bbox(bbox)
     except ValueError:
+        if valid_bbox(bbox.split(","), allow_crossing=True) is not None:
+            # A box crossing the antimeridian is real but cannot bias search or Explore: use
+            # the point instead of failing the request.
+            return None
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "bbox: invalid value") from None
 
 
@@ -218,13 +225,17 @@ async def nearby_pois(
 
     # A city-sized area box replaces point + radius; otherwise (no box, or too large) as before.
     box = explore_bbox(anchor_bbox)
+    if box is not None:
+        # Clip to the radius around the anchor: the provider cap is not distance-sorted.
+        box = clip_bbox_to_radius(box, point, radius_m)
 
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
         if box is not None:
-            return await _provider_input(src.search_bbox(box, cats, limit))
+            found = await _provider_input(src.search_bbox(box, cats, limit))
+            return sort_by_distance(found, point)
         return await _provider_input(src.search_around(point, radius_m, cats, limit))
 
-    key = ("bbox", box) if box is not None else ("around", point, radius_m)
+    key = ("bbox", box, point) if box is not None else ("around", point, radius_m)
 
     # A dense area always hits the cap; caching the capped answer keeps repeats (chip toggles)
     # off the shared provider.
