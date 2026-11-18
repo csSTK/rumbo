@@ -22,7 +22,7 @@ const keys = (status: string) => () =>
   Response.json({ active_provider: 'anthropic', providers: [{ provider: 'anthropic', status, hint: null, base_url: null, model: null }] })
 
 const fixRun = (over: Partial<PlannerRun> = {}): PlannerRun => ({
-  id: 'f1', trip_id: TRIP, kind: 'feasibility', status: 'proposed', prompt: issue.message,
+  id: 'f1', trip_id: TRIP, kind: 'feasibility', day_id: null, status: 'proposed', prompt: issue.message,
   proposal: {
     code: 'drive_time_exceeded', message: issue.message,
     ops: [

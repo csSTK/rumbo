@@ -51,6 +51,8 @@ export interface PlannerRun {
   id: string
   trip_id: string
   kind: 'draft' | 'feasibility' | 'reflow'
+  /** The day a reflow run fixes; null for other kinds. */
+  day_id: string | null
   status: RunStatus
   prompt: string
   proposal: DraftProposal | null

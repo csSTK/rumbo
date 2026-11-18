@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { apiErrorText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { aiSettingsQuery } from '../settings/ai/api'
-import { createReflow, type PlannerRun, runsQuery } from './api'
+import { createReflow, discardRun, type PlannerRun, runsQuery } from './api'
 import { ProposalView } from './ProposalView'
 import { RunError } from './RunError'
 import { RunProgress } from './RunProgress'
@@ -22,35 +21,6 @@ function startError(err: unknown): string {
 }
 
 /**
- * Failed runs do not say which day they were for (only proposals carry `day_id`), so the day of
- * each run started here is remembered per trip in localStorage, together with the failures the
- * user dismissed (the discard endpoint refuses failed runs). Storage may be unavailable.
- */
-interface FixMemory {
-  days: Record<string, string>
-  dismissed: string[]
-}
-
-const memoryKey = (tripId: string) => `rumbo:fix-day:${tripId}`
-
-function readMemory(tripId: string): FixMemory {
-  try {
-    const raw: Partial<FixMemory> = JSON.parse(localStorage.getItem(memoryKey(tripId)) ?? '{}')
-    return { days: raw.days ?? {}, dismissed: raw.dismissed ?? [] }
-  } catch {
-    return { days: {}, dismissed: [] }
-  }
-}
-
-function writeMemory(tripId: string, update: (m: FixMemory) => FixMemory) {
-  try {
-    localStorage.setItem(memoryKey(tripId), JSON.stringify(update(readMemory(tripId))))
-  } catch {
-    // Not persisted; the failure then only shows until the next reload.
-  }
-}
-
-/**
  * "Fix this day": asks the AI to rework one day so its times add up, then reviews the proposal
  * with the same apply/discard UI as drafts. Editors only; needs a connection and a valid AI key.
  */
@@ -61,18 +31,22 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
   const editor = role !== 'viewer'
   const ai = useQuery({ ...aiSettingsQuery, enabled: online && editor })
   const runs = useQuery({ ...runsQuery(tripId), enabled: online && editor })
-  const [startedId, setStartedId] = useState<string | null>(null)
-  const [memory, setMemory] = useState(() => readMemory(tripId))
   const active = ai.data?.providers.find((p) => p.provider === ai.data.active_provider)
   const keyOk = active?.status === 'valid'
 
   const start = useMutation({
     mutationFn: () => createReflow(tripId, dayId),
     onSuccess: (run) => {
-      setStartedId(run.id)
-      writeMemory(tripId, (m) => ({ ...m, days: { ...m.days, [run.id]: dayId } }))
-      setMemory(readMemory(tripId))
       client.setQueryData<PlannerRun[]>(runsQuery(tripId).queryKey, (all) => [run, ...(all ?? [])])
+      void client.invalidateQueries({ queryKey: runsQuery(tripId).queryKey })
+    },
+  })
+
+  // Dismissing a failure discards the run on the server, so it is gone on every device.
+  const dismiss = useMutation({
+    mutationFn: (id: string) => discardRun(tripId, id),
+    onSuccess: (run) => {
+      client.setQueryData<PlannerRun[]>(runsQuery(tripId).queryKey, (all) => (all ?? []).map((r) => (r.id === run.id ? run : r)))
       void client.invalidateQueries({ queryKey: runsQuery(tripId).queryKey })
     },
   })
@@ -80,21 +54,11 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
   if (!editor || (online && !keyOk)) return null
 
   // The newest reflow run for this day that is not finished with: running, waiting for a decision,
-  // or failed and not dismissed. A run belongs to the day it proposes for, or was started for here.
-  const forThisDay = (r: PlannerRun) =>
-    r.kind === 'reflow' && (r.id === startedId || r.proposal?.day_id === dayId || memory.days[r.id] === dayId)
-  const latest = (runs.data ?? [])
-    .filter(forThisDay)
+  // or failed and not yet dismissed. Finished runs (discarded, applied) are dropped before picking
+  // the newest, so a dismissed newer failure cannot hide an older proposal.
+  const current = (runs.data ?? [])
+    .filter((r) => r.kind === 'reflow' && r.day_id === dayId && r.status !== 'discarded' && r.status !== 'applied')
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-  const current =
-    latest && latest.status !== 'discarded' && latest.status !== 'applied' && !memory.dismissed.includes(latest.id)
-      ? latest
-      : undefined
-
-  const dismiss = (id: string) => {
-    writeMemory(tripId, (m) => ({ ...m, dismissed: [...m.dismissed, id] }))
-    setMemory(readMemory(tripId))
-  }
 
   if (current?.status === 'running') return <RunProgress prompt="" label={t('progress.fixing')} />
   if (current?.status === 'proposed' && current.proposal) {
@@ -114,7 +78,8 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
       {current?.status === 'failed' && (
         <div className="fix-day__failed">
           <RunError error={current.error} code={current.error_code} fallback={t('fix.failed')} />
-          <button type="button" className="planner__button" onClick={() => dismiss(current.id)}>
+          <button type="button" className="planner__button" disabled={dismiss.isPending}
+            onClick={() => dismiss.mutate(current.id)}>
             {t('fix.dismiss')}
           </button>
         </div>

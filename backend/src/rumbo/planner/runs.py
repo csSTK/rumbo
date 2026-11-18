@@ -35,6 +35,7 @@ async def create_run(db: AsyncSession, access: TripAccess, body: PlannerRunCreat
         trip_id=access.trip.id,
         created_by_user_id=access.user.id,
         kind=body.kind,
+        day_id=body.day_id if body.kind == "reflow" else None,
         status="running",
         prompt=body.prompt,
         applied_days=[],

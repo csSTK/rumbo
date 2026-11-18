@@ -30,6 +30,9 @@ class PlannerRun(IdTimestampMixin, Base):
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
+    day_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("days.id", ondelete="SET NULL"), default=None
+    )  # reflow runs: the day being fixed
     kind: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="running")
     prompt: Mapped[str] = mapped_column(Text)

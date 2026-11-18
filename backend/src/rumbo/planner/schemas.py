@@ -260,6 +260,7 @@ class PlannerRunOut(BaseModel):
     id: uuid.UUID
     trip_id: uuid.UUID
     kind: RunKind
+    day_id: uuid.UUID | None = None
     status: RunStatus
     prompt: str
     proposal: dict[str, Any] | None

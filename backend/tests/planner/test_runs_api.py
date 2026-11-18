@@ -283,3 +283,28 @@ async def test_apply_routes_at_most_the_cap_and_leaves_rest_uncomputed(  # type:
     legs = (await a.get(f"/api/trips/{t}/legs")).json()
     assert [leg["status"] for leg in legs].count("computed") == 2
     assert [leg["status"] for leg in legs].count("uncomputed") == 3
+
+
+async def test_reflow_run_stores_and_exposes_day_id(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    d = await _day(a, t, title="Messy")
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"kind": "reflow", "day_id": d["id"]})
+    assert r.status_code == 201, r.text
+    assert r.json()["day_id"] == d["id"]
+    listed = (await a.get(f"/api/trips/{t}/planner-runs")).json()
+    assert [x["day_id"] for x in listed] == [d["id"]]
+    draft = await _run(a, db_session, t, None)
+    assert draft["day_id"] is None
+
+
+async def test_failed_run_can_be_discarded(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    run = await _run(a, db_session, t, None)
+    assert await runs.set_failed(
+        db_session, uuid.UUID(run["id"]), "provider down", "ai_unavailable"
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run['id']}/discard")
+    assert r.status_code == 200 and r.json()["status"] == "discarded"
+    assert (await a.post(f"/api/trips/{t}/planner-runs/{run['id']}/discard")).status_code == 409

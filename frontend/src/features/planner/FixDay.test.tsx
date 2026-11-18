@@ -23,6 +23,7 @@ const reflowRun = (over = {}) =>
   run({
     id: 'rf1',
     kind: 'reflow',
+    day_id: 'd1',
     prompt: '',
     proposal: {
       day_id: 'd1',
@@ -88,7 +89,7 @@ describe('FixDay', () => {
   })
 
   it('ignores proposals for other days', async () => {
-    setup({ [RUNS]: () => Response.json([reflowRun({ proposal: { ...reflowRun().proposal, day_id: 'other' } })]) })
+    setup({ [RUNS]: () => Response.json([reflowRun({ day_id: 'other', proposal: { ...reflowRun().proposal, day_id: 'other' } })]) })
     expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
     expect(screen.queryByText('Earlier, before the crowds')).toBeNull()
   })
@@ -99,22 +100,11 @@ describe('FixDay', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Daily AI limit reached.')
   })
 
-  it('keeps showing a failed fix after a remount, and only for its day', async () => {
+  it('shows a failed fix started elsewhere, only for its day, from the server day_id', async () => {
     const failing = reflowRun({ id: 'rf9', status: 'failed', proposal: null, error: 'The AI timed out.' })
-    let started = false
-    setup({
-      [POST_RUNS]: () => ((started = true), Response.json(reflowRun({ id: 'rf9', status: 'running', proposal: null }), { status: 201 })),
-      [RUNS]: () => Response.json(started ? [failing] : []),
-    })
-    await userEvent.click(await screen.findByRole('button', { name: 'Fix this day' }))
-    expect(await screen.findByText('The AI timed out.')).toBeInTheDocument()
-
-    // Remount (fresh component state, e.g. after a reload) on the same day: still there.
-    cleanup()
     setup({ [RUNS]: () => Response.json([failing]) })
     expect(await screen.findByText('The AI timed out.')).toBeInTheDocument()
 
-    // Another day does not show it.
     cleanup()
     setup({ [RUNS]: () => Response.json([failing]) }, 'owner', 'd2')
     expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
@@ -142,20 +132,28 @@ describe('FixDay', () => {
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
   })
 
-  it('dismisses a failed fix for good', async () => {
+  it('dismisses a failed fix by discarding it, without localStorage', async () => {
     const failing = reflowRun({ id: 'rf9', status: 'failed', proposal: null, error: 'The AI timed out.' })
-    let started = false
-    setup({
-      [POST_RUNS]: () => ((started = true), Response.json(reflowRun({ id: 'rf9', status: 'running', proposal: null }), { status: 201 })),
-      [RUNS]: () => Response.json(started ? [failing] : []),
+    let discarded = false
+    const calls = setup({
+      [RUNS]: () => Response.json(discarded ? [{ ...failing, status: 'discarded' }] : [failing]),
+      [`POST /api/trips/${TRIP}/planner-runs/rf9/discard`]: () => ((discarded = true), Response.json({ ...failing, status: 'discarded' })),
     })
-    await userEvent.click(await screen.findByRole('button', { name: 'Fix this day' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
-    expect(screen.queryByText('The AI timed out.')).toBeNull()
+    await vi.waitFor(() => expect(calls.some((c) => c.key.endsWith('/rf9/discard'))).toBe(true))
+    await vi.waitFor(() => expect(screen.queryByText('The AI timed out.')).toBeNull())
+    expect(localStorage.length).toBe(0)
     cleanup()
-    setup({ [RUNS]: () => Response.json([failing]) })
+    setup({ [RUNS]: () => Response.json([{ ...failing, status: 'discarded' }]) })
     expect(await screen.findByRole('button', { name: 'Fix this day' })).toBeInTheDocument()
     expect(screen.queryByText('The AI timed out.')).toBeNull()
+  })
+
+  it('shows an older proposal once the newer failure is discarded', async () => {
+    const older = reflowRun({ id: 'rf1', created_at: '2026-11-09T10:00:00Z' })
+    const newer = reflowRun({ id: 'rf2', status: 'discarded', proposal: null, created_at: '2026-11-09T11:00:00Z' })
+    setup({ [RUNS]: () => Response.json([newer, older]) })
+    expect(await screen.findByText('Earlier, before the crowds')).toBeInTheDocument()
   })
 
   it.each([

@@ -374,9 +374,10 @@ async def _apply_feasibility(
 
 
 async def discard_run(db: AsyncSession, access: TripAccess, run_id: uuid.UUID) -> PlannerRun:
-    """Never touches days or stops. Allowed while `running` or `proposed`."""
+    """Never touches days or stops. Allowed while `running`, `proposed` or `failed` (a failed
+    run is dismissed this way)."""
     run = await _lock_run(db, access.trip.id, run_id)
-    if run.status not in ("running", "proposed"):
+    if run.status not in ("running", "proposed", "failed"):
         current = run.status
         await db.rollback()
         raise _conflict(f"This run is {current} and cannot be discarded.")

@@ -7,6 +7,7 @@ export function run(over: Partial<PlannerRun> = {}): PlannerRun {
     id: 'r1',
     trip_id: TRIP,
     kind: 'draft',
+    day_id: null,
     status: 'proposed',
     prompt: '3 days Portugal',
     proposal: {
