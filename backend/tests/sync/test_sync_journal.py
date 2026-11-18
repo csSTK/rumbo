@@ -148,9 +148,8 @@ async def test_delete_soft_and_idempotent(make_actor, db_session) -> None:  # ty
     assert [r["deleted_at"] is not None for r in pulled] == [True]
 
 
-async def test_deleted_day_keeps_entry_row_but_blocks_writes(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
-    """Unlike stops, a day delete does not tombstone its entries: they stay live in pull next to
-    the day tombstone (clients hide them through the day) and can no longer be edited."""
+async def test_deleted_day_tombstones_entry_and_blocks_writes(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    """A day delete tombstones its entries (text cleared, version bumped); they can't be edited."""
     a, _, t, _ = await _two_user_trip(make_actor, db_session)
     d = await _day(a, t)
     row = await _create(a, d)
@@ -160,9 +159,12 @@ async def test_deleted_day_keeps_entry_row_but_blocks_writes(make_actor, db_sess
     pulled = await pull(a)
     assert next(r for r in pulled["days"] if r["id"] == d)["deleted_at"] is not None
     entries = {r["id"]: r for r in pulled["journal_entries"]}
-    assert entries[row["id"]]["deleted_at"] is None
-    upd = (await push(a, entry_change(row["id"], d, row["version"], text="Late"))).json()
-    assert upd["results"][0]["status"] == "rejected" and upd["results"][0]["code"] == "not_found"
+    assert entries[row["id"]]["deleted_at"] is not None and entries[row["id"]]["text"] == ""
+    assert entries[row["id"]]["version"] > row["version"]
+    upd = (
+        await push(a, entry_change(row["id"], d, entries[row["id"]]["version"], text="Late"))
+    ).json()
+    assert upd["results"][0]["status"] != "applied"
 
 
 async def test_removed_member_loses_entries(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

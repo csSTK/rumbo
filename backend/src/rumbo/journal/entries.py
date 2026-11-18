@@ -2,8 +2,11 @@
 and never changes afterwards. Roles are checked by the caller (editors write, viewers read)."""
 
 import uuid
+from collections.abc import Collection
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
@@ -57,3 +60,19 @@ async def delete_entry(db: AsyncSession, access: TripAccess, entry_id: uuid.UUID
         await _get_day(db, access, entry.day_id)
         entry.deleted_at = func.now()
         await db.commit()
+
+
+async def tombstone_for_days(db: AsyncSession, day_ids: Collection[uuid.UUID]) -> None:
+    """Days were soft-deleted: soft-delete their entries too (version bumped by the ORM) and clear
+    the text, so devices pull a tombstone and no content stays behind. The caller commits."""
+    if not day_ids:
+        return
+    entries = await db.scalars(
+        select(JournalEntry).where(
+            JournalEntry.deleted_at.is_(None), JournalEntry.day_id.in_(day_ids)
+        )
+    )
+    now = datetime.now(UTC)
+    for entry in entries:
+        entry.deleted_at = now
+        entry.text = ""

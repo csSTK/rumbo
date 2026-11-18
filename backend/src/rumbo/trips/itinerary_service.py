@@ -18,6 +18,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.bookings.models import Booking
 from rumbo.integrations.routing import Router
+from rumbo.journal import entries as journal_entries
 from rumbo.notes import service as private_notes
 from rumbo.trips import absences, legs
 from rumbo.trips import places as place_rules
@@ -316,6 +317,7 @@ async def delete_day(
     day.deleted_at = now
     day.overnight_stop_id = None
     await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
+    await journal_entries.tombstone_for_days(db, [day.id])
     await unlink_bookings_from_stops(db, [s.id for s in stops])
     await absences.clear_days(db, [day.id])
     await db.flush()
