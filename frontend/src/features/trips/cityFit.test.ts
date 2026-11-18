@@ -23,16 +23,21 @@ describe('cityFitBbox', () => {
     expect(cityFitBbox('city_trip', stays, 'd3', place('dest', box(1)))).toEqual(box(20))
   })
 
-  it('uses the first stay by position when no day is selected', () => {
-    expect(cityFitBbox('city_trip', stays, null, place('dest', box(1)))).toEqual(box(10))
+  it('fits the union of all stay boxes when no day is selected', () => {
+    expect(cityFitBbox('city_trip', stays, null, place('dest', box(1)))).toEqual([10, 10, 21, 21])
+  })
+
+  it('uses a stay point where a stay has no box', () => {
+    const point = { ...stay('s3', 2, undefined, []), place: { ...place('p-s3'), longitude: 30, latitude: 5 } }
+    expect(cityFitBbox('city_trip', [...stays, point], null, null)).toEqual([10, 5, 30, 21])
   })
 
   it('uses the destination bbox when the trip has no stays', () => {
     expect(cityFitBbox('city_trip', [], null, place('dest', box(1)))).toEqual(box(1))
   })
 
-  it('returns null when the chosen place has no bbox', () => {
-    expect(cityFitBbox('city_trip', [stay('s1', 0, undefined, ['d1'])], null, place('dest', box(1)))).toBeNull()
+  it('returns null when the selected day stay has no bbox', () => {
+    expect(cityFitBbox('city_trip', [stay('s1', 0, undefined, ['d1'])], 'd1', place('dest', box(1)))).toBeNull()
     expect(cityFitBbox('city_trip', [], null, place('dest'))).toBeNull()
     expect(cityFitBbox('city_trip', [], null, null)).toBeNull()
   })
