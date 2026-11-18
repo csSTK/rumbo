@@ -273,9 +273,25 @@ function ticketPhase(result: ReconcileResult): Phase {
 function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
   const { t } = useTranslation('trips')
   const [outcome, setOutcome] = useState<Phase>({ kind: 'idle' })
+  const removeRun = useRef(false)
+  const removing = outcome.kind === 'removing'
+  // Sequential like the map remove: one run at a time, the Removing… status until it settles.
+  const remove = async () => {
+    if (removeRun.current) return
+    removeRun.current = true
+    setOutcome({ kind: 'removing' })
+    try {
+      await unmarkTripOffline(tripId)
+      setOutcome({ kind: 'idle' })
+    } catch {
+      setOutcome({ kind: 'removeFailed' })
+    } finally {
+      removeRun.current = false
+    }
+  }
   return (
     <div className="offline-map">
-      {stored.marked && (
+      {stored.marked && !removing && (
         <p className="offline-map__status" aria-live="polite">
           {t('offline.ticketsAvailable')} ·{' '}
           <span className="offline-map__figure">{formatBytes(stored.ticketBytes)}</span>
@@ -284,6 +300,16 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
               , <span className="offline-map__figure">{t('offline.ticket', { count: stored.tickets })}</span>
             </>
           )}
+        </p>
+      )}
+      {removing && (
+        <p className="offline-map__status" role="status" aria-live="polite">
+          {t('offline.removing')}
+        </p>
+      )}
+      {outcome.kind === 'removeFailed' && (
+        <p role="alert" className="offline-map__error">
+          {t('offline.removeFailed')}
         </p>
       )}
       {outcome.kind === 'ticketsFailed' && (
@@ -302,9 +328,11 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
       {!online && !stored.marked && <p className="offline-map__hint">{t('offline.ticketsNeedConnection')}</p>}
       <div className="offline-map__actions">
         {stored.marked ? (
-          <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void unmarkTripOffline(tripId)}>
-            {t('offline.removeTickets')}
-          </button>
+          !removing && (
+            <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void remove()}>
+              {outcome.kind === 'removeFailed' ? t('offline.retry') : t('offline.removeTickets')}
+            </button>
+          )
         ) : (
           <button
             type="button"

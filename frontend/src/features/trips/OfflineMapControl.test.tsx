@@ -7,6 +7,27 @@ import { db } from '../../shared/offline/db'
 import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
 import { OfflineMapControl } from './OfflineMapControl'
 
+// While set, unmarkTripOffline waits for this before running (to widen the ticket remove race).
+let unmarkGate: Promise<void> | null = null
+// While > 0, unmarkTripOffline rejects (and decrements).
+let unmarkFailures = 0
+let unmarkCalls = 0
+vi.mock('../../shared/offline/attachments', async (importActual) => {
+  const actual = await importActual<typeof import('../../shared/offline/attachments')>()
+  return {
+    ...actual,
+    unmarkTripOffline: async (tripId: string) => {
+      unmarkCalls += 1
+      await unmarkGate
+      if (unmarkFailures > 0) {
+        unmarkFailures -= 1
+        throw new Error('storage busy')
+      }
+      return actual.unmarkTripOffline(tripId)
+    },
+  }
+})
+
 // While set, deleteTripTiles waits for this before running (to widen the remove race).
 let deleteGate: Promise<void> | null = null
 // While > 0, deleteTripTiles rejects (and decrements).
@@ -68,6 +89,9 @@ afterEach(async () => {
   deleteGate = null
   deleteFailures = 0
   deleteCalls = 0
+  unmarkGate = null
+  unmarkFailures = 0
+  unmarkCalls = 0
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await clearTileIndex()
 })
@@ -299,6 +323,44 @@ describe('OfflineMapControl', () => {
       expect(await readAttachment('b1')).toBeDefined()
       await user.click(screen.getByRole('button', { name: 'Remove offline tickets' }))
       await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
+    })
+
+    it('shows a removing state while the tickets are removed without Cache Storage and runs it once', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
+      await screen.findByText(/1 ticket/, {}, SLOW)
+      let release: () => void = () => undefined
+      unmarkGate = new Promise<void>((r) => (release = r))
+      await user.click(screen.getByRole('button', { name: 'Remove offline tickets' }))
+      expect(await screen.findByText('Removing…')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Remove offline tickets' })).not.toBeInTheDocument()
+      expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument()
+      release()
+      expect(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW)).toBeEnabled()
+      expect(screen.queryByText('Removing…')).not.toBeInTheDocument()
+      expect(unmarkCalls).toBe(1)
+      expect(await readAttachment('b1')).toBeUndefined()
+    })
+
+    it('shows an error with retry when removing the tickets fails without Cache Storage, and a retry removes them', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
+      await screen.findByText(/1 ticket/, {}, SLOW)
+      unmarkFailures = 1
+      await user.click(screen.getByRole('button', { name: 'Remove offline tickets' }))
+      expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/could not be removed/i)
+      expect(screen.queryByText('Removing…')).not.toBeInTheDocument()
+      expect(await readAttachment('b1')).toBeDefined()
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW)).toBeEnabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(await readAttachment('b1')).toBeUndefined()
     })
 
     it('shows a distinct storage-full message when the device has no room for tickets', async () => {
