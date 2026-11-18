@@ -71,6 +71,24 @@ describe('NotificationsSheet', () => {
     expect(screen.getByText('ICE 123 hat ca. 12 Min. Verspätung (Italy 2026).')).toBeInTheDocument()
   })
 
+  it('localizes the document kind and date of an expiry notification', async () => {
+    const expiry = {
+      id: 'n4',
+      kind: 'document_expiring',
+      trip_id: null,
+      payload: { kind: 'id_card', date: '2026-12-01', url: '/documents' },
+      read_at: null,
+      created_at: '2026-11-12T08:00:00Z',
+    }
+    stubApi({ items: [expiry], unread_count: 1, has_more: false })
+    const en = renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    expect(await screen.findByText('Your ID card expires on 12/01/2026.')).toBeInTheDocument()
+    en.unmount()
+    stubApi({ items: [{ ...expiry, payload: { kind: 'other_thing', date: '2026-12-01' } }], unread_count: 1, has_more: false })
+    renderInApp(<NotificationsSheet onClose={() => undefined} />, { language: 'de' })
+    expect(await screen.findByText('Dein Dokument (Dokument) läuft am 01.12.2026 ab.')).toBeInTheDocument()
+  })
+
   it('shows the empty state', async () => {
     stubApi({ items: [], unread_count: 0, has_more: false })
     renderInApp(<NotificationsSheet onClose={() => undefined} />)

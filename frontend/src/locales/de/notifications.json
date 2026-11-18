@@ -11,6 +11,7 @@
   "markAllRead": "Alle als gelesen markieren",
   "showMore": "Mehr anzeigen",
   "neutral": "deine Reise",
+  "documentKind": { "passport": "Reisepass", "visa": "Visum", "insurance": "Versicherung", "id_card": "Personalausweis", "other": "Dokument" },
   "kinds": {
     "transport_delay": { "title": "Verspätung auf deiner Reise", "body": "{{label}} hat ca. {{minutes}} Min. Verspätung ({{trip}})." },
     "transport_cancelled": { "title": "Ausfall", "body": "{{label}} fällt aus ({{trip}})." },

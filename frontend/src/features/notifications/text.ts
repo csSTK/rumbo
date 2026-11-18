@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import type { Formatters } from '../../shared/i18n'
 import type { AppNotification } from './api'
 
 const KINDS = new Set([
@@ -13,9 +14,11 @@ const KINDS = new Set([
   'trip_invite',
 ])
 
+const DOCUMENT_KINDS = new Set(['passport', 'visa', 'insurance', 'id_card', 'other'])
+
 /** Title and body of a notification from its kind and params (mirrors the push texts of the server). */
-export function notificationText(t: TFunction<'notifications'>, n: AppNotification): { title: string; body: string } {
-  const kind = KINDS.has(n.kind) ? n.kind : 'unknown'
+export function notificationText(t: TFunction<'notifications'>, n: AppNotification, formatDate?: Formatters['formatDate']): { title: string; body: string } {
+  const notificationKind = KINDS.has(n.kind) ? n.kind : 'unknown'
   const neutral = t('neutral')
   const param = (key: string) => {
     const value = n.payload[key]
@@ -23,8 +26,13 @@ export function notificationText(t: TFunction<'notifications'>, n: AppNotificati
       ? String(value).slice(0, 80)
       : neutral
   }
-  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: param('kind'), date: param('date') }
-  return { title: t(`kinds.${kind}.title`, params), body: t(`kinds.${kind}.body`, params) }
+  const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+  const rawDate = param('date')
+  const date = formatDate && ISO_DATE.test(rawDate) ? formatDate(rawDate) : rawDate
+  const rawKind = n.payload.kind
+  const kind = typeof rawKind === 'string' && DOCUMENT_KINDS.has(rawKind) ? rawKind : 'other'
+  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: t(`documentKind.${kind}`), date }
+  return { title: t(`kinds.${notificationKind}.title`, params), body: t(`kinds.${notificationKind}.body`, params) }
 }
 
 /** The link of a notification, only when it is a same-origin path. */

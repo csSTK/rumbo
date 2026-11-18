@@ -11,6 +11,7 @@
   "markAllRead": "Mark all as read",
   "showMore": "Show more",
   "neutral": "your trip",
+  "documentKind": { "passport": "passport", "visa": "visa", "insurance": "insurance", "id_card": "ID card", "other": "document" },
   "kinds": {
     "transport_delay": { "title": "Delay on your trip", "body": "{{label}} is about {{minutes}} min late ({{trip}})." },
     "transport_cancelled": { "title": "Cancellation", "body": "{{label}} was cancelled ({{trip}})." },

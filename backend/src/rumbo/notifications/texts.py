@@ -6,6 +6,7 @@ link is `payload["url"]`, accepted only as a same-origin path.
 """
 
 from collections import defaultdict
+from datetime import date
 from typing import Any
 
 # kind -> locale -> (title, body). Params: trip, label, minutes, date, title, kind.
@@ -57,6 +58,25 @@ _FALLBACK = {
     "en": ("Rumbo", "You have a new notification."),
     "de": ("Rumbo", "Du hast eine neue Benachrichtigung."),
 }
+# Document kinds as they read inside a sentence (mirrors the document vault's kind labels);
+# anything else reads as a generic "document".
+_DOCUMENT_KINDS: dict[str, dict[str, str]] = {
+    "en": {
+        "passport": "passport",
+        "visa": "visa",
+        "insurance": "insurance",
+        "id_card": "ID card",
+        "other": "document",
+    },
+    "de": {
+        "passport": "Reisepass",
+        "visa": "Visum",
+        "insurance": "Versicherung",
+        "id_card": "Personalausweis",
+        "other": "Dokument",
+    },
+}
+_GENERIC_DOCUMENT = {"en": "document", "de": "Dokument"}
 _NEUTRAL = {"en": "your trip", "de": "deine Reise"}
 _MAX_PARAM = 80
 
@@ -73,6 +93,15 @@ def safe_path(value: Any) -> str:
     return "/"
 
 
+def _format_date(value: str, lang: str) -> str:
+    """An ISO date as 01.12.2026 (de) or 12/01/2026 (en); anything else stays as given."""
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return value
+    return parsed.strftime("%d.%m.%Y" if lang == "de" else "%m/%d/%Y")
+
+
 def render_push(kind: str, payload: dict[str, Any], locale: str, tag: str) -> dict[str, str]:
     lang = locale if locale in _FALLBACK else "en"
     title, body = _TEXTS.get(kind, {}).get(lang) or _FALLBACK[lang]
@@ -80,6 +109,11 @@ def render_push(kind: str, payload: dict[str, Any], locale: str, tag: str) -> di
     for key, value in payload.items():
         if isinstance(value, str | int | float) and not isinstance(value, bool):
             params[key] = str(value)[:_MAX_PARAM]
+    if kind == "document_expiring":
+        if "kind" in params:
+            params["kind"] = _DOCUMENT_KINDS[lang].get(params["kind"], _GENERIC_DOCUMENT[lang])
+        if "date" in params:
+            params["date"] = _format_date(params["date"], lang)
     # "{trip}" with no trip name reads best as "your trip"; the others as a plain dash.
     try:
         body = body.format_map(params)

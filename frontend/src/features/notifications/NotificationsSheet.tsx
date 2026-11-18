@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useFormatters } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { Sheet } from '../../shared/ui/Sheet'
 import { markAllRead, markRead, notificationsKey, notificationsQuery, PAGE_SIZE, type AppNotification } from './api'
@@ -10,6 +11,7 @@ import './notifications.css'
 
 export function NotificationsSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('notifications')
+  const { formatDate } = useFormatters()
   const client = useQueryClient()
   const router = useRouter()
   const online = useOnlineStatus()
@@ -56,7 +58,7 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
         {data !== undefined && data.items.length > 0 && (
           <ul className="notifications__list">
             {data.items.map((n) => {
-              const { title, body } = notificationText(t, n)
+              const { title, body } = notificationText(t, n, formatDate)
               const unread = n.read_at === null
               return (
                 <li key={n.id}>
