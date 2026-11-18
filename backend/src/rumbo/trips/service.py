@@ -16,6 +16,7 @@ from rumbo.integrations.routing import Router
 from rumbo.notes.service import delete_member_notes
 from rumbo.trips import absences, legs
 from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_service import _lock_trip
 from rumbo.trips.models import Trip, TripMember
 from rumbo.trips.places import usable_in_trip
 from rumbo.trips.schemas import MemberOut, TripCreate, TripOut, TripUpdate
@@ -179,6 +180,9 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     """Owners remove anyone; every member may remove themselves (leave)."""
     if user_id != access.user.id and access.role != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only owners can remove other members")
+    # Same lock the checklist/itinerary writers take, so a concurrent assignment to this
+    # member commits (and is cleared below) before the member row is deleted.
+    await _lock_trip(db, access.trip.id)
     owners = await _lock_owners(db, access.trip.id)
     member = await db.get(TripMember, (access.trip.id, user_id), populate_existing=True)
     if member is None:

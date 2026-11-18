@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from rumbo.auth.models import User
+from rumbo.checklist import service as checklist_service
+from rumbo.checklist.models import ChecklistItem
+from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.trips import service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Trip, TripMember
@@ -90,3 +93,34 @@ async def test_two_owners_leaving_concurrently_leave_one_owner(two_owners: Any) 
     async with maker() as s:
         n = len((await s.scalars(select(TripMember).where(TripMember.trip_id == trip_id))).all())
     assert n == 1
+
+
+async def test_removal_waits_for_concurrent_checklist_assignment(two_owners: Any) -> None:
+    maker, trip_id, a, b = two_owners
+    m = uuid.uuid4()
+    async with maker() as s:
+        s.add(User(id=m, email=f"{m}@example.com"))
+        await s.flush()
+        s.add(TripMember(trip_id=trip_id, user_id=m, role="editor"))
+        await s.commit()
+    try:
+        async with maker() as sa, maker() as sb:
+            acc_a, acc_b = await _access(sa, trip_id, a), await _access(sb, trip_id, a)
+            # The writer holds the trip lock with an uncommitted assignment to m.
+            await checklist_service.create_item(
+                sa, acc_a, ChecklistItemCreate(title="Tent", assignee_user_id=m), commit=False
+            )
+            removal = asyncio.create_task(service.remove_member(sb, acc_b, m))
+            await asyncio.sleep(0.5)
+            await sa.commit()
+            await removal  # must not raise IntegrityError (500)
+        async with maker() as s:
+            item = (
+                await s.scalars(select(ChecklistItem).where(ChecklistItem.trip_id == trip_id))
+            ).one()
+            assert item.assignee_user_id is None
+            assert await s.get(TripMember, (trip_id, m)) is None
+    finally:
+        async with maker() as s:
+            await s.execute(delete(User).where(User.id == m))
+            await s.commit()
