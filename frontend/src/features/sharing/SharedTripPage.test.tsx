@@ -99,6 +99,38 @@ describe('SharedTripPage', () => {
     ])
   })
 
+  it('shows the destination name and centres the map on it for a trip without stops or bbox', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        trip: { ...shared.trip, travel_style: 'city_trip', destination: { name: 'Hamburg', longitude: 10, latitude: 53.55 } },
+        days: [{ position: 0, title: null, stops: [] }],
+        legs: [],
+      },
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.getByText(/Hamburg/)).toBeInTheDocument()
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
+    expect(w).toBeLessThan(10)
+    expect(e).toBeGreaterThan(10)
+    expect(s).toBeLessThan(53.55)
+    expect(n).toBeGreaterThan(53.55)
+  })
+
+  it('shows no destination and does not fit the map for a trip with neither stops nor destination', async () => {
+    MockMap.instances.length = 0
+    stubApi({}, { ...shared, trip: { ...shared.trip, destination: null }, days: [{ position: 0, title: null, stops: [] }], legs: [] })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.queryByText(/Hamburg/)).not.toBeInTheDocument()
+    await waitFor(() => expect(MockMap.instances.length).toBeGreaterThan(0))
+    expect(MockMap.instances[0].fitBounds).not.toHaveBeenCalled()
+  })
+
   it('shows the City trip label', async () => {
     stubApi({}, { ...shared, trip: { ...shared.trip, travel_style: 'city_trip' } })
     renderPage()

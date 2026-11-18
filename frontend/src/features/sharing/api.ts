@@ -38,13 +38,20 @@ export interface SharedLeg {
   geometry: [number, number][] | null
 }
 
+export interface SharedPlace {
+  name: string
+  longitude: number
+  latitude: number
+  bbox?: [number, number, number, number] | null
+}
+
 export interface SharedTrip {
   trip: {
     title: string
     start_date: string | null
     end_date: string | null
     travel_style: string
-    destination?: { name: string; longitude: number; latitude: number; bbox?: [number, number, number, number] | null } | null
+    destination: SharedPlace | null
   }
   days: SharedDay[]
   legs: SharedLeg[]

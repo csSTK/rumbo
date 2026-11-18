@@ -9,7 +9,7 @@ import type { MapMarker, RouteLine } from '../map/TripMap'
 import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
-import { copySharedTrip, sharedTripQuery, type SharedTrip } from './api'
+import { copySharedTrip, sharedTripQuery, type SharedPlace, type SharedTrip } from './api'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
@@ -51,6 +51,22 @@ function mapData(data: SharedTrip): { markers: MapMarker[]; routes: RouteLine[] 
       : [],
   )
   return { markers, routes }
+}
+
+/** Half-width in degrees of the view around a destination that has no bbox (about a city's extent). */
+const POINT_FIT_SPAN = 0.08
+
+/** The area the map shows while the trip has no stops: the destination's bbox, else a small box around it. */
+function destinationFit(destination: SharedPlace | null): [number, number, number, number] | null {
+  if (!destination) return null
+  return (
+    destination.bbox ?? [
+      destination.longitude - POINT_FIT_SPAN,
+      destination.latitude - POINT_FIT_SPAN,
+      destination.longitude + POINT_FIT_SPAN,
+      destination.latitude + POINT_FIT_SPAN,
+    ]
+  )
 }
 
 function CopyDialog({
@@ -180,13 +196,13 @@ export function SharedTripPage({
 
   const { trip, days, legs } = query.data
   const legFrom = new Map(legs.map((l) => [l.from_stop_id, l]))
-  const meta = [formatDateRange(trip.start_date, trip.end_date), STYLE_LABEL[trip.travel_style as TravelStyle] ?? trip.travel_style]
+  const meta = [trip.destination?.name, formatDateRange(trip.start_date, trip.end_date), STYLE_LABEL[trip.travel_style as TravelStyle] ?? trip.travel_style]
     .filter(Boolean)
     .join(' · ')
 
   return (
     <section className="shared">
-      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={trip.travel_style === 'city_trip' ? (trip.destination?.bbox ?? null) : null} />
+      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination)} />
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}
