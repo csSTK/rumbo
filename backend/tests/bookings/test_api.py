@@ -168,6 +168,36 @@ async def test_patch_updates_and_bumps_version(make_actor) -> None:  # type: ign
     ).status_code == 422
 
 
+async def test_bare_type_change_resets_details_instead_of_validating_old_ones(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await new_trip(a)
+    b = await new_booking(a, t, type="flight", details={"flight_number": "TP1"})
+    # The flight number belongs to the flight; a PATCH that only changes the type starts from {}.
+    r = await a.patch(f"/api/trips/{t}/bookings/{b['id']}", {"type": "train"})
+    assert r.status_code == 200, r.text
+    assert r.json()["type"] == "train" and r.json()["details"] == {}
+    c = await new_booking(a, t, details={"seat": "61"})
+    r = await a.patch(f"/api/trips/{t}/bookings/{c['id']}", {"type": "accommodation"})
+    assert r.status_code == 200, r.text
+    assert r.json()["type"] == "accommodation" and r.json()["details"] == {}
+
+
+async def test_type_change_with_details_validates_the_provided_details(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await new_trip(a)
+    b = await new_booking(a, t, details={"seat": "61"})
+    r = await a.patch(
+        f"/api/trips/{t}/bookings/{b['id']}",
+        {"type": "flight", "details": {"seat": "61"}},
+    )
+    assert r.status_code == 422
+    r = await a.patch(
+        f"/api/trips/{t}/bookings/{b['id']}",
+        {"type": "flight", "details": {"flight_number": "TP1"}},
+    )
+    assert r.status_code == 200 and r.json()["details"] == {"flight_number": "TP1"}
+
+
 async def test_delete_is_soft(make_actor, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
     from rumbo.bookings.models import Booking
 

@@ -220,10 +220,11 @@ async def update_booking(
     traveller_ids = changes.pop("traveller_ids", None)
     new_type = changes.get("type", booking.type)
     # Validate everything before touching the row, so a rejected PATCH leaves it unchanged.
-    if "details" in body.model_fields_set or new_type != booking.type:
-        changes["details"] = _validated_details(
-            new_type, booking.details if details is None else details
-        )
+    if "details" in body.model_fields_set:
+        changes["details"] = _validated_details(new_type, details or {})
+    elif new_type != booking.type:
+        # The stored details belong to the old type: a type change without details starts from {}.
+        changes["details"] = _validated_details(new_type, {})
     merged = {n: changes.get(n, getattr(booking, n)) for n in _CHECKED}
     if (merged["price_minor"] is None) != (merged["currency"] is None):
         raise _invalid("price_minor and currency must be set together")

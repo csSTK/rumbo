@@ -172,3 +172,30 @@ async def test_booking_update_resending_unchanged_place_after_stop_deleted(make_
     version = next(x for x in (await pull(a))["bookings"] if x["id"] == b)["version"]
     r = await push(a, booking_change(b, t, version, start_place_id=p, provider="Renfe"))
     assert r.json()["results"][0]["status"] == "applied", r.text
+
+
+async def test_bare_type_change_over_sync_resets_details(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    b = _id()
+    created = await push(
+        a, booking_change(b, s["trip"], type="flight", details={"flight_number": "TP1"})
+    )
+    assert created.json()["results"][0]["status"] == "applied", created.text
+    # A type-only change (no details in the patch) must not validate the flight number as train.
+    r = await push(a, change("bookings", b, {"type": "train"}, 1))
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["type"] == "train" and res["row"]["details"] == {}
+
+
+async def test_sync_type_change_with_invalid_details_is_rejected(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    b = _id()
+    await push(a, booking_change(b, s["trip"], details={"seat": "61"}))
+    # A flight needs a flight number: a type change to flight without details is rejected.
+    r = await push(a, change("bookings", b, {"type": "flight"}, 1))
+    res = r.json()["results"][0]
+    assert res["status"] == "rejected", res
+    assert res["row"] is None or res["row"]["type"] == "train"
