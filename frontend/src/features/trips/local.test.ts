@@ -3,6 +3,7 @@ import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
   ForbiddenError,
   MAX_GENERATED_DAYS,
+  MAX_STAY_NIGHTS,
   readDays,
   readLegs,
   readTrip,
@@ -306,6 +307,36 @@ describe('writing', () => {
     )
     expect(await readDays(db, 'long')).toHaveLength(MAX_GENERATED_DAYS)
     expect(MAX_GENERATED_DAYS).toBe(60)
+  })
+
+  it('rejects a date extension that would push the last stay above MAX_STAY_NIGHTS, writing nothing', async () => {
+    await writeCreateTripWithDestination(db, { id: 'cap', title: 'X', travel_style: 'city_trip', ...dates }, lisbon)
+    const stay = (await db.stays.toArray()).find((s) => s.trip_id === 'cap')!
+    await db.stays.update(stay.id, { nights: MAX_STAY_NIGHTS })
+    const outbox = (await db.outbox.toArray()).length
+    const days = (await readDays(db, 'cap')).length
+    await expect(writePatchTrip(db, 'cap', { end_date: '2026-12-06' })).rejects.toThrow(RangeError)
+    expect((await db.outbox.toArray()).length).toBe(outbox)
+    expect(await readDays(db, 'cap')).toHaveLength(days)
+    expect((await readTrip(db, 'cap')).trip?.end_date).toBe(dates.end_date)
+  })
+
+  it('caps appended days at MAX_GENERATED_DAYS in total for a far-future end date, with a stay', async () => {
+    await writeCreateTripWithDestination(db, { id: 'far', title: 'X', travel_style: 'city_trip', ...dates }, lisbon)
+    await writePatchTrip(db, 'far', { end_date: '2062-12-01' })
+    expect(await readDays(db, 'far')).toHaveLength(MAX_GENERATED_DAYS)
+    const stay = (await db.stays.toArray()).find((s) => s.trip_id === 'far')!
+    expect(stay.nights).toBe(MAX_GENERATED_DAYS)
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'days')).toHaveLength(MAX_GENERATED_DAYS)
+    expect((await readTrip(db, 'far')).trip?.end_date).toBe('2062-12-01')
+  })
+
+  it('caps appended days at MAX_GENERATED_DAYS in total for a far-future end date, without stays', async () => {
+    await writeCreateTripWithDestination(db, { id: 'far2', title: 'X', travel_style: 'road_trip', ...dates }, lisbon)
+    await db.stays.clear()
+    await writePatchTrip(db, 'far2', { end_date: '2062-12-01' })
+    expect(await readDays(db, 'far2')).toHaveLength(MAX_GENERATED_DAYS)
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'days')).toHaveLength(MAX_GENERATED_DAYS)
   })
 
   it('appends missing days when the end date is extended, and never deletes when shortened', async () => {

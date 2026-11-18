@@ -423,13 +423,18 @@ export async function writePatchTrip(db: RumboDb, tripId: string, patch: TripPat
     }
   }
   await db.transaction("rw", [...db.tables], async () => {
-    await enqueueChange(db, "trips", tripId, changes);
     // Longer date range: append the missing empty days. Shorter ranges never delete days.
-    if ("start_date" in changes || "end_date" in changes) {
-      const start = "start_date" in changes ? changes.start_date : storedStart;
-      const end = "end_date" in changes ? changes.end_date : storedEnd;
-      const missing = dayCountFor(start, end) - (await liveDays(db, tripId)).length;
-      const last = (await liveStays(db, tripId)).at(-1);
+    const dated = "start_date" in changes || "end_date" in changes;
+    const start = "start_date" in changes ? changes.start_date : storedStart;
+    const end = "end_date" in changes ? changes.end_date : storedEnd;
+    const missing = dated ? dayCountFor(start, end) - (await liveDays(db, tripId)).length : 0;
+    const last = dated ? (await liveStays(db, tripId)).at(-1) : undefined;
+    // The server rejects a stay above MAX_STAY_NIGHTS (and would drop the whole sync push), so refuse before writing.
+    if (missing > 0 && last && !isValidStayNights((last.nights as number) + missing)) {
+      throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
+    }
+    await enqueueChange(db, "trips", tripId, changes);
+    if (dated) {
       if (missing > 0 && last) {
         // A stay of N nights owns N consecutive days: raise its nights by the appended days.
         await enqueueChange(db, "stays", last.id, { nights: (last.nights as number) + missing });
