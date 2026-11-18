@@ -94,10 +94,30 @@ export interface PushPreferences {
 
 export const pushPreferencesKey = ['notifications', 'preferences'] as const
 
-/** Which kind groups may send a push to this user (the in-app list is unaffected). */
+const PREFS_META_KEY = 'push-preferences'
+
+/**
+ * Which kind groups may send a push to this user (the in-app list is unaffected). Each successful
+ * load is kept in the Dexie `meta` table; a failure without a server answer (offline) is answered by
+ * that copy. A 401/403 drops the copy.
+ */
 export const pushPreferencesQuery = queryOptions({
   queryKey: pushPreferencesKey,
-  queryFn: () => apiFetch<PushPreferences>('/notifications/preferences'),
+  queryFn: async (): Promise<PushPreferences> => {
+    try {
+      const prefs = await apiFetch<PushPreferences>('/notifications/preferences')
+      await db.setMeta(PREFS_META_KEY, prefs).catch(() => undefined)
+      return prefs
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401 || error.status === 403) await db.meta.delete(PREFS_META_KEY).catch(() => undefined)
+        throw error
+      }
+      const stored = await db.getMeta<PushPreferences>(PREFS_META_KEY).catch(() => undefined)
+      if (stored) return stored
+      throw error
+    }
+  },
   networkMode: 'always',
 })
 

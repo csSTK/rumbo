@@ -81,8 +81,8 @@ function KindSwitches({ online }: { online: boolean }) {
     <div className="settings__kinds">
       <h3 className="settings__subheading">{t('push.prefsHeading')}</h3>
       <p className="settings__text">{t('push.prefsIntro')}</p>
-      {isPending && <p className="settings__text">{t('push.prefsLoading')}</p>}
-      {isError && (
+      {isPending && online && <p className="settings__text">{t('push.prefsLoading')}</p>}
+      {isError && online && (
         <p role="status" className="settings__text">
           {t('push.prefsLoadError')}
         </p>

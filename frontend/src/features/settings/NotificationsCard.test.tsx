@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
 import { renderInApp } from '../notifications/testSupport'
 import { NotificationsCard } from './NotificationsCard'
 
@@ -61,7 +62,8 @@ function setup(env: Env = {}) {
   return { subscription, pushManager, requestPermission, fn }
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await db.meta.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'serviceWorker')
@@ -187,6 +189,45 @@ describe('NotificationsCard', () => {
       expect(await screen.findByText(/Changing these needs a connection/)).toBeInTheDocument()
       expect(await screen.findByRole('switch', { name: /Train status/ })).toBeDisabled()
       for (const sw of screen.getAllByRole('switch', { name: /^(?!Notifications on)/ })) expect(sw).toBeDisabled()
+    })
+
+    it('shows only the offline hint, no load error, when offline with nothing cached', async () => {
+      const { fn } = setup()
+      fn.mockImplementation((url: string) =>
+        url === '/api/notifications/preferences' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(Response.json({ configured: true, public_key: KEY })),
+      )
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      renderInApp(<NotificationsCard />)
+      expect(await screen.findByText(/Changing these needs a connection/)).toBeInTheDocument()
+      await waitFor(() => expect(fn.mock.calls.some(([u]) => u === '/api/notifications/preferences')).toBe(true))
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.queryByText(/Could not load your notification choices/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    })
+
+    it('shows the last known choices disabled when offline', async () => {
+      await db.setMeta('push-preferences', { items: GROUPS.map((group) => ({ group, enabled: group !== 'settle_up' })) })
+      const { fn } = setup()
+      fn.mockImplementation((url: string) =>
+        url === '/api/notifications/preferences' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(Response.json({ configured: true, public_key: KEY })),
+      )
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /Settle up/ })
+      expect(sw).toBeDisabled()
+      expect(sw).not.toBeChecked()
+      expect(screen.queryByText(/Could not load your notification choices/)).not.toBeInTheDocument()
+    })
+
+    it('still shows the load error when online and the server fails', async () => {
+      const { fn } = setup()
+      fn.mockImplementation((url: string) =>
+        url === '/api/notifications/preferences'
+          ? Promise.resolve(Response.json({ code: 'x', message: 'x' }, { status: 500 }))
+          : Promise.resolve(Response.json({ configured: true, public_key: KEY })),
+      )
+      renderInApp(<NotificationsCard />)
+      expect(await screen.findByText(/Could not load your notification choices/)).toBeInTheDocument()
     })
 
     it('shows the switches in German', async () => {
