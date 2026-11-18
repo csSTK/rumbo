@@ -1,5 +1,5 @@
 import { liveQuery } from 'dexie'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
@@ -57,6 +57,18 @@ export function SyncConflictWarning({
   const { t } = useTranslation('offline')
   const [conflicts, setConflicts] = useState<OutboxEntry[]>([])
   const [held, setHeld] = useState<OutboxEntry[]>([])
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const discardRef = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+  // Opening the confirm moves focus to the safe choice; cancelling hands it back to "Discard change".
+  useEffect(() => {
+    if (confirming !== null) cancelRef.current?.focus()
+    else if (returnFocus.current) {
+      returnFocus.current = false
+      discardRef.current?.focus()
+    }
+  }, [confirming])
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const errors = useSyncErrors()
 
@@ -117,16 +129,54 @@ export function SyncConflictWarning({
         {quarantined.map((entry) => (
           <li key={`quarantined:${entry.key}`} className="sync-warning__row">
             <p className="sync-warning__text">
-              {t('held', { label: tableLabel(entry.table, t) })}
+              {confirming === entry.key
+                ? t('discardConfirm', { label: tableLabel(entry.table, t) })
+                : t('held', { label: tableLabel(entry.table, t) })}
             </p>
             <div className="sync-warning__actions">
-              <button
-                type="button"
-                className="sync-warning__button"
-                onClick={() => setDismissed((d) => new Set(d).add(episodeId(entry)))}
-              >
-                {t('dismiss')}
-              </button>
+              {confirming === entry.key ? (
+                <>
+                  <button
+                    ref={cancelRef}
+                    type="button"
+                    className="sync-warning__button"
+                    onClick={() => {
+                      returnFocus.current = true
+                      setConfirming(null)
+                    }}
+                  >
+                    {t('cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className="sync-warning__button sync-warning__button--danger"
+                    onClick={() => {
+                      setConfirming(null)
+                      void engine.discardChange(entry.key)
+                    }}
+                  >
+                    {t('discard')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="sync-warning__button"
+                    onClick={() => setDismissed((d) => new Set(d).add(episodeId(entry)))}
+                  >
+                    {t('dismiss')}
+                  </button>
+                  <button
+                    ref={discardRef}
+                    type="button"
+                    className="sync-warning__button"
+                    onClick={() => setConfirming(entry.key)}
+                  >
+                    {t('discardChange')}
+                  </button>
+                </>
+              )}
             </div>
           </li>
         ))}

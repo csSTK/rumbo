@@ -21,6 +21,8 @@ const MAX_PUSH_ROUNDS = 5
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
 const CURSOR_KEY = 'cursor'
+/** Trips whose rows must be fetched whole on the next pull (after a discarded change left them possibly stale). */
+const REFETCH_KEY = 'refetch_trips'
 const MAX_PULL_PAGES = 10_000
 
 interface PullResponse {
@@ -90,6 +92,8 @@ export interface SyncEngine {
   stop(): Promise<void>
   /** Resolve a conflicted outbox entry: `mine` re-pushes over the server's version, `theirs` keeps the server row. */
   resolveConflict(key: string, choice: 'mine' | 'theirs'): Promise<void>
+  /** Drop a quarantined change (and the entries held behind it) and restore the local rows from before the edits. */
+  discardChange(key: string): Promise<void>
 }
 
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
@@ -422,6 +426,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const cursor = await db.getMeta<string>(CURSOR_KEY)
     const responses = await fetchPages(cursor, [])
     const first = responses[0]
+    const refetch = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+    if (cursor && refetch.length > 0) responses.push(...(await fetchPages(cursor, refetch)))
     if (cursor) {
       // Trips we just gained access to: the cursor only covers changes, so fetch them whole.
       const known = new Set(await db.trips.toCollection().primaryKeys())
@@ -430,6 +436,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     }
     // Keep the first cursor: the follow-up request may be newer, but its rows are all applied.
     await applyPull(responses, first.cursor)
+    if (refetch.length > 0) await db.setMeta(REFETCH_KEY, [])
   }
 
   // ---- run loop ---------------------------------------------------------------------------
@@ -543,6 +550,35 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       setSyncBlocked(false)
       await running?.catch(() => undefined)
       setSyncBlocked(false) // a run that was in flight may have set it again
+    },
+    async discardChange(key) {
+      const trips = new Set<string>()
+      let unknownTrip = false
+      await db.transaction('rw', [...db.tables], async () => {
+        const entry = await db.outbox.get(key)
+        if (!entry?.quarantined) return
+        const all = await db.outbox.toArray()
+        // Only this entry's own dependents go with it: other quarantined creates are separate problems.
+        const others = all.filter((e) => e.key !== key).map(({ quarantined: _q, ...rest }) => rest)
+        const doomedIds = heldIds([{ ...entry, quarantined: true }, ...others])
+        for (const e of all.filter((e) => e.key === key || doomedIds.has(e.id))) {
+          const rows = db.table<SyncedRow, string>(e.table)
+          const local = await rows.get(e.id)
+          const trip = e.table === 'trips' ? e.id : (e.data.trip_id ?? e.before?.trip_id ?? local?.trip_id)
+          if (typeof trip === 'string') trips.add(trip)
+          else unknownTrip = true
+          if (e.before) await rows.put(e.before)
+          else if (e.base_version === null) await rows.delete(e.id)
+          await db.outbox.delete(e.key)
+        }
+        if (unknownTrip) await db.setMeta(CURSOR_KEY, undefined)
+        else if (trips.size > 0) {
+          const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+          await db.setMeta(REFETCH_KEY, [...new Set([...pending, ...trips])])
+        }
+      })
+      // The pull skipped these rows while their edits were pending: fetch the server's version now.
+      if (trips.size > 0 || unknownTrip) void syncNow()
     },
     async resolveConflict(key, choice) {
       await db.transaction('rw', [...db.tables], async () => {

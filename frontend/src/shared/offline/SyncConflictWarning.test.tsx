@@ -87,3 +87,44 @@ describe('SyncConflictWarning quarantine', () => {
     await db.delete()
   })
 })
+
+describe('SyncConflictWarning discard', () => {
+  const entry = {
+    key: 'stops:s1',
+    table: 'stops' as const,
+    id: 's1',
+    base_version: 1,
+    deleted: false,
+    data: { name: 'x' },
+    rev: 1,
+    failures: 3,
+    quarantined: true,
+  }
+
+  it('asks before discarding a quarantined change, and discards on confirm', async () => {
+    const db = new RumboDb('warn-discard')
+    await db.outbox.put(entry)
+    const engine = { discardChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+    await userEvent.click(await screen.findByRole('button', { name: /discard change/i }))
+    expect(engine.discardChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/lose/i)
+    await userEvent.click(screen.getByRole('button', { name: /^discard$/i }))
+    expect(engine.discardChange).toHaveBeenCalledWith('stops:s1')
+    await db.delete()
+  })
+
+  it('keeps the change when the confirmation is cancelled', async () => {
+    const db = new RumboDb('warn-discard-cancel')
+    await db.outbox.put(entry)
+    const engine = { discardChange: vi.fn() } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+    await userEvent.click(await screen.findByRole('button', { name: /discard change/i }))
+    expect(screen.getByRole('button', { name: /cancel/i })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
+    expect(engine.discardChange).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: /discard change/i })).toHaveFocus())
+    expect(screen.getByRole('button', { name: /discard change/i })).toBeInTheDocument()
+    await db.delete()
+  })
+})

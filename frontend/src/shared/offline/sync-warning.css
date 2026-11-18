@@ -78,6 +78,11 @@
   color: var(--color-on-accent);
 }
 
+.sync-warning__button--danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
 @keyframes sync-warning-in {
   from {
     opacity: 0;

@@ -22,5 +22,9 @@
   "keepMine": "Meine behalten",
   "held": "Eine Änderung ({{label}}) konnte nicht synchronisiert werden und wartet. Bearbeite sie erneut, um es noch einmal zu versuchen.",
   "notSaved": "Eine Änderung ({{label}}) wurde nicht gespeichert ({{code}}).",
+  "discardChange": "Änderung verwerfen",
+  "discard": "Verwerfen",
+  "cancel": "Abbrechen",
+  "discardConfirm": "Diese Änderung ({{label}}) verwerfen? Du verlierst deine Bearbeitung und alles, was davon abhängt. Das lässt sich nicht rückgängig machen.",
   "dismiss": "Schließen"
 }

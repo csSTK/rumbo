@@ -22,5 +22,9 @@
   "keepMine": "Keep mine",
   "held": "A {{label}} change could not be synced and is on hold. Edit it again to retry.",
   "notSaved": "A {{label}} change was not saved ({{code}}).",
+  "discardChange": "Discard change",
+  "discard": "Discard",
+  "cancel": "Cancel",
+  "discardConfirm": "Discard this {{label}} change? You lose your edit and anything that depends on it. This can't be undone.",
   "dismiss": "Dismiss"
 }

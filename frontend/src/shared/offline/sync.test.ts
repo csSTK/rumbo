@@ -1527,3 +1527,70 @@ describe('push order of position-less creates', () => {
     expect(order).toEqual(['c-item', 'a-item', 'b-item'])
   })
 })
+
+describe('discardChange', () => {
+  const S1 = '00000000-0000-4000-8000-0000000000a1'
+  it('drops a quarantined edit and restores the row from before the edit', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Broken' })
+    await db.outbox.update(`trips:${T1}`, { quarantined: true })
+    route({})
+    await engine.discardChange(`trips:${T1}`)
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.trips.get(T1))?.title).toBe('Coast')
+  })
+
+  it('drops a quarantined create together with its held dependents and removes their local rows', async () => {
+    await enqueueChange(db, 'days', D1, { trip_id: T1, date: '2026-12-01', position: 0 })
+    await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'Stop', position: 0 })
+    await db.outbox.update(`days:${D1}`, { quarantined: true })
+    route({})
+    await engine.discardChange(`days:${D1}`)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.days.get(D1)).toBeUndefined()
+    expect(await db.stops.get(S1)).toBeUndefined()
+  })
+
+  it('discarding one quarantined create leaves another quarantined create and its dependents', async () => {
+    const D2 = '00000000-0000-4000-8000-0000000000d2'
+    const S2 = '00000000-0000-4000-8000-0000000000a2'
+    await enqueueChange(db, 'days', D1, { trip_id: T1, date: '2026-12-01', position: 0 })
+    await enqueueChange(db, 'days', D2, { trip_id: T1, date: '2026-12-02', position: 1 })
+    await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'A', position: 0 })
+    await enqueueChange(db, 'stops', S2, { day_id: D2, name: 'B', position: 0 })
+    await db.outbox.update(`days:${D1}`, { quarantined: true })
+    await db.outbox.update(`days:${D2}`, { quarantined: true })
+    route({})
+    await engine.discardChange(`days:${D1}`)
+    expect((await db.outbox.toArray()).map((e) => e.id).sort()).toEqual([D2, S2].sort())
+    expect(await db.days.get(D2)).toBeDefined()
+    expect(await db.stops.get(S2)).toBeDefined()
+  })
+
+  it('keeps the local row of a discarded edit that has no stored before copy', async () => {
+    await db.trips.put(tripRow({ title: 'Local' }) as never)
+    await db.outbox.put({ key: `trips:${T1}`, table: 'trips', id: T1, base_version: 1, deleted: false, data: { title: 'x' }, rev: 1, quarantined: true })
+    route({})
+    await engine.discardChange(`trips:${T1}`)
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.trips.get(T1))?.title).toBe('Local')
+  })
+
+  it('asks the next pull for the affected trip in full and syncs', async () => {
+    await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Broken' })
+    await db.outbox.update(`trips:${T1}`, { quarantined: true })
+    route({})
+    await engine.discardChange(`trips:${T1}`)
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes(`full_trips=${T1}`))).toBe(true))
+  })
+
+  it('leaves unrelated entries alone and ignores entries that are not quarantined', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Still pending' })
+    route({})
+    await engine.discardChange(`trips:${T1}`)
+    expect(await db.outbox.count()).toBe(1)
+  })
+})
