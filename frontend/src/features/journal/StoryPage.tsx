@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { useTranslation } from 'react-i18next'
 import { formatDateRange, type Day, type Leg, type Stay } from '../trips/api'
 import { useDays, useLegs, useStays, useTrip } from '../trips/hooks'
-import { fetchPhotos, photosKey, photoUrl } from './api'
+import { fetchPhotos, fetchTrack, photosKey, photoUrl, trackKey } from './api'
 import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
 import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
@@ -172,12 +172,20 @@ export function StoryPage({ tripId }: { tripId: string }) {
   }, [])
 
   const ordered = useMemo(() => [...(days ?? [])].sort((a, b) => a.position - b.position), [days])
+  // Same query keys as the day sections, so the tracks are fetched once; the cover waits for them like the day maps.
+  const dayTracks = useQueries({
+    queries: ordered.map((d) => ({ queryKey: trackKey(tripId, d.id), queryFn: () => fetchTrack(tripId, d.id) })),
+  })
+  const tracksPending = dayTracks.some((q) => q.isPending)
   const overview = useMemo<SnapshotInput>(
-    () => ({
-      lines: ordered.flatMap((d) => dayLines(d, legs ?? [], null)),
-      points: ordered.flatMap(dayPoints),
-    }),
-    [ordered, legs],
+    () =>
+      tracksPending
+        ? NO_INPUT
+        : {
+            lines: ordered.flatMap((d, i) => dayLines(d, legs ?? [], dayTracks[i]?.data ?? null)),
+            points: ordered.flatMap(dayPoints),
+          },
+    [ordered, legs, dayTracks, tracksPending],
   )
   const dayPhotos = useQueries({
     queries: ordered.map((d) => ({ queryKey: photosKey(tripId, d.id), queryFn: () => fetchPhotos(tripId, d.id) })),

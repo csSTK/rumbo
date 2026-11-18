@@ -107,6 +107,23 @@ describe('StoryPage', () => {
     expect(calls.some((c) => c.lines.length === 1 && c.lines[0].coordinates.length === 3 && c.lines[0].coordinates[1][0] === -9.2)).toBe(false)
   })
 
+  it('draws imported tracks, not planned legs, on the cover overview map', async () => {
+    const days = [day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7), stop('s2', 1, 'Sintra', -9.4, 38.8)]), day('d2', 1, [stop('s3', 0, 'Porto', -8.6, 41.1), stop('s4', 1, 'Braga', -8.4, 41.5)])]
+    const legs = [
+      { from_stop_id: 's1', to_stop_id: 's2', geometry: [[-9.1, 38.7], [-9.2, 38.75], [-9.4, 38.8]] },
+      { from_stop_id: 's3', to_stop_id: 's4', geometry: [[-8.6, 41.1], [-8.5, 41.3], [-8.4, 41.5]] },
+    ]
+    await renderStory(days, { tracks: { d1: TRACK } }, legs)
+    await waitFor(() => expect(screen.getByRole('img', { name: /whole trip/i })).toBeInTheDocument())
+    const calls = vi.mocked(snapshotRoute).mock.calls.map(([input]) => input)
+    const overview = calls.filter((c) => c.lines.length === 2)
+    expect(overview).toHaveLength(1)
+    expect(overview[0].lines.some((l) => l.coordinates.length === 2 && l.coordinates[0][0] === 1)).toBe(true)
+    expect(overview[0].lines.some((l) => l.coordinates[1][0] === -8.5)).toBe(true)
+    // The planned leg of the day with a track is never drawn, not even before the track query settled.
+    expect(calls.some((c) => c.lines.some((l) => l.coordinates.some((pt) => pt[0] === -9.2)))).toBe(false)
+  })
+
   it('renders without a map image when the snapshot fails', async () => {
     vi.mocked(snapshotRoute).mockResolvedValue(null)
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
