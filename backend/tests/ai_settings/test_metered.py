@@ -21,8 +21,10 @@ class BlockingClient(LlmClient):
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
         self.closed = False
+        self.started = anyio.Event()
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
+        self.started.set()
         if self.error:
             raise self.error
         await anyio.sleep(30)
@@ -70,7 +72,10 @@ async def test_cancelled_call_still_records_usage_and_closes(  # type: ignore[no
     scope = anyio.CancelScope()
     async with anyio.create_task_group() as tg:
         tg.start_soon(run, scope)
-        await anyio.sleep(0.05)
+        # Cancel only once the provider call is running. A fixed sleep could cancel while the
+        # reservation was still committing (slow under load), which kills the DB connection.
+        with anyio.fail_after(30):
+            await client.started.wait()
         scope.cancel()
     rows = (await db_session.scalars(select(AiUsage))).all()
     assert len(rows) == 1 and rows[0].feature == "chat"
