@@ -1,7 +1,8 @@
 .update-prompt {
   position: fixed;
   inset-inline: var(--space-7);
-  bottom: max(var(--space-7), env(safe-area-inset-bottom));
+  /* Phone: above the floating tab bar on trip screens (docs/DESIGN.md). Desktop has no bar. */
+  bottom: var(--size-bar-clearance);
   z-index: var(--z-toast);
   display: flex;
   align-items: center;
@@ -17,6 +18,10 @@
   box-shadow: var(--shadow-float);
   color: var(--color-ink);
   animation: update-prompt-in var(--duration-base) var(--ease-out) both;
+}
+
+.update-prompt[data-layout='desktop'] {
+  bottom: max(var(--space-7), env(safe-area-inset-bottom));
 }
 
 .update-prompt__text {

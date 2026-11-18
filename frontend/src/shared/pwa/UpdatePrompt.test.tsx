@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,5 +46,20 @@ describe('UpdatePrompt', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Later' }))
     expect(sw.setNeedRefresh).toHaveBeenCalledWith(false)
     expect(sw.updateServiceWorker).not.toHaveBeenCalled()
+  })
+})
+
+describe('update toast placement', () => {
+  const css = readFileSync(join(process.cwd(), 'src/shared/pwa/update-prompt.css'), 'utf8')
+
+  it('sits above the phone tab bar at the bar clearance token', () => {
+    const base = css.match(/\.update-prompt\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(base).toMatch(/bottom:\s*var\(--size-bar-clearance\);/)
+  })
+
+  it('keeps the plain safe-area bottom on desktop, where the tab bar is hidden', () => {
+    expect(css).toMatch(
+      /\.update-prompt\[data-layout='desktop'\]\s*\{[^}]*bottom:\s*max\(var\(--space-7\),\s*env\(safe-area-inset-bottom\)\);/,
+    )
   })
 })
