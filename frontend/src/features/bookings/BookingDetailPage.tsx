@@ -83,6 +83,9 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
         .filter(Boolean)
         .join(', ')
     : null
+  // null = not shown (members not loaded yet); a booking with travellers never reads as Everyone.
+  const names = travellerNames(booking, members)
+  const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))
 
   async function save(input: BookingInput) {
     await writePatchBooking(db, bookingId, input)
@@ -164,10 +167,10 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                 <dd>{formatPrice(booking.price_minor, booking.currency)}</dd>
               </>
             )}
-            {travellerNames(booking, members) !== null && (
+            {travellers !== null && (
               <>
                 <dt>{t('detail.travellers')}</dt>
-                <dd>{travellerNames(booking, members) || t('detail.everyone')}</dd>
+                <dd>{travellers}</dd>
               </>
             )}
             {stop && (

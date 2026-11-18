@@ -92,7 +92,9 @@
     "delete": "Löschen",
     "edit": "Bearbeiten",
     "travellers": "Für",
-    "everyone": "Alle"
+    "everyone": "Alle",
+    "travellerCount_one": "{{count}} Person",
+    "travellerCount_other": "{{count}} Personen"
   },
   "ticketView": {
     "unavailable": "Dieses Ticket ist nicht auf diesem Gerät gespeichert. Verbinde dich mit dem Internet, um es zu öffnen, oder mach die Reise offline verfügbar.",

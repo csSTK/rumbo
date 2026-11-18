@@ -92,7 +92,9 @@
     "delete": "Delete",
     "edit": "Edit",
     "travellers": "For",
-    "everyone": "Everyone"
+    "everyone": "Everyone",
+    "travellerCount_one": "{{count}} traveller",
+    "travellerCount_other": "{{count}} travellers"
   },
   "ticketView": {
     "unavailable": "This ticket is not stored on this device. Connect to the internet to open it, or make the trip available offline.",
