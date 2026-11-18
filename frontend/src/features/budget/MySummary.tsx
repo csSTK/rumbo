@@ -7,7 +7,7 @@ import { membersQuery } from '../trips/members/api'
 import type { Expense } from './api'
 import { useSettlements } from './hooks'
 import { mySummary } from './mySummaryMath'
-import { dailySpendLabel, today } from './summary'
+import { dailySpendLabel } from './summary'
 
 /**
  * My paid total, my share, my balance and my average spend per trip day against the daily budget.
@@ -20,6 +20,7 @@ export function MySummary({
   tripStart,
   dayCount,
   budgetMinor,
+  today,
 }: {
   tripId: string
   currency: string
@@ -27,6 +28,8 @@ export function MySummary({
   tripStart: string | null
   dayCount: number
   budgetMinor: number | null
+  /** Today in the trip's zone (YYYY-MM-DD), the same day the add-expense sheet starts on. */
+  today: string
 }) {
   const { t } = useTranslation('budget')
   const me = useQuery(meQuery).data?.id
@@ -44,9 +47,9 @@ export function MySummary({
             settlements,
             tripStart,
             dayCount,
-            today: today(),
+            today,
           }),
-    [me, members, expenses, settlements, tripStart, dayCount],
+    [me, members, expenses, settlements, tripStart, dayCount, today],
   )
 
   if (summary === null) return null

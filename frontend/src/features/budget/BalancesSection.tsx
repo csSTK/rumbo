@@ -9,7 +9,6 @@ import type { Expense } from './api'
 import { computeBalances, flowsFromExpenses, suggestTransfers } from './balances'
 import { useSettlements } from './hooks'
 import { writeCreateSettlement, writeDeleteSettlement } from './settlements'
-import { today } from './summary'
 
 /**
  * Who owes whom, suggested transfers and recorded settlements. Computed from the local store, so
@@ -20,11 +19,14 @@ export function BalancesSection({
   currency,
   expenses,
   canEdit,
+  today,
 }: {
   tripId: string
   currency: string
   expenses: Expense[]
   canEdit: boolean
+  /** Today in the trip's zone (YYYY-MM-DD), the same day the add-expense sheet starts on. */
+  today: string
 }) {
   const { t } = useTranslation('budget')
   const { formatDateRange, language } = useFormatters()
@@ -105,7 +107,7 @@ export function BalancesSection({
                           from_user_id: tr.from,
                           to_user_id: tr.to,
                           amount_minor: tr.amount,
-                          settled_on: today(),
+                          settled_on: today,
                         })
                       }
                     >

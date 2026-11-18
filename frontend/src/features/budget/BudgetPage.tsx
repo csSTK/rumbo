@@ -34,6 +34,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
     () => (trip.data && days && zones ? pickToday(trip.data, days, now, zones) : null),
     [trip.data, days, zones, now],
   )
+  const today = expenseDefaultDate(todayPick)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
@@ -131,14 +132,17 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           tripStart={trip.data?.start_date ?? null}
           dayCount={days?.length ?? 0}
           budgetMinor={budget}
+          today={today}
         />
       )}
-      {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
+      {expenses !== undefined && (
+        <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} today={today} />
+      )}
       {adding && (
         <AddExpenseSheet
           tripId={tripId}
           tripCurrency={currency}
-          date={expenseDefaultDate(todayPick)}
+          date={today}
           onClose={() => setAdding(false)}
         />
       )}

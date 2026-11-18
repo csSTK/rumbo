@@ -122,6 +122,31 @@ describe('my summary on the budget page', () => {
     expect(within(mine).getByText(`${formatPrice(1000, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
   })
 
+  it('averages over the elapsed trip days of the trip zone, not the device date near midnight', async () => {
+    // The device zone is pinned to UTC: 11:30 UTC on 10 Nov is already 11 Nov in Auckland (a trip day),
+    // so two trip days have elapsed there, but only one on the device. My share 20.00 gives 10.00 a day.
+    const deviceTz = process.env.TZ
+    process.env.TZ = 'UTC'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T11:30:00Z'))
+    try {
+      await setup([expense('e1', { amount_minor: 4000, amount_trip_minor: 4000,
+        shares: [{ user_id: 'u1', share_minor: 2000, weight: null }, { user_id: 'u2', share_minor: 2000, weight: null }] })])
+      await db.days.bulkPut([
+        { id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null },
+        { id: 'd2', version: 1, deleted_at: null, trip_id: TRIP, position: 1, title: null, notes: null, overnight_stop_id: null },
+      ] as never)
+      await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
+      await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
+      renderAt()
+      const mine = await screen.findByRole('region', { name: 'My summary' })
+      expect(await within(mine).findByText(`${formatPrice(1000, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
+    } finally {
+      if (deviceTz === undefined) delete process.env.TZ
+      else process.env.TZ = deviceTz
+    }
+  })
+
   it('shows the German labels and money format', async () => {
     await i18n.changeLanguage('de')
     await setup([expense('e1')])

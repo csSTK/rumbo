@@ -399,6 +399,26 @@ describe('balances and settle up', () => {
     expect(await screen.findByText(/all settled/i)).toBeInTheDocument()
   })
 
+  it('dates a recorded settlement with the trip-zone day, like the add-expense default', async () => {
+    // The device zone is pinned to UTC: 11:30 UTC on 10 Nov is already 11 Nov in Auckland (a trip day).
+    const deviceTz = process.env.TZ
+    process.env.TZ = 'UTC'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T11:30:00Z'))
+    try {
+      await setup('owner', [split('e1')])
+      await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
+      await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
+      renderAt(PATH)
+      await userEvent.click(await screen.findByRole('button', { name: /Mark as settled: Bo pays Ada/ }))
+      await waitFor(async () => expect((await db.outbox.toArray())[0]?.data).toMatchObject({ settled_on: '2026-11-11' }))
+    } finally {
+      vi.useRealTimers()
+      if (deviceTz === undefined) delete process.env.TZ
+      else process.env.TZ = deviceTz
+    }
+  })
+
   it('undoes a recorded settlement', async () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1') as never)
