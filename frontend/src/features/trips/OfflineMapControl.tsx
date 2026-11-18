@@ -3,7 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { currentFormatters, useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import type { ReconcileResult } from '../../shared/offline/attachments'
-import { attachmentBytes, attachmentCount, markTripOffline, TICKETS_WARN_BYTES, unmarkTripOffline } from '../../shared/offline/attachments'
+import {
+  attachmentBytes,
+  attachmentCount,
+  markTripOffline,
+  TICKETS_WARN_BYTES,
+  ticketsQuotaFlag,
+  unmarkTripOffline,
+} from '../../shared/offline/attachments'
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import {
@@ -64,6 +71,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       ticketBytes: await attachmentBytes(tripId),
       tickets: await attachmentCount(tripId),
       marked: (await db.offline_trips.get(tripId)) !== undefined,
+      ticketsQuota: await ticketsQuotaFlag(tripId),
     }),
     [tripId],
   )
@@ -210,7 +218,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           {t('offline.ticketsFailed')}
         </p>
       )}
-      {phase.kind === 'ticketsQuota' && (
+      {(phase.kind === 'ticketsQuota' || stored.ticketsQuota) && (
         <p role="alert" className="offline-map__error">
           {t('offline.ticketsQuota')}
         </p>
@@ -253,7 +261,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
 interface TicketsOnlyProps {
   tripId: string
   online: boolean
-  stored: { ticketBytes: number; tickets: number; marked: boolean }
+  stored: { ticketBytes: number; tickets: number; marked: boolean; ticketsQuota: boolean }
 }
 
 function ticketPhase(result: ReconcileResult): Phase {
@@ -283,7 +291,7 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
           {t('offline.ticketsFailed')}
         </p>
       )}
-      {outcome.kind === 'ticketsQuota' && (
+      {(outcome.kind === 'ticketsQuota' || stored.ticketsQuota) && (
         <p role="alert" className="offline-map__error">
           {t('offline.ticketsQuota')}
         </p>

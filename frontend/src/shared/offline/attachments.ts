@@ -54,7 +54,8 @@ export type ReconcileResult = { failed: number; quotaExceeded?: true }
  * changed; tickets of removed tickets/bookings/trips (and trips that left the device) are
  * deleted. Runs one at a time. Returns how many downloads failed (they are retried on the next run)
  * and `quotaExceeded` when the device had no room to store a ticket (not counted in `failed`:
- * retrying does not help until space is freed).
+ * retrying does not help until space is freed). Every run also sets or clears the storage-full
+ * flag of each marked trip (`ticketsQuotaFlag`), so the map control can show it without a manual retry.
  */
 export function reconcileAttachments(): Promise<ReconcileResult> {
   const requested = epoch
@@ -84,11 +85,14 @@ async function reconcile(started: number): Promise<ReconcileResult> {
 
   let failed = 0
   let quotaExceeded = false
+  const fullTrips = new Set<string>()
   const result = (): ReconcileResult => (quotaExceeded ? { failed, quotaExceeded } : { failed })
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return result()
-  for (const [id, { trip, version }] of wanted) {
+  const entries = [...wanted]
+  for (let i = 0; i < entries.length; i += 1) {
+    const [id, { trip, version }] = entries[i]
     if (epoch !== started) break
-    if ((await db.attachments.get(id))?.version === version || missing.get(id) === version) continue
+    if (await isCurrent(id, version)) continue
     let data: ArrayBuffer
     let blob: Blob
     const controller = new AbortController()
@@ -112,12 +116,43 @@ async function reconcile(started: number): Promise<ReconcileResult> {
     } catch (error) {
       if (isQuotaError(error)) {
         quotaExceeded = true
-        break // the device is full: the remaining tickets would fail the same way
+        fullTrips.add(trip)
+        // The remaining tickets would fail the same way: flag every trip that is still waiting for one.
+        for (const [restId, rest] of entries.slice(i + 1)) {
+          if (!(await isCurrent(restId, rest.version))) fullTrips.add(rest.trip)
+        }
+        break
       }
       failed += 1
     }
   }
+  if (epoch === started) await syncTicketsQuotaFlags(marked, fullTrips)
   return result()
+}
+
+/** True when the stored ticket is already at this booking version, or the server said it does not exist at it. */
+async function isCurrent(id: string, version: number): Promise<boolean> {
+  return (await db.attachments.get(id))?.version === version || missing.get(id) === version
+}
+
+const ticketsQuotaKey = (tripId: string) => `ticketsQuota:${tripId}`
+
+/**
+ * Whether a background or manual sync could not store a ticket of this trip because the device is full.
+ * Cleared when a later sync stores the trip's tickets. Read by OfflineMapControl to show the storage-full message.
+ */
+export async function ticketsQuotaFlag(tripId: string): Promise<boolean> {
+  return (await db.getMeta<boolean>(ticketsQuotaKey(tripId))) === true
+}
+
+/** Sets the storage-full flag of the trips that hit it in this run and clears it for the other marked trips. */
+async function syncTicketsQuotaFlags(tripIds: string[], full: Set<string>): Promise<void> {
+  for (const trip of tripIds) {
+    const key = ticketsQuotaKey(trip)
+    const flagged = await ticketsQuotaFlag(trip)
+    if (full.has(trip) && !flagged) await db.setMeta(key, true)
+    else if (!full.has(trip) && flagged) await db.meta.delete(key)
+  }
 }
 
 /** Marks the trip offline and downloads its tickets. */
@@ -129,6 +164,7 @@ export async function markTripOffline(tripId: string): Promise<ReconcileResult> 
 /** Forgets the mark and deletes the trip's tickets. */
 export async function unmarkTripOffline(tripId: string): Promise<void> {
   await db.offline_trips.delete(tripId)
+  await db.meta.delete(ticketsQuotaKey(tripId))
   await reconcileAttachments()
 }
 

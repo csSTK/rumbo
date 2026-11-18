@@ -314,6 +314,25 @@ describe('OfflineMapControl', () => {
       put.mockRestore()
     })
 
+    it('shows the storage-full message when a background sync could not store the tickets', async () => {
+      await seedTicket()
+      await db.offline_trips.put({ trip_id: 't1' })
+      await db.setMeta('ticketsQuota:t1', true)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      const alert = await screen.findByRole('alert', {}, SLOW)
+      expect(alert).toHaveTextContent(/not enough storage space/i)
+    })
+
+    it('shows the storage-full message without Cache Storage when a background sync could not store the tickets', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      await db.offline_trips.put({ trip_id: 't1' })
+      await db.setMeta('ticketsQuota:t1', true)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      const alert = await screen.findByRole('alert', {}, SLOW)
+      expect(alert).toHaveTextContent(/not enough storage space/i)
+    })
+
     it('warns when the stored tickets are above the size limit', async () => {
       await seedTicket()
       vi.stubGlobal('caches', undefined)

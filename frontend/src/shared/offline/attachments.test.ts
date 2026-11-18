@@ -8,6 +8,7 @@ import {
   reconcileAttachments,
   startAttachmentSync,
   stopAttachmentSync,
+  ticketsQuotaFlag,
   unmarkTripOffline,
 } from './attachments'
 
@@ -34,6 +35,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await stopAttachmentSync()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -164,6 +166,57 @@ describe('offline attachments', () => {
 })
 
 describe('offline attachments failure modes', () => {
+  it('records a storage-full flag for the trip when the background sync cannot store its tickets', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await db.offline_trips.put({ trip_id: TRIP })
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    startAttachmentSync()
+    await vi.waitFor(async () => expect(await ticketsQuotaFlag(TRIP)).toBe(true))
+    put.mockRestore()
+  })
+
+  it('clears the storage-full flag once a later background sync stores the tickets', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await db.offline_trips.put({ trip_id: TRIP })
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+    await reconcileAttachments()
+    expect(await ticketsQuotaFlag(TRIP)).toBe(true)
+    put.mockRestore()
+    await reconcileAttachments()
+    expect(await readAttachment('b1')).toBeDefined()
+    expect(await ticketsQuotaFlag(TRIP)).toBe(false)
+  })
+
+  it('flags the other trips with tickets still to store when the device is full', async () => {
+    const OTHER = 't2'
+    await db.trips.put({ id: OTHER, version: 1, deleted_at: null })
+    await db.memberships.put({ trip_id: OTHER, role: 'owner' })
+    await db.bookings.bulkPut([bookingRow('b1'), bookingRow('b2', { trip_id: OTHER })])
+    await db.offline_trips.bulkPut([{ trip_id: TRIP }, { trip_id: OTHER }])
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    expect(await reconcileAttachments()).toEqual({ failed: 0, quotaExceeded: true })
+    expect(await ticketsQuotaFlag(TRIP)).toBe(true)
+    expect(await ticketsQuotaFlag(OTHER)).toBe(true)
+    put.mockRestore()
+  })
+
+  it('does not flag a trip whose tickets are all stored', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await db.offline_trips.put({ trip_id: TRIP })
+    expect(await reconcileAttachments()).toEqual({ failed: 0 })
+    expect(await ticketsQuotaFlag(TRIP)).toBe(false)
+  })
+
+  it('unmarking a trip clears its storage-full flag', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await db.offline_trips.put({ trip_id: TRIP })
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await reconcileAttachments()
+    put.mockRestore()
+    await unmarkTripOffline(TRIP)
+    expect(await ticketsQuotaFlag(TRIP)).toBe(false)
+  })
+
   it('reports a full device as quotaExceeded, not as a failed download', async () => {
     await db.bookings.put(bookingRow('b1'))
     const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
