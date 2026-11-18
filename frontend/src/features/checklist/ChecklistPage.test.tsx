@@ -68,6 +68,13 @@ describe('checklist page', () => {
     expect(within(screen.getByRole('region', { name: 'Other' })).getByText('Snacks')).toBeInTheDocument()
   })
 
+  it('names a group with a multi-word category', async () => {
+    await setup('owner', [item('Poncho', 0, { category: 'Rain gear' }), item('Tent', 1, { category: 'Gear' })])
+    renderPage()
+    expect(within(await screen.findByRole('region', { name: 'Rain gear' })).getByText('Poncho')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Gear' })).getByText('Tent')).toBeInTheDocument()
+  })
+
   it('shows an empty state', async () => {
     await setup('owner')
     renderPage()

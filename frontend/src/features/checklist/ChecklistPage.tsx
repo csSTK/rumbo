@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
-import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useId, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
@@ -33,6 +33,7 @@ import './checklist.css'
 /** The trip's shared packing list: grouped by category, check off, assign, reorder, delete. */
 export function ChecklistPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('checklist')
+  const groupPrefix = useId()
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const items = useChecklist(tripId)
@@ -222,9 +223,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       {items === undefined && !trip.missing && <div aria-busy="true" />}
       {items?.length === 0 && <p className="checklist__empty">{t('empty')}</p>}
       {items !== undefined && items.length > 0 && shown.length === 0 && <p className="checklist__empty">{t('emptyMine')}</p>}
-      {groups.map((g) => {
+      {groups.map((g, n) => {
         const heading = g.category ?? t('other')
-        const headingId = `checklist-group-${g.category ?? ''}`
+        // Not the category text: it may contain spaces, which break aria-labelledby.
+        const headingId = `${groupPrefix}-group-${n}`
         return (
           <section key={g.category ?? ''} className="checklist__group" aria-labelledby={headingId}>
             <h2 id={headingId} className="checklist__group-title">
