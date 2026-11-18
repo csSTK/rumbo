@@ -54,3 +54,61 @@ async def test_skipped_while_another_worker_holds_the_lock(sessionmaker) -> None
 
     assert await run_job(job, sessionmaker, lambda: FAKE_NOW) is True
     assert len(calls) == 1
+
+
+async def test_running_job_holds_no_open_transaction_pinning_the_sync_cursor(sessionmaker) -> None:
+    # sync pull computes its cursor as min(xact_start) of other open transactions; a job that
+    # does network I/O must not keep a lock-only transaction open for its whole run.
+    pinned: list[object] = []
+    lock_held: list[bool] = []
+
+    async def func(session: AsyncSession, now: datetime) -> int:
+        async with sessionmaker() as probe:
+            pinned.append(
+                await probe.scalar(
+                    text(
+                        "SELECT min(xact_start) FROM pg_stat_activity"
+                        " WHERE datname = current_database() AND pid <> pg_backend_pid()"
+                        " AND xact_start IS NOT NULL"
+                    )
+                )
+            )
+            lock_held.append(
+                bool(
+                    await probe.scalar(
+                        text(
+                            "SELECT count(*) > 0 FROM pg_locks WHERE locktype = 'advisory'"
+                            " AND granted AND pid <> pg_backend_pid()"
+                        )
+                    )
+                )
+            )
+        return 0
+
+    assert await run_job(Job("cursor", func, 60), sessionmaker, lambda: FAKE_NOW) is True
+    assert pinned == [None]
+    assert lock_held == [True]
+
+
+async def test_lock_is_released_after_failure(sessionmaker) -> None:
+    async def boom(session: AsyncSession, now: datetime) -> int:
+        raise RuntimeError("boom")
+
+    async def ok(session: AsyncSession, now: datetime) -> int:
+        return 0
+
+    assert await run_job(Job("again", boom, 60), sessionmaker, lambda: FAKE_NOW) is False
+    assert await run_job(Job("again", ok, 60), sessionmaker, lambda: FAKE_NOW) is True
+
+
+async def test_overlapping_runs_are_prevented_while_job_is_running(sessionmaker) -> None:
+    inner: list[bool] = []
+    job: Job
+
+    async def func(session: AsyncSession, now: datetime) -> int:
+        inner.append(await run_job(job, sessionmaker, lambda: FAKE_NOW))
+        return 0
+
+    job = Job("overlap", func, 60)
+    assert await run_job(job, sessionmaker, lambda: FAKE_NOW) is True
+    assert inner == [False]
