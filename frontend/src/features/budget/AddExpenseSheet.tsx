@@ -15,6 +15,7 @@ import {
   sharesToInput,
   type Category,
   type Expense,
+  type ExpenseInput,
   type ShareInput,
   type SplitMethod,
 } from './api'
@@ -23,6 +24,16 @@ import { dayIdForDate, today } from './summary'
 import './budget.css'
 
 const SPLITS: SplitMethod[] = ['none', 'equal', 'shares', 'exact']
+
+/** Whether the split differs from the stored one (method, people, weights or amounts). */
+function splitChanged(expense: Expense, method: SplitMethod, shares: ShareInput[]): boolean {
+  if (method !== expense.split_method) return true
+  const key = (list: ShareInput[]) =>
+    JSON.stringify(
+      [...list].sort((x, y) => x.user_id.localeCompare(y.user_id)).map((x) => [x.user_id, x.weight ?? null, x.amount_minor ?? null]),
+    )
+  return key(shares) !== key(sharesToInput(expense))
+}
 
 const name = (m: Member) => m.display_name || m.email
 
@@ -136,21 +147,35 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     const total = parsePrice(amount, code)
     if (total === null || total <= 0) return setProblem(t('sheet.errors.amount'))
     if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return setProblem(t('sheet.errors.date'))
-    const shares = buildShares(total, members ?? [], code)
+    const moneyChanged = !expense || total !== expense.amount_minor || code !== expense.currency
+    // An exact split whose shares the server has not computed yet cannot be prefilled; as long as the
+    // money and the method stay as they are, the saved split stays untouched.
+    const uncomputed =
+      expense?.split_method === 'exact' && method === 'exact' && sharesToInput(expense).length === 0
+    const keepUncomputed = !!expense && uncomputed && !moneyChanged && Object.values(exact).every((v) => !v.trim())
+    const shares = keepUncomputed ? [] : buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
     setProblem(null)
     if (expense) {
+      const dayId = dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null)
+      const note2 = note.trim() || null
+      const changes: Partial<ExpenseInput> = {}
+      if (dayId !== expense.day_id) changes.day_id = dayId
+      if (category !== expense.category) changes.category = category
+      if (total !== expense.amount_minor) changes.amount_minor = total
+      if (code !== expense.currency) changes.currency = code
+      if (spentOn !== expense.spent_on) changes.spent_on = spentOn
+      if (note2 !== (expense.note ?? null)) changes.note = note2
       // Without the member list (offline) the payer and split stay as they are.
-      const split = members && members.length > 0 ? { paid_by_user_id: paidBy || me?.id || null, split_method: method, shares } : {}
-      writeUpdateExpense(db, expense.id, {
-        day_id: dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null),
-        category,
-        amount_minor: total,
-        currency: code,
-        spent_on: spentOn,
-        note: note.trim() || null,
-        ...split,
-      }).then(onClose, () => setFailed(true))
+      if (members && members.length > 0) {
+        const payer = paidBy || me?.id || null
+        if (payer !== expense.paid_by_user_id) changes.paid_by_user_id = payer
+        if (!keepUncomputed && (moneyChanged || splitChanged(expense, method, shares))) {
+          changes.split_method = method
+          changes.shares = shares
+        }
+      }
+      writeUpdateExpense(db, expense.id, changes).then(onClose, () => setFailed(true))
       return
     }
     writeCreateExpense(db, tripId, {
@@ -253,6 +278,9 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                 </label>
               ))}
             </fieldset>
+            {method === 'exact' && expense?.split_method === 'exact' && sharesToInput(expense).length === 0 && (
+              <p className="budget-sheet__hint">{t('sheet.exactPending')}</p>
+            )}
             {method !== 'none' && (
               <ul className="budget-sheet__people">
                 {members.map((m) => (

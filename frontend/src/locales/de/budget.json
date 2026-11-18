@@ -46,6 +46,7 @@
     "weightOf": "Anteil von {{name}}",
     "amountFor": "Betrag für {{name}}",
     "needsConnection": "Zum Aufteilen brauchst du eine Verbindung, um die Mitglieder zu laden.",
+    "exactPending": "Die genauen Beträge werden noch berechnet. Lass die Felder leer, um die Aufteilung zu behalten, oder gib alle Beträge neu ein.",
     "cancel": "Abbrechen",
     "save": "Ausgabe speichern",
     "saveFailed": "Die Ausgabe konnte nicht auf diesem Gerät gespeichert werden. Versuch es noch einmal.",

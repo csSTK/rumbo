@@ -46,6 +46,7 @@
     "weightOf": "Weight of {{name}}",
     "amountFor": "Amount for {{name}}",
     "needsConnection": "Splitting needs a connection to load the trip members.",
+    "exactPending": "The exact amounts are still being calculated. Leave the fields empty to keep the split, or enter all amounts again.",
     "cancel": "Cancel",
     "save": "Save expense",
     "saveFailed": "Could not save the expense on this device. Try again.",

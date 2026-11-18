@@ -56,7 +56,7 @@ const MEMBERS: Member[] = [
 ]
 const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const }
 
-async function setupSplit(opts: { expense?: Expense; date?: string } = {}) {
+async function renderSheet(opts: { expense?: Expense; date?: string } = {}) {
   await db.clearAll()
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
   await db.trips.put({
@@ -77,7 +77,12 @@ async function setupSplit(opts: { expense?: Expense; date?: string } = {}) {
       <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" date={opts.date} expense={opts.expense} onClose={() => undefined} />
     </QueryClientProvider>,
   )
-  await userEvent.click(await screen.findByRole('radio', { name: 'Equally' }))
+  await screen.findByRole('radio', { name: 'Equally' })
+}
+
+async function setupSplit(opts: { expense?: Expense; date?: string } = {}) {
+  await renderSheet(opts)
+  await userEvent.click(screen.getByRole('radio', { name: 'Equally' }))
 }
 
 const checked = (n: string) => (screen.getByRole('checkbox', { name: n }) as HTMLInputElement).checked
@@ -124,5 +129,58 @@ describe('default split from day participants', () => {
     await setupSplit({ expense })
     expect(checked('Bo')).toBe(true)
     expect(checked('Ada')).toBe(true)
+  })
+})
+
+describe('editing sends only changed fields', () => {
+  const base = {
+    id: 'e1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', booking_id: null, paid_by_user_id: 'u1',
+    category: 'food', amount_minor: 3000, currency: 'USD', amount_trip_minor: 2800, fx_rate: '0.93',
+    spent_on: '2026-11-10', note: null, split_method: 'equal',
+    shares: [{ user_id: 'u1' }, { user_id: 'u2' }], created_at: '', updated_at: '',
+  } as unknown as Expense
+
+  async function open(expense: Expense) {
+    await renderSheet({ expense })
+    await db.expenses.put(expense as never)
+  }
+  const queued = async () => (await db.outbox.get('expenses:e1'))?.data
+
+  it('queues only the note for a note-only edit', async () => {
+    await open(base)
+    await userEvent.type(screen.getByLabelText('Note'), 'lunch')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await queued()).toEqual({ note: 'lunch' }))
+  })
+
+  it('sends the split with the amount when the amount changes', async () => {
+    await open(base)
+    await userEvent.clear(screen.getByLabelText('Amount'))
+    await userEvent.type(screen.getByLabelText('Amount'), '40')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () =>
+      expect(await queued()).toEqual({
+        amount_minor: 4000,
+        split_method: 'equal',
+        shares: [{ user_id: 'u1' }, { user_id: 'u2' }],
+      }),
+    )
+  })
+
+  it('keeps an exact split with uncomputed shares editable without re-entering amounts', async () => {
+    await open({
+      ...base,
+      amount_trip_minor: null,
+      fx_rate: null,
+      split_method: 'exact',
+      shares: [
+        { user_id: 'u1', share_minor: null, weight: null },
+        { user_id: 'u2', share_minor: null, weight: null },
+      ],
+    } as unknown as Expense)
+    expect(screen.getByText(/still being calculated/)).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Note'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await queued()).toEqual({ note: 'x' }))
   })
 })
