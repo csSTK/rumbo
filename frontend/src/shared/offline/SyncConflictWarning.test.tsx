@@ -71,4 +71,19 @@ describe('SyncConflictWarning quarantine', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await db.delete()
   })
+
+  it('shows the warning again when a dismissed entry is released by an edit and quarantined again', async () => {
+    const db = new RumboDb('warn-quarantine-requarantine')
+    await db.outbox.put(quarantined)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await userEvent.click(await screen.findByRole('button', { name: /dismiss/i }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    // An edit releases the entry (rev bumps), then the server refuses it again 3 times.
+    const { quarantined: _q, failures: _f, ...released } = quarantined
+    await db.outbox.put({ ...released, rev: 2 })
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await db.outbox.put({ ...quarantined, rev: 2, failures: 3, quarantined: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    await db.delete()
+  })
 })

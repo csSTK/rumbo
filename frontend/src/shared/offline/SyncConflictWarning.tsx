@@ -18,6 +18,12 @@ function tableLabel(table: string, t: T): string {
 
 const SHOWN = ['title', 'name', 'notes', 'position'] as const
 
+/**
+ * Identifies one quarantine episode of an outbox entry. Every edit bumps `rev` and releases the
+ * quarantine, so a dismissal of an earlier episode never hides a later re-quarantine.
+ */
+const episodeId = (entry: OutboxEntry) => `${entry.key}#${entry.rev}`
+
 /** Short human summary of one side of a conflict. */
 function summarize(values: Record<string, unknown>, t: T): string {
   const parts = SHOWN.filter((k) => values[k] != null && values[k] !== '').map((k) =>
@@ -69,7 +75,7 @@ export function SyncConflictWarning({
     return () => subscription.unsubscribe()
   }, [db])
 
-  const quarantined = held.filter((e) => !dismissed.has(e.key))
+  const quarantined = held.filter((e) => !dismissed.has(episodeId(e)))
   if (conflicts.length === 0 && errors.length === 0 && quarantined.length === 0) return null
 
   return (
@@ -117,7 +123,7 @@ export function SyncConflictWarning({
               <button
                 type="button"
                 className="sync-warning__button"
-                onClick={() => setDismissed((d) => new Set(d).add(entry.key))}
+                onClick={() => setDismissed((d) => new Set(d).add(episodeId(entry)))}
               >
                 {t('dismiss')}
               </button>
