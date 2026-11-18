@@ -78,6 +78,27 @@ describe('updating an expense locally', () => {
     expect((await db.outbox.get('expenses:x'))?.data).not.toHaveProperty('amount_trip_minor')
   })
 
+  it('keeps the converted amount for a note-only edit', async () => {
+    await db.expenses.put({ ...synced, currency: 'NOK', amount_trip_minor: 110, fx_rate: '0.088' })
+    await writeUpdateExpense(db, 'x', { note: 'Lunch' })
+    const [e] = await readExpenses(db, T1, 'EUR')
+    expect(e).toMatchObject({ note: 'Lunch', amount_trip_minor: 110, fx_rate: '0.088' })
+  })
+
+  it.each([
+    ['currency', { currency: 'NOK' }],
+    ['spent_on', { spent_on: '2026-11-11' }],
+    ['paid_by_user_id', { paid_by_user_id: 'u2' }],
+    ['split_method', { split_method: 'exact' as const }],
+    ['shares', { shares: [{ user_id: 'u1', share_minor: 1000 }] }],
+  ])('drops the converted amount when %s changes', async (_field, changes) => {
+    await db.expenses.put({ ...synced, currency: 'NOK', amount_trip_minor: 110, fx_rate: '0.088' })
+    await writeUpdateExpense(db, 'x', changes)
+    const [e] = await readExpenses(db, T1, 'EUR')
+    expect(e.amount_trip_minor).toBeNull()
+    expect(e.fx_rate).toBeNull()
+  })
+
   it('shows the new amount in the trip currency right away', async () => {
     await db.expenses.put(synced)
     await writeUpdateExpense(db, 'x', { amount_minor: 2000 })

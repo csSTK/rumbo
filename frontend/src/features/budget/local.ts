@@ -65,12 +65,20 @@ export async function writeDeleteExpense(db: RumboDb, id: string): Promise<void>
   await enqueueChange(db, 'expenses', id, {}, { deleted: true })
 }
 
+/** Fields that change the server's conversion (amount, currency, date, payer, split). */
+const CONVERSION_FIELDS: ReadonlyArray<keyof ExpenseInput> = [
+  'amount_minor', 'currency', 'spent_on', 'paid_by_user_id', 'split_method', 'shares',
+]
+
 /**
- * Queues changes to an expense (only the given columns). The server's conversion belongs to the old
- * amount, so it is dropped locally until the next sync; it is never sent.
+ * Queues changes to an expense (only the given columns). When a change affects the conversion, the
+ * server's converted amount belongs to the old values, so it is dropped locally until the next sync;
+ * it is never sent. A note or category change keeps it.
  */
 export async function writeUpdateExpense(db: RumboDb, id: string, changes: Partial<ExpenseInput>): Promise<void> {
   if (!(await db.expenses.get(id))) return
   await enqueueChange(db, 'expenses', id, changes)
-  await db.expenses.update(id, { amount_trip_minor: null, fx_rate: null })
+  if (CONVERSION_FIELDS.some((field) => field in changes)) {
+    await db.expenses.update(id, { amount_trip_minor: null, fx_rate: null })
+  }
 }
