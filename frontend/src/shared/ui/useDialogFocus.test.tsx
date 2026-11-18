@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { useDialogFocus } from './useDialogFocus'
+import { FOCUSABLE, isFocusable, useDialogFocus } from './useDialogFocus'
 
 function Dialog({ onClose, withInitial }: { onClose: () => void; withInitial?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -78,5 +78,82 @@ describe('useDialogFocus', () => {
     await user.click(screen.getByText('last'))
     rerender(<Dialog onClose={() => {}} />)
     expect(screen.getByText('last')).toHaveFocus()
+  })
+})
+
+function Nested({ onInner, onOuter }: { onInner: () => void; onOuter: () => void }) {
+  const [inner, setInner] = useState(true)
+  const [outer, setOuter] = useState(true)
+  return (
+    <>
+      {outer && (
+        <Dialog
+          onClose={() => {
+            onOuter()
+            setOuter(false)
+          }}
+        />
+      )}
+      {outer && inner && (
+        <Dialog
+          onClose={() => {
+            onInner()
+            setInner(false)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+describe('useDialogFocus stacking and selector', () => {
+  it('lets only the topmost dialog handle Escape', async () => {
+    const user = userEvent.setup()
+    const onInner = vi.fn()
+    const onOuter = vi.fn()
+    render(<Nested onInner={onInner} onOuter={onOuter} />)
+    await user.keyboard('{Escape}')
+    expect(onInner).toHaveBeenCalledTimes(1)
+    expect(onOuter).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(onOuter).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let Escape reach other document listeners', async () => {
+    const user = userEvent.setup()
+    const other = vi.fn()
+    document.addEventListener('keydown', other)
+    render(<Host />)
+    await user.click(screen.getByText('opener'))
+    await user.keyboard('{Escape}')
+    document.removeEventListener('keydown', other)
+    expect(other).not.toHaveBeenCalled()
+  })
+
+  it('keeps Tab trapped when focus lands on an end guard (iframe escape)', async () => {
+    const user = userEvent.setup()
+    render(<Host />)
+    await user.click(screen.getByText('opener'))
+    const guards = document.querySelectorAll<HTMLElement>('[data-focus-guard]')
+    expect(guards).toHaveLength(2)
+    guards[1].focus()
+    expect(screen.getByText('first')).toHaveFocus()
+    guards[0].focus()
+    expect(screen.getByText('last')).toHaveFocus()
+  })
+
+  it('selects iframe, summary, contenteditable and skips inert, disabled fieldset and hidden content', () => {
+    document.body.innerHTML = `<div id="r">
+      <iframe id="a"></iframe><details><summary id="b">s</summary></details>
+      <div contenteditable="true" id="c"></div><video controls id="d"></video>
+      <div inert><button id="e">x</button></div>
+      <fieldset disabled><input id="f" /></fieldset>
+      <div style="display:none"><button id="g">x</button></div>
+      <button id="h">ok</button></div>`
+    const root = document.getElementById('r') as HTMLElement
+    const ids = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)]
+      .filter((el) => isFocusable(el, root))
+      .map((el) => el.id)
+    expect(ids).toEqual(['a', 'b', 'c', 'd', 'h'])
   })
 })
