@@ -42,3 +42,47 @@ def test_point_50m_off_line_is_kept_at_10m_and_dropped_at_100m(lat0: float) -> N
 
     assert simplify_line(line, tolerance_m=10) == [start, middle, end]
     assert simplify_line(line, tolerance_m=100) == [start, end]
+
+
+def _peeling_curve(n: int) -> list[LonLat]:
+    """Zigzag with growing amplitude: most splits peel few points, so Douglas-Peucker is
+    quadratic (about n^2 / 2 distance evaluations) without a bound."""
+    cos_lat = math.cos(math.radians(50.0))
+
+    def to_lonlat(x: float, y: float) -> LonLat:
+        return (
+            _ORIGIN_LON + math.degrees(x / (_EARTH_RADIUS_M * cos_lat)),
+            50.0 + math.degrees(y / _EARTH_RADIUS_M),
+        )
+
+    return [to_lonlat(i * 10.0, (50.0 if i % 2 else 0.0) * (1 + i / n)) for i in range(n)]
+
+
+def _count_evals(monkeypatch: pytest.MonkeyPatch, points: list[LonLat], **kwargs: int) -> int:
+    from rumbo.integrations.routing import simplify as mod
+
+    calls = 0
+    real = mod._distance_to_segment
+
+    def counting(*args: tuple[float, float]) -> float:
+        nonlocal calls
+        calls += 1
+        return real(*args)
+
+    monkeypatch.setattr(mod, "_distance_to_segment", counting)
+    simplify_line(points, 1.0, **kwargs)
+    return calls
+
+
+def test_crafted_worst_case_stays_within_work_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    n = 1500
+    pts = _peeling_curve(n)
+    assert (
+        _count_evals(monkeypatch, pts, max_evals_per_point=10**9) > 100 * n
+    )  # unbounded is quadratic
+    assert _count_evals(monkeypatch, pts) <= 101 * n  # budget plus one last segment
+
+
+def test_normal_track_result_unchanged_by_bound() -> None:
+    pts = [(10.0 + i * 1e-4, 50.0 + math.sin(i / 50) * 1e-2) for i in range(5000)]
+    assert simplify_line(pts, 5.0) == simplify_line(pts, 5.0, max_evals_per_point=10**9)

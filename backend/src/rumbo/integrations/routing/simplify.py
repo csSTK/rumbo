@@ -5,8 +5,18 @@ from rumbo.integrations.routing.base import LonLat
 _EARTH_RADIUS_M = 6_371_000.0
 
 
-def simplify_line(points: list[LonLat], tolerance_m: float) -> list[LonLat]:
-    """Douglas-Peucker; keeps the first and last point. Iterative (long routes, no recursion)."""
+# Distance evaluations allowed per input point. Douglas-Peucker is O(n log n) on real tracks but
+# O(n^2) on crafted ones (each split peels one point); real tracks need ~15 per point.
+_MAX_EVALS_PER_POINT = 100
+
+
+def simplify_line(
+    points: list[LonLat], tolerance_m: float, max_evals_per_point: int = _MAX_EVALS_PER_POINT
+) -> list[LonLat]:
+    """Douglas-Peucker; keeps the first and last point. Iterative (long routes, no recursion).
+
+    Work is bounded by `max_evals_per_point * len(points)` distance evaluations; when a crafted
+    input exhausts it, the remaining segments stay unsplit (coarser, still input points)."""
     n = len(points)
     if n <= 2:
         return list(points)
@@ -21,8 +31,10 @@ def simplify_line(points: list[LonLat], tolerance_m: float) -> list[LonLat]:
     keep = [False] * n
     keep[0] = keep[-1] = True
     stack = [(0, n - 1)]
-    while stack:
+    budget = max_evals_per_point * n
+    while stack and budget > 0:
         first, last = stack.pop()
+        budget -= last - first - 1
         far_index, far_dist = -1, tolerance_m
         for i in range(first + 1, last):
             d = _distance_to_segment(xy[i], xy[first], xy[last])
