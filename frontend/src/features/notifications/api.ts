@@ -121,6 +121,15 @@ export const pushPreferencesQuery = queryOptions({
   networkMode: 'always',
 })
 
-/** Changes only the listed groups; the answer is the full list. */
-export const savePushPreferences = (items: PushPreference[]) =>
-  apiFetch<PushPreferences>('/notifications/preferences', { method: 'PUT', body: JSON.stringify({ items }) })
+/**
+ * Changes only the listed groups; the answer is the full list. A successful save also replaces the
+ * Dexie copy, so the offline fallback shows the saved choices.
+ */
+export const savePushPreferences = async (items: PushPreference[]): Promise<PushPreferences> => {
+  const prefs = await apiFetch<PushPreferences>('/notifications/preferences', {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  })
+  await db.setMeta(PREFS_META_KEY, prefs).catch(() => undefined)
+  return prefs
+}

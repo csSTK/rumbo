@@ -248,6 +248,26 @@ describe('NotificationsCard', () => {
       expect(await screen.findByText(/Could not load your notification choices/)).toBeInTheDocument()
     })
 
+    it('shows a saved choice offline after a fresh load', async () => {
+      const { fn } = setup()
+      const first = renderInApp(<NotificationsCard />)
+      await userEvent.click(await screen.findByRole('switch', { name: /Settle up/ }))
+      await waitFor(() => expect(screen.getByRole('switch', { name: /Settle up/ })).not.toBeChecked())
+      await waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === '/api/notifications/preferences' && i?.method === 'PUT')).toBe(true))
+      await new Promise((r) => setTimeout(r, 20))
+      first.unmount()
+      fn.mockImplementation((url: string, init?: RequestInit) =>
+        url === '/api/notifications/preferences' && !init?.method
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve(Response.json({ configured: true, public_key: KEY })),
+      )
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /Settle up/ })
+      expect(sw).toBeDisabled()
+      expect(sw).not.toBeChecked()
+    })
+
     it('shows the switches in German', async () => {
       setup()
       renderInApp(<NotificationsCard />, { language: 'de' })
