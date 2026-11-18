@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { applyTheme } from '../settings/theme'
 import { meQuery } from './api'
+
+let client: QueryClient
+
+beforeEach(() => {
+  client = new QueryClient()
+})
 
 afterEach(() => {
   client.clear()
@@ -17,7 +23,13 @@ function stubMe(body: Record<string, unknown>) {
   )
 }
 
-const client = new QueryClient()
+function stubUnauthorized() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ code: 'unauthorized', message: 'Sign in' }), { status: 401, headers: { 'content-type': 'application/json' } })),
+  )
+}
+
 async function loadMe(staleTime = 60_000) {
   return client.fetchQuery({ ...meQuery, staleTime })
 }
@@ -43,6 +55,21 @@ describe('meQuery', () => {
     applyTheme('light')
     stubMe({ ...me, theme: 'dark' })
     await loadMe(0)
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
+  it('applies the theme of the user who signs in after an expired session', async () => {
+    stubMe({ id: 'u1', email: 'a@b.c', display_name: null, theme: 'dark' })
+    await loadMe(0)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    // The session expires: the refetch fails with 401 while the cache still holds u1.
+    stubUnauthorized()
+    await expect(loadMe(0)).rejects.toMatchObject({ status: 401 })
+
+    stubMe({ id: 'u2', email: 'c@d.e', display_name: null, theme: 'light' })
+    const user = (await loadMe(0)) as { id: string }
+    expect(user.id).toBe('u2')
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 })

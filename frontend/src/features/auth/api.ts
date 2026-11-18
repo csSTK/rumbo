@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { USER_KEY } from '../../shared/offline/userKey'
@@ -15,6 +15,13 @@ export interface CurrentUser {
 }
 
 const META_KEY = 'settings'
+
+/**
+ * The user whose saved theme is applied on this query client. Only a change of user applies the theme
+ * again, so a refetch can never revert a theme picked in this session. A 401/403 forgets it, so the
+ * next user who signs in (or the same user, after changing the theme on another device) gets theirs.
+ */
+const themeOwner = new WeakMap<QueryClient, string>()
 
 interface StoredUser {
   userId: string
@@ -35,14 +42,16 @@ export function rememberMe(user: CurrentUser): Promise<void> {
 export const meQuery = queryOptions({
   queryKey: ['auth', 'me'],
   queryFn: async ({ client }): Promise<CurrentUser> => {
-    const first = client.getQueryData(['auth', 'me']) === undefined
     let user: CurrentUser
     try {
       user = await apiFetch<CurrentUser>('/auth/me')
       await rememberMe(user)
     } catch (error) {
       if (error instanceof ApiError) {
-        if (error.status === 401 || error.status === 403) await db.meta.delete(META_KEY)
+        if (error.status === 401 || error.status === 403) {
+          await db.meta.delete(META_KEY)
+          themeOwner.delete(client)
+        }
         throw error
       }
       const userId = client.getQueryData<{ id: string }>(['auth', 'me'])?.id ?? (await db.getMeta<string>(USER_KEY))
@@ -50,9 +59,9 @@ export const meQuery = queryOptions({
       if (!stored || !userId || stored.userId !== userId) throw error
       user = stored.settings
     }
-    // The saved theme follows the account to new devices; only the first load of a session applies it,
-    // so a later refetch can never revert a theme the user just picked.
-    if (first && isTheme(user.theme)) applyTheme(user.theme)
+    // The saved theme follows the account to new devices: apply it when a different user resolves.
+    if (themeOwner.get(client) !== user.id && isTheme(user.theme)) applyTheme(user.theme)
+    themeOwner.set(client, user.id)
     return user
   },
   retry: false,
