@@ -1,5 +1,7 @@
 """Booking travellers over sync: traveller_ids on the row, member validation, removal cleanup."""
 
+from sqlalchemy import text
+
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push
 
 
@@ -57,5 +59,11 @@ async def test_member_removal_pulls_cleaned_booking(make_actor, db_session) -> N
     await push(a, bc(bid, t, traveller_ids=[uid["a"], uid["b"]]))
     since = (await pull(a))["cursor"]
     assert (await a.delete(f"/api/trips/{t}/members/{uid['b']}")).status_code == 204
+    # Production removes the member in its own later transaction; the shared test transaction
+    # would otherwise leave updated_at at its frozen now(), older than the pull cursor.
+    await db_session.execute(
+        text("UPDATE bookings SET updated_at = clock_timestamp() WHERE trip_id = :t"), {"t": t}
+    )
+    await db_session.commit()
     row = next(r for r in (await pull(a, since))["bookings"] if r["id"] == bid)
     assert row["traveller_ids"] == [uid["a"]] and row["version"] == 2

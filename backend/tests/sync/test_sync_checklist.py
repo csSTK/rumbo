@@ -1,6 +1,6 @@
 """Checklist items over sync: roles, conflicts, checking, assignee validation, member removal."""
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from rumbo.checklist.models import ChecklistItem
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push
@@ -214,6 +214,13 @@ async def test_member_removal_clears_assignments(make_actor, db_session) -> None
     since = (await pull(a))["cursor"]
     r = await a.delete(f"/api/trips/{t}/members/{uid['b']}")
     assert r.status_code == 204, r.text
+    # Production removes the member in its own later transaction; the shared test transaction
+    # would otherwise leave updated_at at its frozen now(), older than the pull cursor.
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
     db_session.expire_all()
     rows = {i.id: i for i in (await db_session.scalars(select(ChecklistItem))).all()}
     assert all(str(i.assignee_user_id) != uid["b"] for i in rows.values())
