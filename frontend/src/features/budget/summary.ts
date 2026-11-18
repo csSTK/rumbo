@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n'
 import { formatPrice } from '../bookings/api'
 import { weekdayDate } from '../bookings/dates'
+import type { TodayPick } from '../trips/today/pickToday'
 import type { Expense } from './api'
 
 export interface ExpenseGroup {
@@ -32,6 +33,11 @@ function dateLabel(date: string): string {
 export function today(): string {
   const d = new Date()
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** The date a new expense starts on: today in the trip's zone (as the Today view picks it), else the device's today. */
+export function expenseDefaultDate(pick: TodayPick | null): string {
+  return pick?.status === 'today' ? pick.date : today()
 }
 
 /** The id of the trip day that falls on `date` (start date + position), or null. */

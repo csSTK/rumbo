@@ -1,8 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
+import { pickToday } from '../trips/today/pickToday'
+import { useNow } from '../trips/today/useNow'
+import { usePlaceZones } from '../trips/today/usePlaceZones'
 import { formatPrice } from '../bookings/api'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
@@ -13,7 +16,7 @@ import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { useExpenses, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
-import { dailySpendLabel, groupExpenses, totalSpent } from './summary'
+import { dailySpendLabel, expenseDefaultDate, groupExpenses, totalSpent } from './summary'
 import './budget.css'
 
 /** Expenses of a trip: spent vs the daily budget per day, the list by day and category. */
@@ -24,6 +27,13 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const days = useDays(tripId)
   const currency = useTripCurrency(tripId)
   const expenses = useExpenses(tripId, currency)
+  const zones = usePlaceZones(days)
+  const now = useNow()
+  // New expenses start on today in the trip's zone, the same day the Today view shows.
+  const todayPick = useMemo(
+    () => (trip.data && days && zones ? pickToday(trip.data, days, now, zones) : null),
+    [trip.data, days, zones, now],
+  )
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
@@ -124,7 +134,14 @@ export function BudgetPage({ tripId }: { tripId: string }) {
         />
       )}
       {expenses !== undefined && <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} />}
-      {adding && <AddExpenseSheet tripId={tripId} tripCurrency={currency} onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddExpenseSheet
+          tripId={tripId}
+          tripCurrency={currency}
+          date={expenseDefaultDate(todayPick)}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title={t('deleteTitle')}

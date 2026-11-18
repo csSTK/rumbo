@@ -215,6 +215,27 @@ describe('add expense sheet', () => {
     return screen.findByRole('dialog', { name: 'Add expense' })
   }
 
+  it('starts the date on today in the trip zone, like Today, not the device date', async () => {
+    // The device zone is pinned to UTC for this test: no instant can differ from every device zone (-12..+14),
+    // since the trip zone's date always falls between the device dates of those zones.
+    // 11:30 UTC on Nov 10 is 00:30 on Nov 11 in Auckland (UTC+13), a trip day, but still Nov 10 on the device.
+    const deviceTz = process.env.TZ
+    process.env.TZ = 'UTC'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T11:30:00Z'))
+    try {
+      await setup('owner')
+      await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
+      await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
+      const sheet = await open()
+      expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-11')
+    } finally {
+      vi.useRealTimers()
+      if (deviceTz === undefined) delete process.env.TZ
+      else process.env.TZ = deviceTz
+    }
+  })
+
   it('saves an unsplit expense in the trip currency to the outbox and shows it', async () => {
     await setup('owner')
     const sheet = await open()
