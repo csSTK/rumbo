@@ -13,6 +13,8 @@ import { onOutboxWrite } from './outbox'
 import { addSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
 const MAX_CHANGES = 500
+/** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
+const MAX_PLACE_CREATES = 50
 const MAX_ENTRY_FAILURES = 3
 const MAX_PUSH_ROUNDS = 5
 const BACKOFF_BASE_MS = 1000
@@ -123,6 +125,27 @@ function isEntryFailure(error: unknown): error is ApiError {
   )
 }
 
+const isPlaceCreate = (e: OutboxEntry) => e.table === 'places' && e.base_version === null && !e.deleted
+
+/** Splits the sorted entries into pushes of at most MAX_CHANGES, with at most MAX_PLACE_CREATES new places each. Order is kept, so places still go before the rows that use them. */
+function chunkPending(pending: OutboxEntry[]): OutboxEntry[][] {
+  const chunks: OutboxEntry[][] = []
+  let current: OutboxEntry[] = []
+  let places = 0
+  for (const entry of pending) {
+    const create = isPlaceCreate(entry)
+    if (current.length >= MAX_CHANGES || (create && places >= MAX_PLACE_CREATES)) {
+      chunks.push(current)
+      current = []
+      places = 0
+    }
+    current.push(entry)
+    if (create) places += 1
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
 export function createSyncEngine(db: RumboDb): SyncEngine {
   let running: Promise<SyncOutcome> | null = null
   let again = false
@@ -225,8 +248,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       .sort((a, b) => tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b))
     let followUps = false
     let failure: ApiError | null = null
-    for (let i = 0; i < pending.length; i += MAX_CHANGES) {
-      const chunk = pending.slice(i, i + MAX_CHANGES)
+    for (const chunk of chunkPending(pending)) {
       try {
         const results = await postChanges(chunk)
         followUps = (await applyResults(chunk, results)) || followUps

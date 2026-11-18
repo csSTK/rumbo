@@ -1401,3 +1401,29 @@ describe('trip destination', () => {
     expect((await readTrip(db, T1)).trip?.destination).toMatchObject({ id: PL, name: 'Lisbon' })
   })
 })
+
+describe('place create cap', () => {
+  it('pushes 60 new places in chunks of at most 50 creates, all applied, with stops after their places', async () => {
+    for (let i = 0; i < 60; i += 1) {
+      await enqueueChange(db, 'places', `p${i}`, { name: `P${i}`, longitude: 0, latitude: 0, country_code: 'PT' })
+    }
+    await enqueueChange(db, 'stops', 's1', { place_id: 'p59', name: 'S' })
+    const pushes: { table: string }[][] = []
+    route({
+      post: (body) => {
+        pushes.push(body.changes as { table: string }[])
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+        })
+      },
+    })
+    await expect(engine.syncNow()).resolves.toBe('ok')
+    for (const p of pushes) expect(p.filter((c) => c.table === 'places').length).toBeLessThanOrEqual(50)
+    expect(pushes.length).toBeGreaterThan(1)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.places.count()).toBe(60)
+    const stopPush = pushes.findIndex((p) => p.some((c) => c.table === 'stops'))
+    const lastPlacePush = pushes.map((p) => p.some((c) => c.table === 'places')).lastIndexOf(true)
+    expect(stopPush).toBeGreaterThanOrEqual(lastPlacePush)
+  })
+})
