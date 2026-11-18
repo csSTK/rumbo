@@ -156,7 +156,13 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     const uncomputed =
       expense?.split_method === 'exact' && method === 'exact' && sharesToInput(expense).length === 0
     const keepUncomputed = !!expense && uncomputed && !moneyChanged && Object.values(exact).every((v) => !v.trim())
-    const shares = keepUncomputed ? [] : buildShares(total, members ?? [], code)
+    // Without the member list (offline) an edit never sends a split; the server would need the exact shares
+    // again when the money of an exact split changes, so that edit is blocked instead of queued.
+    const noMembers = !members || members.length === 0
+    if (expense && noMembers && expense.split_method === 'exact' && moneyChanged) {
+      return setProblem(t('sheet.errors.exactNeedsConnection'))
+    }
+    const shares = keepUncomputed || (expense && noMembers) ? [] : buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
     // The payer is sent whenever a new expense is created and whenever the payer part of an edit is sent.
     // Until the current user has loaded (offline start) there may be no payer: nothing is queued then.

@@ -268,3 +268,51 @@ describe('payer is required before anything is queued', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 })
+
+describe('editing an exact split without the member list', () => {
+  const exactExpense = {
+    id: 'e1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', booking_id: null, paid_by_user_id: 'u1',
+    category: 'food', amount_minor: 3000, currency: 'EUR', amount_trip_minor: 3000, fx_rate: '1',
+    spent_on: '2026-11-10', note: null, split_method: 'exact',
+    shares: [
+      { user_id: 'u1', share_minor: 1000, weight: null },
+      { user_id: 'u2', share_minor: 2000, weight: null },
+    ],
+    created_at: '', updated_at: '',
+  } as unknown as Expense
+
+  async function openOffline() {
+    await db.clearAll()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    await db.trips.put({
+      id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12',
+      travel_style: 'road_trip',
+    } as never)
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0 } as never)
+    await db.expenses.put(exactExpense as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" expense={exactExpense} onClose={() => undefined} />
+      </QueryClientProvider>,
+    )
+    await screen.findByText(/needs a connection/)
+  }
+
+  it('blocks an amount change with an explanation instead of queueing an update the server rejects', async () => {
+    await openOffline()
+    await userEvent.clear(screen.getByLabelText('Amount'))
+    await userEvent.type(screen.getByLabelText('Amount'), '40')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/exact split/)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('still queues a note-only edit', async () => {
+    await openOffline()
+    await userEvent.type(screen.getByLabelText('Note'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect((await db.outbox.get('expenses:e1'))?.data).toEqual({ note: 'x' }))
+  })
+})

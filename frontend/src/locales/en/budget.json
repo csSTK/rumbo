@@ -51,6 +51,7 @@
     "save": "Save expense",
     "saveFailed": "Could not save the expense on this device. Try again.",
     "errors": {
+      "exactNeedsConnection": "Changing the amount or currency of an exact split needs a connection to load the trip members.",
       "pickOne": "Pick at least one person to split with.",
       "weight": "The weight of {{name}} must be a whole number from 0 to 1000 (0 leaves them out).",
       "weightAny": "Give at least one person a weight above 0.",

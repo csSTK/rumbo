@@ -51,6 +51,7 @@
     "save": "Ausgabe speichern",
     "saveFailed": "Die Ausgabe konnte nicht auf diesem Gerät gespeichert werden. Versuch es noch einmal.",
     "errors": {
+      "exactNeedsConnection": "Um Betrag oder Währung einer genauen Aufteilung zu ändern, brauchst du eine Verbindung, um die Mitglieder zu laden.",
       "pickOne": "Wähle mindestens eine Person zum Aufteilen.",
       "weight": "Der Anteil von {{name}} muss eine ganze Zahl von 0 bis 1000 sein (0 lässt die Person aus).",
       "weightAny": "Gib mindestens einer Person einen Anteil über 0.",
