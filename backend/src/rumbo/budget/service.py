@@ -38,6 +38,7 @@ from rumbo.budget.schemas import (
 from rumbo.budget.splits import SplitError, allocate, split_equal, split_exact, split_shares
 from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_service import _lock_trip
 from rumbo.trips.models import Day, Trip, TripMember
 
 # Fields whose change recomputes the conversion and the shares.
@@ -191,6 +192,9 @@ async def create_expense(
 ) -> ExpenseOut:
     trip = access.trip
     payer = body.paid_by_user_id or access.user.id
+    # Trip row first (as remove_member does) so a concurrent removal cannot slip in between
+    # the membership check and the share insert.
+    await _lock_trip(db, trip.id)
     await _check_day(db, trip.id, body.day_id)
     await _check_booking(db, trip.id, body.booking_id)
     members = await _member_ids(db, trip.id)
@@ -258,6 +262,7 @@ async def update_expense(
     source: RateSource | None = None,
 ) -> ExpenseOut:
     trip = access.trip
+    await _lock_trip(db, trip.id)  # trip row before the expense row
     # Lock the expense so concurrent updates serialize and the version check stays sound.
     await db.execute(select(Expense.id).where(Expense.id == expense_id).with_for_update())
     expense = await _load(db, trip.id, expense_id)
@@ -390,6 +395,7 @@ async def create_settlement(
     trip = access.trip
     if body.from_user_id == body.to_user_id:
         raise _invalid("a settlement needs two different members")
+    await _lock_trip(db, trip.id)
     members = await _member_ids(db, trip.id)
     if not {body.from_user_id, body.to_user_id} <= members:
         raise _invalid("settlements can only name trip members")

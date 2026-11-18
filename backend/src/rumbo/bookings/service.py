@@ -22,6 +22,7 @@ from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_service import _lock_trip
 from rumbo.trips.models import Day, Stop, TripMember
 from rumbo.trips.places import usable_in_trip
 
@@ -177,6 +178,9 @@ async def add_booking(
     commit it together with its own changes. `source` and the email link are server-owned.
     `default_travellers` applies when the body does not send `traveller_ids` (email import)."""
     trip_id = access.trip.id
+    # Trip row first (as remove_member does): a concurrent removal commits before the
+    # membership check below, or waits for this write.
+    await _lock_trip(db, trip_id)
     await _check_refs(db, trip_id, body.stop_id, (body.start_place_id, body.end_place_id))
     sent = "traveller_ids" in body.model_fields_set or default_travellers is None
     travellers = await _checked_travellers(
@@ -214,6 +218,8 @@ async def create_booking(db: AsyncSession, access: TripAccess, body: BookingCrea
 async def update_booking(
     db: AsyncSession, access: TripAccess, booking_id: uuid.UUID, body: BookingUpdate
 ) -> BookingOut:
+    # Trip row before the booking row (lock order, see remove_member).
+    await _lock_trip(db, access.trip.id)
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     changes = body.model_dump(exclude_unset=True)
     details = changes.pop("details", None)
