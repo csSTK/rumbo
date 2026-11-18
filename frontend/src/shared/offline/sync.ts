@@ -429,9 +429,9 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   async function pull(): Promise<void> {
     const cursor = await db.getMeta<string>(CURSOR_KEY)
+    const refetch = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
     const responses = await fetchPages(cursor, [])
     const first = responses[0]
-    const refetch = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
     if (cursor && refetch.length > 0) responses.push(...(await fetchPages(cursor, refetch)))
     if (cursor) {
       // Trips we just gained access to: the cursor only covers changes, so fetch them whole.
@@ -441,7 +441,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     }
     // Keep the first cursor: the follow-up request may be newer, but its rows are all applied.
     await applyPull(responses, first.cursor)
-    if (refetch.length > 0) await db.setMeta(REFETCH_KEY, [])
+    if (refetch.length > 0) {
+      // A discard during the pull may have queued more trips: re-read and drop only the fetched ones.
+      await db.transaction('rw', db.meta, async () => {
+        const fetched = new Set(refetch)
+        const current = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+        await db.setMeta(REFETCH_KEY, current.filter((id) => !fetched.has(id)))
+      })
+    }
   }
 
   // ---- run loop ---------------------------------------------------------------------------
@@ -568,12 +575,20 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         // Only this entry's own dependents go with it: other quarantined creates are separate problems.
         const others = all.filter((e) => e.key !== key).map(({ quarantined: _q, ...rest }) => rest)
         const doomedIds = heldIds([{ ...entry, quarantined: true }, ...others])
-        for (const e of all.filter((e) => e.key === key || doomedIds.has(e.id))) {
-          const rows = db.table<SyncedRow, string>(e.table)
-          const local = await rows.get(e.id)
-          const trip = e.table === 'trips' ? e.id : (e.data.trip_id ?? e.before?.trip_id ?? local?.trip_id)
+        const doomed = all.filter((e) => e.key === key || doomedIds.has(e.id))
+        // Resolve trips first: a doomed day may be deleted before its stops are visited.
+        for (const e of doomed) {
+          const local = await db.table<SyncedRow, string>(e.table).get(e.id)
+          let trip: unknown = e.table === 'trips' ? e.id : (e.data.trip_id ?? e.before?.trip_id ?? local?.trip_id)
+          if (typeof trip !== 'string' && (e.table === 'stops' || e.table === 'journal_entries')) {
+            const dayId = e.data.day_id ?? e.before?.day_id ?? local?.day_id
+            if (typeof dayId === 'string') trip = (await db.days.get(dayId))?.trip_id
+          }
           if (typeof trip === 'string') trips.add(trip)
           else unknownTrip = true
+        }
+        for (const e of doomed) {
+          const rows = db.table<SyncedRow, string>(e.table)
           if (e.before) await rows.put(e.before)
           else if (e.base_version === null) await rows.delete(e.id)
           await db.outbox.delete(e.key)

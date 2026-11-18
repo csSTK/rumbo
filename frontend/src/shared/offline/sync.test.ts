@@ -54,7 +54,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 let n = 0
 
 interface Handlers {
-  get?: () => Response
+  get?: () => Response | Promise<Response>
   post?: (body: { changes: Record<string, unknown>[] }) => Response
 }
 function route(handlers: Handlers) {
@@ -1584,6 +1584,38 @@ describe('discardChange', () => {
     route({})
     await engine.discardChange(`trips:${T1}`)
     await vi.waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes(`full_trips=${T1}`))).toBe(true))
+  })
+
+  it('resolves the trip of a discarded stop via its day and refetches only that trip', async () => {
+    await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+    await db.days.put({ id: D1, trip_id: T1, date: '2026-12-01', position: 0, version: 1, deleted_at: null } as never)
+    await db.stops.put({ id: S1, day_id: D1, name: 'Stop', position: 0, version: 1, deleted_at: null } as never)
+    await enqueueChange(db, 'stops', S1, { name: 'Broken' })
+    await db.outbox.update(`stops:${S1}`, { quarantined: true })
+    route({})
+    await engine.discardChange(`stops:${S1}`)
+    expect(await db.getMeta('cursor')).toBe('2026-11-09T10:00:00Z')
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes(`full_trips=${T1}`))).toBe(true))
+  })
+
+  it('keeps trips queued by a discard while a pull is in flight', async () => {
+    const T2 = '00000000-0000-4000-8000-0000000000b2'
+    await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+    await db.setMeta('refetch_trips', [T1])
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => { release = r })
+    route({
+      get: async () => {
+        await gate
+        return Response.json(pullBody())
+      },
+    })
+    const run = engine.syncNow()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await db.setMeta('refetch_trips', [T1, T2])
+    release()
+    await run
+    expect(await db.getMeta('refetch_trips')).toEqual([T2])
   })
 
   it('leaves unrelated entries alone and ignores entries that are not quarantined', async () => {
