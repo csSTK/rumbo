@@ -163,3 +163,47 @@ async def test_shrink_combined_with_ops_on_removed_days_is_refused(  # type: ign
     ]
     events = _events(await send_message(a, sid, "again"))
     assert any(n == "proposal" for n, _ in events)
+
+
+async def test_stale_proposal_is_rejected_when_renamed_day_becomes_removed_by_shrink(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 3)  # days 3-5 belong to the stay
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    stay_days = sorted((d for d in days if d["stay_id"] == stay["id"]), key=lambda d: d["position"])
+    middle = stay_days[1]  # not the stay's last day, so a shrink to 2 nights keeps it
+    llm.script = [
+        reply(
+            tool(
+                "propose_changes",
+                "c1",
+                summary="Rename and shorter",
+                ops=[
+                    {"op": "rename_day", "day_id": middle["id"], "title": "Kept"},
+                    {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 2},
+                ],
+            )
+        ),
+        reply("Please confirm."),
+    ]
+    events = _events(await send_message(a, sid, "rename and shorter"))
+    card = next((d for n, d in events if n == "proposal"), None)
+    assert card is not None and card["status"] == "pending"
+    # the trip changes after the proposal: the renamed day moves to the end of the stay,
+    # so the proposed shrink to 2 nights would now soft-delete it
+    last_position = len(days) - 1
+    r = await a.patch(f"/api/trips/{tid}/days/{middle['id']}", {"position": last_position})
+    assert r.status_code == 200, r.text
+    days_now = (await a.get(f"/api/trips/{tid}/days")).json()
+    stay_days_now = sorted(
+        (d for d in days_now if d["stay_id"] == stay["id"]), key=lambda d: d["position"]
+    )
+    assert stay_days_now[-1]["id"] == middle["id"]
+    titles_before = sorted(d["title"] or "" for d in days_now)
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 409, r.text
+    assert await _nights(a, tid) == [(3, stay["id"])]
+    titles_after = sorted(d["title"] or "" for d in (await a.get(f"/api/trips/{tid}/days")).json())
+    assert titles_after == titles_before
+    assert "Kept" not in titles_after
