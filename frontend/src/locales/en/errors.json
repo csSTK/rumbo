@@ -2,6 +2,7 @@
   "codes": {
     "AI_KEY_REQUIRED": "Add your API key in the AI settings to use this feature.",
     "AI_DAILY_LIMIT": "Daily limit for this AI feature reached. Try again tomorrow.",
+    "CHAT_SESSION_GONE": "This chat was deleted.",
     "FX_RATE_UNAVAILABLE": "No exchange rate available yet. Try again later.",
     "UNKNOWN_CURRENCY": "{{message}}",
     "INBOX_NOT_CONFIGURED": "{{message}}",

@@ -12,11 +12,13 @@ with its tool-result message in ONE commit, so a stored tool_use always has its 
 
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
 from fastapi import HTTPException, status
 from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,8 +95,22 @@ ERROR_EVENTS: list[tuple[type[LlmError], str, str]] = [
 ]
 
 
+SESSION_GONE = ("CHAT_SESSION_GONE", "This chat was deleted.")
+
+
 def sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+async def _session_gone(db: AsyncSession, session_id: uuid.UUID) -> bool:
+    """True when the chat session no longer exists. Rolls back first, because a failed flush
+    leaves the transaction unusable; a failed check counts as 'not gone' (generic error)."""
+    try:
+        await db.rollback()
+        return await db.scalar(select(ChatSession.id).where(ChatSession.id == session_id)) is None
+    except Exception as inner:
+        logger.error("chat session check failed: %s", type(inner).__name__)
+        return False
 
 
 # --- context -------------------------------------------------------------------------
@@ -370,7 +386,10 @@ async def event_stream(
     locale: str = "en",
 ) -> AsyncIterator[str]:
     """SSE text for the response body. Errors become an ``error`` event (the HTTP status is
-    already 200); a failed turn still gets an assistant notice so the history stays valid."""
+    already 200); a failed turn still gets an assistant notice so the history stays valid.
+    A session deleted during the turn (its trip was deleted) ends with ``CHAT_SESSION_GONE``
+    instead: there is no session left to keep a notice in."""
+    session_id = session.id  # read now: a failed flush expires the ORM object
     try:
         async for event, data in run_turn(
             db=db,
@@ -384,6 +403,10 @@ async def event_stream(
         ):
             yield sse(event, data)
     except Exception as exc:
+        if await _session_gone(db, session_id):
+            logger.info("chat session removed during a turn (%s)", type(exc).__name__)
+            yield sse("error", {"code": SESSION_GONE[0], "message": SESSION_GONE[1]})
+            return
         code, message = "internal_error", "Something went wrong."
         for kind, c, m in ERROR_EVENTS:
             if isinstance(exc, kind):
@@ -396,8 +419,11 @@ async def event_stream(
             logger.error("chat turn failed: %s", type(exc).__name__)
         try:
             await db.rollback()
+            current = await db.get(ChatSession, session_id)  # the rollback expired `session`
+            if current is None:
+                raise LookupError("chat session vanished during the failure notice")
             await service.append_message(
-                db, session, "assistant", [{"type": "text", "text": FAILED_NOTICE}]
+                db, current, "assistant", [{"type": "text", "text": FAILED_NOTICE}]
             )
             await db.commit()
         except Exception as inner:

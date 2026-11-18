@@ -197,6 +197,20 @@ describe('ChatSheet', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The provider rejected your API key.')
   })
 
+  it('shows the catalog text when the chat was deleted during a reply', async () => {
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([]),
+      'POST /api/chat-sessions/s1/messages': () =>
+        new Response(sse('error', { code: 'CHAT_SESSION_GONE', message: 'Session removed.' }), { status: 200 }),
+    })
+    renderSheet()
+    await send('hi')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This chat was deleted.')
+    expect(alert).not.toHaveTextContent('Session removed.')
+  })
+
   it('shows Still answering the last message when a turn is already running (409)', async () => {
     stubApi({
       [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
