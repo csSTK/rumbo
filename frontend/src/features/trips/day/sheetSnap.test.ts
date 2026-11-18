@@ -8,6 +8,22 @@ describe('snapHeights', () => {
     expect(h.half).toBeLessThan(h.full)
     expect(h.full).toBeLessThanOrEqual(844)
   })
+
+  it('keeps the unreserved heights as viewport fractions', () => {
+    expect(snapHeights(800)).toEqual({ peek: 176, half: 400, full: 640 })
+  })
+
+  it('caps full at the viewport minus the reserved header and bar clearance on a short phone', () => {
+    // 375x667: header ~190px + bar clearance ~88px leave 389px; 80% (534px) would cover the header
+    const h = snapHeights(667, 190 + 88)
+    expect(h.full).toBe(667 - 278)
+    expect(h.half).toBeLessThanOrEqual(h.full)
+    expect(h.peek).toBeLessThanOrEqual(h.half)
+  })
+
+  it('never goes negative when the reserved space exceeds the viewport', () => {
+    expect(snapHeights(300, 400).full).toBe(0)
+  })
 })
 
 describe('snapTarget', () => {

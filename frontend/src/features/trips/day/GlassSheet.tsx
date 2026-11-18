@@ -45,6 +45,17 @@ export function GlassSheet({
   const cancel = useRef<(() => void) | null>(null)
   const drag = useRef<{ startY: number; startHeight: number; samples: [number, number][] } | null>(null)
 
+  // Full leaves the trip header and the tab bar clearance free (measured, so short phones work).
+  const heights = useCallback(() => {
+    const el = sheet.current
+    if (!el || desktop) return snapHeights(window.innerHeight)
+    const rect = el.getBoundingClientRect()
+    const clearance = aboveBar && rect.height > 0 ? Math.max(0, window.innerHeight - rect.bottom) : 0
+    const header = el.parentElement?.querySelector('.trip-page__header')?.getBoundingClientRect().bottom ?? 0
+    // A sheet already at full height still reports its own bottom; the offset is stable (fixed bottom).
+    return snapHeights(window.innerHeight, Math.max(0, header) + clearance)
+  }, [desktop, aboveBar])
+
   const apply = useCallback((h: number) => {
     height.current = h
     if (sheet.current) sheet.current.style.height = `${h}px`
@@ -54,7 +65,7 @@ export function GlassSheet({
     (target: Snap, initialVelocity = 0) => {
       cancel.current?.()
       setSnap(target)
-      const to = snapHeights(window.innerHeight)[target]
+      const to = heights()[target]
       if (reducedMotion()) {
         apply(to)
         return
@@ -73,7 +84,7 @@ export function GlassSheet({
         },
       )
     },
-    [apply],
+    [apply, heights],
   )
 
   const snapRef = useRef(snap)
@@ -85,10 +96,10 @@ export function GlassSheet({
     if (desktop) {
       if (sheet.current) sheet.current.style.height = ''
     } else {
-      apply(snapHeights(window.innerHeight)[snapRef.current])
+      apply(heights()[snapRef.current])
     }
     return () => cancel.current?.()
-  }, [apply, desktop])
+  }, [apply, desktop, heights])
 
   // A new requested snap point (tab bar) moves the sheet there, unless it is already there.
   useEffect(() => {
@@ -103,11 +114,11 @@ export function GlassSheet({
   useEffect(() => {
     const onResize = () => {
       if (desktop || cancel.current || drag.current) return
-      apply(snapHeights(window.innerHeight)[snapRef.current])
+      apply(heights()[snapRef.current])
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [apply, desktop])
+  }, [apply, desktop, heights])
 
   // Report the resting snap height (not the animated one), so the map refits once per snap.
   const reportInset = useRef(onInsetChange)
@@ -118,9 +129,9 @@ export function GlassSheet({
     } else {
       // The sheet may sit above the tab bar: the map is covered by its height plus that clearance.
       const clearance = aboveBar && sheet.current ? Math.max(0, window.innerHeight - sheet.current.getBoundingClientRect().bottom) : 0
-      reportInset.current?.({ bottom: Math.round(snapHeights(window.innerHeight)[snap] + clearance), left: 0 })
+      reportInset.current?.({ bottom: Math.round(heights()[snap] + clearance), left: 0 })
     }
-  }, [desktop, snap, aboveBar])
+  }, [desktop, snap, aboveBar, heights])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is
@@ -133,7 +144,7 @@ export function GlassSheet({
     const d = drag.current
     if (!d) return
     d.samples = [...d.samples.slice(-4), [e.timeStamp, e.clientY] as [number, number]]
-    const { peek, full } = snapHeights(window.innerHeight)
+    const { peek, full } = heights()
     // past peek / full the sheet resists (rubber band); release springs it back
     apply(rubberBand(d.startHeight + (d.startY - e.clientY), peek, full, window.innerHeight * 0.3))
   }
@@ -152,7 +163,7 @@ export function GlassSheet({
     const last = d.samples[d.samples.length - 1]
     const dt = (last[0] - first[0]) / 1000
     const v = dt > 0 ? (first[1] - last[1]) / dt : 0 // upward finger = growing height
-    goTo(snapTarget(snapHeights(window.innerHeight), height.current, v), v)
+    goTo(snapTarget(heights(), height.current, v), v)
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
