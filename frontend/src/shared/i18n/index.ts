@@ -73,8 +73,12 @@ void i18n.use(initReactI18next).init({
 })
 if (typeof document !== 'undefined') document.documentElement.lang = i18n.language
 
+/** Counts `setLanguage` calls, so a cached-language read that settles after one of them is dropped. */
+let languageSetCount = 0
+
 /** Applies a language without reload: re-renders subscribers, sets <html lang>, caches it in Dexie. */
 export async function setLanguage(language: Language): Promise<void> {
+  languageSetCount += 1
   await i18n.changeLanguage(language)
   if (typeof document !== 'undefined') document.documentElement.lang = language
   try {
@@ -84,14 +88,19 @@ export async function setLanguage(language: Language): Promise<void> {
   }
 }
 
-/** Applies the language cached in Dexie meta (offline start, before /auth/me). */
-export async function restoreCachedLanguage(): Promise<void> {
+/**
+ * Applies the language cached in Dexie meta (offline start, before /auth/me). A read that settles after
+ * a `setLanguage` call, or after `isCurrent` turns false, applies nothing.
+ */
+export async function restoreCachedLanguage(isCurrent: () => boolean = () => true): Promise<void> {
+  const setCountAtStart = languageSetCount
   let cached: unknown
   try {
     cached = await db.getMeta(LOCALE_META_KEY)
   } catch {
     return
   }
+  if (!isCurrent() || setCountAtStart !== languageSetCount) return
   if (isLanguage(cached) && cached !== i18n.language) {
     await i18n.changeLanguage(cached)
     if (typeof document !== 'undefined') document.documentElement.lang = cached
@@ -103,14 +112,19 @@ export const CACHED_LANGUAGE_TIMEOUT_MS = 500
 
 /**
  * `restoreCachedLanguage` raced against a timeout, so a Dexie read that never settles (seen on some
- * iOS PWA storage states) cannot keep the app from mounting. Never rejects. A late restore still applies.
+ * iOS PWA storage states) cannot keep the app from mounting. Never rejects. A restore that settles after
+ * the timeout is dropped, so the app keeps the language it mounted with.
  */
 export function restoreCachedLanguageWithin(timeoutMs = CACHED_LANGUAGE_TIMEOUT_MS): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
   const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, timeoutMs)
+    timer = setTimeout(() => {
+      timedOut = true
+      resolve()
+    }, timeoutMs)
   })
-  return Promise.race([restoreCachedLanguage(), timeout])
+  return Promise.race([restoreCachedLanguage(() => !timedOut), timeout])
     .catch(() => undefined)
     .finally(() => clearTimeout(timer))
 }

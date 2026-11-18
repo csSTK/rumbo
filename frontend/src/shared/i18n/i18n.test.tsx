@@ -95,6 +95,37 @@ describe('language switching', () => {
     }
   })
 
+  it('does not apply a cached language whose read settles after the timeout', async () => {
+    vi.useFakeTimers()
+    let resolveRead: (value: unknown) => void = () => {}
+    const spy = vi.spyOn(db, 'getMeta').mockReturnValue(new Promise((resolve) => (resolveRead = resolve)))
+    try {
+      const restore = restoreCachedLanguageWithin()
+      await vi.advanceTimersByTimeAsync(CACHED_LANGUAGE_TIMEOUT_MS)
+      await restore
+      resolveRead('de')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(i18n.language).toBe('en')
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not apply a cached language whose read settles after setLanguage ran', async () => {
+    let resolveRead: (value: unknown) => void = () => {}
+    const spy = vi.spyOn(db, 'getMeta').mockReturnValue(new Promise((resolve) => (resolveRead = resolve)))
+    try {
+      const restore = restoreCachedLanguage()
+      await setLanguage('de')
+      resolveRead('en')
+      await restore
+      expect(i18n.language).toBe('de')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('renders the app in the browser language when the cached read hangs', async () => {
     vi.useFakeTimers()
     const spy = vi.spyOn(db, 'getMeta').mockReturnValue(new Promise(() => {}))
