@@ -1,8 +1,9 @@
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from rumbo.trips.models import Place, Stop
+from rumbo.trips.models import Place, Stay, Stop
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
 
@@ -245,3 +246,39 @@ async def test_delete_days_only_day_deletes_the_stay(make_actor, db_session) -> 
     stays = await _stays(a, t)
     assert [(x["id"], x["position"]) for x in stays] == [(s2["id"], 0)]
     assert s1["id"] not in [x["id"] for x in stays]
+
+
+async def _soft_delete_stay(db_session, stay_id: str) -> None:  # type: ignore[no-untyped-def]
+    stay = await db_session.get(Stay, uuid.UUID(stay_id))
+    assert stay is not None
+    stay.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+
+async def test_day_update_accepts_unchanged_stay_id_of_a_deleted_stay(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    s = await _stay(a, t, await _cached(db_session), 1)
+    d = await _day(a, t, stay_id=s["id"])
+    await _soft_delete_stay(db_session, s["id"])
+    r = await a.patch(f"/api/trips/{t}/days/{d['id']}", {"title": "Renamed", "stay_id": s["id"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == "Renamed"
+    assert r.json()["stay_id"] == s["id"]
+
+
+async def test_day_update_rejects_changing_to_a_deleted_stay(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    live = await _stay(a, t, place, 1)
+    gone = await _stay(a, t, place, 1)
+    d = await _day(a, t, stay_id=live["id"])
+    await _soft_delete_stay(db_session, gone["id"])
+    r = await a.patch(f"/api/trips/{t}/days/{d['id']}", {"stay_id": gone["id"]})
+    assert r.status_code == 422, r.text
+    assert (await _days(a, t))[0]["stay_id"] == live["id"]

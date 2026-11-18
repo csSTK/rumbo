@@ -1,6 +1,7 @@
 import uuid
+from datetime import UTC, datetime
 
-from rumbo.trips.models import Place
+from rumbo.trips.models import Place, Stay
 from tests.helpers.sync import _id, change, ids, pull, push, trip_change
 
 
@@ -172,3 +173,25 @@ async def test_delete_day_over_sync_lowers_nights_and_deletes_an_emptied_stay(  
     stays = {x["id"]: x for x in (await pull(a))["stays"]}
     assert stays[s1]["deleted_at"] is not None
     assert stays[s2]["deleted_at"] is None and stays[s2]["position"] == 0
+
+
+async def test_day_update_over_sync_accepts_unchanged_stay_id_of_a_deleted_stay(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session)
+    t, s, d = _id(), _id(), _id()
+    await push(
+        a,
+        trip_change(t),
+        _stay_change(s, t, place, nights=1),
+        change("days", d, {"trip_id": t, "stay_id": s}),
+    )
+    stay = await db_session.get(Stay, uuid.UUID(s))
+    assert stay is not None
+    stay.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    r = await push(a, change("days", d, {"stay_id": s, "title": "Renamed"}, base=1))
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", r.text
+    assert res["row"]["title"] == "Renamed" and res["row"]["stay_id"] == s, r.text

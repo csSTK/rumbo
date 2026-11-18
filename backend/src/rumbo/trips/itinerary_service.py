@@ -250,8 +250,10 @@ async def update_day(
         stop = await db.get(Stop, changes["overnight_stop_id"])
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
             raise _invalid("overnight_stop_id must be a stop of this day")
-    if changes.get("stay_id") is not None:
-        await _require_stay(db, trip_id, changes["stay_id"])
+    new_stay = changes.get("stay_id")
+    if new_stay is not None and new_stay != day.stay_id:
+        # Re-sending the day's current stay is a no-op, even if that stay was since deleted.
+        await _require_stay(db, trip_id, new_stay)
     for field, value in changes.items():
         setattr(day, field, value)
     if position is not None:
