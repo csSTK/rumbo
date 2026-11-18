@@ -660,8 +660,12 @@ async def _notify_needs_review(
             break
     payload: dict[str, Any] = {"url": "/inbox"}
     if trip_id is not None:
-        title = await db.scalar(select(Trip.title).where(Trip.id == trip_id))
-        if title is not None:
+        title = await db.scalar(
+            select(Trip.title).where(Trip.id == trip_id, Trip.deleted_at.is_(None))
+        )
+        if title is None:
+            trip_id = None  # soft-deleted since the match: no trip link, no title
+        else:
             payload["trip"] = title
     create_notification(db, user_id, "booking_imported", trip_id, payload)
 

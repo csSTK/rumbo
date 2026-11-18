@@ -19,6 +19,7 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
 from rumbo.ai_settings.schemas import ProviderConfigIn
 from rumbo.auth.models import User
+from rumbo.bookings import extraction
 from rumbo.bookings.extraction import html_to_text
 from rumbo.bookings.inbound import ingest_raw_email
 from rumbo.bookings.models import Booking, InboundEmail
@@ -745,6 +746,33 @@ async def test_needs_review_notifies_the_mailbox_owner_once(
 async def test_needs_review_without_matched_trip_omits_trip(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:
+    llm.script = [answer(hotel())]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    (note,) = await _booking_notes(maker)
+    assert note.trip_id is None
+    assert note.payload == {"url": "/inbox"}
+
+
+async def test_soft_deleted_matched_trip_is_left_out_of_the_notification(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trip_id = await add_trip(maker, user, date(2026, 12, 1), date(2026, 12, 10))
+    async with maker() as s:
+        trip = await s.get(Trip, trip_id)
+        trip.deleted_at = NOW  # deleted after the draft was matched, before it is notified
+        await s.commit()
+
+    async def matched_to_the_deleted_trip(db: Any, user_id: uuid.UUID, drafts: list[Any]) -> None:
+        for d in drafts:
+            d.trip_id = trip_id
+
+    monkeypatch.setattr(extraction, "_match_trips", matched_to_the_deleted_trip)
     llm.script = [answer(hotel())]
     await put_mail(maker, storage, user, mail(user))
     await run(maker)
