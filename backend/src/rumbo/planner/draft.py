@@ -52,6 +52,7 @@ from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_la
 from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStay, DraftStop
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
+from rumbo.trips.legs import routing_profile
 from rumbo.trips.models import Place, Stay, Trip
 
 logger = logging.getLogger(__name__)
@@ -572,9 +573,9 @@ async def _legs(
     draft: LlmDraft,
     resolved: list[list[Resolved | None]],
 ) -> tuple[list[tuple[_Pos, _Pos, int, int]], list[DraftIssue]]:
-    """Legs between stops that are neighbours in the draft and both resolved. Trips without a
-    vehicle profile get none (the router only knows car-like profiles)."""
-    profile = job.trip.vehicle_profile
+    """Legs between stops that are neighbours in the draft and both resolved, with the same
+    profile as saved legs (city trips on foot). Other trips without a vehicle profile get none."""
+    profile = routing_profile(job.trip.travel_style, job.trip.vehicle_profile)
     if profile is None:
         return [], []
     order = [(_Pos(i, j), r) for i, row in enumerate(resolved) for j, r in enumerate(row)]

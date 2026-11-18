@@ -346,6 +346,32 @@ async def test_city_trip_draft_has_no_toll_warnings(make_actor, db_session, llm)
     assert not [i for i in _proposal(run).issues if i.code == "toll"]
 
 
+async def test_city_trip_draft_routes_legs_on_foot(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm, vehicle="car", style="city_trip")
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter(countries=("PT", "DE"))
+    run = await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert run.status == "proposed" and router.calls
+    assert {c[2] for c in router.calls} == {"foot"}
+    assert not [i for i in _proposal(run).issues if i.code == "toll"]
+
+
+async def test_city_trip_draft_routes_on_foot_without_vehicle(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm, vehicle=None, style="city_trip")
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter()
+    await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert router.calls and {c[2] for c in router.calls} == {"foot"}
+
+
+async def test_road_trip_draft_uses_its_vehicle_profile(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm, vehicle="camper")
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter()
+    await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert router.calls and {c[2] for c in router.calls} == {"camper"}
+
+
 async def test_trip_without_vehicle_gets_no_legs(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, job, rid = await _start(make_actor, db_session, llm, vehicle=None)
     llm.script = [reply(draft_json(days=1))]

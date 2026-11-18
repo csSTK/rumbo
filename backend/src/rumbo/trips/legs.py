@@ -233,10 +233,15 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
         await db.rollback()
 
 
-def _profile(trip: Trip) -> Profile | None:
-    if trip.travel_style == "city_trip":
+def routing_profile(travel_style: str, vehicle_profile: str | None) -> Profile | None:
+    """City trips route on foot; other trips use their vehicle profile (None: no routing)."""
+    if travel_style == "city_trip":
         return "foot"
-    return trip.vehicle_profile  # type: ignore[return-value]
+    return vehicle_profile  # type: ignore[return-value]
+
+
+def _profile(trip: Trip) -> Profile | None:
+    return routing_profile(trip.travel_style, trip.vehicle_profile)
 
 
 async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
