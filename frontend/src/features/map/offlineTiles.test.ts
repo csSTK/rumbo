@@ -324,6 +324,25 @@ describe('abortTileDownloads', () => {
   })
 })
 
+describe('wipe during a download', () => {
+  it('does not write an index row when a wipe happens while the download runs', async () => {
+    const plan = planCorridor([line], [])
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      await gate
+      return new Response(new Uint8Array(10))
+    })
+    const running = downloadTripTiles('t1', plan, { fetchFn })
+    await vi.waitFor(() => expect(fetchFn.mock.calls.length).toBeGreaterThan(1))
+    await clearOfflineTiles()
+    release()
+    await running
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+})
+
 describe('corridorFingerprint', () => {
   it('is stable for the same corridor and differs when the corridor changes', () => {
     const a = corridorFingerprint(planCorridor([line], []))

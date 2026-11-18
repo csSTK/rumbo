@@ -143,6 +143,8 @@ async function runDownload(
   plan: CorridorPlan,
   { fetchFn = fetch, concurrency = DEFAULT_CONCURRENCY, signal, onProgress }: DownloadOptions,
 ): Promise<void> {
+  // A wipe (clearOfflineTiles) during the download: its index rows must not be written back.
+  const generation = wipeGeneration
   const cache = await caches.open(TILE_CACHE)
   const template = await tileTemplate(cache, fetchFn, signal)
   const urls = plan.tiles
@@ -161,8 +163,9 @@ async function runDownload(
   const fingerprint = corridorFingerprint(plan)
   let done = 0
   const total = urls.length
-  const save = (complete: boolean) =>
-    index.trips.put({
+  const save = async (complete: boolean) => {
+    if (generation !== wipeGeneration) return
+    await index.trips.put({
       tripId,
       urls,
       sizes: { ...sizes },
@@ -171,6 +174,7 @@ async function runDownload(
       fingerprint,
       updatedAt: Date.now(),
     })
+  }
   await save(false)
 
   let next = 0
