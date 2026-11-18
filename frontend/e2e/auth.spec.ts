@@ -98,3 +98,15 @@ test('signing in from a trip deep link returns to that trip', async ({ page, api
   await page.goto('/')
   await expect(page).toHaveURL(/\/trips\/t1$/)
 })
+
+test('signing in from a trip deep link keeps its allowlisted search params and drops others', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  await page.goto('/trips/t1?overview=true&next=https://evil.example')
+  await expect(page).toHaveURL(/\/login$/)
+  api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
+  api.mock('GET', '/api/trips/t1/feasibility', { body: [] })
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/trips\/t1\?overview=true$/)
+})

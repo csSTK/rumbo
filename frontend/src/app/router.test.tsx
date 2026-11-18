@@ -117,6 +117,17 @@ describe('sign-in returns to the guarded deep link', () => {
     localStorage.clear()
   })
 
+  it('remembers allowlisted search params of a deep link and drops others', async () => {
+    localStorage.clear()
+    mockMe(unauthorized())
+    renderAt('/trips/abc?overview=true&view=map&next=//evil.com')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    const stored = JSON.parse(localStorage.getItem('rumbo.returnTo') ?? '{}')
+    expect(stored.path).toBe('/trips/abc')
+    expect(stored.search).toEqual({ overview: 'true', view: 'map' })
+    localStorage.clear()
+  })
+
   it('returns to the remembered page when the magic link lands on /', async () => {
     // Not a trip page: it would mount the map, which needs WebGL (absent in jsdom).
     rememberReturnTo('/settings/ai')

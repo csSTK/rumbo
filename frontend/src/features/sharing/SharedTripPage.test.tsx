@@ -252,7 +252,7 @@ describe('SharedTripPage', () => {
     renderPage({ onNeedSignIn })
     await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
     await waitFor(() => expect(onNeedSignIn).toHaveBeenCalled())
-    expect(takeReturnTo()).toBe('/shared/tok')
+    expect(takeReturnTo()).toEqual({ path: '/shared/tok', search: {} })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
@@ -264,7 +264,7 @@ function setRaw(path: string) {
 describe('returnTo', () => {
   it('returns a remembered shared path once', () => {
     rememberReturnTo('/shared/abc_DEF-1')
-    expect(takeReturnTo()).toBe('/shared/abc_DEF-1')
+    expect(takeReturnTo()).toEqual({ path: '/shared/abc_DEF-1', search: {} })
     expect(takeReturnTo()).toBeNull()
   })
 

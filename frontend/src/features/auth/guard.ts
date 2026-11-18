@@ -27,9 +27,9 @@ async function currentUser(client: QueryClient): Promise<CurrentUser | null | un
  * Route guard: signed-out visitors go to the sign-in screen; the path they wanted is remembered
  * (validated same-origin app paths only) so sign-in returns there.
  */
-export async function requireSession(client: QueryClient, location?: { pathname: string }): Promise<void> {
+export async function requireSession(client: QueryClient, location?: { pathname: string; search?: unknown }): Promise<void> {
   if ((await currentUser(client)) === null) {
-    if (location) rememberReturnTo(location.pathname)
+    if (location) rememberReturnTo(location.pathname, location.search)
     throw redirect({ to: '/login' })
   }
 }

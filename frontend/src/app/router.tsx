@@ -60,7 +60,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
       await requireSession(queryClient)
       // Back from the sign-in detour that started on a guarded or shared page.
       const back = takeReturnTo()
-      if (back) throw redirect({ to: back })
+      if (back) throw redirect({ to: back.path, search: back.search })
     },
     component: TripListRoute,
   })
