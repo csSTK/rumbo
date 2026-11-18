@@ -48,6 +48,7 @@ from rumbo.integrations.routing import (
 )
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 
 logger = logging.getLogger(__name__)
@@ -99,10 +100,6 @@ class Pair:
     @property
     def key(self) -> PairKey:
         return (self.from_id, self.to_id)
-
-
-async def _lock_trip(db: AsyncSession, trip_id: uuid.UUID) -> None:
-    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
 
 
 async def consecutive_pairs(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
@@ -199,7 +196,7 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
         # A SAVEPOINT, so a failure rolls back only the store and does not expire the caller's
         # ORM objects (they are serialized after compute).
         async with db.begin_nested():
-            await _lock_trip(db, trip.id)
+            await lock_trip(db, trip.id)
             current = {p.key: p for p in await routable_pairs(db, trip.id)}
             existing = await _live_legs(db, trip.id)
             now = datetime.now(UTC)

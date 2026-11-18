@@ -18,7 +18,7 @@ from rumbo.budget import service
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
 from rumbo.budget.schemas import ExpenseCreate, ExpenseUpdate, SettlementCreate, ShareIn
 from rumbo.trips.access import TripAccess
-from rumbo.trips.itinerary_service import _lock_trip
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Trip, TripMember
 
 
@@ -102,7 +102,7 @@ def _split_body(member: uuid.UUID, owner: uuid.UUID) -> ExpenseCreate:
 async def test_create_expense_waits_for_member_removal(world: Any) -> None:
     maker, trip_id, owner, member = world
     async with maker() as sa, maker() as sb:
-        await _lock_trip(sa, trip_id)
+        await lock_trip(sa, trip_id)
         acc = await _access(sb, trip_id, owner)
         writer = asyncio.create_task(service.create_expense(sb, acc, _split_body(member, owner)))
         await _wait_until_blocked(sa, writer)
@@ -124,7 +124,7 @@ async def test_update_expense_split_waits_for_member_removal(world: Any) -> None
         )
         created = await service.create_expense(s, acc0, body)
     async with maker() as sa, maker() as sb:
-        await _lock_trip(sa, trip_id)
+        await lock_trip(sa, trip_id)
         acc = await _access(sb, trip_id, owner)
         writer = asyncio.create_task(
             service.update_expense(
@@ -148,7 +148,7 @@ async def test_update_expense_split_waits_for_member_removal(world: Any) -> None
 async def test_create_settlement_waits_for_member_removal(world: Any) -> None:
     maker, trip_id, owner, member = world
     async with maker() as sa, maker() as sb:
-        await _lock_trip(sa, trip_id)
+        await lock_trip(sa, trip_id)
         acc = await _access(sb, trip_id, owner)
         writer = asyncio.create_task(
             service.create_settlement(

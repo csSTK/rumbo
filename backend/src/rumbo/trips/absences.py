@@ -16,6 +16,7 @@ from sqlalchemy.sql import func
 from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
 from rumbo.trips.access import TripAccess
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, DayAbsence, TripMember
 
 
@@ -30,10 +31,13 @@ async def create_absence(
     day_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> DayAbsence:
-    day = await db.get(Day, day_id)
+    # Trip row first, like member removal and day deletes: the checks below then see their
+    # committed result, so no absence lands for a removed member or a deleted day.
+    await lock_trip(db, access.trip.id)
+    day = await db.get(Day, day_id, populate_existing=True)
     if day is None or day.trip_id != access.trip.id or day.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
-    if await db.get(TripMember, (access.trip.id, user_id)) is None:
+    if await db.get(TripMember, (access.trip.id, user_id), populate_existing=True) is None:
         raise _invalid("user_id must be a member of the trip")
     existing = await db.scalar(
         select(DayAbsence.id).where(

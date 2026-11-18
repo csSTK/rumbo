@@ -31,10 +31,10 @@ from rumbo.trips.itinerary_service import (
     _invalid,
     _live_days,
     _live_stops,
-    _lock_trip,
     _resequence,
     unlink_bookings_from_stops,
 )
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stay
 
 
@@ -131,7 +131,7 @@ async def create_stay(
 ) -> StayOut:
     """`days=False` stores the stay row only (sync: the client sends its days as own rows)."""
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     await _require_place(db, trip_id, body.place_id)
     if body.id is not None and await db.get(Stay, body.id) is not None:
@@ -218,7 +218,7 @@ async def update_stay(
     """`days=False` changes the stay row (and stay order) only: no days added, removed or
     shifted, no end date change (sync: the client sends day changes as own rows)."""
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     stay = await _get_stay(db, trip_id, stay_id)
     changes = body.model_dump(exclude_unset=True)
@@ -256,7 +256,7 @@ async def delete_stay(
     """Soft delete. `delete_days`: its days and their stops go too; else the days stay,
     detached from any stay."""
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     stay = await _get_stay(db, trip_id, stay_id)
     now = datetime.now(UTC)

@@ -15,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.notes.models import PrivateNote
 from rumbo.trips.access import TripAccess
-from rumbo.trips.models import Day, Stop
+from rumbo.trips.locks import lock_trip
+from rumbo.trips.models import Day, Stop, TripMember
 
 
 def _invalid(message: str) -> HTTPException:
@@ -27,6 +28,15 @@ async def _live_note(db: AsyncSession, note_id: uuid.UUID, author: uuid.UUID) ->
     if note is None or note.author_user_id != author or note.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
     return note
+
+
+async def _lock_and_check_author(db: AsyncSession, access: TripAccess) -> None:
+    """Trip row first (like member removal), then the author must still be a member: a note
+    written after the author left would outlive `delete_member_notes`."""
+    await lock_trip(db, access.trip.id)
+    member = await db.get(TripMember, (access.trip.id, access.user.id), populate_existing=True)
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
 
 
 async def _check_target(
@@ -54,6 +64,7 @@ async def create_note(
     day_id: uuid.UUID | None = None,
     stop_id: uuid.UUID | None = None,
 ) -> PrivateNote:
+    await _lock_and_check_author(db, access)
     await _check_target(db, access, day_id, stop_id)
     author = access.user.id
     existing = select(PrivateNote.id).where(
@@ -82,6 +93,7 @@ async def create_note(
 async def update_note(
     db: AsyncSession, access: TripAccess, note_id: uuid.UUID, text: str
 ) -> PrivateNote:
+    await _lock_and_check_author(db, access)
     note = await _live_note(db, note_id, access.user.id)
     note.text = text
     await db.commit()
@@ -91,6 +103,7 @@ async def update_note(
 
 async def delete_note(db: AsyncSession, access: TripAccess, note_id: uuid.UUID) -> None:
     """Soft delete; deleting twice is a no-op."""
+    await _lock_and_check_author(db, access)
     note = await db.get(PrivateNote, note_id, populate_existing=True)
     if note is None or note.author_user_id != access.user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")

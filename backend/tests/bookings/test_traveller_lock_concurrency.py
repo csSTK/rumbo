@@ -17,7 +17,7 @@ from rumbo.bookings import service
 from rumbo.bookings.models import Booking, BookingTraveller
 from rumbo.bookings.schemas import BookingCreate, BookingUpdate
 from rumbo.trips.access import TripAccess
-from rumbo.trips.itinerary_service import _lock_trip
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Trip, TripMember
 
 
@@ -94,7 +94,7 @@ async def _remove_member_under_lock(
 async def test_create_booking_waits_for_member_removal(world: Any) -> None:
     maker, trip_id, owner, member = world
     async with maker() as sa, maker() as sb:
-        await _lock_trip(sa, trip_id)  # a removal holds the trip lock
+        await lock_trip(sa, trip_id)  # a removal holds the trip lock
         acc = await _access(sb, trip_id, owner)
         writer = asyncio.create_task(
             service.create_booking(
@@ -116,7 +116,7 @@ async def test_update_booking_waits_for_member_removal(world: Any) -> None:
         acc0 = await _access(s, trip_id, owner)
         booking = await service.create_booking(s, acc0, BookingCreate(type="accommodation"))
     async with maker() as sa, maker() as sb:
-        await _lock_trip(sa, trip_id)
+        await lock_trip(sa, trip_id)
         acc = await _access(sb, trip_id, owner)
         writer = asyncio.create_task(
             service.update_booking(sb, acc, booking.id, BookingUpdate(traveller_ids=[member]))

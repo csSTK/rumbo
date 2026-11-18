@@ -33,7 +33,8 @@ from rumbo.trips.itinerary_schemas import (
     StopOut,
     StopUpdate,
 )
-from rumbo.trips.models import Day, Place, Stay, Stop, Trip
+from rumbo.trips.locks import lock_trip
+from rumbo.trips.models import Day, Place, Stay, Stop
 
 PARK = 1_000_000
 
@@ -67,11 +68,6 @@ def _conflict(message: str) -> HTTPException:
 
 def _invalid(message: str) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
-
-
-async def _lock_trip(db: AsyncSession, trip_id: uuid.UUID) -> None:
-    """Serialize concurrent edits of one trip's itinerary."""
-    await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
 
 
 # Reads and the parking UPDATE run without autoflush so edits already made to a row are
@@ -242,7 +238,7 @@ async def create_day(
     commit: bool = True,
 ) -> DayOut:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     days = await _live_days(db, trip_id)
     if body.stay_id is not None:
@@ -271,7 +267,7 @@ async def update_day(
     commit: bool = True,
 ) -> DayOut:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     changes = body.model_dump(exclude_unset=True)
@@ -308,7 +304,7 @@ async def delete_day(
     commit: bool = True,
 ) -> None:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     now = datetime.now(UTC)
@@ -381,7 +377,7 @@ async def create_stop(
     commit: bool = True,
 ) -> StopOut:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     await _require_place(db, trip_id, body.place_id)
@@ -410,7 +406,7 @@ async def update_stop(
     commit: bool = True,
 ) -> StopOut:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     stop = await _get_stop(db, trip_id, stop_id)
     changes = body.model_dump(exclude_unset=True)
@@ -450,7 +446,7 @@ async def delete_stop(
     commit: bool = True,
 ) -> None:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
     stop = await _get_stop(db, trip_id, stop_id)
     day = await _get_day(db, trip_id, stop.day_id)

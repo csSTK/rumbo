@@ -14,7 +14,8 @@ from sqlalchemy.orm.attributes import set_committed_value
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.schemas import ChecklistItemCreate, ChecklistItemUpdate
 from rumbo.trips.access import TripAccess
-from rumbo.trips.itinerary_service import PARK, _conflict, _insert_at, _invalid, _lock_trip
+from rumbo.trips.itinerary_service import PARK, _conflict, _insert_at, _invalid
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import TripMember
 
 
@@ -74,7 +75,7 @@ async def create_item(
     db: AsyncSession, access: TripAccess, body: ChecklistItemCreate, *, commit: bool = True
 ) -> ChecklistItem:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     if body.assignee_user_id is not None:
         await _require_member(db, trip_id, body.assignee_user_id)
     if body.id is not None and await db.get(ChecklistItem, body.id) is not None:
@@ -108,7 +109,7 @@ async def update_item(
     db: AsyncSession, access: TripAccess, item_id: uuid.UUID, body: ChecklistItemUpdate
 ) -> ChecklistItem:
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     item = await _get_item(db, trip_id, item_id)
     changes = body.model_dump(exclude_unset=True)
     position = changes.pop("position", None)
@@ -131,7 +132,7 @@ async def update_item(
 async def delete_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) -> None:
     """Soft delete; the remaining items close the gap."""
     trip_id = access.trip.id
-    await _lock_trip(db, trip_id)
+    await lock_trip(db, trip_id)
     item = await db.get(ChecklistItem, item_id, populate_existing=True)
     if item is None or item.trip_id != trip_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Checklist item not found")

@@ -339,14 +339,14 @@ async def test_storing_failure_after_commit_does_not_fail_the_write(  # type: ig
 
     from rumbo.trips import legs as legs_module
 
-    real_lock = legs_module._lock_trip
+    real_lock = legs_module.lock_trip
 
     async def boom(db, trip_id):  # type: ignore[no-untyped-def]
         await real_lock(db, trip_id)  # the transaction is open when the store then fails
         raise OperationalError("SELECT", {}, Exception("connection lost"))
 
     with monkeypatch.context() as m:
-        m.setattr(legs_module, "_lock_trip", boom)
+        m.setattr(legs_module, "lock_trip", boom)
         a, t, d, place, stops, router = await _setup(
             make_actor, db_session, vehicle_profile="camper"
         )
