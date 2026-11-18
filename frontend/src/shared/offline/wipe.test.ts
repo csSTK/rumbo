@@ -34,6 +34,26 @@ describe('wipeLocalData', () => {
     expect(del).toHaveBeenCalledWith('rumbo-photo-thumbs')
   })
 
+  it('asks the service worker to drop in-flight thumbnail fetches before wiping', async () => {
+    const del = vi.fn(async () => true)
+    vi.stubGlobal('caches', { delete: del })
+    const posted: unknown[] = []
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        controller: {
+          postMessage: (msg: unknown, ports: MessagePort[]) => {
+            posted.push(msg)
+            ports[0].postMessage('done')
+          },
+        },
+      },
+    })
+    await wipeLocalData()
+    vi.unstubAllGlobals()
+    expect(posted).toEqual([{ type: 'PURGE_PHOTO_THUMBS' }])
+    expect(del).toHaveBeenCalledWith('rumbo-photo-thumbs')
+  })
+
   it('removes private notes and their queued writes on a user switch', async () => {
     await db.private_notes.put({ id: 'n1', version: 1, trip_id: 't1', text: 'secret' })
     await db.outbox.put({ key: 'private_notes:n2', table: 'private_notes', id: 'n2', base_version: null, deleted: false, data: { text: 'x' }, rev: 1 })

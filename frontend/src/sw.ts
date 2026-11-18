@@ -5,7 +5,7 @@ import { CacheableResponsePlugin } from 'workbox-cacheable-response'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
-import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH } from './shared/offline/photoThumbs'
+import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH, createPhotoThumbGuard, handlePhotoThumbPurge } from './shared/offline/photoThumbs'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | { url: string; revision: string | null }> }
@@ -30,18 +30,21 @@ registerRoute(
 )
 
 // Journal photo thumbnails: the only /api responses the worker caches (GET, 200 only). A photo's
-// thumbnail never changes (new id per upload), so cache-first; the cache is wiped on sign-out
-// (wipeLocalData). Full-size photos are not cached.
+// thumbnail never changes (new id per upload), so cache-first; the cache is wiped on sign-out and
+// per trip when membership is lost (see photoThumbs.ts); a purge message makes fetches in flight
+// at that moment skip the cache. Full-size photos are not cached.
+const thumbGuard = createPhotoThumbGuard()
 registerRoute(
   ({ url, request }) => request.method === 'GET' && PHOTO_THUMB_PATH.test(url.pathname),
   new CacheFirst({
     cacheName: PHOTO_THUMB_CACHE,
-    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
+    plugins: [thumbGuard.plugin, new CacheableResponsePlugin({ statuses: [200] })],
   }),
 )
 
 // registerType 'prompt': a new worker waits until the page asks it to take over (UpdatePrompt).
 self.addEventListener('message', (event) => {
+  if (handlePhotoThumbPurge(event, thumbGuard)) return
   if ((event.data as { type?: string } | null)?.type === 'SKIP_WAITING') void self.skipWaiting()
 })
 

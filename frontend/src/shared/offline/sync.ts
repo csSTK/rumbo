@@ -1,4 +1,5 @@
 import { deleteTripTiles } from '../../features/map/offlineTiles'
+import { purgeTripPhotoThumbs } from './photoThumbs'
 import { ApiError, apiFetch } from '../api/apiFetch'
 import {
   SYNC_TABLES,
@@ -357,7 +358,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     for (const response of responses) {
       for (const trip of response.trips) if (trip.deleted_at) leaving.add(trip.id)
     }
-    await Promise.all([...leaving].map((id) => deleteTripTiles(id).catch(() => undefined)))
+    await Promise.all(
+      [...leaving].flatMap((id) => [
+        deleteTripTiles(id).catch(() => undefined),
+        purgeTripPhotoThumbs(id).catch(() => undefined),
+      ]),
+    )
   }
 
   /** All pages of one pull (same since and full_trips); nothing is stored until every page arrived. */

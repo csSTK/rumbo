@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const deleteTripTiles = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
 vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
+const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
+vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
@@ -1180,6 +1182,21 @@ describe('review fixes', () => {
 })
 
 describe('offline tiles of trips that leave the device', () => {
+  it('purges the cached photo thumbnails of a trip that is no longer in memberships', async () => {
+    purgeTripPhotoThumbs.mockClear()
+    await db.trips.put(tripRow() as never)
+    route({ get: () => Response.json(pullBody({ memberships: [] })) })
+    await engine.syncNow()
+    expect(purgeTripPhotoThumbs).toHaveBeenCalledWith(T1)
+  })
+
+  it('keeps the photo thumbnails of live trips', async () => {
+    purgeTripPhotoThumbs.mockClear()
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    expect(purgeTripPhotoThumbs).not.toHaveBeenCalled()
+  })
+
   it('deletes the tiles of a trip that is no longer in memberships', async () => {
     deleteTripTiles.mockClear()
     await db.trips.put(tripRow() as never)
