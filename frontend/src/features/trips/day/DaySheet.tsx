@@ -129,6 +129,8 @@ export function DaySheet({
   const destination = tripData?.destination ?? null;
   const stays = useStays(tripId);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
+  // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
+  const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
@@ -172,25 +174,29 @@ export function DaySheet({
       aboveBar={aboveBar}
     >
       <div className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
-        <button
-          type="button"
-          className="day-sheet__pill"
-          aria-pressed={selected === null}
-          onClick={() => select(null)}
-        >
-          {t("sheet.trip")}
-        </button>
-        {days.map((d, i) => (
-          <button
-            key={d.id}
-            type="button"
-            className="day-sheet__pill"
-            aria-pressed={selected?.id === d.id}
-            onClick={() => select(d.id)}
-          >
-            {t("sheet.day", { n: i + 1 })}
-          </button>
-        ))}
+        {!overviewByStay && (
+          <>
+            <button
+              type="button"
+              className="day-sheet__pill"
+              aria-pressed={selected === null}
+              onClick={() => select(null)}
+            >
+              {t("sheet.trip")}
+            </button>
+            {days.map((d, i) => (
+              <button
+                key={d.id}
+                type="button"
+                className="day-sheet__pill"
+                aria-pressed={selected?.id === d.id}
+                onClick={() => select(d.id)}
+              >
+                {t("sheet.day", { n: i + 1 })}
+              </button>
+            ))}
+          </>
+        )}
         {canEdit && (
           <button
             type="button"

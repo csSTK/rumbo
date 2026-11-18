@@ -389,3 +389,22 @@ describe("DaySheet participants", () => {
     expect(screen.queryByRole("group", { name: "Who joins this day" })).not.toBeInTheDocument();
   });
 });
+
+describe("DaySheet overview with stays", () => {
+  it("hides the day pills in the overview when stays exist and keeps Add day", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", ["d1", "d2"], { selectedId: null });
+    expect(await screen.findByRole("group", { name: "Stay Porto" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Trip" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Day 2" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add day" })).toBeInTheDocument();
+  });
+
+  it("keeps the day pills in the overview without stays", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", null, { selectedId: null });
+    expect(await screen.findByRole("button", { name: "Trip" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Day 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /^Stay / })).not.toBeInTheDocument();
+  });
+});
