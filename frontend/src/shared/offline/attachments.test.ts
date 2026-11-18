@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from './db'
 import {
+  ATTACHMENT_FETCH_TIMEOUT_MS,
   attachmentBytes,
   markTripOffline,
   readAttachment,
@@ -159,5 +160,53 @@ describe('offline attachments', () => {
     await db.bookings.update('b1', { version: 2 })
     await reconcileAttachments()
     expect(fetched).toHaveLength(2)
+  })
+})
+
+describe('offline attachments failure modes', () => {
+  it('reports a full device as quotaExceeded, not as a failed download', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    expect(await markTripOffline(TRIP)).toEqual({ failed: 0, quotaExceeded: true })
+    expect(await readAttachment('b1')).toBeUndefined()
+    put.mockRestore()
+  })
+
+  it('also recognizes the Firefox quota error name as quotaExceeded', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    const err = Object.assign(new Error('full'), { name: 'NS_ERROR_DOM_QUOTA_REACHED' })
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(err)
+    expect(await markTripOffline(TRIP)).toEqual({ failed: 0, quotaExceeded: true })
+    put.mockRestore()
+  })
+
+  it('counts other storage errors as failed', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new Error('boom'))
+    expect(await markTripOffline(TRIP)).toEqual({ failed: 1 })
+    put.mockRestore()
+  })
+
+  it('a stalled ticket fetch times out and no longer blocks a later reconcile', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await db.bookings.put(bookingRow('b1'))
+      ;(fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+          }),
+      )
+      await db.offline_trips.put({ trip_id: TRIP })
+      const first = reconcileAttachments()
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      const later = unmarkTripOffline(TRIP)
+      await vi.advanceTimersByTimeAsync(ATTACHMENT_FETCH_TIMEOUT_MS)
+      expect(await first).toEqual({ failed: 1 })
+      await later
+      expect(await db.offline_trips.count()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

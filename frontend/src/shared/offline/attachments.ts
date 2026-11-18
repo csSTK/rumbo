@@ -27,25 +27,43 @@ export function attachmentCount(tripId: string): Promise<number> {
   return db.attachments.where('trip_id').equals(tripId).count()
 }
 
+/** A ticket download that takes longer is aborted and counts as a normal failure, so one stalled fetch cannot block the run chain. */
+export const ATTACHMENT_FETCH_TIMEOUT_MS = 30_000
+/** Stored tickets above this total size per device get a heads-up in the UI. */
+export const TICKETS_WARN_BYTES = 100 * 1024 * 1024
+
+/** Dexie wraps the browser's DOMException in its own error class, so match on the name (also inside `inner`). */
+const isQuotaError = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null) return false
+  const e = error as { name?: unknown; code?: unknown; inner?: unknown }
+  return (
+    e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || isQuotaError(e.inner)
+  )
+}
+
 let epoch = 0
 /** Tickets the server answered 404 for, by booking id and the version asked: not retried until the version changes. */
 const missing = new Map<string, number>()
 let chain: Promise<unknown> = Promise.resolve()
 
+export type ReconcileResult = { failed: number; quotaExceeded?: true }
+
 /**
  * Brings the stored tickets in line with the local rows: tickets of trips that are marked
  * offline and still on the device are downloaded or refreshed when the booking `version`
  * changed; tickets of removed tickets/bookings/trips (and trips that left the device) are
- * deleted. Runs one at a time. Returns how many downloads failed (they are retried on the next run).
+ * deleted. Runs one at a time. Returns how many downloads failed (they are retried on the next run)
+ * and `quotaExceeded` when the device had no room to store a ticket (not counted in `failed`:
+ * retrying does not help until space is freed).
  */
-export function reconcileAttachments(): Promise<{ failed: number }> {
+export function reconcileAttachments(): Promise<ReconcileResult> {
   const requested = epoch
   const run = chain.then(() => reconcile(requested))
   chain = run.catch(() => undefined)
   return run
 }
 
-async function reconcile(started: number): Promise<{ failed: number }> {
+async function reconcile(started: number): Promise<ReconcileResult> {
   if (epoch !== started) return { failed: 0 }
   const marked = (await db.offline_trips.toArray()).map((m) => m.trip_id)
   const [trips, members] = await Promise.all([db.trips.bulkGet(marked), db.memberships.bulkGet(marked)])
@@ -65,28 +83,45 @@ async function reconcile(started: number): Promise<{ failed: number }> {
   if (stale.length > 0) await Promise.all([db.attachments.bulkDelete(stale), db.attachment_files.bulkDelete(stale)])
 
   let failed = 0
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { failed }
+  let quotaExceeded = false
+  const result = (): ReconcileResult => (quotaExceeded ? { failed, quotaExceeded } : { failed })
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return result()
   for (const [id, { trip, version }] of wanted) {
     if (epoch !== started) break
     if ((await db.attachments.get(id))?.version === version || missing.get(id) === version) continue
+    let data: ArrayBuffer
+    let blob: Blob
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), ATTACHMENT_FETCH_TIMEOUT_MS)
     try {
-      const blob = await fetchAttachment(trip, id)
-      const data = await blob.arrayBuffer()
-      if (epoch !== started) break // signed out meanwhile: the wipe must stay empty
+      blob = await fetchAttachment(trip, id, controller.signal)
+      data = await blob.arrayBuffer()
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) missing.set(id, version)
+      else failed += 1
+      continue
+    } finally {
+      clearTimeout(timer)
+    }
+    if (epoch !== started) break // signed out meanwhile: the wipe must stay empty
+    try {
       await db.transaction('rw', db.attachments, db.attachment_files, async () => {
         await db.attachment_files.put({ booking_id: id, data })
         await db.attachments.put({ booking_id: id, trip_id: trip, version, type: blob.type, size: data.byteLength })
       })
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) missing.set(id, version)
-      else failed += 1
+      if (isQuotaError(error)) {
+        quotaExceeded = true
+        break // the device is full: the remaining tickets would fail the same way
+      }
+      failed += 1
     }
   }
-  return { failed }
+  return result()
 }
 
 /** Marks the trip offline and downloads its tickets. */
-export async function markTripOffline(tripId: string): Promise<{ failed: number }> {
+export async function markTripOffline(tripId: string): Promise<ReconcileResult> {
   await db.offline_trips.put({ trip_id: tripId })
   return reconcileAttachments()
 }

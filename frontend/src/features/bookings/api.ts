@@ -140,8 +140,8 @@ export function deleteAttachment(tripId: string, bookingId: string): Promise<voi
 }
 
 /** The attached file (a PDF or an image) as a blob. */
-export async function fetchAttachment(tripId: string, bookingId: string): Promise<Blob> {
-  const response = await fetch(`/api${attachmentPath(tripId, bookingId)}`, { credentials: 'include' })
+export async function fetchAttachment(tripId: string, bookingId: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`/api${attachmentPath(tripId, bookingId)}`, { credentials: 'include', signal })
   if (!response.ok) throw await apiErrorFromResponse(response, '/bookings', i18n.t('bookings:ticketView.loadError'))
   return response.blob()
 }

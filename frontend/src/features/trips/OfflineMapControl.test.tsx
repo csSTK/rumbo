@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TILEJSON_URL, clearTileIndex } from '../map/offlineTiles'
 import { FakeCache } from '../../test/fakeCaches'
 import { db } from '../../shared/offline/db'
-import { readAttachment } from '../../shared/offline/attachments'
+import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
 import { OfflineMapControl } from './OfflineMapControl'
 
 // While set, deleteTripTiles waits for this before running (to widen the remove race).
@@ -299,6 +299,28 @@ describe('OfflineMapControl', () => {
       expect(await readAttachment('b1')).toBeDefined()
       await user.click(screen.getByRole('button', { name: 'Remove offline tickets' }))
       await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
+    })
+
+    it('shows a distinct storage-full message when the device has no room for tickets', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const put = vi.spyOn(db.attachment_files, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
+      const alert = await screen.findByRole('alert', {}, SLOW)
+      expect(alert).toHaveTextContent(/not enough storage space/i)
+      expect(alert).not.toHaveTextContent(/back online/i)
+      put.mockRestore()
+    })
+
+    it('warns when the stored tickets are above the size limit', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      await db.offline_trips.put({ trip_id: 't1' })
+      await db.attachments.put({ booking_id: 'b1', trip_id: 't1', version: 1, type: 'image/png', size: TICKETS_WARN_BYTES + 1 })
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      expect(await screen.findByText(/Your offline tickets take up/, {}, SLOW)).toBeInTheDocument()
     })
 
     it('marks a trip whose map was downloaded earlier', async () => {
