@@ -245,3 +245,28 @@ async def test_rate_limit_runs_after_authorization(make_actor) -> None:  # type:
     assert (await _invite(b, tid, "x@example.com", "viewer")).status_code == 404
     assert (await _invite(b, tid, "x@example.com", "viewer")).status_code == 404
     assert (await _invite(a, tid, "x@example.com", "viewer")).status_code == 201
+
+
+async def test_patch_rejects_single_date_that_inverts_stored_range(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = (await _create(a, start_date="2027-05-01", end_date="2027-05-10"))["id"]
+    r = await a.patch(f"/api/trips/{tid}", {"end_date": "2027-04-30"})
+    assert r.status_code == 422 and r.json()["code"] == "validation_error", r.text
+    got = (await a.get(f"/api/trips/{tid}")).json()
+    assert (got["start_date"], got["end_date"], got["version"]) == ("2027-05-01", "2027-05-10", 1)
+
+
+async def test_patch_rejects_start_after_stored_end_without_shift(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = (await _create(a, end_date="2027-05-10"))["id"]
+    r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-11"})
+    assert r.status_code == 422 and r.json()["code"] == "validation_error", r.text
+    got = (await a.get(f"/api/trips/{tid}")).json()
+    assert (got["start_date"], got["end_date"]) == (None, "2027-05-10")
+
+
+async def test_patch_accepts_single_date_inside_stored_range(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = (await _create(a, start_date="2027-05-01", end_date="2027-05-10"))["id"]
+    r = await a.patch(f"/api/trips/{tid}", {"end_date": "2027-05-01"})
+    assert r.status_code == 200 and r.json()["end_date"] == "2027-05-01", r.text
