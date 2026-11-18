@@ -10,7 +10,7 @@ import {
   type SyncTableName,
 } from './db'
 import { onOutboxWrite } from './outbox'
-import { addSyncErrors, type SyncError } from './syncState'
+import { addSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
 const MAX_CHANGES = 500
 const MAX_ENTRY_FAILURES = 3
@@ -72,8 +72,11 @@ function tableRank(e: OutboxEntry): number {
   return SYNC_TABLES.indexOf(table) + (table !== e.table ? 0.5 : 0)
 }
 
-/** `ok`: in sync; `retry`: network/server trouble, retry scheduled; `stopped`: signed out, no retry. */
-export type SyncOutcome = 'ok' | 'retry' | 'stopped'
+/**
+ * `ok`: in sync; `retry`: network/server trouble, retry scheduled; `stopped`: signed out, no retry;
+ * `blocked`: the server keeps answering 403, no automatic retry (the banner offers one).
+ */
+export type SyncOutcome = 'ok' | 'retry' | 'stopped' | 'blocked'
 
 export interface SyncEngine {
   /** Push local changes, then pull. Concurrent calls share one run (a second pass follows). */
@@ -396,16 +399,36 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   // ---- run loop ---------------------------------------------------------------------------
 
+  async function attemptOnce(): Promise<void> {
+    for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
+      if (!(await push())) break
+    }
+    await pull()
+  }
+
+  const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403
+
   async function runOnce(): Promise<SyncOutcome> {
     try {
-      for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
-        if (!(await push())) break
+      try {
+        await attemptOnce()
+      } catch (error) {
+        if (!isForbidden(error)) throw error
+        // A 403 is often a stale CSRF cookie (after a deploy): a safe authenticated request
+        // reissues it, then try once more. Still 403: access is really refused.
+        await apiFetch('/auth/me').catch(() => undefined)
+        await attemptOnce()
       }
-      await pull()
       attempt = 0
+      setSyncBlocked(false)
       return 'ok'
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      if (isForbidden(error)) {
+        setSyncBlocked(true)
+        return 'blocked'
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        setSyncBlocked(false)
         return 'stopped'
       }
       return 'retry'
@@ -474,7 +497,9 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (timer !== null) clearTimeout(timer)
       timer = null
       again = false
+      setSyncBlocked(false)
       await running?.catch(() => undefined)
+      setSyncBlocked(false) // a run that was in flight may have set it again
     },
     async resolveConflict(key, choice) {
       await db.transaction('rw', [...db.tables], async () => {

@@ -30,3 +30,23 @@ function subscribe(listener: () => void) {
 export function useSyncErrors(): SyncError[] {
   return useSyncExternalStore(subscribe, getSyncErrors)
 }
+
+let blocked = false
+const blockedListeners = new Set<() => void>()
+
+export const getSyncBlocked = () => blocked
+/** The server refuses sync (403) even after a session refresh: the banner offers a retry. */
+export function setSyncBlocked(next: boolean) {
+  if (blocked === next) return
+  blocked = next
+  for (const l of blockedListeners) l()
+}
+
+function subscribeBlocked(listener: () => void) {
+  blockedListeners.add(listener)
+  return () => blockedListeners.delete(listener)
+}
+
+export function useSyncBlocked(): boolean {
+  return useSyncExternalStore(subscribeBlocked, getSyncBlocked)
+}

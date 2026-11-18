@@ -1,5 +1,7 @@
 {
   "banner": "Du bist offline. Änderungen werden auf diesem Gerät gespeichert und synchronisiert, sobald du wieder online bist.",
+  "syncBlocked": "Die Synchronisierung ist pausiert: Der Server hat sie abgelehnt. Deine Änderungen sind sicher auf diesem Gerät.",
+  "syncRetry": "Erneut versuchen",
   "tables": {
     "trips": "Reise",
     "days": "Tag",

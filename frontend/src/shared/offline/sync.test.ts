@@ -18,7 +18,7 @@ import {
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
 import { onUnauthorized } from '../api/unauthorized'
-import { clearSyncErrors, getSyncErrors } from './syncState'
+import { clearSyncErrors, getSyncErrors, getSyncBlocked, setSyncBlocked } from './syncState'
 
 const T1 = '00000000-0000-4000-8000-000000000001'
 const D1 = '00000000-0000-4000-8000-0000000000d1'
@@ -73,6 +73,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   engine = createSyncEngine(db)
   clearSyncErrors()
+  setSyncBlocked(false)
 })
 afterEach(async () => {
   engine.stop()
@@ -1004,16 +1005,71 @@ describe('review fixes', () => {
     expect(seen).toHaveBeenCalledWith('/sync')
   })
 
-  it('a 403 from the sync push stops the engine without scheduling a retry', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    await enqueueChange(db, 'trips', T1, { title: 'x' })
-    route({ post: () => Response.json({ code: 'forbidden', message: 'no' }, { status: 403 }) })
-    await expect(engine.syncNow()).resolves.toBe('stopped')
-    engine.start()
-    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBe(2))
-    await vi.advanceTimersByTimeAsync(120_000)
-    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
-    expect(fetchMock.mock.calls.length).toBe(2)
+  describe('403', () => {
+    const forbidden = () => Response.json({ code: 'forbidden', message: 'no' }, { status: 403 })
+
+    it('a 403 on push refreshes the session with a safe request, retries once, and then reports blocked', async () => {
+      await enqueueChange(db, 'trips', T1, { title: 'x' })
+      route({ post: forbidden })
+      await expect(engine.syncNow()).resolves.toBe('blocked')
+      expect(getSyncBlocked()).toBe(true)
+      const urls = fetchMock.mock.calls.map((c) => [c[0], c[1]?.method ?? 'GET'])
+      expect(urls).toContainEqual(['/api/auth/me', 'GET'])
+      expect(urls.filter(([, m]) => m === 'POST')).toHaveLength(2)
+    })
+
+    it('a 403 on pull reports blocked', async () => {
+      route({ get: forbidden })
+      await expect(engine.syncNow()).resolves.toBe('blocked')
+      expect(getSyncBlocked()).toBe(true)
+    })
+
+    it('recovers silently when the retry after the session refresh succeeds', async () => {
+      await enqueueChange(db, 'trips', T1, { title: 'x' })
+      let posts = 0
+      route({
+        post: (body) => {
+          posts += 1
+          if (posts === 1) return forbidden()
+          return Response.json({
+            results: body.changes.map(() => ({ status: 'applied', row: tripRow({ version: 2, title: 'x' }) })),
+          })
+        },
+      })
+      await expect(engine.syncNow()).resolves.toBe('ok')
+      expect(getSyncBlocked()).toBe(false)
+    })
+
+    it('clears the blocked state on a 401 and on stop', async () => {
+      await enqueueChange(db, 'trips', T1, { title: 'x' })
+      route({ post: forbidden })
+      await engine.syncNow()
+      expect(getSyncBlocked()).toBe(true)
+      route({ post: () => new Response('no', { status: 401 }) })
+      await expect(engine.syncNow()).resolves.toBe('stopped')
+      expect(getSyncBlocked()).toBe(false)
+      route({ post: forbidden })
+      await engine.syncNow()
+      expect(getSyncBlocked()).toBe(true)
+      await engine.stop()
+      expect(getSyncBlocked()).toBe(false)
+    })
+
+    it('does not retry on its own, and syncNow again is the retry path that clears the blocked state', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await enqueueChange(db, 'trips', T1, { title: 'x' })
+      route({ post: forbidden })
+      await expect(engine.syncNow()).resolves.toBe('blocked')
+      const calls = fetchMock.mock.calls.length
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(fetchMock.mock.calls.length).toBe(calls)
+      route({
+        post: (body) =>
+          Response.json({ results: body.changes.map(() => ({ status: 'applied', row: tripRow({ version: 2 }) })) }),
+      })
+      await expect(engine.syncNow()).resolves.toBe('ok')
+      expect(getSyncBlocked()).toBe(false)
+    })
   })
 
   it('sends the sync push to /api/sync as a POST with the CSRF token and JSON body', async () => {
