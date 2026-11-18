@@ -31,6 +31,7 @@ from rumbo.trips.itinerary_service import (
     _live_stops,
     _lock_trip,
     _resequence,
+    unlink_bookings_from_stops,
 )
 from rumbo.trips.models import Day, Stay
 
@@ -181,6 +182,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
             day.deleted_at = now
             day.overnight_stop_id = None
         await private_notes.tombstone_for_targets(db, [d.id for d in gone], gone_stops)
+        await unlink_bookings_from_stops(db, gone_stops)
         await absences.clear_days(db, [d.id for d in gone])
         await db.flush()
         rest = [d for d in days if d not in gone]
@@ -268,6 +270,7 @@ async def delete_stay(
             day.stay_id = None
     if delete_days:
         await private_notes.tombstone_for_targets(db, [d.id for d in own], gone_stops)
+        await unlink_bookings_from_stops(db, gone_stops)
     stay.deleted_at = now
     if delete_days:
         await absences.clear_days(db, [d.id for d in own])

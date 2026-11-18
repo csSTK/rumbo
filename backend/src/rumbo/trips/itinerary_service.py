@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
+from rumbo.bookings.models import Booking
 from rumbo.integrations.routing import Router
 from rumbo.notes import service as private_notes
 from rumbo.trips import absences, legs
@@ -73,6 +74,16 @@ async def _lock_trip(db: AsyncSession, trip_id: uuid.UUID) -> None:
 
 # Reads and the parking UPDATE run without autoflush so edits already made to a row are
 # flushed once, together with its final position (one version bump per write).
+
+
+async def unlink_bookings_from_stops(db: AsyncSession, stop_ids: list[uuid.UUID]) -> None:
+    """Soft-deleted stops keep no booking link: clear it on every booking that points at one.
+    The ORM flush bumps each booking's version so the change syncs. The caller flushes."""
+    if not stop_ids:
+        return
+    bookings = await db.scalars(select(Booking).where(Booking.stop_id.in_(stop_ids)))
+    for booking in bookings:
+        booking.stop_id = None
 
 
 async def _live_days(db: AsyncSession, trip_id: uuid.UUID) -> list[Day]:
@@ -305,6 +316,7 @@ async def delete_day(
     day.deleted_at = now
     day.overnight_stop_id = None
     await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
+    await unlink_bookings_from_stops(db, [s.id for s in stops])
     await absences.clear_days(db, [day.id])
     await db.flush()
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
@@ -442,6 +454,7 @@ async def delete_stop(
     if day.overnight_stop_id == stop.id:
         day.overnight_stop_id = None
     await private_notes.tombstone_for_targets(db, [], [stop.id])
+    await unlink_bookings_from_stops(db, [stop.id])
     await db.flush()
     rest = [s for s in await _live_stops(db, day.id) if s.id != stop.id]
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
