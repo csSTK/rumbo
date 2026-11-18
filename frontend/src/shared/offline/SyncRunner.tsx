@@ -2,12 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ApiError } from '../api/apiFetch'
 import { meQuery, type CurrentUser } from '../../features/auth/api'
-import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlineTiles'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { USER_KEY } from './userKey'
 import { syncEngine } from './instance'
-import { resetUploadStore } from '../../features/journal/uploadStore'
 import { whenWiped, wipeLocalData } from './wipe'
 
 export { USER_KEY }
@@ -75,9 +73,8 @@ export function SyncRunner() {
       await Promise.all([syncEngine.stop(), stopAttachmentSync()]) // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
-        resetUploadStore()
-        await abortTileDownloads() // a download of the previous user must not re-create tiles after the wipe
-        await Promise.all([db.clearAll(), clearOfflineTiles()])
+        // Same wipe as sign-out: Dexie, tiles, photo thumbnails, upload store (engines are already stopped).
+        await wipeLocalData()
         await db.setMeta(USER_KEY, userId)
       }
       if (switched) {

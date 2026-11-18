@@ -15,6 +15,8 @@ vi.mock('../../features/map/offlineTiles', () => ({
   clearOfflineTiles: () => clearTiles(),
   abortTileDownloads: () => abortTiles(),
 }))
+const clearThumbs = vi.fn(async () => undefined)
+vi.mock('./photoThumbs', () => ({ clearPhotoThumbs: () => clearThumbs() }))
 vi.mock('./instance', () => ({
   syncEngine: {
     start: vi.fn(() => void calls.push('start')),
@@ -49,6 +51,7 @@ async function seed(userId: string) {
 beforeEach(async () => {
   calls.length = 0
   clearTiles.mockClear()
+  clearThumbs.mockClear()
   abortTiles.mockReset()
   abortTiles.mockResolvedValue(undefined)
   await db.clearAll()
@@ -136,6 +139,15 @@ describe('SyncRunner', () => {
     mount(client)
     await vi.waitFor(() => expect(calls).toContain('start'))
     expect(order).toEqual(['abort', 'clear'])
+  })
+
+  it('clears cached photo thumbnails when a different user signs in', async () => {
+    await seed('old')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('new'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(clearThumbs).toHaveBeenCalled()
   })
 
   it('keeps the data of the same user', async () => {
