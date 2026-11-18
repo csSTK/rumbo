@@ -5,16 +5,17 @@ Reminders go out 90, 30 and 7 days before `expires_on`, each threshold once (tra
 failure is retried on the next run. If several thresholds were crossed since the last run, only
 the nearest one is mailed and the passed ones are marked as sent. The mail carries just the
 document kind and expiry date, never title, number or file name; an in-app notification with
-the same content is created together with the mark.
+the same content is created together with the mark, each mail's mark in its own commit.
 """
 
 import logging
 from datetime import datetime
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth.models import User
+from rumbo.common.db import get_sessionmaker
 from rumbo.documents.models import Document
 from rumbo.integrations.email import MailError, get_mailer, render_document_expiry
 from rumbo.jobs.runner import Job
@@ -26,52 +27,60 @@ REMINDER_DAYS = (90, 30, 7)
 INTERVAL_SECONDS = 24 * 60 * 60
 
 
-async def send_document_reminders(session: AsyncSession, now: datetime) -> int:
-    """Send due reminders. Returns the number of mails sent."""
+async def send_document_reminders(maker: async_sessionmaker[AsyncSession], now: datetime) -> int:
+    """Send due reminders. Returns the number of mails sent.
+
+    Every mark is committed in its own short transaction right after its mail, so a later
+    failure (another document, the runner) can never roll back the mark of a mail already sent.
+    """
     today = now.date()
-    rows = (
-        await session.execute(
-            select(Document, User)
-            .join(User, User.id == Document.user_id)
-            .where(Document.expires_on.is_not(None), Document.expires_on >= today)
-        )
-    ).all()
+    async with maker() as session:
+        rows = (
+            await session.execute(
+                select(Document.id, Document.kind, Document.expires_on, User.email, User.locale)
+                .join(User, User.id == Document.user_id)
+                .where(Document.expires_on.is_not(None), Document.expires_on >= today)
+            )
+        ).all()
     mailer = get_mailer()
     sent_count = 0
-    for doc, user in rows:
-        expires_on = doc.expires_on
+    for doc_id, kind, expires_on, email, locale in rows:
         if expires_on is None:
             continue
         days_left = (expires_on - today).days
         crossed = {t for t in REMINDER_DAYS if days_left <= t}
-        if not crossed - set(doc.reminders_sent):
-            continue
         try:
-            mail = render_document_expiry(doc.kind, expires_on, days_left, user.locale)
-            await mailer.send(to=user.email, subject=mail.subject, text=mail.text, html=mail.html)
+            async with maker() as session:
+                doc = await session.get(Document, doc_id)
+                if doc is None or not crossed - set(doc.reminders_sent):
+                    continue
+                mail = render_document_expiry(kind, expires_on, days_left, locale)
+                await mailer.send(to=email, subject=mail.subject, text=mail.text, html=mail.html)
+                # Mail went out: persist the mark (and its notification) at once.
+                doc.reminders_sent = sorted(crossed | set(doc.reminders_sent), reverse=True)
+                # Kind and date only, like the mail.
+                create_notification(
+                    session,
+                    doc.user_id,
+                    "document_expiring",
+                    None,
+                    {"kind": kind, "date": expires_on.isoformat(), "url": "/documents"},
+                )
+                await session.commit()
         except MailError:
             logger.warning("document reminder mail failed; retrying next run")
             continue
         except Exception:
-            # One bad document must not abort the run: run_job would roll back the marks of
-            # mails already sent and they would go out again next run.
+            # One bad document must not abort the run or undo marks already committed.
             logger.exception("document reminder failed unexpectedly; retrying next run")
             continue
-        doc.reminders_sent = sorted(crossed | set(doc.reminders_sent), reverse=True)
-        # Only once the mail went out and the threshold is marked: a retried mail run must not
-        # leave a second notification. Kind and date only, like the mail.
-        create_notification(
-            session,
-            user.id,
-            "document_expiring",
-            None,
-            {"kind": doc.kind, "date": expires_on.isoformat(), "url": "/documents"},
-        )
         sent_count += 1
-    await session.flush()
     return sent_count
 
 
-JOB = Job(
-    name="document_reminders", func=send_document_reminders, interval_seconds=INTERVAL_SECONDS
-)
+async def run_document_reminders(session: AsyncSession, now: datetime) -> int:
+    # `session` only holds the runner's transaction; the work uses its own short transactions.
+    return await send_document_reminders(get_sessionmaker(), now)
+
+
+JOB = Job(name="document_reminders", func=run_document_reminders, interval_seconds=INTERVAL_SECONDS)

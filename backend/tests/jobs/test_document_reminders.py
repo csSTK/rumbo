@@ -1,8 +1,9 @@
+import uuid
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth.models import User
 from rumbo.documents.models import Document
@@ -37,7 +38,7 @@ _counter = 0
 
 
 async def _doc(
-    db: AsyncSession,
+    maker: async_sessionmaker[AsyncSession],
     expires_on: date | None,
     *,
     locale: str = "en",
@@ -47,11 +48,9 @@ async def _doc(
 ) -> Document:
     global _counter
     _counter += 1
-    user = User(email=f"doc{_counter}@example.com", locale=locale)
-    db.add(user)
-    await db.flush()
+    user = User(email=f"inb-doc{_counter}-{uuid.uuid4().hex[:6]}@example.com", locale=locale)
     doc = Document(
-        user_id=user.id,
+        user_id=uuid.uuid4(),
         kind=kind,
         title=title,
         expires_on=expires_on,
@@ -60,9 +59,20 @@ async def _doc(
         size=1,
         reminders_sent=sent or [],
     )
-    db.add(doc)
-    await db.flush()
+    async with maker() as db:
+        db.add(user)
+        await db.flush()
+        doc.user_id = user.id
+        db.add(doc)
+        await db.commit()
     return doc
+
+
+async def _sent(maker: async_sessionmaker[AsyncSession], doc: Document) -> list[int]:
+    async with maker() as db:
+        fresh = await db.get(Document, doc.id)
+        assert fresh is not None
+        return list(fresh.reminders_sent)
 
 
 def test_job_is_daily_and_registered() -> None:
@@ -73,56 +83,60 @@ def test_job_is_daily_and_registered() -> None:
 
 
 async def test_no_mail_before_the_first_threshold(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY + 91 * DAY)
-    assert await send_document_reminders(db_session, NOW) == 0
+    await _doc(maker, TODAY + 91 * DAY)
+    assert await send_document_reminders(maker, NOW) == 0
     assert mailer.sent == []
 
 
-async def test_each_threshold_is_sent_once(db_session: AsyncSession, mailer: FakeMailer) -> None:
-    doc = await _doc(db_session, TODAY + 90 * DAY)
-    assert await send_document_reminders(db_session, NOW) == 1
-    assert doc.reminders_sent == [90]
-    assert await send_document_reminders(db_session, NOW) == 0
-    assert await send_document_reminders(db_session, NOW + 59 * DAY) == 0  # 31 days left
-    assert await send_document_reminders(db_session, NOW + 60 * DAY) == 1  # 30 days left
-    assert await send_document_reminders(db_session, NOW + 83 * DAY) == 1  # 7 days left
-    assert await send_document_reminders(db_session, NOW + 84 * DAY) == 0
+async def test_each_threshold_is_sent_once(
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
+) -> None:
+    doc = await _doc(maker, TODAY + 90 * DAY)
+    assert await send_document_reminders(maker, NOW) == 1
+    assert await _sent(maker, doc) == [90]
+    assert await send_document_reminders(maker, NOW) == 0
+    assert await send_document_reminders(maker, NOW + 59 * DAY) == 0  # 31 days left
+    assert await send_document_reminders(maker, NOW + 60 * DAY) == 1  # 30 days left
+    assert await send_document_reminders(maker, NOW + 83 * DAY) == 1  # 7 days left
+    assert await send_document_reminders(maker, NOW + 84 * DAY) == 0
     assert len(mailer.sent) == 3
-    assert sorted(doc.reminders_sent) == [7, 30, 90]
+    assert sorted(await _sent(maker, doc)) == [7, 30, 90]
 
 
 async def test_only_nearest_threshold_is_sent_and_passed_ones_marked(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    doc = await _doc(db_session, TODAY + 5 * DAY)
-    assert await send_document_reminders(db_session, NOW) == 1
+    doc = await _doc(maker, TODAY + 5 * DAY)
+    assert await send_document_reminders(maker, NOW) == 1
     assert len(mailer.sent) == 1
-    assert sorted(doc.reminders_sent) == [7, 30, 90]
-    assert await send_document_reminders(db_session, NOW) == 0
+    assert sorted(await _sent(maker, doc)) == [7, 30, 90]
+    assert await send_document_reminders(maker, NOW) == 0
 
 
 async def test_no_mail_after_expiry_or_without_date(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY - DAY)
-    await _doc(db_session, None)
-    assert await send_document_reminders(db_session, NOW) == 0
+    await _doc(maker, TODAY - DAY)
+    await _doc(maker, None)
+    assert await send_document_reminders(maker, NOW) == 0
     assert mailer.sent == []
 
 
-async def test_mail_on_the_expiry_day_itself(db_session: AsyncSession, mailer: FakeMailer) -> None:
-    await _doc(db_session, TODAY)
-    assert await send_document_reminders(db_session, NOW) == 1
+async def test_mail_on_the_expiry_day_itself(
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
+) -> None:
+    await _doc(maker, TODAY)
+    assert await send_document_reminders(maker, NOW) == 1
 
 
 async def test_locale_is_respected_with_english_fallback(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY + 7 * DAY, locale="de")
-    await _doc(db_session, TODAY + 7 * DAY, locale="fr")
-    await send_document_reminders(db_session, NOW)
+    await _doc(maker, TODAY + 7 * DAY, locale="de")
+    await _doc(maker, TODAY + 7 * DAY, locale="fr")
+    await send_document_reminders(maker, NOW)
     subjects = sorted(m["subject"] for m in mailer.sent)
     assert any("läuft" in s or "Dokument" in s for s in subjects)
     de = next(m for m in mailer.sent if "Dokument" in m["subject"])
@@ -132,10 +146,10 @@ async def test_locale_is_respected_with_english_fallback(
 
 
 async def test_mail_contains_no_title_or_number(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY + 7 * DAY, title="X1234567 secret.pdf")
-    await send_document_reminders(db_session, NOW)
+    await _doc(maker, TODAY + 7 * DAY, title="X1234567 secret.pdf")
+    await send_document_reminders(maker, NOW)
     mail = mailer.sent[0]
     for part in (mail["subject"], mail["text"], mail["html"]):
         assert "X1234567" not in part
@@ -144,23 +158,23 @@ async def test_mail_contains_no_title_or_number(
 
 
 async def test_mail_failure_is_retried_next_run(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    doc = await _doc(db_session, TODAY + 30 * DAY)
+    doc = await _doc(maker, TODAY + 30 * DAY)
     mailer.fail = True
-    assert await send_document_reminders(db_session, NOW) == 0
-    assert doc.reminders_sent == []
+    assert await send_document_reminders(maker, NOW) == 0
+    assert await _sent(maker, doc) == []
     mailer.fail = False
-    assert await send_document_reminders(db_session, NOW + DAY) == 1
+    assert await send_document_reminders(maker, NOW + DAY) == 1
     assert len(mailer.sent) == 1
-    assert sorted(doc.reminders_sent) == [30, 90]
+    assert sorted(await _sent(maker, doc)) == [30, 90]
 
 
 async def test_failure_of_one_document_does_not_block_others(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY + 7 * DAY)
-    await _doc(db_session, TODAY + 7 * DAY)
+    await _doc(maker, TODAY + 7 * DAY)
+    await _doc(maker, TODAY + 7 * DAY)
 
     original = mailer.send
     calls = 0
@@ -173,14 +187,14 @@ async def test_failure_of_one_document_does_not_block_others(
         await original(**kwargs)
 
     mailer.send = flaky  # type: ignore[method-assign]
-    assert await send_document_reminders(db_session, NOW) == 1
+    assert await send_document_reminders(maker, NOW) == 1
 
 
 async def test_unexpected_error_on_second_document_keeps_first_mark(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    first = await _doc(db_session, TODAY + 7 * DAY)
-    second = await _doc(db_session, TODAY + 7 * DAY)
+    first = await _doc(maker, TODAY + 7 * DAY)
+    second = await _doc(maker, TODAY + 7 * DAY)
     original = mailer.send
     calls = 0
 
@@ -192,34 +206,39 @@ async def test_unexpected_error_on_second_document_keeps_first_mark(
         await original(**kwargs)
 
     mailer.send = crashing  # type: ignore[method-assign]
-    sent_count = await send_document_reminders(db_session, NOW)
+    sent_count = await send_document_reminders(maker, NOW)
     assert sent_count == 1
-    marked = [d for d in (first, second) if d.reminders_sent]
+    marked = [d for d in (first, second) if await _sent(maker, d)]
     assert len(marked) == 1
     assert len(mailer.sent) == 1
     # The next run must not re-send the already marked document.
     mailer.send = original  # type: ignore[method-assign]
-    assert await send_document_reminders(db_session, NOW) == 1
+    assert await send_document_reminders(maker, NOW) == 1
     assert len(mailer.sent) == 2
 
 
-async def _notes(db: AsyncSession) -> list:  # type: ignore[type-arg]
+async def _notes(maker: async_sessionmaker[AsyncSession]) -> list:  # type: ignore[type-arg]
     from rumbo.notifications.models import Notification
 
-    return list(
-        (
-            await db.scalars(select(Notification).where(Notification.kind == "document_expiring"))
-        ).all()
-    )
+    async with maker() as db:
+        return list(
+            (
+                await db.scalars(
+                    select(Notification)
+                    .join(User, User.id == Notification.user_id)
+                    .where(Notification.kind == "document_expiring", User.email.like("inb-doc%"))
+                )
+            ).all()
+        )
 
 
 async def test_reminder_creates_one_notification_with_kind_and_date_only(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    doc = await _doc(db_session, TODAY + 30 * DAY)
-    assert await send_document_reminders(db_session, NOW) == 1
+    doc = await _doc(maker, TODAY + 30 * DAY)
+    assert await send_document_reminders(maker, NOW) == 1
     assert len(mailer.sent) == 1  # the mail still goes out
-    (note,) = await _notes(db_session)
+    (note,) = await _notes(maker)
     assert note.user_id == doc.user_id and note.trip_id is None
     assert note.payload == {
         "kind": "passport",
@@ -227,19 +246,49 @@ async def test_reminder_creates_one_notification_with_kind_and_date_only(
         "url": "/documents",
     }
     assert "X1234567" not in str(note.payload)
-    assert await send_document_reminders(db_session, NOW) == 0  # once per threshold
-    assert len(await _notes(db_session)) == 1
+    assert await send_document_reminders(maker, NOW) == 0  # once per threshold
+    assert len(await _notes(maker)) == 1
 
 
 async def test_failed_mail_creates_no_notification_and_the_retry_creates_exactly_one(
-    db_session: AsyncSession, mailer: FakeMailer
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(db_session, TODAY + 7 * DAY)
+    await _doc(maker, TODAY + 7 * DAY)
     mailer.fail = True
-    assert await send_document_reminders(db_session, NOW) == 0
-    assert await _notes(db_session) == []
+    assert await send_document_reminders(maker, NOW) == 0
+    assert await _notes(maker) == []
     mailer.fail = False
-    assert await send_document_reminders(db_session, NOW) == 1
-    assert len(await _notes(db_session)) == 1
-    assert await send_document_reminders(db_session, NOW) == 0
-    assert len(await _notes(db_session)) == 1
+    assert await send_document_reminders(maker, NOW) == 1
+    assert len(await _notes(maker)) == 1
+    assert await send_document_reminders(maker, NOW) == 0
+    assert len(await _notes(maker)) == 1
+
+
+async def test_persist_failure_on_second_document_keeps_first_mark(
+    maker: async_sessionmaker[AsyncSession],
+    mailer: FakeMailer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = await _doc(maker, TODAY + 7 * DAY)
+    second = await _doc(maker, TODAY + 7 * DAY)
+    from rumbo.notifications.service import create_notification
+
+    calls = 0
+
+    def failing(*args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("persist failed")
+        return create_notification(*args, **kwargs)
+
+    monkeypatch.setattr("rumbo.jobs.document_reminders.create_notification", failing)
+    assert await send_document_reminders(maker, NOW) == 1
+    assert len(mailer.sent) == 2  # both mails went out
+    states = [await _sent(maker, first), await _sent(maker, second)]
+    assert sorted(states) == [[], [90, 30, 7]]
+    # Next run: only the document whose mark failed is mailed again.
+    monkeypatch.undo()
+    monkeypatch.setattr("rumbo.jobs.document_reminders.get_mailer", lambda: mailer)
+    assert await send_document_reminders(maker, NOW) == 1
+    assert len(mailer.sent) == 3
