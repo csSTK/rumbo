@@ -148,6 +148,28 @@ describe('checklist page', () => {
     await waitFor(async () => expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 }))
   })
 
+  it('does not write when an arrow key would leave the category', async () => {
+    await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder Passport' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await db.outbox.get('checklist_items:Passport')).toBeUndefined()
+    expect(screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent?.[0])).toEqual(['T', 'P'])
+  })
+
+  it('swaps with the next row of its own category across another category', async () => {
+    await setup('owner', [
+      item('Tent', 0, { category: 'Gear' }),
+      item('Passport', 1, { category: 'Documents' }),
+      item('Stove', 2, { category: 'Gear' }),
+    ])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder Stove' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:Stove'))?.data).toEqual({ position: 0 }))
+  })
+
   it('ignores a drop on a row of another category', async () => {
     await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
     renderPage()
