@@ -1,3 +1,4 @@
+import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -135,6 +136,7 @@ export function TripPage({
     [dayList, syncedLegs, data?.vehicle_profile, data?.travel_style],
   );
   const client = useQueryClient();
+  useTripCheckInvalidation(tripId, data);
   // Local edits reach the server through sync; once none are pending, the warnings are stale.
   const pending = usePendingChanges();
   const lastPending = useRef(pending);
