@@ -103,7 +103,14 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     if (!dragging) return
     const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-item-id]')
     const over = row?.dataset.itemId
-    if (over && over !== dragging.over) setDragging({ id: dragging.id, over })
+    if (over && over !== dragging.over && sameGroup(dragging.id, over)) setDragging({ id: dragging.id, over })
+  }
+
+  // A drop only reorders within the item's own category: another group would silently snap back.
+  function sameGroup(a: string, b: string) {
+    const first = all.find((i) => i.id === a)
+    const second = all.find((i) => i.id === b)
+    return first !== undefined && second !== undefined && first.category === second.category
   }
 
   function onDragEnd() {
@@ -111,7 +118,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     const { id, over } = dragging
     setDragging(null)
     const target = all.findIndex((i) => i.id === over)
-    if (id !== over && target >= 0) void writeMoveItem(db, id, target)
+    if (id !== over && target >= 0 && sameGroup(id, over)) void writeMoveItem(db, id, target)
   }
 
   return (

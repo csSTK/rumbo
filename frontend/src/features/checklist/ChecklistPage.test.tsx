@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
@@ -146,6 +146,34 @@ describe('checklist page', () => {
       expect(names?.map((n) => n?.[0])).toEqual(['B', 'A'])
     })
     await waitFor(async () => expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 }))
+  })
+
+  it('ignores a drop on a row of another category', async () => {
+    await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
+    renderPage()
+    const handle = await screen.findByRole('button', { name: 'Reorder Tent' })
+    const target = screen.getByRole('checkbox', { name: 'Passport' }).closest('li') as HTMLElement
+    handle.setPointerCapture = vi.fn()
+    document.elementFromPoint = vi.fn(() => target)
+    fireEvent.pointerDown(handle, { pointerId: 1 })
+    fireEvent.pointerMove(handle, { pointerId: 1 })
+    expect(target).not.toHaveAttribute('data-over')
+    fireEvent.pointerUp(handle, { pointerId: 1 })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+  })
+
+  it('reorders by pointer drag within the same category', async () => {
+    await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' })])
+    renderPage()
+    const handle = await screen.findByRole('button', { name: 'Reorder A' })
+    const target = screen.getByRole('checkbox', { name: 'B' }).closest('li') as HTMLElement
+    handle.setPointerCapture = vi.fn()
+    document.elementFromPoint = vi.fn(() => target)
+    fireEvent.pointerDown(handle, { pointerId: 1 })
+    fireEvent.pointerMove(handle, { pointerId: 1 })
+    fireEvent.pointerUp(handle, { pointerId: 1 })
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:A'))?.data).toEqual({ position: 1 }))
   })
 
   it('is read-only for viewers', async () => {
