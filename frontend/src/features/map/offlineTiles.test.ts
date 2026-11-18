@@ -137,6 +137,47 @@ describe('deleteTripTiles', () => {
   })
 })
 
+describe('deleteTripTiles robustness', () => {
+  it('aborts a running download of the trip first, so it cannot write the trip back', async () => {
+    const plan = planCorridor([line], [])
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      await gate
+      if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+      return new Response(new Uint8Array(10))
+    })
+    const running = downloadTripTiles('t1', plan, { fetchFn })
+    const settled = running.then(() => 'ok', (e: Error) => e.name)
+    await vi.waitFor(() => expect(fetchFn.mock.calls.length).toBeGreaterThan(1))
+    const removing = deleteTripTiles('t1')
+    release()
+    await removing
+    expect(await settled).toBe('AbortError')
+    expect(await readTripTiles('t1')).toBeUndefined()
+    expect(cache.store.size).toBe(0)
+  })
+
+  it('keeps the trip recorded as incomplete when deleting a tile fails, so a retry can finish', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    const real = cache.delete.bind(cache)
+    let failing = true
+    cache.delete = async (req: string | Request) => {
+      if (failing) throw new Error('storage busy')
+      return real(req)
+    }
+    await expect(deleteTripTiles('t1')).rejects.toThrow('storage busy')
+    const left = await readTripTiles('t1')
+    expect(left?.complete).toBe(false)
+    failing = false
+    await deleteTripTiles('t1')
+    expect(await readTripTiles('t1')).toBeUndefined()
+    expect(cache.store.size).toBe(0)
+  })
+})
+
 describe('resume with a changed plan', () => {
   it('drops tiles that are no longer planned, so deleting leaves an empty cache', async () => {
     const planA = planCorridor([line], [])

@@ -9,12 +9,20 @@ import { OfflineMapControl } from './OfflineMapControl'
 
 // While set, deleteTripTiles waits for this before running (to widen the remove race).
 let deleteGate: Promise<void> | null = null
+// While > 0, deleteTripTiles rejects (and decrements).
+let deleteFailures = 0
+let deleteCalls = 0
 vi.mock('../map/offlineTiles', async (importActual) => {
   const actual = await importActual<typeof import('../map/offlineTiles')>()
   return {
     ...actual,
     deleteTripTiles: async (tripId: string) => {
+      deleteCalls += 1
       await deleteGate
+      if (deleteFailures > 0) {
+        deleteFailures -= 1
+        throw new Error('storage busy')
+      }
       return actual.deleteTripTiles(tripId)
     },
   }
@@ -58,6 +66,8 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   gate = null
   deleteGate = null
+  deleteFailures = 0
+  deleteCalls = 0
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await clearTileIndex()
 })
@@ -206,6 +216,40 @@ describe('OfflineMapControl', () => {
       await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined())
       expect(await db.offline_trips.count()).toBe(0)
       await waitFor(() => expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument())
+    })
+
+    it('shows a removing state while the removal runs and runs it once', async () => {
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      const removeButton = await screen.findByRole('button', { name: 'Remove offline map' }, SLOW)
+      let release: () => void = () => undefined
+      deleteGate = new Promise<void>((r) => (release = r))
+      await user.click(removeButton)
+      expect(await screen.findByText('Removing…')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Make available offline' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Remov|Resume/ })).not.toBeInTheDocument()
+      release()
+      expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeEnabled()
+      expect(screen.queryByText('Removing…')).not.toBeInTheDocument()
+      expect(deleteCalls).toBe(1)
+    })
+
+    it('shows an error with retry when removing fails, and a retry ends in the not-downloaded state', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      await screen.findByText(/1 ticket/, {}, SLOW)
+      deleteFailures = 1
+      await user.click(await screen.findByRole('button', { name: 'Remove offline map' }))
+      expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/could not be removed/i)
+      expect(screen.queryByText('Removing…')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByRole('button', { name: 'Make available offline' }, SLOW)).toBeEnabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(await db.offline_trips.count()).toBe(0)
+      expect(await readAttachment('b1')).toBeUndefined()
     })
 
     it('does not re-mark a trip while its tiles are still being removed', async () => {

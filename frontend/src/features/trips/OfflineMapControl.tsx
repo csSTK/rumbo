@@ -47,6 +47,8 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'downloading'; done: number; total: number }
   | { kind: 'failed' }
+  | { kind: 'removing' }
+  | { kind: 'removeFailed' }
   | { kind: 'ticketsFailed' }
 
 /** "Make available offline": downloads the map tiles around this trip's routes and stops, and keeps its booking tickets on the device. */
@@ -66,6 +68,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
+  const removeRun = useRef(false)
   const plan = useMemo(() => planCorridor(routes.map((r) => r.coordinates), points), [routes, points])
   const info = stored?.trip
   // Local data only: the corridor of the current stops/routes against the one that was downloaded.
@@ -118,13 +121,23 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
     }
   }
   const remove = async () => {
-    // Sequential: unmarking first would let the mount effect re-mark a still-complete trip and re-download its tickets.
-    await deleteTripTiles(tripId)
-    await unmarkTripOffline(tripId)
-    setPhase({ kind: 'idle' })
+    if (removeRun.current) return
+    removeRun.current = true
+    setPhase({ kind: 'removing' })
+    try {
+      // Sequential: unmarking first would let the mount effect re-mark a still-complete trip and re-download its tickets.
+      await deleteTripTiles(tripId)
+      await unmarkTripOffline(tripId)
+      setPhase({ kind: 'idle' })
+    } catch {
+      setPhase({ kind: 'removeFailed' })
+    } finally {
+      removeRun.current = false
+    }
   }
 
   const downloading = phase.kind === 'downloading'
+  const removing = phase.kind === 'removing'
   const ready = info?.complete === true
   const tooLarge = plan.overCap
   const empty = plan.count === 0
@@ -141,7 +154,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
 
   return (
     <div className="offline-map">
-      {ready && !downloading && (
+      {ready && !downloading && !removing && (
         <p className="offline-map__status" aria-live="polite">
           {t('offline.available')} ·{' '}
           <span className="offline-map__figure">{formatBytes(info.bytes + (stored.ticketBytes ?? 0))}</span>
@@ -164,7 +177,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           </span>
         </div>
       )}
-      {!ready && !downloading && !hint && inputsReady && (
+      {!ready && !downloading && !removing && !hint && inputsReady && (
         <p className="offline-map__status">
           <span className="offline-map__figure">{t('offline.tiles', { count: plan.count, n: formatNumber(plan.count) })}</span>, {t('offline.about')}{' '}
           <span className="offline-map__figure">{formatBytes(plan.estimatedBytes)}</span>
@@ -173,6 +186,16 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       {ready && outdated && !downloading && (
         <p className="offline-map__outdated" role="status">
           {t('offline.outdated')}
+        </p>
+      )}
+      {removing && (
+        <p className="offline-map__status" role="status" aria-live="polite">
+          {t('offline.removing')}
+        </p>
+      )}
+      {phase.kind === 'removeFailed' && (
+        <p role="alert" className="offline-map__error">
+          {t('offline.removeFailed')}
         </p>
       )}
       {phase.kind === 'failed' && (
@@ -187,12 +210,12 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       )}
       {hint && <p className="offline-map__hint">{hint}</p>}
       <div className="offline-map__actions">
-        {!ready && (
+        {!ready && !removing && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {info && !info.complete && !downloading ? t('offline.resume') : t('offline.make')}
           </button>
         )}
-        {ready && outdated && !downloading && (
+        {ready && outdated && !downloading && !removing && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {t('offline.update')}
           </button>
@@ -202,9 +225,9 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
             {t('offline.cancel')}
           </button>
         )}
-        {info && !downloading && (
+        {(info || phase.kind === 'removeFailed') && !downloading && !removing && (
           <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => void remove()}>
-            {t('offline.remove')}
+            {phase.kind === 'removeFailed' ? t('offline.retry') : t('offline.remove')}
           </button>
         )}
       </div>

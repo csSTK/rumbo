@@ -261,15 +261,29 @@ export async function clearOfflineTiles(): Promise<void> {
   if (tileCacheSupported()) await caches.delete(TILE_CACHE)
 }
 
-/** Removes a trip's tiles from the cache, except tiles another trip still uses. */
+/**
+ * Removes a trip's tiles from the cache, except tiles another trip still uses. A download of the
+ * trip that is still running is aborted and awaited first, so it cannot write the trip back. The
+ * index row goes first (a concurrent verifyTripTiles then finds nothing to resurrect); if
+ * deleting tiles fails, the trip is recorded again as incomplete so a retry can finish, and the
+ * error is rethrown.
+ */
 export async function deleteTripTiles(tripId: string): Promise<void> {
+  const running = [...active].filter((d) => d.tripId === tripId)
+  for (const d of running) d.controller.abort()
+  await Promise.all(running.map((d) => d.settled))
   const trip = await index.trips.get(tripId)
   await index.trips.delete(tripId)
   const cache = await caches.open(TILE_CACHE)
   if (trip) {
     const kept = new Set<string>()
     for (const other of await index.trips.toArray()) for (const url of other.urls) kept.add(url)
-    await Promise.all(trip.urls.filter((url) => !kept.has(url)).map((url) => cache.delete(url)))
+    const results = await Promise.allSettled(trip.urls.filter((url) => !kept.has(url)).map((url) => cache.delete(url)))
+    const failed = results.find((r) => r.status === 'rejected')
+    if (failed) {
+      await index.trips.put({ ...trip, sizes: {}, bytes: 0, complete: false, updatedAt: Date.now() })
+      throw failed.reason
+    }
   }
   if ((await index.trips.count()) === 0) await cache.delete(TILEJSON_URL)
 }
