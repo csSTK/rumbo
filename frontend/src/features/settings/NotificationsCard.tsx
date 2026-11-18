@@ -55,7 +55,7 @@ export function NotificationsCard() {
   )
 }
 
-/** One switch per kind group: which news may arrive as push (online only, optimistic with rollback). */
+/** One switch per kind group: which news may arrive as push (online only, optimistic, resynced from the server on a failed save). */
 function KindSwitches({ online }: { online: boolean }) {
   const { t } = useTranslation('notifications')
   const client = useQueryClient()
@@ -72,9 +72,10 @@ function KindSwitches({ online }: { online: boolean }) {
       setFailed(false)
       setGroup(vars.group, vars.enabled)
     },
-    onError: (_error, vars) => {
-      setGroup(vars.group, !vars.enabled)
+    onError: () => {
+      // Rolling back to !enabled is wrong when several saves of one group overlap: take the server state.
       setFailed(true)
+      void client.invalidateQueries({ queryKey: pushPreferencesKey })
     },
   })
   return (

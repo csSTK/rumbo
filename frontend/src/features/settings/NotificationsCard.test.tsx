@@ -182,6 +182,24 @@ describe('NotificationsCard', () => {
       expect(sw).toBeChecked()
     })
 
+    it('shows the server value after two quick failing toggles of one group', async () => {
+      setup({
+        prefsPut: () =>
+          new Promise<Response>((resolve) =>
+            setTimeout(() => resolve(Response.json({ code: 'rate_limited', message: 'x' }, { status: 500 })), 30),
+          ),
+      })
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /Settle up/ })
+      expect(sw).toBeChecked()
+      await userEvent.click(sw)
+      await userEvent.click(sw)
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save that change.')
+      await waitFor(() => expect(sw).toBeChecked())
+      await new Promise((r) => setTimeout(r, 100))
+      expect(sw).toBeChecked()
+    })
+
     it('disables the switches with a hint while offline', async () => {
       setup()
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
