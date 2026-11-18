@@ -8,6 +8,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
 import { type Day, formatDateRange, type PlaceResult, placeSearchQuery, type Stay } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { isValidStayNights, MAX_STAY_NIGHTS } from "../local";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "./icons";
 import type { useDayEdits } from "./useDayEdits";
 import "../create-trip-sheet.css";
@@ -101,6 +102,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
                     type="button"
                     className="stay__icon"
                     aria-label={t("stay.more", { place: stay.place.name })}
+                    disabled={stay.nights >= MAX_STAY_NIGHTS}
                     onClick={() => void edits.setNights(stay.id, stay.nights + 1)}
                   >
                     <PlusIcon />
@@ -254,7 +256,8 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
   const enabled = online && q.length >= 2;
   const results = useQuery({ ...placeSearchQuery(q, near), enabled });
   const count = Number(nights);
-  const valid = Number.isInteger(count) && count >= 1;
+  const valid = isValidStayNights(count);
+  const tooMany = Number.isInteger(count) && count > MAX_STAY_NIGHTS;
 
   return (
     <div className="add-stop">
@@ -277,6 +280,7 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
           type="number"
           inputMode="numeric"
           min={1}
+          max={MAX_STAY_NIGHTS}
           step={1}
           className="add-stop__input stay__nights"
           aria-label={t("stay.nightsLabel")}
@@ -285,7 +289,11 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
         />
       </div>
       {!online && <p className="day-sheet__hint">{t("stay.needsConnection")}</p>}
-      {enabled && !valid && <p className="day-sheet__hint">{t("stay.needsNight")}</p>}
+      {enabled && !valid && (
+        <p className="day-sheet__hint">
+          {tooMany ? t("stay.tooManyNights", { max: MAX_STAY_NIGHTS }) : t("stay.needsNight")}
+        </p>
+      )}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
           {results.error instanceof ApiError && results.error.status === 503

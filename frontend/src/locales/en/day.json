@@ -140,6 +140,7 @@
     "placeholder": "Search a place",
     "needsConnection": "Place search needs a connection.",
     "needsNight": "A stay needs at least one night.",
+    "tooManyNights": "A stay can have at most {{max}} nights.",
     "notSetUp": "Place search is not set up.",
     "failed": "Place search failed.",
     "noPlaces": "No places found.",

@@ -140,6 +140,7 @@
     "placeholder": "Ort suchen",
     "needsConnection": "Die Ortssuche braucht eine Verbindung.",
     "needsNight": "Ein Aufenthalt braucht mindestens eine Nacht.",
+    "tooManyNights": "Ein Aufenthalt kann höchstens {{max}} Nächte haben.",
     "notSetUp": "Die Ortssuche ist nicht eingerichtet.",
     "failed": "Die Ortssuche ist fehlgeschlagen.",
     "noPlaces": "Keine Orte gefunden.",

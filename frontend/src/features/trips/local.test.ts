@@ -709,6 +709,17 @@ describe('stays', () => {
     expect(await db.places.get('p-faro')).toBeUndefined()
   })
 
+  it('rejects more than the backend limit of 365 nights, before writing anything', async () => {
+    await seedStays()
+    for (const n of [366, 1000]) {
+      await expect(writeCreateStay(db, T, sPlace('p-faro', 'Faro'), n)).rejects.toBeInstanceOf(RangeError)
+      await expect(writeSetStayNights(db, 'A', n)).rejects.toBeInstanceOf(RangeError)
+    }
+    expect(await db.outbox.count()).toBe(0)
+    expect((await readStays(db, T)).find((s) => s.id === 'A')?.nights).toBe(2)
+    expect((await readDays(db, T)).length).toBe(4)
+  })
+
   it('queues the final position of every stay that shifted', async () => {
     await seedStays()
     const x = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1, 1)

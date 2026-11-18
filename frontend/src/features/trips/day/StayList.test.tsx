@@ -208,4 +208,26 @@ describe("stays in the day view", () => {
     expect(within(other).getByRole("button", { name: "Day 3, no stay" })).toBeInTheDocument();
     expect(within(other).getByRole("button", { name: "Day 4, no stay" })).toBeInTheDocument();
   });
+
+  it("disables + at the backend limit of 365 nights", async () => {
+    await setup();
+    await db.stays.update("A", { nights: 365 });
+    await vi.waitFor(async () =>
+      expect(within(await header("Lisbon")).getByRole("button", { name: "More nights in Lisbon" })).toBeDisabled(),
+    );
+    expect(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" })).toBeEnabled();
+  });
+
+  it("caps the add-stay nights at 365 and explains a larger number without adding a stay", async () => {
+    await setup();
+    const nights = await screen.findByRole("spinbutton", { name: "Nights" });
+    expect(nights).toHaveAttribute("max", "365");
+    await userEvent.clear(nights);
+    await userEvent.type(nights, "1000");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "faro");
+    const add = await screen.findByRole("button", { name: "Add Faro as a stay" });
+    expect(add).toBeDisabled();
+    expect(screen.getByText("A stay can have at most 365 nights.")).toBeInTheDocument();
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
 });

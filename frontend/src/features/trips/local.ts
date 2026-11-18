@@ -15,6 +15,14 @@ const CURSOR_KEY = "cursor";
 /** Most days generated from a date range (a typo like 2026..2062 must not create thousands of rows). */
 export const MAX_GENERATED_DAYS = 60;
 
+/** Most nights one stay can have: the backend `Nights` limit (1..365 in itinerary_schemas.py). */
+export const MAX_STAY_NIGHTS = 365;
+
+/** True for a whole number of nights the server accepts (1..MAX_STAY_NIGHTS). */
+export function isValidStayNights(nights: number): boolean {
+  return Number.isInteger(nights) && nights >= 1 && nights <= MAX_STAY_NIGHTS;
+}
+
 /** Days a date range covers (inclusive); 1 when either date is missing or the range is invalid. */
 function dayCountFor(start: string | null | undefined, end: string | null | undefined): number {
   if (!start || !end) return 1;
@@ -671,7 +679,7 @@ export async function writeCreateStay(
   position?: number,
 ): Promise<string> {
   await requireRole(db, tripId);
-  if (!Number.isInteger(nights) || nights < 1) throw new RangeError("A stay needs at least one night.");
+  if (!isValidStayNights(nights)) throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
   const id = crypto.randomUUID();
   await db.transaction("rw", [...db.tables], async () => {
     await cachePlace(db, place);
@@ -691,7 +699,7 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
   await requireRole(db, await tripOfStay(db, stayId));
   const stay = await db.stays.get(stayId);
   if (!stay || !live(stay)) return;
-  if (!Number.isInteger(nights) || nights < 1) throw new RangeError("A stay needs at least one night.");
+  if (!isValidStayNights(nights)) throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
   const tripId = stay.trip_id as string;
   await db.transaction("rw", [...db.tables], async () => {
     const days = await orderedDays(db, tripId);
