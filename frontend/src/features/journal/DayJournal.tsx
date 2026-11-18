@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { meQuery } from '../auth/api'
+import { useMyId } from '../bookings/mine'
 import { membersQuery } from '../trips/members/api'
 import { JOURNAL_TEXT_MAX } from './api'
 import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
@@ -33,7 +34,10 @@ type SaveState = 'idle' | 'saving' | 'saved'
 export function DayJournal({ tripId, dayId, role }: Props) {
   const { t } = useTranslation('journal')
   const online = useOnlineStatus()
-  const me = useQuery(meQuery).data
+  const meData = useQuery(meQuery).data
+  // Offline cold start: /auth/me may not be cached, the stored user id still lets local writes work.
+  const storedId = useMyId()
+  const myId = meData?.id ?? storedId
   const entries = useJournalEntries(dayId)
   const photos = useDayPhotos(tripId, dayId)
   const track = useDayTrack(tripId, dayId).data
@@ -43,7 +47,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
   const [viewing, setViewing] = useState<string | null>(null)
 
   const canEdit = role !== 'viewer'
-  const mine = me ? entries?.find((e) => e.author_user_id === me.id) : undefined
+  const mine = myId ? entries?.find((e) => e.author_user_id === myId) : undefined
   const others = (entries ?? []).filter((e) => e !== mine)
   // Names of the others come from the members list, fetched only when there is someone else's note.
   const members = useQuery({ ...membersQuery(tripId), enabled: online && others.length > 0 }).data
@@ -54,7 +58,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef<string | null>(null)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const userId = me?.id
+  const userId = myId
 
   function flush() {
     if (timer.current) clearTimeout(timer.current)
@@ -89,7 +93,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
 
   const photoList = photos.data ?? []
   const canManage = (photo: { uploader_user_id: string | null }) =>
-    canEdit && (role === 'owner' || (me !== undefined && photo.uploader_user_id === me.id))
+    canEdit && (role === 'owner' || (myId !== undefined && photo.uploader_user_id === myId))
 
   function pick(event: ChangeEvent<HTMLInputElement>, kind: 'photo' | 'track') {
     const files = Array.from(event.target.files ?? [])
@@ -105,7 +109,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
         {t('title')}
       </h2>
 
-      {canEdit && me && (
+      {canEdit && myId && (
         <div className="journal__note">
           <textarea
             className="journal__text"

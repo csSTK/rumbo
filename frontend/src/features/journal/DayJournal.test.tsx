@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { meQuery } from '../auth/api'
 import { onUnauthorized } from '../../shared/api/unauthorized'
 import { db } from '../../shared/offline/db'
+import { USER_KEY } from '../../shared/offline/userKey'
 import { stubApi } from '../assistant/testUtil'
 import { DayJournal } from './DayJournal'
 import type { JournalPhoto } from './api'
@@ -58,8 +59,9 @@ function setOnline(value: boolean) {
   act(() => void window.dispatchEvent(new Event(value ? 'online' : 'offline')))
 }
 
-async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: Parameters<typeof stubApi>[0] = {}) {
+async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: Parameters<typeof stubApi>[0] = {}, cachedMe = true) {
   await db.clearAll()
+  if (!cachedMe) await db.setMeta(USER_KEY, ME.id)
   await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
   const calls = stubApi({
     [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json(photos),
@@ -68,7 +70,7 @@ async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: P
     ...extra,
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(meQuery.queryKey, ME)
+  if (cachedMe) client.setQueryData(meQuery.queryKey, ME)
   render(
     <QueryClientProvider client={client}>
       <DayJournal tripId={TRIP} dayId={DAY} role={role} />
@@ -95,6 +97,13 @@ afterEach(() => {
 const image = (name = 'a.jpg') => new File(['x'], name, { type: 'image/jpeg' })
 
 describe('note autosave', () => {
+  it('shows the editor offline from the stored user id when me is not cached', async () => {
+    setOnline(false)
+    await setup('editor', [], { 'GET /api/auth/me': () => Response.json({}, { status: 500 }) }, false)
+    await userEvent.type(await screen.findByLabelText('Your note for this day'), 'Hi')
+    await waitFor(async () => expect((await db.journal_entries.toArray()).map((e) => e.text)).toEqual(['Hi']), { timeout: 3000 })
+  })
+
   it('writes the note to the local store after a pause, and says so', async () => {
     await setup('editor')
     await userEvent.type(await screen.findByLabelText('Your note for this day'), 'Lovely beach')
