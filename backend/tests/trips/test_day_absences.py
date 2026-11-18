@@ -1,8 +1,9 @@
 """Day absences are dropped with their member (removal or leave) and with their day."""
 
 import uuid
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from rumbo.trips.models import DayAbsence, Place
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push
@@ -38,6 +39,29 @@ async def test_member_removal_deletes_their_absences(make_actor, db_session) -> 
     assert r.status_code == 204, r.text
     assert await _live(a) == {mine["id"]}
     changed = {x["id"]: x for x in (await pull(a))["day_absences"]}
+    assert changed[theirs["id"]]["deleted_at"] is not None
+    assert changed[theirs["id"]]["version"] == theirs["version"] + 1
+
+
+async def test_member_removal_tombstone_arrives_in_an_incremental_pull(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    """The removal's tombstone is in an incremental pull (rumbo-3aq.65).
+
+    The original flake took `since=pull().cursor` in a test whose db_session is one transaction,
+    so every row's `now()` is the test's start while the cursor is the later clock; a slow host
+    (setup > the 2 s overlap) made the tombstone look older than the cursor. Test-only: in
+    production each request has its own transaction. The full-pull test above is immune. Here
+    `since` is a second after the row's updated_at, inside the overlap, so only the overlap
+    (not the exact boundary) has to hold."""
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    d = await _day(a, t)
+    theirs = await _absent(a, t, d, uid["b"])
+    now = await db_session.scalar(text("SELECT now()"))
+    since = (now + timedelta(seconds=1)).isoformat()  # type: ignore[operator]
+    r = await a.delete(f"/api/trips/{t}/members/{uid['b']}")
+    assert r.status_code == 204, r.text
+    changed = {x["id"]: x for x in (await pull(a, since))["day_absences"]}
     assert changed[theirs["id"]]["deleted_at"] is not None
     assert changed[theirs["id"]]["version"] == theirs["version"] + 1
 
