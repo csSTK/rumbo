@@ -24,7 +24,7 @@ from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
-from rumbo.trips.models import Day, Place, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.models import Day, Place, Stay, Stop, Trip, TripMember, TripShareLink
 from rumbo.trips.schemas import TripOut
 from rumbo.trips.service import _out
 from rumbo.trips.sharing_schemas import (
@@ -238,9 +238,36 @@ async def copy_trip(
         db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
         await db.flush()
         access = TripAccess(trip=trip, user=user, role="owner")
+        stay_map: dict[uuid.UUID, uuid.UUID] = {}
+        source_stays = await db.scalars(
+            select(Stay)
+            .where(Stay.trip_id == source.id, Stay.deleted_at.is_(None))
+            .order_by(Stay.position)
+        )
+        for stay in source_stays:
+            stay_place = await db.get(Place, stay.place_id)
+            if stay_place is None or stay_place.deleted_at is not None:
+                continue
+            if stay_place.id not in place_map:
+                place_map[stay_place.id] = await _place_for_copy(db, stay_place)
+            new_stay = Stay(
+                trip_id=trip.id,
+                place_id=place_map[stay_place.id],
+                position=stay.position,
+                nights=stay.nights,
+            )
+            db.add(new_stay)
+            await db.flush()
+            stay_map[stay.id] = new_stay.id
         for day, stops in itinerary:
             new_day = await itinerary_service.create_day(
-                db, access, None, DayCreate(title=day.title), commit=False
+                db,
+                access,
+                None,
+                DayCreate(
+                    title=day.title, stay_id=stay_map.get(day.stay_id) if day.stay_id else None
+                ),
+                commit=False,
             )
             new_ids: dict[uuid.UUID, uuid.UUID] = {}
             for stop, place in stops:

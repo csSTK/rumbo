@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -7,7 +8,7 @@ from sqlalchemy import select
 from rumbo.common.auth import hash_token
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import get_router
-from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.models import Day, Place, RouteLeg, Stay, Stop, Trip, TripMember, TripShareLink
 from tests.helpers.routing import FakeRouter, _use
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
@@ -255,6 +256,54 @@ async def test_copy_clones_itinerary_for_caller_with_shifted_dates(make_actor, d
     me = (await copier.get("/api/auth/me")).json()["id"]
     assert [(str(m.user_id), m.role) for m in members] == [(me, "owner")]
     assert len(await _days(owner, t)) == 2
+
+
+async def test_copy_clones_stays_and_attaches_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, _ = await _setup(make_actor, db_session)
+    p1 = uuid.UUID(await _place(db_session, "Lisbon stay"))
+    p2 = uuid.UUID(await _place(db_session, "Porto stay"))
+    a = Stay(trip_id=uuid.UUID(t), place_id=p1, position=0, nights=1, notes="near the river")
+    b = Stay(trip_id=uuid.UUID(t), place_id=p2, position=1, nights=2)
+    gone = Stay(
+        trip_id=uuid.UUID(t), place_id=p2, position=2, nights=1, deleted_at=datetime.now(UTC)
+    )
+    db_session.add_all([a, b, gone])
+    await db_session.flush()
+    for day, stay in zip(days, [a, b], strict=True):
+        row = await db_session.get(Day, uuid.UUID(day["id"]))
+        assert row is not None
+        row.stay_id = stay.id
+    await db_session.commit()
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new_id = uuid.UUID(r.json()["id"])
+
+    new_stays = list(
+        await db_session.scalars(
+            select(Stay)
+            .where(Stay.trip_id == new_id, Stay.deleted_at.is_(None))
+            .order_by(Stay.position)
+        )
+    )
+    assert [(s.position, s.nights, s.notes) for s in new_stays] == [
+        (0, 1, None),
+        (1, 2, None),
+    ]
+    assert new_stays[0].id not in {a.id, b.id} and new_stays[1].id not in {a.id, b.id}
+    names = [(await db_session.get(Place, s.place_id)).name for s in new_stays]  # type: ignore[union-attr]
+    assert names == ["Lisbon stay", "Porto stay"]
+    assert {s.place_id for s in new_stays}.isdisjoint({p1, p2})  # private places are cloned
+    new_days = list(
+        await db_session.scalars(
+            select(Day)
+            .where(Day.trip_id == new_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+    )
+    assert [d.stay_id for d in new_days] == [new_stays[0].id, new_stays[1].id]
 
 
 async def test_copy_clones_user_places_reuses_cache(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
