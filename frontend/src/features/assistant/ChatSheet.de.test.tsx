@@ -61,4 +61,24 @@ describe('ChatSheet in German', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Senden' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Das Tageslimit für diese KI-Funktion ist erreicht.')
   })
+  it('shows the German text when a turn is already running (409)', async () => {
+    stubApi({
+      'GET /api/trips/trip-1/chat-sessions': () =>
+        Response.json([{ id: 's1', trip_id: 'trip-1', title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z' }]),
+      'GET /api/chat-sessions/s1/messages': () => Response.json([]),
+      'POST /api/chat-sessions/s1/messages': () =>
+        Response.json({ code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' }, { status: 409 }),
+    })
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    const box = await screen.findByRole('textbox', { name: 'Nachricht' })
+    await waitFor(() => expect(box).toBeEnabled())
+    await userEvent.type(box, 'hallo')
+    await userEvent.click(screen.getByRole('button', { name: 'Senden' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Der Assistent antwortet noch auf deine letzte Nachricht.')
+  })
 })

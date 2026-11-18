@@ -197,6 +197,37 @@ describe('ChatSheet', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The provider rejected your API key.')
   })
 
+  it('shows Still answering the last message when a turn is already running (409)', async () => {
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([]),
+      'POST /api/chat-sessions/s1/messages': () =>
+        json({ code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' }, 409),
+    })
+    renderSheet()
+    await send('second message')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Still answering the last message')
+    // The message is not lost: it goes back into the input so it can be sent again.
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('second message')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  })
+
+  it('disables Send while a reply streams', async () => {
+    const live = liveStream()
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([]),
+      'POST /api/chat-sessions/s1/messages': () => live.response,
+    })
+    renderSheet()
+    await send('first')
+    await screen.findByText('first')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'next')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    live.push('done', { message_id: 'a1', limit_reached: false })
+    live.close()
+  })
+
   it('aborts the running stream when the sheet closes', async () => {
     const live = liveStream()
     let signal: AbortSignal | null | undefined

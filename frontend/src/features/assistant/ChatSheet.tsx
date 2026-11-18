@@ -174,7 +174,9 @@ export function ChatSheet({
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
           setText(message)
         }
-        setError(err instanceof ApiError ? apiErrorText(err) : t('unreachable'))
+        // 409: another turn is still running in this chat (double tap, second tab).
+        if (err instanceof ApiError && err.status === 409) setError(t('turnBusy'))
+        else setError(err instanceof ApiError ? apiErrorText(err) : t('unreachable'))
       }
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))

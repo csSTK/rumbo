@@ -8,6 +8,7 @@
   "hint": "Frag nach Ideen, Änderungen oder einem Check dieser Reise.",
   "loadFailed": "Das Gespräch konnte nicht geladen werden.",
   "unreachable": "Der Assistent ist nicht erreichbar.",
+  "turnBusy": "Der Assistent antwortet noch auf deine letzte Nachricht.",
   "genericError": "Etwas ist schiefgelaufen.",
   "tool": {
     "search_places": "Orte werden gesucht…",

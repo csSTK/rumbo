@@ -8,6 +8,7 @@
   "hint": "Ask for ideas, changes or a check of this trip.",
   "loadFailed": "Could not load the conversation.",
   "unreachable": "Could not reach the assistant.",
+  "turnBusy": "Still answering the last message",
   "genericError": "Something went wrong.",
   "tool": {
     "search_places": "Searching places…",
