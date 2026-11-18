@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { stubApi } from '../assistant/testUtil'
+import { useSyncablePendingChanges } from '../trips/hooks'
 import { writeAddStop } from '../trips/local'
 import { BudgetIdeas } from './BudgetIdeas'
 
@@ -133,11 +134,13 @@ describe('BudgetIdeas', () => {
 
   it('refetches the hints once an added stop has synced', async () => {
     const { calls } = setup({})
+    const probe = renderHook(() => useSyncablePendingChanges())
     await screen.findByText('Sintra Hostel')
     const hintGets = () => calls.filter((c) => c.key === `GET ${HINTS}`).length
     expect(hintGets()).toBe(1)
     await writeAddStop(db, 'd1', { id: 'place-1', name: 'Pena', longitude: -9.39, latitude: 38.78, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'attraction' } as never, 'sleep')
     expect(hintGets()).toBe(1) // local write alone does not touch the server-side hints
+    await waitFor(() => expect(probe.result.current).toBeGreaterThan(0)) // the pending count was seen above 0 before the drain
     await db.outbox.clear() // the sync engine pushed the stop and removed its outbox entry
     await waitFor(() => expect(hintGets()).toBe(2))
   })

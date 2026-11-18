@@ -9,6 +9,7 @@ import {
   type SyncedRow,
   type SyncTableName,
 } from './db'
+import { dependsOnHeld, heldIds, isCreate } from './held'
 import { onOutboxWrite } from './outbox'
 import { addSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
@@ -243,8 +244,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   /** Pushes everything pending (outside conflicts). Returns true if a further round is needed. */
   async function push(): Promise<boolean> {
-    const pending = (await db.outbox.toArray())
-      .filter((e) => !e.conflict && !e.quarantined)
+    const all = await db.outbox.toArray()
+    const held = heldIds(all)
+    const pending = all
+      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id))
       .sort(
         (a, b) =>
           tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
@@ -259,12 +262,19 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one.
         for (const entry of chunk) {
+          // A parent quarantined a moment ago (its day, say): hold this entry with it, no failure counted.
+          if (dependsOnHeld(entry, held)) {
+            held.add(entry.id)
+            continue
+          }
           try {
             followUps = (await applyResults([entry], await postChanges([entry]))) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
             await recordFailure(entry)
-            failure = (await db.outbox.get(entry.key))?.quarantined ? failure : single
+            const quarantined = (await db.outbox.get(entry.key))?.quarantined
+            if (!quarantined) failure = single
+            else if (isCreate(entry)) held.add(entry.id)
           }
         }
       }

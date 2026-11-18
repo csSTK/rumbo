@@ -1,4 +1,5 @@
 import { db } from "../../shared/offline/db";
+import { heldIds } from "../../shared/offline/held";
 import { useLive } from "../../shared/offline/useLive";
 import type { Day, Leg, Stay, Trip } from "./api";
 import { type DayAbsence, readAbsences, readDays, readLegs, readStays, readTrip, readTrips } from "./local";
@@ -40,9 +41,16 @@ export function usePendingChanges(): number | undefined {
   return useLive(() => db.outbox.count(), []);
 }
 
-/** Local changes the sync engine will push now: not quarantined and not held back as a conflict. */
+/** Local changes the sync engine will push now: not quarantined, not a conflict, not held behind a quarantined create. */
 export function useSyncablePendingChanges(): number | undefined {
-  return useLive(() => db.outbox.filter((e) => !e.quarantined && !e.conflict).count(), []);
+  return useLive(
+    () =>
+      db.outbox.toArray().then((all) => {
+        const held = heldIds(all);
+        return all.filter((e) => !e.quarantined && !e.conflict && !held.has(e.id)).length;
+      }),
+    [],
+  );
 }
 
 /** Who skips which day, from this device (works offline). */

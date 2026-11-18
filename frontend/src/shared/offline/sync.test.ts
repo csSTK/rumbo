@@ -691,6 +691,78 @@ describe('push', () => {
       expect(gets.length).toBeGreaterThanOrEqual(1)
     })
 
+    describe('dependents', () => {
+      const S1 = '00000000-0000-4000-8000-0000000000a1'
+      async function seedDay() {
+        await db.trips.put(tripRow() as never)
+        await enqueueChange(db, 'days', D1, { trip_id: T1, date: '2026-12-01', position: 0 })
+        await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'Stop', position: 0 })
+      }
+      const dayBad = (body: { changes: Record<string, unknown>[] }) => {
+        if (body.changes.some((c) => c.id === D1 || c.id === S1)) {
+          // The stop would fail too if it were pushed on its own.
+          return new Response('bad', { status: 422 })
+        }
+        return Response.json({ results: [] })
+      }
+
+      it('holds a stop on a quarantined day instead of pushing and quarantining it separately', async () => {
+        await seedDay()
+        route({ post: dayBad })
+        for (let i = 0; i < 3; i += 1) await engine.syncNow()
+        expect((await db.outbox.get(`days:${D1}`))?.quarantined).toBe(true)
+        const stop = await db.outbox.get(`stops:${S1}`)
+        expect(stop?.quarantined).toBeUndefined()
+        const stopPosts = fetchMock.mock.calls.filter(
+          (c) => c[1]?.method === 'POST' && (JSON.parse(c[1].body as string).changes as { id: string }[]).length === 1 && JSON.parse(c[1].body as string).changes[0].id === S1,
+        )
+        const before = stopPosts.length
+        await engine.syncNow()
+        const after = fetchMock.mock.calls.filter(
+          (c) => c[1]?.method === 'POST' && JSON.parse(c[1].body as string).changes.length === 1 && JSON.parse(c[1].body as string).changes[0].id === S1,
+        ).length
+        expect(after).toBe(before) // no further pushes of the held stop
+        expect((await db.outbox.get(`stops:${S1}`))?.failures ?? 0).toBeLessThan(3)
+      })
+
+      it('does not hold a new stop on a day whose quarantined entry is only an edit', async () => {
+        await db.trips.put(tripRow() as never)
+        await db.days.put({ id: D1, version: 2, deleted_at: null, trip_id: T1, date: '2026-12-01' } as never)
+        await enqueueChange(db, 'days', D1, { date: '2026-12-05' })
+        await db.outbox.update(`days:${D1}`, { quarantined: true })
+        await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'Stop', position: 0 })
+        const pushed: string[] = []
+        route({
+          post: (body) => {
+            pushed.push(...body.changes.map((c) => c.id as string))
+            return Response.json({
+              results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+            })
+          },
+        })
+        await engine.syncNow()
+        expect(pushed).toEqual([S1])
+      })
+
+      it('pushes the held stop again once the day is edited', async () => {
+        await seedDay()
+        route({ post: dayBad })
+        for (let i = 0; i < 3; i += 1) await engine.syncNow()
+        await enqueueChange(db, 'days', D1, { date: '2026-12-02' })
+        const pushed: string[] = []
+        route({
+          post: (body) => {
+            pushed.push(...body.changes.map((c) => c.id as string))
+            return Response.json({
+              results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+            })
+          },
+        })
+        await engine.syncNow()
+        expect(pushed).toEqual(expect.arrayContaining([D1, S1]))
+      })
+    })
+
     it('a new edit releases a quarantined entry', async () => {
       await seed()
       route({ post: badPost })
