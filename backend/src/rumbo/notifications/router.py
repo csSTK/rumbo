@@ -1,12 +1,13 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.notifications import service
@@ -27,6 +28,20 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 Db = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(current_user)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
+_SUBSCRIBE_LIMIT = 20
+_SUBSCRIBE_WINDOW_SECONDS = 3600.0
+
+
+def _rate_limit_subscribe(request: Request, user_id: uuid.UUID) -> None:
+    state = request.app.state
+    if not hasattr(state, "push_subscribe_limiter"):
+        state.push_subscribe_limiter = RateLimiter(_SUBSCRIBE_LIMIT, _SUBSCRIBE_WINDOW_SECONDS)
+    if not state.push_subscribe_limiter.allow(str(user_id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many subscription changes, try again later",
+            headers={"Retry-After": str(int(_SUBSCRIBE_WINDOW_SECONDS))},
+        )
 
 
 async def _public_key(settings: Settings) -> str | None:
@@ -49,6 +64,7 @@ async def public_key(_: CurrentUser, settings: AppSettings) -> PushPublicKey:
 @push_router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
 async def subscribe(
     body: PushSubscriptionIn,
+    request: Request,
     user: CurrentUser,
     db: Db,
     settings: AppSettings,
@@ -56,6 +72,7 @@ async def subscribe(
 ) -> PushSubscriptionOut:
     if await _public_key(settings) is None:
         raise service.PushNotConfigured()
+    _rate_limit_subscribe(request, user.id)
     sub = await service.subscribe(db, user, body, user_agent)
     return PushSubscriptionOut.model_validate(sub)
 

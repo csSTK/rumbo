@@ -188,3 +188,14 @@ async def test_mutating_endpoints_require_csrf(make_actor) -> None:  # type: ign
     ):
         r = await a.client.request(method, url, json=body)
         assert r.status_code == 403, (method, url)
+
+
+async def test_subscribe_is_rate_limited_per_user(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    codes = [(await a.post("/api/push/subscriptions", sub(i))).status_code for i in range(21)]
+    assert codes[:20] == [201] * 20
+    r = await a.post("/api/push/subscriptions", sub(99))
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "3600"
+    assert (await b.post("/api/push/subscriptions", sub(1))).status_code == 201
