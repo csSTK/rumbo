@@ -15,6 +15,7 @@ import {
   poiAlongQuery,
   poiNearbyQuery,
 } from "./api";
+import { CHIP_DEBOUNCE_MS, useDebouncedValue } from "./useDebouncedValue";
 import "./pois.css";
 
 export interface PoiSearchProps {
@@ -60,7 +61,9 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
   );
   const chosenLeg = routedLegs.find((l) => l.id === legId) ?? null;
 
-  const ordered = POI_CATEGORIES.filter((c) => categories.includes(c));
+  // The chips update at once; the search waits for a short pause so a burst of toggles sends one request.
+  const debouncedCategories = useDebouncedValue(categories, CHIP_DEBOUNCE_MS);
+  const ordered = POI_CATEGORIES.filter((c) => debouncedCategories.includes(c));
   let options = null;
   if (online && ordered.length > 0) {
     if (scope === "near" && near) options = poiNearbyQuery(near, ordered);

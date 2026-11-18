@@ -7,6 +7,7 @@ import type { Bbox } from "../trips/api";
 import type { MapMarker } from "../map/TripMap";
 import { PlusIcon } from "../trips/day/icons";
 import { CITY_POI_CATEGORIES, type CityPoiCategory, POI_CHIP_LABEL, type Poi, poiNearbyQuery } from "./api";
+import { CHIP_DEBOUNCE_MS, useDebouncedValue } from "./useDebouncedValue";
 import "./pois.css";
 
 export interface CityExploreProps {
@@ -36,7 +37,9 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
 
-  const ordered = CITY_POI_CATEGORIES.filter((c) => categories.includes(c));
+  // The chips update at once; the search waits for a short pause so a burst of toggles sends one request.
+  const debouncedCategories = useDebouncedValue(categories, CHIP_DEBOUNCE_MS);
+  const ordered = CITY_POI_CATEGORIES.filter((c) => debouncedCategories.includes(c));
   const options = online && near && ordered.length > 0 ? poiNearbyQuery(near, ordered, CITY_RADIUS_KM, bbox) : null;
   const results = useQuery({
     ...(options ?? poiNearbyQuery([0, 0], [])),

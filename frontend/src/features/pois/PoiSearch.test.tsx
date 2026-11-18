@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Day, Leg } from '../trips/api'
@@ -250,5 +250,29 @@ describe('PoiSearch', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/could not load places/i)
     expect(alert).not.toHaveTextContent(/try again in a minute/i)
+  })
+})
+
+describe('PoiSearch chip debounce', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('sends one request for a quick burst of chip toggles and shows the pressed chips at once', async () => {
+    vi.useFakeTimers()
+    const urls = stubApi()
+    renderSearch()
+    const campsites = screen.getByRole('button', { name: 'Campsites' })
+    const fuel = screen.getByRole('button', { name: 'Fuel' })
+    const chargers = screen.getByRole('button', { name: 'Chargers' })
+    fireEvent.click(campsites)
+    fireEvent.click(fuel)
+    fireEvent.click(chargers)
+    expect(chargers).toHaveAttribute('aria-pressed', 'true')
+    expect(fuel).toHaveAttribute('aria-pressed', 'true')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    vi.useRealTimers()
+    await waitFor(() => expect(urls).toHaveLength(1))
+    expect(urls[0]).toBe('/api/places/nearby?near=-9.4%2C38.8&category=campsite&category=fuel&category=charging')
   })
 })

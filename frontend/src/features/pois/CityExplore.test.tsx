@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../shared/api/queryClient'
@@ -177,5 +177,26 @@ describe('CityExplore', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
     await new Promise((r) => setTimeout(r, 50))
     expect(urls).toHaveLength(1)
+  })
+})
+
+describe('CityExplore chip debounce', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('sends one request for a quick burst of chip toggles and shows the pressed chips at once', async () => {
+    vi.useFakeTimers()
+    const urls = stubApi()
+    renderExplore()
+    const museums = screen.getByRole('button', { name: 'Museums' })
+    const food = screen.getByRole('button', { name: 'Food' })
+    fireEvent.click(museums)
+    fireEvent.click(food)
+    expect(food).toHaveAttribute('aria-pressed', 'true')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    vi.useRealTimers()
+    await waitFor(() => expect(urls).toHaveLength(1))
+    expect(urls[0]).toBe('/api/places/nearby?near=-9.14%2C38.72&category=museum&category=food&radius_km=1.5')
   })
 })
