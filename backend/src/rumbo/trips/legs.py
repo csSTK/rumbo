@@ -244,7 +244,8 @@ async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
     existing = await _live_legs(db, trip.id)
     outs: list[LegOut] = []
     for pair in pairs:
-        leg = existing.get(pair.key)
+        # A transfer is never routed: a leftover leg row for it is not reported as computed.
+        leg = None if pair.transfer else existing.get(pair.key)
         if leg is not None:
             outs.append(
                 LegOut(

@@ -9,7 +9,7 @@ from rumbo.integrations.routing import (
 )
 from rumbo.trips.models import Place, RouteLeg, Stop, Trip
 from tests.helpers.routing import FakeRouter, _use
-from tests.helpers.trips import _day, _place, _stop, _trip
+from tests.helpers.trips import _day, _leg, _place, _stop, _trip
 
 
 async def _legs(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
@@ -485,6 +485,19 @@ async def test_city_trip_transfer_between_stays_is_not_routed(make_actor, db_ses
     router.calls.clear()
     r = await a.post(f"/api/trips/{t}/legs/recompute", {})
     assert r.status_code == 200 and router.calls == []
+
+
+async def test_list_reports_transfer_as_not_applicable_even_with_leftover_leg_row(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, stops, router = await _two_stays(make_actor, db_session, travel_style="city_trip")
+    # A leftover row for a transfer pair (e.g. written before the stays change): 300 km walk.
+    db_session.add(_leg(t, stops[1], stops[2], 300))
+    await db_session.commit()
+    by_pair = {(x["from_stop_id"], x["to_stop_id"]): x for x in await _legs(a, t)}
+    transfer = by_pair[(stops[1]["id"], stops[2]["id"])]
+    assert transfer["status"] == "not_applicable"
+    assert transfer["distance_m"] is None and transfer["geometry"] is None
 
 
 async def test_city_trip_pair_across_stay_and_no_stay_is_a_transfer(  # type: ignore[no-untyped-def]
