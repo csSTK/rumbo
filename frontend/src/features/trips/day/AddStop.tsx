@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
+import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { type Bbox, type PlaceResult, placeSearchQuery } from "../api";
 import { PlusIcon } from "./icons";
@@ -30,6 +31,13 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
 
   const enabled = online && q.length >= 2;
   const results = useQuery({ ...placeSearchQuery(q, near, bbox), enabled });
+  const failure = (error: unknown) => {
+    if (!(error instanceof ApiError)) return anyErrorText(error);
+    if (error.status === 503) return t("add.notSetUp");
+    if (error.status === 429) return t("add.rate");
+    if (error.status === 422) return t("add.invalidSearch");
+    return t("add.failed");
+  };
 
   return (
     <div className="add-stop">
@@ -50,9 +58,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
       {!online && <p className="day-sheet__hint">{t("add.needsConnection")}</p>}
       {enabled && results.isError && (
         <p role="alert" className="day-sheet__notice">
-          {results.error instanceof ApiError && results.error.status === 503
-            ? t("add.notSetUp")
-            : t("add.failed")}
+          {failure(results.error)}
         </p>
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}

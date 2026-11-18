@@ -71,6 +71,8 @@
     "needsConnection": "Die Ortssuche braucht eine Verbindung.",
     "notSetUp": "Die Ortssuche ist nicht eingerichtet.",
     "failed": "Die Ortssuche ist fehlgeschlagen.",
+    "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal.",
+    "invalidSearch": "Diese Suche geht nicht. Versuch es mit anderen Wörtern.",
     "noPlaces": "Keine Orte gefunden.",
     "addPlace": "{{name}} hinzufügen",
     "addToVoteLabel": "{{name}} zur Abstimmung hinzufügen",

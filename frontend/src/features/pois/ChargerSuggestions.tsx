@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../shared/api/apiFetch";
+import { anyErrorText } from "../../shared/api/errorText";
 import { useFormatters } from "../../shared/i18n";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapMarker } from "../map/TripMap";
@@ -26,6 +28,11 @@ export function ChargerSuggestions({ tripId, legId, onMarkers, onPick }: Props) 
   const [picked, setPicked] = useState<string | null>(null);
   const result = useQuery({ ...chargingSuggestionsQuery(tripId, legId), enabled: open && online });
   const targets = open ? result.data?.targets : undefined;
+  const failure = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 429) return t("chargers.rate");
+    if (error instanceof ApiError && error.status === 422) return t("chargers.notApplicable");
+    return error instanceof ApiError ? t("chargers.loadFailed") : anyErrorText(error);
+  };
 
   useEffect(() => {
     onMarkers(
@@ -57,7 +64,7 @@ export function ChargerSuggestions({ tripId, legId, onMarkers, onPick }: Props) 
       {open && result.isPending && online && <p className="day-sheet__hint">{t("chargers.looking")}</p>}
       {open && result.isError && (
         <p role="alert" className="day-sheet__notice">
-          {t("chargers.loadFailed")}
+          {failure(result.error)}
         </p>
       )}
       {picked && (

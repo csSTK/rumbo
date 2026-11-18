@@ -47,6 +47,8 @@
     "needsConnection": "Suggestions need a connection.",
     "looking": "Looking for chargers...",
     "loadFailed": "Could not load charger suggestions. Try again later.",
+    "rate": "Too many searches. Try again in a minute.",
+    "notApplicable": "No charger suggestions for this leg. It may be within your EV range or have no route yet.",
     "added": "Added {{name}} to the day.",
     "after": "Charge after {{km}} km",
     "none": "No chargers found here.",

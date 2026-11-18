@@ -47,6 +47,8 @@
     "needsConnection": "Für Vorschläge brauchst du eine Verbindung.",
     "looking": "Ladesäulen werden gesucht...",
     "loadFailed": "Ladesäulen-Vorschläge konnten nicht geladen werden. Versuch es später nochmal.",
+    "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal.",
+    "notApplicable": "Für diese Etappe gibt es keine Ladesäulen-Vorschläge. Sie liegt vielleicht in deiner Reichweite oder hat noch keine Route.",
     "added": "{{name}} zum Tag hinzugefügt.",
     "after": "Laden nach {{km}} km",
     "none": "Hier wurden keine Ladesäulen gefunden.",

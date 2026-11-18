@@ -71,6 +71,8 @@
     "needsConnection": "Place search needs a connection.",
     "notSetUp": "Place search is not set up.",
     "failed": "Place search failed.",
+    "rate": "Too many searches. Try again in a minute.",
+    "invalidSearch": "This search can't be used. Try different words.",
     "noPlaces": "No places found.",
     "addPlace": "Add {{name}}",
     "addToVoteLabel": "Add {{name}} to vote",
