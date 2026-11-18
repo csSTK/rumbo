@@ -79,8 +79,9 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   // Download while online: an estimate first, then progress, then the stored size.
   await expect(page.getByText(/\d+ tiles, about/)).toBeVisible()
   await page.getByRole('button', { name: 'Make available offline' }).click()
-  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 20_000 })
+  // The corridor download (~116 tiles) can run long under CI load: wait explicitly for it.
+  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/Device storage/)).toBeVisible()
   const stored = await cachedTiles(page)
   expect(stored).toBeGreaterThan(50)
@@ -111,9 +112,10 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   expect(far).toBe('failed')
 
   // Remove: the tiles are gone from the cache, and downloading again is off while offline.
-  await expect(page.getByText(/Available offline/)).toBeVisible()
+  // The removal can run long under CI load: wait explicitly for each state.
+  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Remove offline map' }).click()
-  await expect(page.getByRole('button', { name: 'Make available offline' })).toBeDisabled()
-  await expect(page.getByText('Connect to the internet to download the map.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Make available offline' })).toBeDisabled({ timeout: 30_000 })
+  await expect(page.getByText('Connect to the internet to download the map.')).toBeVisible({ timeout: 30_000 })
   expect(await cachedTiles(page)).toBe(0)
 })

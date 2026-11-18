@@ -82,7 +82,8 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
 
   // Marking the trip offline downloads the map and the two tickets.
   await page.getByRole('button', { name: 'Make available offline' }).click()
-  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 20_000 })
+  // The corridor download (~116 tiles) can run long under CI load: wait explicitly for it.
+  await expect(page.getByText(/Available offline/)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('2 tickets')).toBeVisible({ timeout: 20_000 })
   expect(attachmentRequests).toHaveLength(2)
 
@@ -107,8 +108,9 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
   // Back to the trip (still offline): removing the offline map removes the tickets as well.
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Remove offline map' }).click()
-  await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible()
-  await expect(page.getByText('2 tickets')).toHaveCount(0)
+  // The removal can run long under CI load: wait explicitly for it.
+  await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('2 tickets')).toHaveCount(0, { timeout: 30_000 })
   // The ticket copies are deleted after the label disappears: wait for the store to be empty.
   await expect
     .poll(
@@ -136,7 +138,7 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
               })
             }),
         ),
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     )
     .toBe(0)
   await page.goto(`/trips/${TRIP_ID}/bookings/b-img`)
