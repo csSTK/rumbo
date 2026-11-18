@@ -2,6 +2,12 @@
   "codes": {
     "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
     "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",
+    "AI_KEY_INVALID": "Dein KI-Anbieter hat deinen Schlüssel abgelehnt. Prüfe ihn in den KI-Einstellungen.",
+    "AI_QUOTA_EXCEEDED": "Dein KI-Anbieter meldet, dass dein Kontingent aufgebraucht ist.",
+    "AI_RATE_LIMITED": "Dein KI-Anbieter bremst dich gerade aus. Versuch es gleich noch einmal.",
+    "AI_PROVIDER_UNREACHABLE": "Dein KI-Anbieter ist gerade nicht erreichbar. Versuch es später noch einmal.",
+    "AI_REFUSED": "Das Modell hat die Anfrage abgelehnt. Formuliere sie anders.",
+    "AI_PROVIDER_ERROR": "Dein KI-Anbieter hat einen Fehler gemeldet. Versuch es später noch einmal.",
     "CHAT_SESSION_GONE": "Dieser Chat wurde gelöscht.",
     "AI_OUTPUT_TRUNCATED": "Die Antwort wurde abgeschnitten. Versuch es mit einer kürzeren Anfrage.",
     "FX_RATE_UNAVAILABLE": "Noch kein Wechselkurs verfügbar. Versuch es später noch einmal.",

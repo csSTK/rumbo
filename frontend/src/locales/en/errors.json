@@ -2,6 +2,12 @@
   "codes": {
     "AI_KEY_REQUIRED": "Add your API key in the AI settings to use this feature.",
     "AI_DAILY_LIMIT": "Daily limit for this AI feature reached. Try again tomorrow.",
+    "AI_KEY_INVALID": "The provider rejected your API key. Update it in the AI settings.",
+    "AI_QUOTA_EXCEEDED": "Your AI provider account is out of credit or quota.",
+    "AI_RATE_LIMITED": "The AI provider is rate limiting your key. Try again later.",
+    "AI_PROVIDER_UNREACHABLE": "Could not reach the AI provider.",
+    "AI_REFUSED": "The model declined to answer this.",
+    "AI_PROVIDER_ERROR": "The AI provider returned an error.",
     "CHAT_SESSION_GONE": "This chat was deleted.",
     "AI_OUTPUT_TRUNCATED": "The answer was cut off. Try a shorter request.",
     "FX_RATE_UNAVAILABLE": "No exchange rate available yet. Try again later.",
