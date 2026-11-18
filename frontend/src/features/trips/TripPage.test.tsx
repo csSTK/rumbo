@@ -239,6 +239,69 @@ describe('TripPage opens Today', () => {
     await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
   })
 
+  // Trip day 0 is 2027-06-01. At 2027-06-01T20:00Z it is still June 1 in Lisbon (UTC+1) but already June 2 in Auckland.
+  it('re-evaluates once the places of the stops arrive, so the stops zone decides the day', async () => {
+    const auckland = day('d1', 0, [stop('s1', 'Auckland', 174.7, -36.8, 0)])
+    await setup([auckland, day('d2', 1, [stop('s2', 'Wellington', 174.8, -41.3, 0)])], 'owner', undefined, {
+      start_date: '2027-06-01',
+      end_date: '2027-06-01',
+    })
+    const places = await db.places.toArray()
+    await db.places.clear() // stops are hidden until their places have synced
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-01T20:00:00Z'))
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    // Device zone is UTC: June 1 is inside the one-day trip, but the zone is not known yet, so nothing is decided.
+    expect(onOpenToday).not.toHaveBeenCalled()
+    await db.places.bulkPut(places.map((p) => ({ ...p, timezone: 'Pacific/Auckland' })))
+    // In Auckland it is June 2, past the trip: Today must not open (and must not have decided on the device zone).
+    await new Promise((r) => setTimeout(r, 100))
+    expect(onOpenToday).not.toHaveBeenCalled()
+  })
+
+  it('opens Today when the places arrive late and the zone puts today inside the trip', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Auckland', 174.7, -36.8, 0)])], 'owner', undefined, {
+      start_date: '2027-06-02',
+      end_date: '2027-06-02',
+    })
+    const places = await db.places.toArray()
+    await db.places.clear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-01T20:00:00Z')) // June 1 on the device, June 2 in Auckland
+    const onOpenToday = vi.fn()
+    renderPage({ onOpenToday })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onOpenToday).not.toHaveBeenCalled()
+    await db.places.bulkPut(places.map((p) => ({ ...p, timezone: 'Pacific/Auckland' })))
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+  })
+
+  it('decides again for another trip when the trip id changes', async () => {
+    await setup(days(), 'owner', undefined, dated)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-02T12:00:00Z'))
+    const onOpenToday = vi.fn()
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    await db.trips.put({ ...(await db.trips.get(TRIP_ID))!, id: OTHER } as never)
+    await db.memberships.put({ trip_id: OTHER, role: 'owner' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = (id: string) => (
+      <QueryClientProvider client={client}>
+        <TripPage tripId={id} overview={id === TRIP_ID} onOpenToday={onOpenToday} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui(TRIP_ID))
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onOpenToday).not.toHaveBeenCalled() // overview: decided, no open
+    rerender(ui(OTHER))
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+  })
+
   it('does not open Today outside the trip dates', async () => {
     await setup(days(), 'owner', undefined, dated)
     vi.useFakeTimers({ toFake: ['Date'] })

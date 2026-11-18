@@ -21,7 +21,7 @@ import {
 import { useDays, useLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { mergeMarkers, stayMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
-import { usePlaceZones } from "./today/usePlaceZones";
+import { usePlaceZones, usePlacesSynced } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
 import type { Snap } from "./day/sheetSnap";
 import { TabBar } from "./TabBar";
@@ -100,14 +100,16 @@ export function TripPage({
   const dayList = useDays(tripId);
   const stayList = useStays(tripId);
   const zones = usePlaceZones(dayList);
-  // Open Today once per visit, as soon as the local store has the trip; never when the user asked for the overview.
-  const decided = useRef(false);
+  const placesSynced = usePlacesSynced(dayList);
+  // Open Today once per visit, as soon as the local store has the trip and the places of its stops (their
+  // time zones pick the day); never when the user asked for the overview. Decides again for another trip.
+  const decidedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (decided.current || !data || !dayList || !zones) return;
-    decided.current = true;
+    if (decidedFor.current === tripId || data?.id !== tripId || !dayList || !zones || !placesSynced) return;
+    decidedFor.current = tripId;
     if (overview || !onOpenToday) return;
     if (pickToday(data, dayList, new Date(), zones).status === "today") onOpenToday();
-  }, [data, dayList, zones, overview, onOpenToday]);
+  }, [tripId, data, dayList, zones, placesSynced, overview, onOpenToday]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   const online = useOnlineStatus();
