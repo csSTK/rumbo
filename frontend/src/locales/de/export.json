@@ -12,6 +12,9 @@
     "gpxDay": "GPX (dieser Tag)",
     "ics": "Zum Kalender hinzufügen (.ics)"
   },
+  "hint": {
+    "noCalendarEvents": "Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu."
+  },
   "file": {
     "day": "Tag"
   }

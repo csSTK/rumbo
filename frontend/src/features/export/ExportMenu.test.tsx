@@ -242,4 +242,67 @@ describe('ExportMenu', () => {
     expect(within(menu).getByRole('menuitem', { name: 'GPX (dieser Tag)' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Zum Kalender hinzufügen (.ics)' })).toBeInTheDocument()
   })
+
+  it('disables Add to calendar with a hint when nothing is dated', async () => {
+    await seedItinerary(trip('Portugal', { start_date: null }), 'owner', days)
+    const { clicks, createObjectURL } = captureDownloads()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    const menu = await openMenu()
+    const calendar = within(menu).getByRole('menuitem', { name: 'Add to calendar (.ics)' })
+    await waitFor(() => expect(calendar).toBeDisabled())
+    const hint = screen.getByText('Nothing to add yet: set a start date or add a booking with a time.')
+    expect(calendar).toHaveAttribute('aria-describedby', hint.id)
+    await userEvent.click(calendar)
+    expect(clicks).toHaveLength(0)
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('enables Add to calendar when only a booking has a time', async () => {
+    await seedItinerary(trip('Portugal', { start_date: null }), 'owner', days)
+    await db.bookings.put({
+      id: 'b1',
+      trip_id: TRIP_ID,
+      version: 1,
+      deleted_at: null,
+      type: 'flight',
+      provider: 'TAP',
+      confirmation_code: null,
+      starts_at: '2027-06-01T08:30:00Z',
+      ends_at: null,
+      start_place_id: null,
+      end_place_id: null,
+      price_minor: null,
+      currency: null,
+      details: {},
+      has_attachment: false,
+      source: 'manual',
+    })
+    const { clicks } = captureDownloads()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
+    await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.ics']))
+  })
+
+  it('hides the day GPX item when the selected day no longer exists', async () => {
+    await seed()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="gone" />)
+    const menu = await openMenu()
+    await waitFor(() => expect(within(menu).queryByRole('menuitem', { name: 'GPX (this day)' })).not.toBeInTheDocument())
+    expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeInTheDocument()
+  })
+
+  it('shows the no-events hint in German', async () => {
+    await seedItinerary(trip('Portugal', { start_date: null }), 'owner', days)
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />, { language: 'de' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Exportieren' }))
+    const menu = screen.getByRole('menu')
+    await waitFor(() =>
+      expect(within(menu).getByRole('menuitem', { name: 'Zum Kalender hinzufügen (.ics)' })).toBeDisabled(),
+    )
+    expect(
+      screen.getByText(
+        'Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu.',
+      ),
+    ).toBeInTheDocument()
+  })
 })

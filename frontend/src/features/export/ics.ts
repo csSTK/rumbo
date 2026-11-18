@@ -46,6 +46,19 @@ function utcStamp(d: Date): string {
   return `${pad(d.getUTCFullYear(), 4)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`
 }
 
+/** A booking's start as a valid date, or null when it has none (or it cannot be read). */
+function bookingStart(b: Booking): Date | null {
+  if (!b.starts_at) return null
+  const start = new Date(b.starts_at)
+  return Number.isNaN(start.getTime()) ? null : start
+}
+
+/** Whether buildIcs would write any event: an all-day event per day (needs a start_date) or a dated booking. */
+export function hasCalendarEvents(trip: Trip, days: Day[], bookings: Booking[]): boolean {
+  if (trip.start_date && days.length > 0) return true
+  return bookings.some((b) => bookingStart(b) !== null)
+}
+
 function dateValue(iso: string, plusDays: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + plusDays)
@@ -82,9 +95,8 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
   }
 
   for (const b of bookings) {
-    if (!b.starts_at) continue
-    const start = new Date(b.starts_at)
-    if (Number.isNaN(start.getTime())) continue
+    const start = bookingStart(b)
+    if (!start) continue
     const parsedEnd = b.ends_at ? new Date(b.ends_at) : null
     const end = parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd : new Date(start.getTime() + HOUR_MS)
     const typeKey = `bookings:type.${b.type}`

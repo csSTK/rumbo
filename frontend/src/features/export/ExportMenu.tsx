@@ -7,7 +7,7 @@ import { readBookings } from '../bookings/local'
 import type { Day, PlaceBrief, Stay } from '../trips/api'
 import { readDays, readLegs, readStays, readTrip } from '../trips/local'
 import { buildGpx } from './gpx'
-import { buildIcs } from './ics'
+import { buildIcs, hasCalendarEvents } from './ics'
 import './export.css'
 
 /** The browser needs the object URL alive for the click; a short delay keeps Safari happy. */
@@ -69,11 +69,33 @@ export function ExportMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
+  const hintId = useId()
+  // What the local store can export right now; null until it has been read (items stay enabled meanwhile).
+  const [available, setAvailable] = useState<{ calendar: boolean; day: boolean } | null>(null)
 
-  // Open: focus the first item. A pointer press outside closes the menu without moving focus.
+  // Re-read on open so the items follow sync and edits; a stale selected day hides the day item.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const { trip } = await readTrip(db, tripId)
+      if (!trip) return
+      const days = await readDays(db, tripId)
+      const bookings = await readBookings(db, tripId)
+      if (cancelled) return
+      setAvailable({
+        calendar: hasCalendarEvents(trip, days, bookings),
+        day: days.some((d) => d.id === selectedDayId),
+      })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [tripId, selectedDayId, open])
+
+  // Open: focus the first enabled item. A pointer press outside closes the menu without moving focus.
   useEffect(() => {
     if (!open) return
-    panelRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    panelRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus()
     const onPointer = (e: PointerEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -99,7 +121,9 @@ export function ExportMenu({
       return
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    const items = Array.from(
+      panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+    )
     const at = items.indexOf(document.activeElement as HTMLButtonElement)
     const step = e.key === 'ArrowDown' ? 1 : -1
     items[(at + step + items.length) % items.length]?.focus()
@@ -117,6 +141,7 @@ export function ExportMenu({
 
     if (kind === 'ics') {
       const bookings = await readBookings(db, tripId)
+      if (!hasCalendarEvents(trip, days, bookings)) return
       const ics = buildIcs(trip, days, bookings, { places: placesOf(days, stays), stays })
       download(`${base}.ics`, 'text/calendar', ics)
       return
@@ -151,25 +176,39 @@ export function ExportMenu({
         {compact ? <Download size={20} strokeWidth={2} aria-hidden="true" /> : t('menu.trigger')}
       </button>
       {open && (
-        <div
-          id={panelId}
-          ref={panelRef}
-          role="menu"
-          aria-label={t('menu.label')}
-          className="export-menu__panel"
-          onKeyDown={onPanelKeyDown}
-        >
-          <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
-            {t('items.gpxTrip')}
-          </button>
-          {selectedDayId && (
-            <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
-              {t('items.gpxDay')}
+        <div className="export-menu__panel">
+          <div
+            id={panelId}
+            ref={panelRef}
+            role="menu"
+            aria-label={t('menu.label')}
+            className="export-menu__list"
+            onKeyDown={onPanelKeyDown}
+          >
+            <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
+              {t('items.gpxTrip')}
             </button>
+            {selectedDayId && available?.day !== false && (
+              <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
+                {t('items.gpxDay')}
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="export-menu__item"
+              disabled={available?.calendar === false}
+              aria-describedby={available?.calendar === false ? hintId : undefined}
+              onClick={() => void run('ics')}
+            >
+              {t('items.ics')}
+            </button>
+          </div>
+          {available?.calendar === false && (
+            <p id={hintId} className="export-menu__hint">
+              {t('hint.noCalendarEvents')}
+            </p>
           )}
-          <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('ics')}>
-            {t('items.ics')}
-          </button>
         </div>
       )}
     </div>

@@ -54,6 +54,28 @@
   animation: export-menu-in var(--duration-fast) var(--ease-out);
 }
 
+.export-menu__list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Why 'Add to calendar' is disabled; the disabled item points here through aria-describedby. */
+.export-menu__hint {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-7) var(--space-1);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-leading);
+  letter-spacing: var(--text-caption-tracking);
+  white-space: normal;
+}
+
+.export-menu__item:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .export-menu__item {
   display: flex;
   align-items: center;

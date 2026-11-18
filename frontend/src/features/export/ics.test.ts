@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
 import type { Day, PlaceBrief, Stay, Stop, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
-import { buildIcs, foldLine, escapeText } from './ics'
+import { buildIcs, escapeText, foldLine, hasCalendarEvents } from './ics'
 
 const place = (name: string): PlaceBrief => ({ id: `p-${name}`, name, longitude: 1, latitude: 2, country_code: 'ES', timezone: null })
 const stop = (id: string, name: string, position: number): Stop => ({
@@ -113,5 +113,27 @@ describe('buildIcs', () => {
     const ics = buildIcs(trip(), [day({ title: 'Strand' })], [booking()])
     expect(ics).toContain('SUMMARY:Tag 1: Strand')
     expect(ics).toContain('SUMMARY:Flug: Iberia')
+  })
+})
+
+describe('hasCalendarEvents', () => {
+  it('is false when nothing is dated: no start_date and no booking with a start', () => {
+    expect(hasCalendarEvents(trip({ start_date: null }), [day()], [booking({ starts_at: null })])).toBe(false)
+  })
+
+  it('is false for an empty trip without start_date and without bookings', () => {
+    expect(hasCalendarEvents(trip({ start_date: null }), [], [])).toBe(false)
+  })
+
+  it('is false for a booking with an unreadable start', () => {
+    expect(hasCalendarEvents(trip({ start_date: null }), [], [booking({ starts_at: 'not a date' })])).toBe(false)
+  })
+
+  it('is true with a start_date and at least one day', () => {
+    expect(hasCalendarEvents(trip(), [day()], [])).toBe(true)
+  })
+
+  it('is true with a dated booking and no start_date', () => {
+    expect(hasCalendarEvents(trip({ start_date: null }), [], [booking()])).toBe(true)
   })
 })

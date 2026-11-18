@@ -33,8 +33,8 @@ async function blockTiles(page: Page) {
   await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
 }
 
-function backend(api: Parameters<typeof serveSync>[0]) {
-  const server = new FakeSyncServer({ trip, role: 'owner' })
+function backend(api: Parameters<typeof serveSync>[0], tripOverrides: Record<string, unknown> = {}) {
+  const server = new FakeSyncServer({ trip: { ...trip, ...tripOverrides }, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)
   server.addPlace('p1', 'Lisbon', -9.14, 38.72)
@@ -48,7 +48,7 @@ function backend(api: Parameters<typeof serveSync>[0]) {
 test('export the trip as GPX and as a calendar file', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
-  backend(api)
+  backend(api, { ...trip, start_date: '2027-06-01', end_date: '2027-06-02' })
   await page.goto(`/trips/${TRIP_ID}`)
 
   await page.getByRole('button', { name: 'Export' }).click()
@@ -72,4 +72,17 @@ test('export the trip as GPX and as a calendar file', async ({ page, api }) => {
   await page.getByRole('button', { name: 'Export' }).click()
   await page.getByRole('menuitem', { name: 'Add to calendar (.ics)' }).click()
   expect((await ics).suggestedFilename()).toBe('Portugal.ics')
+})
+
+test('add to calendar is disabled with a hint while nothing is dated', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  backend(api)
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  await page.getByRole('button', { name: 'Export' }).click()
+  const menu = page.getByRole('menu', { name: 'Export options' })
+  const ics = menu.getByRole('menuitem', { name: 'Add to calendar (.ics)' })
+  await expect(ics).toBeDisabled()
+  await expect(page.getByText('Nothing to add yet: set a start date or add a booking with a time.')).toBeVisible()
 })
