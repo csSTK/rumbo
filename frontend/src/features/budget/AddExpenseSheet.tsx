@@ -101,7 +101,10 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
   // A new expense starts with the people joining the day of its date (everyone without a day or absences)
   // until the user changes the split; editing never touches the saved split.
   const participants = useParticipants(tripId, dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null) ?? '')
-  const defaultIn = (id: string) => editing || (participants?.find((p) => p.userId === id)?.joining ?? true)
+  // When nobody joins that day the default falls back to everyone.
+  const nobodyJoins = !!participants && participants.length > 0 && participants.every((p) => !p.joining)
+  const defaultIn = (id: string) =>
+    editing || nobodyJoins || (participants?.find((p) => p.userId === id)?.joining ?? true)
   const isIncluded = (id: string) =>
     included[id] ?? (originalPeople ? originalPeople.some((s) => s.user_id === id) : defaultIn(id))
 

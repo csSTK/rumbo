@@ -139,6 +139,18 @@ describe('default split from day participants', () => {
     expect(checked('Cy')).toBe(true)
   })
 
+  it('falls back to everyone when every member is absent on the expense date', async () => {
+    await renderSheet({ date: '2026-11-10' })
+    await db.day_absences.bulkPut([
+      { id: 'a2', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u1' },
+      { id: 'a3', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u3' },
+    ] as never)
+    await userEvent.click(screen.getByRole('radio', { name: 'Equally' }))
+    await waitFor(() => expect(checked('Ada')).toBe(true))
+    expect(checked('Bo')).toBe(true)
+    expect(checked('Cy')).toBe(true)
+  })
+
   it('splits between everyone when the date has no trip day', async () => {
     await setupSplit({ date: '2026-11-12' })
     expect(checked('Bo')).toBe(true)
