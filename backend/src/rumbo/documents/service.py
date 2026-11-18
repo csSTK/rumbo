@@ -125,8 +125,17 @@ async def create_document(
 async def read_file(storage: FileStorage, doc: Document) -> bytes:
     try:
         blob = await storage.get(doc.storage_key)
+    except FileNotFoundError:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored document could not be read"
+        ) from None
+    except OSError as exc:
+        # Only the errno text is logged: the OSError can name the blob path.
+        logger.warning("document blob read failed: %s", exc.strerror or "I/O error")
+        raise StorageUnavailable() from exc
+    try:
         return get_cipher().decrypt_bytes(blob, _context(doc.user_id, doc.storage_key))
-    except (FileNotFoundError, SecretDecryptionError):
+    except SecretDecryptionError:
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored document could not be read"
         ) from None

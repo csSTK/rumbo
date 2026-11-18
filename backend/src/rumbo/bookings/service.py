@@ -368,6 +368,10 @@ async def read_attachment(
         blob = await storage.get(key)
     except (FileNotFoundError, InvalidStorageKey):
         raise _not_found() from None
+    except OSError as exc:
+        # Only the errno text is logged: the OSError can name the blob path.
+        logger.warning("attachment blob read failed: %s", exc.strerror or "I/O error")
+        raise StorageUnavailable() from exc
     try:
         data = get_cipher().decrypt_bytes(blob, _context(booking_id, key))
     except SecretDecryptionError:

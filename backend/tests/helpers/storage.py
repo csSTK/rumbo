@@ -1,5 +1,7 @@
-"""Storage test doubles: a blob store whose writes and removals fail like a full disk."""
+"""Storage test doubles: a blob store whose writes, removals and reads fail like a full or
+failing disk."""
 
+import errno
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,3 +17,7 @@ class FailingStorage(FileStorage):
 
     async def delete(self, key: str) -> None:
         raise StorageError("could not delete blob: Input/output error")
+
+    async def get(self, key: str) -> bytes:
+        # A raw OSError, as FileStorage.get leaks it from read_bytes (not wrapped in StorageError).
+        raise OSError(errno.EIO, "Input/output error")

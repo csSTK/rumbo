@@ -64,3 +64,26 @@ async def test_failed_delete_is_logged(
     assert r.status_code == 204
     assert "Input/output error" not in r.text
     assert any("document blob delete failed" in x.getMessage() for x in caplog.records), caplog.text
+
+
+async def test_failed_read_is_503_storage_unavailable(make_actor, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    doc = (await upload(a)).json()
+    a.app.dependency_overrides[get_storage] = lambda: FailingStorage(tmp_path)  # type: ignore[attr-defined]
+    r = await a.get(f"{URL}/{doc['id']}/file")
+    assert r.status_code == 503, r.text
+    assert r.json()["code"] == "storage_unavailable"
+    assert "Input/output error" not in r.text
+
+
+async def test_failed_read_is_logged_without_leaking_to_client(
+    make_actor, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    doc = (await upload(a)).json()
+    a.app.dependency_overrides[get_storage] = lambda: FailingStorage(tmp_path)  # type: ignore[attr-defined]
+    with caplog.at_level(logging.WARNING, logger="rumbo.documents.service"):
+        r = await a.get(f"{URL}/{doc['id']}/file")
+    assert r.status_code == 503
+    assert "Input/output error" not in r.text
+    assert any("document blob read failed" in x.getMessage() for x in caplog.records), caplog.text
