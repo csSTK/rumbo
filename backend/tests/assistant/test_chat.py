@@ -246,6 +246,21 @@ async def test_tool_loop_is_capped(make_actor, db_session, llm) -> None:  # type
             assert {b["tool_use_id"] for b in stored[i + 1].content} == ids
 
 
+async def test_tool_calls_of_a_truncated_response_are_not_executed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    ops = [{"op": "delete_stop", "stop_id": str(s1)}]
+    llm.script = [reply("ok", _propose("Cut", *ops), stop="max_tokens")]
+    events = _events(await send_message(a, sid))
+    assert events[-1][0] == "error" and events[-1][1]["code"] == "AI_OUTPUT_TRUNCATED"
+    assert "tool" not in _names(events) and "proposal" not in _names(events)
+    assert len(llm.requests) == 1
+    stored = await _stored(db_session, sid)
+    assert [m.role for m in stored] == ["user", "assistant"]
+    assert all(b["type"] == "text" for b in stored[-1].content)
+
+
 async def test_tool_calls_per_turn_are_capped(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, tid, d1, d2, s1, sid, _p, _o = await setup_chat(make_actor, db_session)
     calls = [tool("get_trip", f"c{i}") for i in range(chat.MAX_TOOL_CALLS + 3)]

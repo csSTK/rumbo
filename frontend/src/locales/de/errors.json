@@ -3,6 +3,7 @@
     "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
     "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",
     "CHAT_SESSION_GONE": "Dieser Chat wurde gelöscht.",
+    "AI_OUTPUT_TRUNCATED": "Die Antwort wurde abgeschnitten. Versuch es mit einer kürzeren Anfrage.",
     "FX_RATE_UNAVAILABLE": "Noch kein Wechselkurs verfügbar. Versuch es später noch einmal.",
     "UNKNOWN_CURRENCY": "Diese Währung wird nicht unterstützt.",
     "INBOX_NOT_CONFIGURED": "Der Buchungsimport ist auf diesem Server nicht eingerichtet.",

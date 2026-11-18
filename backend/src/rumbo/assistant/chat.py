@@ -51,6 +51,7 @@ from rumbo.integrations.llm.types import (
     LlmRefusalError,
     LlmRequest,
     LlmResponse,
+    LlmTruncatedError,
     Message,
     OpaquePart,
     TextDelta,
@@ -91,6 +92,7 @@ ERROR_EVENTS: list[tuple[type[LlmError], str, str]] = [
     ),
     (LlmConnectionError, "AI_PROVIDER_UNREACHABLE", "Could not reach the AI provider."),
     (LlmRefusalError, "AI_REFUSED", "The model declined to answer this."),
+    (LlmTruncatedError, "AI_OUTPUT_TRUNCATED", "The answer was cut off. Try a shorter request."),
     (LlmError, "AI_PROVIDER_ERROR", "The AI provider returned an error."),
 ]
 
@@ -309,6 +311,9 @@ async def run_turn(
             raise LlmError("The provider stream ended without a result.")
 
         calls = response.tool_calls
+        if calls and response.stop_reason == "max_tokens":
+            # Cut off mid-output: tool arguments may be truncated, so nothing is executed.
+            raise LlmTruncatedError("The output hit max_tokens before it was complete.")
         if not calls or iteration == MAX_ITERATIONS - 1:
             blocks = (
                 _assistant_blocks(response)

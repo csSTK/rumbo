@@ -211,6 +211,20 @@ describe('ChatSheet', () => {
     expect(alert).not.toHaveTextContent('Session removed.')
   })
 
+  it('shows the catalog text when the answer was cut off at the token limit', async () => {
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([]),
+      'POST /api/chat-sessions/s1/messages': () =>
+        new Response(sse('error', { code: 'AI_OUTPUT_TRUNCATED', message: 'Server text.' }), { status: 200 }),
+    })
+    renderSheet()
+    await send('hi')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The answer was cut off. Try a shorter request.')
+    expect(alert).not.toHaveTextContent('Server text.')
+  })
+
   it('shows Still answering the last message when a turn is already running (409)', async () => {
     stubApi({
       [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
