@@ -231,7 +231,7 @@ function DraftReview({
           details: draft.details,
         }}
         submitLabel={t('confirm')}
-        submitDisabled={!online}
+        submitDisabled={!online || confirm.isPending}
         onSubmit={(input) => {
           if (!tripId) return setError(t('chooseTripFirst'))
           setError(null)

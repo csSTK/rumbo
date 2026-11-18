@@ -165,6 +165,31 @@ describe('draft review', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
   })
 
+  it('sends one confirm request when Confirm is double-tapped', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const { calls } = await setup([email('e1')], (c) =>
+      c.url === '/api/inbox/emails/e1/drafts/0/confirm'
+        ? new Response(
+            new ReadableStream({
+              async start(controller) {
+                await gate // keep the request pending while the second tap lands
+                controller.enqueue(new TextEncoder().encode(JSON.stringify({ id: 'b1' })))
+                controller.close()
+              },
+            }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          )
+        : undefined,
+    )
+    renderAt('/inbox')
+    const confirm = await screen.findByRole('button', { name: 'Confirm' })
+    await userEvent.dblClick(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/drafts/0/confirm'))).toHaveLength(1)
+    release()
+  })
+
   it('disables Confirm offline', async () => {
     await setup([email('e1')])
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
