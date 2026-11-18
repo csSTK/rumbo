@@ -66,6 +66,18 @@ describe("todaysBookings", () => {
     ]);
   });
 
+  it("lists a train that started before the day and is still running (ends today or later) as in progress", () => {
+    const bs = [
+      booking("night-ends-today", "train", "2027-06-01T22:00:00Z", "2027-06-02T05:00:00Z"), // Lisbon 23:00 on 1 June, arrives 06:00
+      booking("night-ends-later", "train", "2027-06-01T22:00:00Z", "2027-06-03T05:00:00Z"),
+      booking("ended-before", "train", "2027-06-01T08:00:00Z", "2027-06-01T10:00:00Z"),
+    ];
+    expect(rows(bs)).toEqual([
+      ["night-ends-later", "In progress"], // no start time: listed first, like stays
+      ["night-ends-today", "Arrives 06:00"],
+    ]);
+  });
+
   it("falls back to the device zone when the day has none", () => {
     expect(rows([booking("x", "bus", "2027-06-02T10:00:00Z")], "2027-06-02", null).length).toBe(1);
   });

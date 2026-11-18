@@ -117,6 +117,17 @@ describe("TodayBookings", () => {
     expect(screen.getAllByRole("group", { name: "Live status" })).toHaveLength(1);
   });
 
+  it("shows the live status of an overnight train that is still running today", async () => {
+    await put(row("night", "train", "2027-06-01T22:00:00Z", "2027-06-03T05:00:00Z", { details: {} }));
+    await db.transport_status.put({
+      id: "ts-night", version: 1, deleted_at: null, booking_id: "night", trip_id: TRIP, status: "delayed", delay_minutes: 15,
+      departure_platform: null, fetched_at: new Date().toISOString(),
+    } as never);
+    renderIt();
+    expect(await screen.findByText("In progress")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Live status" })).toHaveTextContent("+15 min");
+  });
+
   it("shows a multi-day stay covering today", async () => {
     await put(row("camp", "campsite", "2027-06-01T14:00:00Z", "2027-06-04T09:00:00Z"));
     renderIt();
