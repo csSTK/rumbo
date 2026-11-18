@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Iterable
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -135,11 +136,12 @@ def _tokens(text: str) -> list[str]:
     return _NUMBER.findall(_GROUP_SPACE.sub("", text))
 
 
-def numbers_subset(plain: str, wording: str) -> bool:
+def numbers_subset(plain: str, wording: str, extra: Iterable[int] = ()) -> bool:
     """True when every number in `wording` also appears in `plain` (the model may rephrase but
     never invent a number). Decimal commas and points and thousands separators in either
-    convention (English or German) are treated alike."""
-    known = {r for t in _tokens(plain) for r in _readings(t)}
+    convention (English or German) are treated alike. `extra` adds allowed whole numbers (the
+    trip's day numbers, for suggestions only)."""
+    known = {r for t in _tokens(plain) for r in _readings(t)} | {str(n) for n in extra}
     return all(_readings(t) & known for t in _tokens(wording))
 
 
@@ -168,6 +170,7 @@ async def explain(
     issues: list[IssueOut],
     settings: Settings,
     locale: str = "en",
+    day_numbers: Iterable[int] = (),
 ) -> Explained:
     """Never raises for AI problems: any failure returns the plain issues and the reason."""
     if not issues:
@@ -203,5 +206,7 @@ async def explain(
         if not numbers_subset(out[n].message, w.message):
             continue  # invented number: the issue keeps its plain text
         out[n].ai_message = w.message
-        out[n].suggestion = w.suggestion
+        # an invented number in the suggestion drops only the suggestion; the message stays
+        if w.suggestion is not None and numbers_subset(out[n].message, w.suggestion, day_numbers):
+            out[n].suggestion = w.suggestion
     return Explained(ai=True, issues=out)

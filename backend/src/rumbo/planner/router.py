@@ -85,7 +85,8 @@ async def explain_feasibility(
     Needs the caller's own key; without one (or on any AI problem) it returns the plain
     messages with `ai: false` and a `fallback_reason`, never an AI error."""
     issues = await service.check_trip(db, access.trip, weather)
-    return await wording.explain(db, ai, issues, settings, user.locale)
+    day_numbers = await service.trip_day_numbers(db, access.trip)
+    return await wording.explain(db, ai, issues, settings, user.locale, day_numbers=day_numbers)
 
 
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]

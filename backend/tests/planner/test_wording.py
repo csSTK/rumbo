@@ -222,3 +222,52 @@ def test_numbers_guard_unit() -> None:
     assert numbers_subset("2,5 h", "2.5 hours")
     assert numbers_subset("no digits", "still none")
     assert not numbers_subset("no digits", "now 3")
+
+
+async def test_suggestion_with_numbers_absent_from_plain_message_is_dropped(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    t = await _trip_with_two_issues(a, db_session)
+    plain = await _plain(a, t)
+    keep = " ".join(plain[1]["message"].split())
+    llm.script = [
+        _ok(
+            [
+                {"index": 0, "message": "Friendly first.", "suggestion": "Move it to 987654."},
+                {"index": 1, "message": f"Friendly: {keep}", "suggestion": f"Check: {keep}"},
+            ]
+        )
+    ]
+    body = (await a.post(f"/api/trips/{t}/feasibility/explain", {})).json()
+    assert body["ai"] is True
+    # the message has no invented number, so only the suggestion is dropped
+    assert body["issues"][0]["ai_message"] == "Friendly first."
+    assert body["issues"][0]["suggestion"] is None
+    # a suggestion that only states numbers from the plain message is kept
+    assert body["issues"][1]["suggestion"] == f"Check: {keep}"
+
+
+async def test_suggestion_naming_an_existing_trip_day_is_kept(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    t = await _trip_with_two_issues(a, db_session)  # the trip has days 1 and 2
+    plain = await _plain(a, t)
+    assert "2" not in [n for n in " ".join(i["message"] for i in plain).split() if n.isdigit()]
+    llm.script = [
+        _ok(
+            [
+                {"index": 0, "message": "Friendly first.", "suggestion": "Move it to day 2."},
+                {"index": 1, "message": "Friendly second.", "suggestion": "Move it to day 99."},
+            ]
+        )
+    ]
+    body = (await a.post(f"/api/trips/{t}/feasibility/explain", {})).json()
+    assert body["ai"] is True
+    assert body["issues"][0]["suggestion"] == "Move it to day 2."
+    # day 99 is not a day of this trip: only that suggestion is dropped
+    assert body["issues"][1]["suggestion"] is None
+    assert body["issues"][1]["ai_message"] == "Friendly second."

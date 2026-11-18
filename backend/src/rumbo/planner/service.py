@@ -135,6 +135,14 @@ async def trip_weather(
     ]
 
 
+async def trip_day_numbers(db: AsyncSession, trip: Trip) -> set[int]:
+    """The day numbers (1-based, as shown to users) of the trip's live days. Read-only."""
+    positions = await db.scalars(
+        select(Day.position).where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
+    )
+    return {p + 1 for p in positions}
+
+
 async def check_trip(
     db: AsyncSession, trip: Trip, weather: WeatherSource | None = None
 ) -> list[IssueOut]:
