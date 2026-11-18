@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
+import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
@@ -87,7 +88,7 @@ describe('bookings list', () => {
       booking('b3', { type: 'activity', provider: 'Kayak tour', details: {}, starts_at: null }),
     ])
     renderAt(`/trips/${TRIP}/bookings`)
-    const day1 = await screen.findByRole('region', { name: /^Day 1/ })
+    const day1 = await screen.findByRole('region', { name: /^Day 1/ }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(day1).getByText('Renfe')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: /^Day 2/ })).getByText('Fjord Camp')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Undated' })).getByText('Kayak tour')).toBeInTheDocument()
@@ -99,8 +100,8 @@ describe('bookings list', () => {
     vi.setSystemTime(new Date('2026-11-11T12:00:00Z')) // inside the trip's dates
     try {
       const router = renderAt(`/trips/${TRIP}/bookings`)
-      await userEvent.click(await screen.findByRole('link', { name: 'Back to trip' }))
-      expect(await screen.findByRole('heading', { name: 'Lofoten', level: 1 })).toBeInTheDocument()
+      await userEvent.click(await screen.findByRole('link', { name: 'Back to trip' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+      expect(await screen.findByRole('heading', { name: 'Lofoten', level: 1 }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
       await new Promise((r) => setTimeout(r, 100))
       expect(router.state.location.pathname).toBe(`/trips/${TRIP}`)
       expect(router.state.location.search).toEqual({ overview: true })

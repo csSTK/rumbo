@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberReturnTo } from '../features/sharing/returnTo'
 import { createAppRouter } from './router'
+import { LAZY_CHUNK_TIMEOUT } from '../test/waits'
 
 vi.mock('../shared/offline/wipe', () => {
   let pending: Promise<void> | null = null
@@ -188,7 +189,7 @@ describe('shared trip route', () => {
     )
     vi.stubGlobal('fetch', fn)
     const router = renderAt('/shared/tok')
-    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/shared/tok')
     expect(fn.mock.calls.some(([u]) => u === '/api/auth/me')).toBe(false)
   })
@@ -204,7 +205,7 @@ describe('shared trip route', () => {
     )
     vi.stubGlobal('fetch', fn)
     const router = renderAt('/')
-    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/shared/tok')
     localStorage.clear()
   })

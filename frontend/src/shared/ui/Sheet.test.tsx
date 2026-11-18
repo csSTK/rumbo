@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -36,10 +36,20 @@ function Host({ onClosed }: { onClosed?: () => void }) {
   )
 }
 
-function drag(handle: HTMLElement, from: number, to: number) {
-  fireEvent.pointerDown(handle, { pointerId: 1, clientY: from })
-  fireEvent.pointerMove(handle, { pointerId: 1, clientY: to })
-  fireEvent.pointerUp(handle, { pointerId: 1, clientY: to })
+/**
+ * Fires a pointer drag with deterministic event timestamps. The sheet derives drag velocity from
+ * `event.timeStamp`, which jsdom takes from the real clock, so a CPU stall between the events
+ * would otherwise change the velocity. `durationMs` is the simulated time between down and move.
+ */
+function drag(handle: HTMLElement, from: number, to: number, durationMs = 100) {
+  const fire = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', clientY: number, at: number) => {
+    const event = createEvent[type](handle, { pointerId: 1, clientY })
+    Object.defineProperty(event, 'timeStamp', { value: at })
+    fireEvent(handle, event)
+  }
+  fire('pointerDown', from, 1000)
+  fire('pointerMove', to, 1000 + durationMs)
+  fire('pointerUp', to, 1000 + durationMs)
 }
 
 describe('Sheet', () => {

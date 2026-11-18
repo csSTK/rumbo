@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { TripPage } from './TripPage'
 import { seedItinerary, type SeedDay } from './testSeed'
 
@@ -1111,12 +1112,14 @@ describe('suggest chargers for EV range warnings', () => {
     await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], nearby: [ionityAsPlace] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
     await openWarning()
     await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
-    expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Ionity Sintra' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Campsites' }))
-    expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     // The place-search marker (a button) replaces the charger marker (an img) in an effect that runs
     // after the result row renders, so wait for that final state instead of asserting synchronously.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1), {
+      timeout: LOCAL_WRITE_TIMEOUT,
+    })
     expect(screen.queryByRole('img', { name: 'Ionity Sintra' })).not.toBeInTheDocument()
   })
 

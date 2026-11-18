@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
+import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 import { readDays, readStays } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { DaySheet } from "./DaySheet";
@@ -158,10 +159,22 @@ describe("stays in the day view", () => {
   it("moves a stay up and down with its days", async () => {
     await setup();
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Move Porto up" }));
-    await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]));
-    expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d3", "d1", "d2", "d4"]);
-    await vi.waitFor(async () => expect(within(await header("Porto")).getByRole("button", { name: "Move Porto up" })).toBeDisabled());
-    await vi.waitFor(async () => expect(within(await header("Lisbon")).getByRole("button", { name: "Move Lisbon down" })).toBeDisabled());
+    // Stays and days are rewritten by separate Dexie writes; wait for both before asserting.
+    await vi.waitFor(
+      async () => {
+        expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]);
+        expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d3", "d1", "d2", "d4"]);
+      },
+      { timeout: LOCAL_WRITE_TIMEOUT },
+    );
+    // The rendered buttons follow the live query, so they may lag the stored state.
+    await vi.waitFor(
+      async () => {
+        expect(within(await header("Porto")).getByRole("button", { name: "Move Porto up" })).toBeDisabled();
+        expect(within(await header("Lisbon")).getByRole("button", { name: "Move Lisbon down" })).toBeDisabled();
+      },
+      { timeout: LOCAL_WRITE_TIMEOUT },
+    );
   });
 
   it("adds a stay from a place search with a number of nights", async () => {
