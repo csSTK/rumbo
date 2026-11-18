@@ -187,8 +187,8 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
 async def _place_for_copy(db: AsyncSession, place: Place) -> uuid.UUID:
     """Shared-cache places are reused; a user-created place is cloned so the copy never
     references the owner's row. Only what the public view shows (name, coordinates) plus
-    the non-null basics (country, timezone) and category; address, opening hours and price
-    hints stay behind."""
+    the non-null basics (country, timezone), category and the geocoder bbox (city framing and
+    search bias); address, opening hours and price hints stay behind."""
     if place.external_ref is not None:
         return place.id
     clone = Place(
@@ -198,6 +198,7 @@ async def _place_for_copy(db: AsyncSession, place: Place) -> uuid.UUID:
         timezone=place.timezone,
         category=place.category,
     )
+    clone.bbox = place.bbox
     db.add(clone)
     await db.flush()
     return clone.id

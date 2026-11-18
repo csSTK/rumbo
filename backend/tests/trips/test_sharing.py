@@ -500,3 +500,42 @@ async def test_public_view_destination_bbox_is_null_without_one(make_actor, db_s
     token = await _share(owner, t)
     body = (await _anon(owner).get(f"/api/shared/{token}")).json()
     assert body["trip"]["destination"]["bbox"] is None
+
+
+async def test_copy_keeps_bbox_of_cloned_private_destination_and_stay(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    owner = await make_actor("owner@example.com")
+    _use(owner, FakeRouter())
+    t = await _trip(owner, start_date="2027-05-01", end_date="2027-05-02")
+    dest = Place(
+        name="My city", location=(9.99, 53.55), country_code="DE", timezone="Europe/Berlin"
+    )
+    dest.bbox = (9.7, 53.4, 10.3, 53.7)
+    stay_place = Place(
+        name="My stay area", location=(9.95, 53.56), country_code="DE", timezone="Europe/Berlin"
+    )
+    stay_place.bbox = (9.8, 53.5, 10.1, 53.6)
+    db_session.add_all([dest, stay_place])
+    await db_session.flush()
+    trip_row = await db_session.get(Trip, uuid.UUID(t))
+    assert trip_row is not None
+    trip_row.destination_place_id = dest.id
+    db_session.add(Stay(trip_id=trip_row.id, place_id=stay_place.id, position=0, nights=1))
+    await db_session.commit()
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new_id = uuid.UUID(r.json()["id"])
+
+    new_trip = await db_session.get(Trip, new_id)
+    assert new_trip is not None and new_trip.destination_place_id is not None
+    copied_dest = await db_session.get(Place, new_trip.destination_place_id)
+    assert copied_dest is not None and copied_dest.id != dest.id
+    assert copied_dest.bbox == (9.7, 53.4, 10.3, 53.7)
+    copied_stay = (await db_session.scalars(select(Stay).where(Stay.trip_id == new_id))).one()
+    copied_stay_place = await db_session.get(Place, copied_stay.place_id)
+    assert copied_stay_place is not None and copied_stay_place.id != stay_place.id
+    assert copied_stay_place.bbox == (9.8, 53.5, 10.1, 53.6)
