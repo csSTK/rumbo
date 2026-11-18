@@ -12,10 +12,19 @@ let unmarkGate: Promise<void> | null = null
 // While > 0, unmarkTripOffline rejects (and decrements).
 let unmarkFailures = 0
 let unmarkCalls = 0
+// While > 0, markTripOffline rejects (and decrements).
+let markFailures = 0
 vi.mock('../../shared/offline/attachments', async (importActual) => {
   const actual = await importActual<typeof import('../../shared/offline/attachments')>()
   return {
     ...actual,
+    markTripOffline: async (tripId: string) => {
+      if (markFailures > 0) {
+        markFailures -= 1
+        throw new Error('storage busy')
+      }
+      return actual.markTripOffline(tripId)
+    },
     unmarkTripOffline: async (tripId: string) => {
       unmarkCalls += 1
       await unmarkGate
@@ -92,6 +101,7 @@ afterEach(async () => {
   unmarkGate = null
   unmarkFailures = 0
   unmarkCalls = 0
+  markFailures = 0
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await clearTileIndex()
 })
@@ -361,6 +371,21 @@ describe('OfflineMapControl', () => {
       expect(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW)).toBeEnabled()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(await readAttachment('b1')).toBeUndefined()
+    })
+
+    it('shows an error with retry when making the tickets available fails without Cache Storage, and a retry stores them', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      markFailures = 1
+      await user.click(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW))
+      expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent(/could not be made available offline/i)
+      expect(await db.offline_trips.count()).toBe(0)
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByText(/1 ticket/, {}, SLOW)).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(await readAttachment('b1')).toBeDefined()
     })
 
     it('shows a distinct storage-full message when the device has no room for tickets', async () => {

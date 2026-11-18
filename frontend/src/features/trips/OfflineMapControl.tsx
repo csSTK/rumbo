@@ -59,6 +59,7 @@ type Phase =
   | { kind: 'removeFailed' }
   | { kind: 'ticketsFailed' }
   | { kind: 'ticketsQuota' }
+  | { kind: 'makeFailed' }
 
 /** "Make available offline": downloads the map tiles around this trip's routes and stops, and keeps its booking tickets on the device. */
 export function OfflineMapControl({ tripId, routes, points, ready: inputsReady = false }: Props) {
@@ -275,6 +276,14 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
   const [outcome, setOutcome] = useState<Phase>({ kind: 'idle' })
   const removeRun = useRef(false)
   const removing = outcome.kind === 'removing'
+  // A rejected make (e.g. storage busy) shows an error with retry; nothing is marked then.
+  const make = async () => {
+    try {
+      setOutcome(ticketPhase(await markTripOffline(tripId)))
+    } catch {
+      setOutcome({ kind: 'makeFailed' })
+    }
+  }
   // Sequential like the map remove: one run at a time, the Removing… status until it settles.
   const remove = async () => {
     if (removeRun.current) return
@@ -317,6 +326,11 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
           {t('offline.ticketsFailed')}
         </p>
       )}
+      {outcome.kind === 'makeFailed' && !stored.marked && (
+        <p role="alert" className="offline-map__error">
+          {t('offline.makeFailed')}
+        </p>
+      )}
       {(outcome.kind === 'ticketsQuota' || stored.ticketsQuota) && (
         <p role="alert" className="offline-map__error">
           {t('offline.ticketsQuota')}
@@ -334,13 +348,8 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
             </button>
           )
         ) : (
-          <button
-            type="button"
-            className="offline-map__button"
-            disabled={!online}
-            onClick={() => void markTripOffline(tripId).then((r) => setOutcome(ticketPhase(r)))}
-          >
-            {t('offline.makeTickets')}
+          <button type="button" className="offline-map__button" disabled={!online} onClick={() => void make()}>
+            {outcome.kind === 'makeFailed' ? t('offline.retry') : t('offline.makeTickets')}
           </button>
         )}
       </div>

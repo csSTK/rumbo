@@ -109,6 +109,7 @@
     "ticketsNeedConnection": "Connect to the internet to download tickets.",
     "removeTickets": "Remove offline tickets",
     "makeTickets": "Make tickets available offline",
+    "makeFailed": "The tickets could not be made available offline. Try again.",
     "about": "about"
   }
 }

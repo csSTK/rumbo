@@ -109,6 +109,7 @@
     "ticketsNeedConnection": "Verbinde dich mit dem Internet, um Tickets zu laden.",
     "removeTickets": "Offline-Tickets entfernen",
     "makeTickets": "Tickets offline verfügbar machen",
+    "makeFailed": "Die Tickets konnten nicht offline verfügbar gemacht werden. Versuche es erneut.",
     "about": "ca."
   }
 }
