@@ -184,3 +184,31 @@ describe('editing sends only changed fields', () => {
     await waitFor(async () => expect(await queued()).toEqual({ note: 'x' }))
   })
 })
+
+describe('payer is required before anything is queued', () => {
+  async function renderWhileMeLoads() {
+    await db.clearAll()
+    // The current user never resolves, like a slow or offline start; the members are already known.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)))
+    await db.trips.put({
+      id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12',
+      travel_style: 'road_trip',
+    } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
+    render(
+      <QueryClientProvider client={client}>
+        <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" date="2026-11-10" onClose={() => undefined} />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('radio', { name: 'Not split' })
+  }
+
+  it('does not queue a create with a null payer while the current user is still loading', async () => {
+    await renderWhileMeLoads()
+    await userEvent.type(screen.getByLabelText('Amount'), '12.50')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+  })
+})

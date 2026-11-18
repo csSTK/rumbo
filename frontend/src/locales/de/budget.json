@@ -58,7 +58,8 @@
       "exactSum": "Die exakten Beträge müssen zusammen den Betrag der Ausgabe ergeben.",
       "currency": "Die Währung muss ein Code aus 3 Buchstaben sein, z. B. EUR.",
       "amount": "Gib einen Betrag wie 12,50 ein.",
-      "date": "Wähle das Datum der Ausgabe."
+      "date": "Wähle das Datum der Ausgabe.",
+      "payer": "Wer bezahlt hat, wird noch geladen. Versuch es gleich noch einmal."
     }
   },
   "mySummary": {

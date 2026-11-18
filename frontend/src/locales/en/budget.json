@@ -58,7 +58,8 @@
       "exactSum": "The exact amounts must add up to the expense amount.",
       "currency": "Currency must be a 3-letter code such as EUR.",
       "amount": "Enter an amount such as 12.50.",
-      "date": "Pick the date of the expense."
+      "date": "Pick the date of the expense.",
+      "payer": "Who paid is still loading. Try again in a moment."
     }
   },
   "mySummary": {

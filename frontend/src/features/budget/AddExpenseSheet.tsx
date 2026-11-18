@@ -155,6 +155,11 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     const keepUncomputed = !!expense && uncomputed && !moneyChanged && Object.values(exact).every((v) => !v.trim())
     const shares = keepUncomputed ? [] : buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
+    // The payer is sent whenever a new expense is created and whenever the payer part of an edit is sent.
+    // Until the current user has loaded (offline start) there may be no payer: nothing is queued then.
+    const payer = paidBy || me?.id || null
+    const sendsPayer = !expense || !!(members && members.length > 0)
+    if (sendsPayer && !payer) return setProblem(t('sheet.errors.payer'))
     setProblem(null)
     if (expense) {
       const dayId = dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null)
@@ -168,7 +173,6 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
       if (note2 !== (expense.note ?? null)) changes.note = note2
       // Without the member list (offline) the payer and split stay as they are.
       if (members && members.length > 0) {
-        const payer = paidBy || me?.id || null
         if (payer !== expense.paid_by_user_id) changes.paid_by_user_id = payer
         if (!keepUncomputed && (moneyChanged || splitChanged(expense, method, shares))) {
           changes.split_method = method
@@ -181,7 +185,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     writeCreateExpense(db, tripId, {
       day_id: dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null),
       booking_id: null,
-      paid_by_user_id: paidBy || me?.id || null,
+      paid_by_user_id: payer,
       category,
       amount_minor: total,
       currency: code,
