@@ -73,3 +73,36 @@ describe('meQuery', () => {
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 })
+
+describe('meQuery theme on a user switch without a saved theme', () => {
+  it('resets to the system theme when a different user without a saved theme signs in', async () => {
+    stubMe({ id: 'u1', email: 'a@b.c', display_name: null, theme: 'dark' })
+    await loadMe(0)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    stubMe({ id: 'u2', email: 'c@d.e', display_name: null })
+    await loadMe(0)
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem('rumbo.theme')).toBe('system')
+  })
+
+  it('resets to the system theme when a user without a saved theme signs in after an expired session', async () => {
+    stubMe({ id: 'u1', email: 'a@b.c', display_name: null, theme: 'dark' })
+    await loadMe(0)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    stubUnauthorized()
+    await expect(loadMe(0)).rejects.toMatchObject({ status: 401 })
+
+    stubMe({ id: 'u2', email: 'c@d.e', display_name: null })
+    await loadMe(0)
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+  })
+
+  it('keeps the device theme on the first load when the user has no saved theme', async () => {
+    applyTheme('light')
+    stubMe({ id: 'u1', email: 'a@b.c', display_name: null })
+    await loadMe(0)
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+})

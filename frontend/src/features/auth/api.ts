@@ -18,10 +18,11 @@ const META_KEY = 'settings'
 
 /**
  * The user whose saved theme is applied on this query client. Only a change of user applies the theme
- * again, so a refetch can never revert a theme picked in this session. A 401/403 forgets it, so the
- * next user who signs in (or the same user, after changing the theme on another device) gets theirs.
+ * again, so a refetch can never revert a theme picked in this session. A 401/403 sets it to null (session
+ * ended), so the next user who signs in (or the same user, after changing the theme on another device)
+ * gets theirs. A user without a saved theme then gets the system default instead of the previous theme.
  */
-const themeOwner = new WeakMap<QueryClient, string>()
+const themeOwner = new WeakMap<QueryClient, string | null>()
 
 interface StoredUser {
   userId: string
@@ -50,7 +51,7 @@ export const meQuery = queryOptions({
       if (error instanceof ApiError) {
         if (error.status === 401 || error.status === 403) {
           await db.meta.delete(META_KEY)
-          themeOwner.delete(client)
+          themeOwner.set(client, null)
         }
         throw error
       }
@@ -59,8 +60,13 @@ export const meQuery = queryOptions({
       if (!stored || !userId || stored.userId !== userId) throw error
       user = stored.settings
     }
-    // The saved theme follows the account to new devices: apply it when a different user resolves.
-    if (themeOwner.get(client) !== user.id && isTheme(user.theme)) applyTheme(user.theme)
+    // The saved theme follows the account to new devices: apply it when a different user resolves. A
+    // user without one gets the system default, unless this is the first user on this client (the device theme stays).
+    const previous = themeOwner.get(client)
+    if (previous !== user.id) {
+      if (isTheme(user.theme)) applyTheme(user.theme)
+      else if (previous !== undefined) applyTheme('system')
+    }
     themeOwner.set(client, user.id)
     return user
   },
