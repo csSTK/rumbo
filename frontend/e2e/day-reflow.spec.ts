@@ -70,7 +70,7 @@ test('Fix this day: review the proposal and apply it', async ({ page, api }) => 
   backend(api)
   await blockTiles(page)
   const proposed = {
-    id: 'rf-1', trip_id: TRIP_ID, kind: 'reflow', status: 'proposed', prompt: '',
+    id: 'rf-1', trip_id: TRIP_ID, kind: 'reflow', status: 'proposed', prompt: '', day_id: 'd1',
     proposal: {
       day_id: 'd1', day_version: 1, assumptions: [], issues: [],
       days: [{ title: null, notes: null, stops: [{ name: 'Sintra', place_id: 'p-s2', unresolved: false, longitude: -9.38, latitude: 38.8, kind: 'sight', duration_minutes: 60, reason: 'Go early, before the crowds' }] }],
@@ -96,7 +96,7 @@ test('Fix this day: discard keeps the day as it is', async ({ page, api }) => {
   backend(api)
   await blockTiles(page)
   const proposed = {
-    id: 'rf-2', trip_id: TRIP_ID, kind: 'reflow', status: 'proposed', prompt: '',
+    id: 'rf-2', trip_id: TRIP_ID, kind: 'reflow', status: 'proposed', prompt: '', day_id: 'd1',
     proposal: { day_id: 'd1', day_version: 1, assumptions: [], issues: [], days: [{ title: null, notes: null, stops: [] }] },
     model: 'm', error: null, applied_days: [] as number[], created_by_user_id: null, created_at: NOW, updated_at: NOW,
   }
