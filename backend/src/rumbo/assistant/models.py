@@ -38,6 +38,11 @@ class ChatSession(IdTimestampMixin, Base):
     last_message_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # Lease of the chat turn in flight (set while a turn streams, NULL otherwise; an old value
+    # is a crashed turn). See `service.begin_turn`.
+    turn_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Owner of that lease: only the turn holding this token may release it.
+    turn_token: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
 class ChatMessage(Base):

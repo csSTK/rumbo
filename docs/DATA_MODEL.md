@@ -459,6 +459,8 @@ Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). 
 | trip_id | uuid | |
 | title | text, nullable | |
 | last_message_at | timestamptz | deleted after 90 days of inactivity |
+| turn_started_at | timestamptz, nullable | lease of the chat turn in flight (NULL when idle; older than 10 minutes counts as crashed) |
+| turn_token | uuid, nullable | owner of the lease; only that turn may release it |
 
 ### ChatMessage
 | Field | Type | Notes |

@@ -3,6 +3,8 @@
 import asyncio
 from typing import Any
 
+from sqlalchemy import func
+
 from rumbo.ai_settings.models import AiUsage
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.llm.types import LlmConnectionError
@@ -43,25 +45,118 @@ async def test_second_in_flight_turn_in_the_same_session_gets_409(  # type: igno
     assert (await send_message(a, sid, "three")).status_code == 200
 
 
-def test_slots_are_per_session_and_end_turn_is_idempotent() -> None:
-    import uuid
+async def test_lease_is_per_session_released_idempotently_and_expires(db_session) -> None:  # type: ignore[no-untyped-def]
+    from datetime import timedelta
 
     import pytest
     from fastapi import HTTPException
+    from sqlalchemy import update
 
     from rumbo.assistant import service
+    from rumbo.assistant.models import ChatSession
+    from rumbo.auth.models import User
+    from tests.helpers.db import _trip
 
-    one, two = uuid.uuid4(), uuid.uuid4()
-    service.begin_turn(one)
-    service.begin_turn(two)  # another session is not blocked
+    user = User(email="lease@example.com")
+    db_session.add(user)
+    trip = await _trip(db_session)
+    await db_session.flush()
+    one, two = (ChatSession(user_id=user.id, trip_id=trip.id) for _ in range(2))
+    db_session.add_all([one, two])
+    await db_session.flush()
+
+    token_one = await service.begin_turn(db_session, one.id)
+    await service.begin_turn(db_session, two.id)  # another session is not blocked
     with pytest.raises(HTTPException) as exc:
-        service.begin_turn(one)
+        await service.begin_turn(db_session, one.id)
     assert exc.value.status_code == 409
-    service.end_turn(one)
-    service.end_turn(one)
-    service.begin_turn(one)
-    service.end_turn(one)
-    service.end_turn(two)
+    await service.end_turn(db_session, one.id, token_one)
+    await service.end_turn(db_session, one.id, token_one)
+    # A stale release (turn A ending after turn B began) must not free B's lease.
+    token_b = await service.begin_turn(db_session, one.id)
+    await service.end_turn(db_session, one.id, token_one)
+    with pytest.raises(HTTPException):
+        await service.begin_turn(db_session, one.id)
+    await service.end_turn(db_session, one.id, token_b)
+    await service.begin_turn(db_session, one.id)
+    # A lease older than the timeout is a crashed turn and can be taken over.
+    await db_session.execute(
+        update(ChatSession)
+        .where(ChatSession.id == one.id)
+        .values(turn_started_at=func.now() - service.TURN_LEASE - timedelta(seconds=1))
+    )
+    await service.begin_turn(db_session, one.id)
+    with pytest.raises(HTTPException):
+        await service.begin_turn(db_session, one.id)
+
+
+async def test_lease_rejects_a_second_turn_from_another_engine(database_url: str) -> None:
+    """Two engines stand in for two API processes: the claim lives in the database."""
+    import asyncio as aio
+    import uuid
+
+    import pytest
+    from alembic import command
+    from alembic.config import Config
+    from fastapi import HTTPException
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from rumbo.assistant import service
+    from rumbo.assistant.models import ChatSession
+    from rumbo.auth.models import User
+    from tests.helpers.db import _trip
+    from tests.helpers.migrations import BACKEND_DIR, _run
+
+    name = f"lease_{uuid.uuid4().hex[:8]}"
+    await _run(database_url, f'CREATE DATABASE "{name}"')
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    await aio.to_thread(command.upgrade, config, "head")
+
+    engines = [create_async_engine(url, poolclass=NullPool) for _ in range(2)]
+    try:
+        async with AsyncSession(engines[0], expire_on_commit=False) as setup:
+            user = User(email="x@example.com")
+            setup.add(user)
+            trip = await _trip(setup)
+            await setup.flush()
+            chat = ChatSession(user_id=user.id, trip_id=trip.id)
+            setup.add(chat)
+            await setup.commit()
+        async with (
+            AsyncSession(engines[0], expire_on_commit=False) as first,
+            AsyncSession(engines[1], expire_on_commit=False) as second,
+        ):
+            token = await service.begin_turn(first, chat.id)
+            with pytest.raises(HTTPException) as exc:
+                await service.begin_turn(second, chat.id)
+            assert exc.value.status_code == 409
+            await service.end_turn(first, chat.id, token)
+            token2 = await service.begin_turn(second, chat.id)  # free for the other process
+            await service.end_turn(first, chat.id, token)  # stale token: no effect
+            with pytest.raises(HTTPException):
+                await service.begin_turn(first, chat.id)
+            await service.end_turn(second, chat.id, token2)
+
+        # Racing claims: exactly one wins.
+        async def claim() -> bool:
+            async with AsyncSession(engines[1], expire_on_commit=False) as s:
+                try:
+                    await service.begin_turn(s, chat.id)
+                except HTTPException:
+                    return False
+                return True
+
+        wins = await aio.gather(claim(), claim(), claim(), claim())
+        assert sum(wins) == 1
+    finally:
+        for engine in engines:
+            await engine.dispose()
+        await _run(database_url, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
 async def test_early_exits_release_the_slot_and_the_reservation(  # type: ignore[no-untyped-def]
@@ -86,3 +181,17 @@ async def test_a_failed_stream_releases_the_slot(make_actor, db_session, llm) ->
     llm.script = [LlmConnectionError("down"), reply("fine")]
     assert (await send_message(a, sid)).status_code == 200  # error event inside a 200 stream
     assert (await send_message(a, sid)).status_code == 200
+
+
+async def test_a_cancelled_stream_releases_the_lease(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply("never"), reply("after")]
+    entered, _release = _gate(llm)
+    first = asyncio.create_task(send_message(a, sid, "one"))
+    await asyncio.wait_for(entered.wait(), 5)
+    first.cancel()  # client disconnect
+    await asyncio.gather(first, return_exceptions=True)
+    await asyncio.sleep(0.1)  # let the shielded release finish
+    llm._stream = llm._stream  # gate stays; the next turn is rejected only if the lease leaked
+    _release.set()
+    assert (await send_message(a, sid, "two")).status_code == 200

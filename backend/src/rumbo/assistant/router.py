@@ -72,12 +72,13 @@ async def send_message(
     """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`."""
     session = await service.get_own_session(db, user, session_id)
     # One in-flight turn per session (409). Freed when the stream ends, fails or is dropped.
-    service.begin_turn(session.id)
+    session_id = session.id  # read now: a rollback later expires the ORM object
+    token = await service.begin_turn(db, session_id)
     reservation: uuid.UUID | None = None
     started = False
 
-    def finish() -> None:
-        service.end_turn(session.id)
+    async def finish() -> None:
+        await service.end_turn(db, session_id, token)
 
     try:
         access = await get_trip_access(db, user, session.trip_id)  # current membership and role
@@ -88,7 +89,7 @@ async def send_message(
             db, ai.user_id, "chat", ai.provider, ai.model, settings
         )
     except BaseException:
-        finish()
+        await finish()
         raise
 
     async def events() -> AsyncIterator[str]:
@@ -110,11 +111,11 @@ async def send_message(
                 ):
                     yield chunk
         finally:
-            finish()
+            await finish()
 
     async def cleanup() -> None:
         # Fallback when the response ended without the stream ever starting (client gone).
-        finish()
+        await finish()
         if not started and reservation is not None:
             await ai_service.release_usage(db, reservation)
 

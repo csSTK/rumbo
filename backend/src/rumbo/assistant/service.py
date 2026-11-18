@@ -1,11 +1,13 @@
 """Chat sessions (private per user and trip) and append-only messages."""
 
+import asyncio
 import json
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, event, func, select, update
+from sqlalchemy import delete, event, func, or_, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapper, attributes
@@ -30,24 +32,61 @@ class AppendOnlyViolation(Exception):
     """Something other than `proposal_status` was changed on a stored message."""
 
 
-# Sessions with a chat turn in flight in this process. A turn spans a whole stream (several
-# commits), so a row lock cannot cover it; a second concurrent turn would interleave messages
-# and could break tool_use/tool_result pairing. One API process is assumed (compose default).
-_turns_in_flight: set[uuid.UUID] = set()
+# A turn spans a whole stream (several commits), so a row lock cannot cover it; a second
+# concurrent turn would interleave messages and break tool_use/tool_result pairing. The claim is
+# a lease column on the session row, so it holds across API processes. A lease older than this
+# is a crashed turn and may be taken over.
+TURN_LEASE = timedelta(minutes=10)
 
 
-def begin_turn(session_id: uuid.UUID) -> None:
-    """Mark a turn in flight for the session, or 409 when one already is."""
-    if session_id in _turns_in_flight:
+async def begin_turn(db: AsyncSession, session_id: uuid.UUID) -> uuid.UUID:
+    """Claim the session's turn lease (committed at once) and return its token, or 409 when a
+    turn is in flight. Only `end_turn` with this token releases it."""
+    token = uuid.uuid4()
+    claimed = await db.execute(
+        update(ChatSession)
+        .where(
+            ChatSession.id == session_id,
+            or_(
+                ChatSession.turn_started_at.is_(None),
+                ChatSession.turn_started_at < func.now() - TURN_LEASE,
+            ),
+        )
+        .values(turn_started_at=func.now(), turn_token=token)
+        .returning(ChatSession.id)
+        .execution_options(synchronize_session=False)
+    )
+    won = claimed.scalar_one_or_none() is not None
+    await db.commit()
+    if not won:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A reply is still being written in this chat. Please wait."
         )
-    _turns_in_flight.add(session_id)
+    return token
 
 
-def end_turn(session_id: uuid.UUID) -> None:
-    """Free the session's slot (idempotent)."""
-    _turns_in_flight.discard(session_id)
+async def _release(db: AsyncSession, session_id: uuid.UUID, token: uuid.UUID) -> None:
+    for attempt in (1, 2):
+        try:
+            await db.execute(
+                update(ChatSession)
+                .where(ChatSession.id == session_id, ChatSession.turn_token == token)
+                .values(turn_started_at=None, turn_token=None)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
+            return
+        except Exception:
+            await db.rollback()  # a failed turn can leave the transaction aborted
+            if attempt == 2:
+                raise
+
+
+async def end_turn(db: AsyncSession, session_id: uuid.UUID, token: uuid.UUID) -> None:
+    """Release the lease taken with `token` (idempotent; a lease since taken by another turn is
+    left alone). Shielded, so a cancelled stream still frees the session."""
+    task = asyncio.ensure_future(_release(db, session_id, token))
+    await asyncio.shield(task)
 
 
 def _not_found() -> HTTPException:
