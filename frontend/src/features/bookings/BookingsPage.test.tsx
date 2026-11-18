@@ -161,6 +161,22 @@ describe('everyone / mine', () => {
     expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
     expect(screen.getByText('My Flight')).toBeInTheDocument()
   })
+
+  it('shows a loading state with Mine on while the user id is unknown, not every booking', async () => {
+    localStorage.clear()
+    localStorage.setItem(`rumbo:bookings-mine:${TRIP}`, '1')
+    await setup('viewer', rows())
+    await db.meta.delete('userId')
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText('Everyone Bus')).not.toBeInTheDocument()
+    expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
+    await db.setMeta('userId', 'u1')
+    expect(await screen.findByText('My Flight')).toBeInTheDocument()
+    expect(screen.queryByText('Bo Ferry')).not.toBeInTheDocument()
+    expect(screen.queryByText('Everyone Bus')).toBeInTheDocument()
+  })
 })
 
 describe('traveller picker', () => {

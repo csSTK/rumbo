@@ -66,6 +66,27 @@ describe("TodayBookings Mine filter", () => {
   });
 });
 
+describe("TodayBookings Mine filter without a known user", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(`rumbo:bookings-mine:${TRIP}`, "1");
+  });
+  afterEach(() => {
+    localStorage.clear();
+  });
+  it("Mine shows a loading state instead of every booking until the user id is known", async () => {
+    await put(row("all", "bus", "2027-06-02T06:00:00Z"), row("bo", "bus", "2027-06-02T08:00:00Z", null, { traveller_ids: ["u2"] }));
+    const { container } = renderIt();
+    await screen.findByRole("button", { name: "Mine" });
+    expect(screen.queryByText("P-all")).not.toBeInTheDocument();
+    expect(screen.queryByText("P-bo")).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await db.setMeta("userId", "u1");
+    expect(await screen.findByText("P-all")).toBeInTheDocument();
+    expect(screen.queryByText("P-bo")).not.toBeInTheDocument();
+  });
+});
+
 describe("TodayBookings", () => {
   it("lists today's bookings in time order with event labels, each opening the booking", async () => {
     await put(

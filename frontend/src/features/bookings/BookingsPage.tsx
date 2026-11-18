@@ -28,7 +28,9 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const statuses = useTransportStatuses(tripId)
   const me = useMyId()
   const [mine, setMine] = useMineFilter(tripId)
-  const shown = bookings && mine && me ? bookings.filter((b) => isMine(b, me)) : bookings
+  // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
+  const scopeReady = !mine || me !== undefined
+  const shown = bookings && scopeReady ? (mine && me ? bookings.filter((b) => isMine(b, me)) : bookings) : undefined
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null) : []
 
@@ -49,7 +51,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
         </Link>
       )}
       {bookings && bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
-      {bookings === undefined && !trip.missing && <div aria-busy="true" />}
+      {(bookings === undefined || !scopeReady) && !trip.missing && <div aria-busy="true" />}
       {bookings?.length === 0 && <p className="bookings__empty">{t('list.empty')}</p>}
       {bookings && bookings.length > 0 && shown?.length === 0 && <p className="bookings__empty">{t('scope.noneMine')}</p>}
       {groups.map((g) => (

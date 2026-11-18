@@ -45,14 +45,18 @@ export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
   const [mine, setMine] = useMineFilter(tripId);
   const statuses = useTransportStatuses(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
-  const entries = useMemo(() => (bookings ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
+  // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
+  const scopeReady = !mine || me !== undefined;
+  const entries = useMemo(() => (bookings && scopeReady ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
     [bookings, mine, me, date, timeZone, i18n.language]);
   if (!bookings) return null;
   return (
     <section className="today__bookings" aria-labelledby="today-bookings-title">
       <h2 id="today-bookings-title" className="today__section-title">{t("bookings.title")}</h2>
       {bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
-      {entries.length === 0 ? (
+      {!scopeReady ? (
+        <div aria-busy="true" />
+      ) : entries.length === 0 ? (
         <p className="today__done">{t("bookings.none")}</p>
       ) : (
         <ul className="today__booking-list" aria-label={t("bookings.title")}>
