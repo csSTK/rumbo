@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { photosKey, trackKey, UploadError, uploadPhoto, uploadTrack } from './api'
+import { dismissUpload, enqueueUploads, getUploads, subscribeUploads, type StoredUpload, type UploadKind } from './uploadStore'
 
 export interface UploadItem {
   key: number
@@ -12,60 +12,46 @@ export interface UploadItem {
   error: string | null
 }
 
-type Kind = 'photo' | 'track'
-
 /**
  * Uploads files one after another (the server rate-limits) and tracks progress and errors per
- * file. A finished photo or track refreshes its list.
+ * file. The queue lives in a module-level store keyed by trip and day, so it survives unmounts;
+ * a finished photo or track refreshes its list whether or not this component is still mounted.
  */
 export function useUploads(tripId: string, dayId: string) {
   const { t } = useTranslation('journal')
   const client = useQueryClient()
-  const [items, setItems] = useState<UploadItem[]>([])
-  const nextKey = useRef(0)
-  const chain = useRef<Promise<void>>(Promise.resolve())
+  const stored = useSyncExternalStore(
+    subscribeUploads,
+    () => getUploads(tripId, dayId),
+    () => getUploads(tripId, dayId),
+  )
 
-  const patch = (key: number, change: Partial<UploadItem>) =>
-    setItems((all) => all.map((i) => (i.key === key ? { ...i, ...change } : i)))
-
-  function explain(kind: Kind, error: unknown, name: string): string {
-    const status = error instanceof UploadError ? error.status : 0
-    if (kind === 'track') {
+  function explain(item: StoredUpload): string {
+    const { status, retryAfter } = item.failure ?? { status: 0, retryAfter: null }
+    const name = item.name
+    if (item.kind === 'track') {
       if (status === 413) return t('track.tooLarge', { name })
       if (status === 422) return t('track.invalid', { name })
       return t('track.failed', { name })
     }
     if (status === 413) return t('upload.tooLarge', { name })
     if (status === 415) return t('upload.wrongType', { name })
-    if (status === 429) {
-      const wait = error instanceof UploadError ? error.retryAfter : null
-      return wait ? t('upload.rateLimited', { count: wait }) : t('upload.rateLimitedNow')
-    }
+    if (status === 429) return retryAfter ? t('upload.rateLimited', { count: retryAfter }) : t('upload.rateLimitedNow')
     return t('upload.failed', { name })
   }
 
-  function add(kind: Kind, files: File[]) {
-    for (const file of files) {
-      const key = nextKey.current++
-      setItems((all) => [...all, { key, name: file.name, progress: 0, error: null }])
-      chain.current = chain.current.then(async () => {
-        try {
-          const onProgress = (progress: number) => patch(key, { progress })
-          if (kind === 'photo') await uploadPhoto(tripId, dayId, file, onProgress)
-          else await uploadTrack(tripId, dayId, file, onProgress)
-          setItems((all) => all.filter((i) => i.key !== key))
-          await client.invalidateQueries({ queryKey: kind === 'photo' ? photosKey(tripId, dayId) : trackKey(tripId, dayId) })
-        } catch (error) {
-          patch(key, { error: explain(kind, error, file.name) })
-        }
-      })
-    }
-  }
+  const items: UploadItem[] = stored.map((i) => ({
+    key: i.key,
+    name: i.name,
+    progress: i.progress,
+    error: i.failure ? explain(i) : null,
+  }))
+  const add = (kind: UploadKind, files: File[]) => enqueueUploads(client, tripId, dayId, kind, files)
 
   return {
     items,
     addPhotos: (files: File[]) => add('photo', files),
     addTrack: (file: File) => add('track', [file]),
-    dismiss: (key: number) => setItems((all) => all.filter((i) => i.key !== key)),
+    dismiss: (key: number) => dismissUpload(tripId, dayId, key),
   }
 }

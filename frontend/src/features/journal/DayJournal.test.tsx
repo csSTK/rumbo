@@ -10,6 +10,7 @@ import { USER_KEY } from '../../shared/offline/userKey'
 import { stubApi } from '../assistant/testUtil'
 import { DayJournal } from './DayJournal'
 import type { JournalPhoto } from './api'
+import { resetUploadStore } from './uploadStore'
 
 const TRIP = 't1'
 const DAY = 'd1'
@@ -80,6 +81,7 @@ async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: P
 }
 
 beforeEach(() => {
+  resetUploadStore()
   FakeXhr.last = null
   FakeXhr.all = []
   document.cookie = 'rumbo_csrf=tok%2F123; path=/'

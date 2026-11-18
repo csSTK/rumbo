@@ -1,3 +1,4 @@
+import { resetUploadStore } from '../../features/journal/uploadStore'
 import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlineTiles'
 import { stopAttachmentSync } from './attachments'
 import { db } from './db'
@@ -14,6 +15,7 @@ let pending: Promise<void> | null = null
 export function wipeLocalData(): Promise<void> {
   if (pending) return pending
   const run = (async () => {
+    resetUploadStore() // the previous user's file names, errors and queued uploads
     await Promise.all([syncEngine.stop(), stopAttachmentSync()])
     // A running tile download would re-create cache/index entries after the wipe.
     await abortTileDownloads()

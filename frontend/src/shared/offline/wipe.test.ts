@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from './db'
+import { enqueueUploads, getUploads } from '../../features/journal/uploadStore'
 import { wipeLocalData } from './wipe'
+
+const uploadApi = vi.hoisted(() => ({ uploadPhoto: vi.fn() }))
+vi.mock('../../features/journal/api', async (orig) => ({ ...(await orig<object>()), ...uploadApi }))
 
 const clearTiles = vi.fn(async () => undefined)
 vi.mock('../../features/map/offlineTiles', () => ({
@@ -15,6 +19,21 @@ beforeEach(async () => {
 })
 
 describe('wipeLocalData', () => {
+  it('empties the upload store and never starts a queued upload', async () => {
+    let finish!: () => void
+    uploadApi.uploadPhoto.mockImplementation(() => new Promise<void>((r) => (finish = r)))
+    const client = { invalidateQueries: vi.fn() } as never
+    const f = (n: string) => new File(['x'], n, { type: 'image/jpeg' })
+    enqueueUploads(client, 't', 'd', 'photo', [f('a.jpg'), f('b.jpg')])
+    await vi.waitFor(() => expect(uploadApi.uploadPhoto).toHaveBeenCalledTimes(1))
+    await wipeLocalData()
+    expect(getUploads('t', 'd')).toHaveLength(0)
+    finish()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(uploadApi.uploadPhoto).toHaveBeenCalledTimes(1)
+    expect(getUploads('t', 'd')).toHaveLength(0)
+  })
+
   it('removes offline document and ticket copies, the user marker and the map tiles', async () => {
     await db.setMeta('userId', 'u1')
     await db.document_files.put({ id: 'passport', data: new ArrayBuffer(8) } as never)
