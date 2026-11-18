@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { meQuery } from '../auth/api'
@@ -45,6 +46,49 @@ describe('add expense sheet focus', () => {
     await userEvent.keyboard('{Escape}')
     expect(second).toHaveBeenCalledTimes(1)
     expect(first).not.toHaveBeenCalled()
+  })
+})
+
+describe('add expense sheet dialog focus', () => {
+  async function setup(ui: (onClose: () => void) => React.ReactNode) {
+    await db.clearAll()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    return render(<QueryClientProvider client={client}>{ui(() => undefined)}</QueryClientProvider>)
+  }
+
+  it('keeps Tab inside the sheet, wrapping from the last control to the amount field', async () => {
+    await setup((onClose) => <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" onClose={onClose} />)
+    const save = await screen.findByRole('button', { name: 'Save expense' })
+    act(() => save.focus())
+    await userEvent.tab()
+    expect(screen.getByLabelText('Amount')).toHaveFocus()
+  })
+
+  it('wraps Shift+Tab from the amount field to the last control', async () => {
+    await setup((onClose) => <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" onClose={onClose} />)
+    expect(screen.getByLabelText('Amount')).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'Save expense' })).toHaveFocus()
+  })
+
+  it('returns focus to the button that opened the sheet when it closes', async () => {
+    function Host() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Add expense</button>
+          {open && <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" onClose={() => setOpen(false)} />}
+        </>
+      )
+    }
+    await setup(() => <Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add expense' }))
+    expect(screen.getByLabelText('Amount')).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add expense' })).toHaveFocus()
   })
 })
 
