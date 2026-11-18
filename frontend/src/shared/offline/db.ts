@@ -27,6 +27,8 @@ export interface OutboxEntry {
   deleted: boolean
   /** Changed columns (all columns for a create). */
   data: Record<string, unknown>
+  /** Queue order of the entry's first write (monotonic); pushes keep it as the final tie-breaker. Missing on entries queued before it existed. */
+  seq?: number
   /** Bumped on every write, so a push result never removes an entry edited while in flight. */
   rev: number
   /** The local row before the first edit (null = none), restored if the server refuses the change. */

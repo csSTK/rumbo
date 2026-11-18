@@ -245,7 +245,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function push(): Promise<boolean> {
     const pending = (await db.outbox.toArray())
       .filter((e) => !e.conflict && !e.quarantined)
-      .sort((a, b) => tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b))
+      .sort(
+        (a, b) =>
+          tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
+      )
     let followUps = false
     let failure: ApiError | null = null
     for (const chunk of chunkPending(pending)) {

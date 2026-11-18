@@ -8,6 +8,13 @@ export function onOutboxWrite(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
+let lastSeq = 0
+/** Strictly increasing, and time-based so it still orders correctly after a reload. */
+function nextSeq(): number {
+  lastSeq = Math.max(lastSeq + 1, Date.now())
+  return lastSeq
+}
+
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
 function withoutFailures(entry: OutboxEntry): OutboxEntry {
@@ -53,6 +60,7 @@ export async function enqueueChange(
           key,
           table,
           id,
+          seq: nextSeq(),
           base_version: local ? local.version : null,
           deleted,
           data: { ...data },

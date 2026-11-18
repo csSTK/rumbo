@@ -1427,3 +1427,23 @@ describe('place create cap', () => {
     expect(stopPush).toBeGreaterThanOrEqual(lastPlacePush)
   })
 })
+
+describe('push order of position-less creates', () => {
+  it('pushes three position-less checklist creates in the order they were queued', async () => {
+    // Keys sort a < b < c; queued c, a, b so key order differs from queue order.
+    for (const id of ['c-item', 'a-item', 'b-item']) {
+      await enqueueChange(db, 'checklist_items', id, { trip_id: T1, text: id })
+    }
+    const order: string[] = []
+    route({
+      post: (body) => {
+        order.push(...body.changes.map((c) => c.id as string))
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(order).toEqual(['c-item', 'a-item', 'b-item'])
+  })
+})
