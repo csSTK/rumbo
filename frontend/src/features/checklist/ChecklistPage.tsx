@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
 import { useId, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -172,6 +173,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           </button>
           {!online ? (
             <p className="checklist__meta">{t('suggestOffline')}</p>
+          ) : ai.isError ? (
+            <p role="alert" className="checklist__meta">
+              {anyErrorText(ai.error)}
+            </p>
           ) : (
             ai.data &&
             !keyOk && (

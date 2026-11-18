@@ -377,6 +377,22 @@ describe('checklist page', () => {
       expect(calls).toEqual([])
     })
 
+    it('shows why the button is disabled when the AI settings fail to load online', async () => {
+      await setup('owner')
+      vi.stubGlobal('fetch', vi.fn((url: string) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === '/api/ai-settings') {
+          return Promise.resolve(Response.json({ code: 'internal_error', message: 'Settings are down' }, { status: 500 }))
+        }
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+      renderPage()
+      const button = await screen.findByRole('button', { name: 'Suggest items' })
+      expect(button).toBeDisabled()
+      expect(await screen.findByText('Settings are down')).toBeInTheDocument()
+    })
+
     it('disables the button with a reason while offline', async () => {
       await setup('owner')
       stubAi(KEY_OK)
