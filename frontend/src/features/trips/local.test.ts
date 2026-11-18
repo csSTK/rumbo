@@ -632,6 +632,30 @@ describe('stays', () => {
     expect((await readStays(db, T)).map((s) => [s.id, s.position])).toEqual([['B', 0]])
   })
 
+  it('deleting one day of a stay lowers its nights in the same write', async () => {
+    await seedStays()
+    await writeDeleteDay(db, 'd2')
+    expect((await db.outbox.get('stays:A'))?.data).toEqual({ nights: 1 })
+    expect((await readStays(db, T)).map((s) => [s.id, s.nights, s.days.length])).toEqual([['A', 1, 1], ['B', 1, 1]])
+  })
+
+  it("deleting a stay's only day deletes the stay too and renumbers the stays", async () => {
+    await seedStays()
+    await writeDeleteDay(db, 'd3')
+    expect(await db.outbox.get('stays:B')).toMatchObject({ deleted: true })
+    expect((await readStays(db, T)).map((s) => [s.id, s.position])).toEqual([['A', 0]])
+    await writeDeleteDay(db, 'd1')
+    await writeDeleteDay(db, 'd2')
+    expect(await db.outbox.get('stays:A')).toMatchObject({ deleted: true })
+  })
+
+  it('deleting a detached day touches no stay', async () => {
+    await seedStays()
+    await writeDeleteDay(db, 'd4')
+    expect(await db.outbox.get('stays:A')).toBeUndefined()
+    expect(await db.outbox.get('stays:B')).toBeUndefined()
+  })
+
   it('deleting a never-synced stay with its days leaves nothing queued', async () => {
     await seedStays()
     const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 2)

@@ -146,3 +146,29 @@ async def test_delete_stay_over_sync_leaves_end_date(make_actor, db_session) -> 
     assert r.json()["results"][0]["status"] == "applied", r.text
     trip = next(x for x in (await pull(a))["trips"] if x["id"] == t)
     assert (trip["start_date"], trip["end_date"]) == ("2027-05-01", "2027-05-05")
+
+
+async def test_delete_day_over_sync_lowers_nights_and_deletes_an_emptied_stay(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session)
+    t, s1, s2, d1, d2, d3 = _id(), _id(), _id(), _id(), _id(), _id()
+    await push(
+        a,
+        trip_change(t),
+        _stay_change(s1, t, place, nights=1, position=0),
+        _stay_change(s2, t, place, nights=2, position=1),
+        change("days", d1, {"trip_id": t, "stay_id": s1, "position": 0}),
+        change("days", d2, {"trip_id": t, "stay_id": s2, "position": 1}),
+        change("days", d3, {"trip_id": t, "stay_id": s2, "position": 2}),
+    )
+    r = await push(a, change("days", d3, base=1, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    stays = {x["id"]: x for x in (await pull(a))["stays"]}
+    assert stays[s2]["nights"] == 1 and stays[s2]["deleted_at"] is None
+    r = await push(a, change("days", d1, base=1, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    stays = {x["id"]: x for x in (await pull(a))["stays"]}
+    assert stays[s1]["deleted_at"] is not None
+    assert stays[s2]["deleted_at"] is None and stays[s2]["position"] == 0

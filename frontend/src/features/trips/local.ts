@@ -474,13 +474,25 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
   await requireRole(db, await tripOfDay(db, dayId));
   const day = await db.days.get(dayId);
   if (!day) return;
-  await removeDay(db, dayId);
-  const rest = (await liveDays(db, day.trip_id as string)).sort(
-    (a, b) => (a.position as number) - (b.position as number),
-  );
-  for (const [i, d] of rest.entries()) {
-    if (d.position !== i) await db.days.update(d.id, { position: i });
-  }
+  await db.transaction("rw", [...db.tables], async () => {
+    await removeDay(db, dayId);
+    const tripId = day.trip_id as string;
+    const rest = (await liveDays(db, tripId)).sort((a, b) => (a.position as number) - (b.position as number));
+    for (const [i, d] of rest.entries()) {
+      if (d.position !== i) await db.days.update(d.id, { position: i });
+    }
+    // A stay of N nights owns N days: its nights follow, and a stay left without days goes too.
+    const stay = day.stay_id ? await db.stays.get(day.stay_id as string) : undefined;
+    if (stay && live(stay)) {
+      const left = rest.filter((d) => d.stay_id === stay.id).length;
+      if (left > 0) {
+        await enqueueChange(db, "stays", stay.id, { nights: left });
+      } else {
+        await enqueueChange(db, "stays", stay.id, {}, { deleted: true });
+        await numberStays(db, (await liveStays(db, tripId)).filter((s) => s.id !== stay.id));
+      }
+    }
+  });
 }
 
 export interface NewCity {

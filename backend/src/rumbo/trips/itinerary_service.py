@@ -286,7 +286,29 @@ async def delete_day(
     await db.flush()
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
+    if day.stay_id is not None:
+        await _shrink_stay(db, trip_id, day.stay_id, rest, now)
     await _finish(db, access, routing, before, commit=commit)
+
+
+async def _shrink_stay(
+    db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID, rest: list[Day], now: datetime
+) -> None:
+    """A stay of N nights owns N days: after a day of it is deleted its nights follow the live
+    day count, and a stay left without days is soft-deleted (later stays move up)."""
+    from rumbo.trips.stays_service import _live_stays, _resequence_stays
+
+    stay = await db.get(Stay, stay_id)
+    if stay is None or stay.trip_id != trip_id or stay.deleted_at is not None:
+        return
+    left = sum(1 for d in rest if d.stay_id == stay_id)
+    if left > 0:
+        stay.nights = left
+        await db.flush()
+        return
+    stay.deleted_at = now
+    await db.flush()
+    await _resequence_stays(db, [s for s in await _live_stays(db, trip_id) if s.id != stay_id])
 
 
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:

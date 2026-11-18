@@ -218,3 +218,30 @@ async def test_deleted_stay_is_not_a_valid_day_stay_id(make_actor, db_session) -
     await a.delete(f"/api/trips/{t}/stays/{s['id']}")
     r = await a.post(f"/api/trips/{t}/days", {"stay_id": s["id"]})
     assert r.status_code == 422
+
+
+async def test_delete_day_lowers_its_stays_nights(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s = await _stay(a, t, place, 3)
+    days = await _days(a, t)
+    r = await a.delete(f"/api/trips/{t}/days/{days[1]['id']}")
+    assert r.status_code == 204, r.text
+    assert [x["nights"] for x in await _stays(a, t)] == [2]
+    assert [d["id"] for d in await _days(a, t)] == [days[0]["id"], days[2]["id"]]
+    assert s["nights"] == 3
+
+
+async def test_delete_days_only_day_deletes_the_stay(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 1)
+    s2 = await _stay(a, t, place, 2)
+    days = await _days(a, t)
+    r = await a.delete(f"/api/trips/{t}/days/{days[0]['id']}")
+    assert r.status_code == 204, r.text
+    stays = await _stays(a, t)
+    assert [(x["id"], x["position"]) for x in stays] == [(s2["id"], 0)]
+    assert s1["id"] not in [x["id"] for x in stays]
