@@ -683,6 +683,14 @@ describe('push', () => {
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length).toBe(posts)
     })
 
+    it('still pulls on the first run in which an entry fails', async () => {
+      await seed()
+      route({ post: badPost })
+      await expect(engine.syncNow()).resolves.toBe('retry')
+      const gets = fetchMock.mock.calls.filter((c) => (c[1]?.method ?? 'GET') === 'GET' && String(c[0]).startsWith('/api/sync'))
+      expect(gets.length).toBeGreaterThanOrEqual(1)
+    })
+
     it('a new edit releases a quarantined entry', async () => {
       await seed()
       route({ post: badPost })

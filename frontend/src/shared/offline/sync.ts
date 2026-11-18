@@ -425,10 +425,18 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   // ---- run loop ---------------------------------------------------------------------------
 
   async function attemptOnce(): Promise<void> {
-    for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
-      if (!(await push())) break
+    let entryFailure: ApiError | null = null
+    try {
+      for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
+        if (!(await push())) break
+      }
+    } catch (error) {
+      // A per-entry 4xx must not hold back what others changed: pull anyway, then still retry.
+      if (!isEntryFailure(error)) throw error
+      entryFailure = error
     }
     await pull()
+    if (entryFailure) throw entryFailure
   }
 
   const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403
