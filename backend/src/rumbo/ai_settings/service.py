@@ -313,13 +313,19 @@ async def reserve_usage(
 
     A per-user/feature advisory lock serialises concurrent reservations, so parallel requests
     cannot overshoot the limit. The lock lasts until the commit below. Settle the row with
-    ``finish_usage`` or give it back with ``release_usage``. Commits the caller's session.
+    ``finish_usage`` or give it back with ``release_usage``. Commits the caller's session;
+    at the limit it rolls the session back (releasing the lock) and raises AiDailyLimitReached.
     """
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
         {"k": f"ai_usage:{user_id}:{feature}"},
     )
-    await check_daily_limit(db, user_id, feature, settings)
+    try:
+        await check_daily_limit(db, user_id, feature, settings)
+    except AiDailyLimitReached:
+        # end the transaction so the advisory lock is released; callers may keep using the session
+        await db.rollback()
+        raise
     row = AiUsage(user_id=user_id, feature=feature, provider=provider, model=model)
     db.add(row)
     await db.commit()

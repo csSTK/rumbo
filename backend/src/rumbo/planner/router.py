@@ -1,4 +1,5 @@
 import dataclasses
+import logging
 import uuid
 from typing import Annotated
 
@@ -36,6 +37,7 @@ from rumbo.planner.schemas import (
 from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}", tags=["planner"])
+logger = logging.getLogger(__name__)
 
 Db = Annotated[AsyncSession, Depends(get_session)]
 AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
@@ -192,7 +194,11 @@ async def create_run(
         out = PlannerRunOut.model_validate(run)
     except BaseException:
         await db.rollback()
-        await ai_service.release_usage(db, reservation)
+        try:
+            await ai_service.release_usage(db, reservation)
+        except Exception:
+            # the original error must reach the client, not the release failure
+            logger.exception("planner run reservation could not be released")
         raise
     background.add_task(runner, dataclasses.replace(job, run_id=run.id, reservation=reservation))
     return out
