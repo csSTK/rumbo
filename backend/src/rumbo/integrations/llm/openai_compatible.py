@@ -233,8 +233,9 @@ def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
 def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> StopReason:
     if refusal:
         return "refusal"
-    # Some servers (Ollama, OpenRouter) send finish_reason "stop" together with tool calls.
-    if has_tool_calls:
+    # Some servers (Ollama, OpenRouter) send finish_reason "stop" (or none) together with tool
+    # calls. Truncation ("length") still wins, as it does for the Anthropic adapter.
+    if has_tool_calls and finish in (None, "", "stop"):
         return "tool_use"
     return _FINISH_REASONS.get(finish or "", "other")
 

@@ -340,6 +340,41 @@ async def test_streamed_tool_calls_with_stop_finish_reason_are_tool_use() -> Non
     assert [c.name for c in last.response.tool_calls] == ["t"]  # type: ignore[union-attr]
 
 
+async def test_tool_calls_cut_off_at_length_are_max_tokens() -> None:
+    # Truncation wins over tool calls, as in the Anthropic adapter (stop_reason max_tokens).
+    call = {"id": "c1", "type": "function", "function": {"name": "t", "arguments": "{}"}}
+    reply = _completion({"content": None, "tool_calls": [call]}, "length", None)
+    response = await OpenAIHarness().client(lambda _r: reply).complete(_plain())
+    assert response.stop_reason == "max_tokens"
+
+
+async def test_streamed_tool_calls_cut_off_at_length_are_max_tokens() -> None:
+    def delta(**tc: Any) -> str:
+        return _chunk([{"index": 0, "delta": {"tool_calls": [{"index": 0, **tc}]}}])
+
+    events = [
+        delta(id="c1", type="function", function={"name": "t", "arguments": "{}"}),
+        _chunk([{"index": 0, "delta": {}, "finish_reason": "length"}]),
+    ]
+    client = OpenAIHarness().client(lambda _r: _sse(events))
+    last = [e async for e in client.stream(_plain())][-1]
+    assert last.response.stop_reason == "max_tokens"  # type: ignore[union-attr]
+
+
+async def test_tool_calls_without_finish_reason_are_tool_use() -> None:
+    call = {"id": "c1", "type": "function", "function": {"name": "t", "arguments": "{}"}}
+    message = {"role": "assistant", "content": None, "tool_calls": [call]}
+    body = {
+        "id": "c",
+        "object": "chat.completion",
+        "created": 0,
+        "model": MODEL,
+        "choices": [{"index": 0, "message": message, "finish_reason": None}],
+    }
+    response = await OpenAIHarness().client(lambda _r: _json(200, body)).complete(_plain())
+    assert response.stop_reason == "tool_use"
+
+
 async def test_credit_and_rate_errors_are_distinct() -> None:
     harness = OpenAIHarness()
     with pytest.raises(LlmQuotaError):
