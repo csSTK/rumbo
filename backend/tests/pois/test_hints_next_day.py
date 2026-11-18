@@ -22,8 +22,7 @@ async def test_transport_skips_empty_day(alice, source, db_session) -> None:  # 
     assert "rome2rio" in by_provider, body["links"]
     assert by_provider["rome2rio"].endswith("/map/Lagos/Faro")
     assert "flixbus" in by_provider, body["links"]
-    assert "rideDate=03.05.2026" in by_provider["flixbus"]
-    assert "arrivalCity=Faro" in by_provider["flixbus"]
+    assert by_provider["flixbus"] == "https://shop.flixbus.com/search"
 
 
 async def test_last_day_with_stops_has_no_transport_link(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]

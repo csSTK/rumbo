@@ -5,7 +5,7 @@ with proper encoding; nothing is scraped or booked."""
 
 import uuid
 from datetime import date, timedelta
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,22 +31,27 @@ def _checked(url: str) -> str:
     return url
 
 
+# Deep-link formats, checked 2026-11-18 (rumbo-11y.55): neither could be verified. Both sites
+# block automated fetches (Hostelworld /pwa/s?q=...&from=...&to=... returned 404, the FlixBus
+# shop returned a timeout page) and there is no official documentation; third-party scraper docs
+# say FlixBus departureCity/arrivalCity take city UUIDs (names do not prefill) and describe
+# Hostelworld /pwa/s?q&from&to&guests only unofficially. So Hostelworld and FlixBus link to
+# their plain pages without place or dates, rather than a link that may silently break.
+# Rome2Rio /map/<origin>/<destination> is a documented, stable format and stays prefilled.
+# Re-check in a real browser before adding parameters back.
+# The place and date arguments stay in the signatures for that follow-up.
+
+
 def accommodation_links(
     place_name: str, check_in: date | None, check_out: date | None
 ) -> list[HintLinkOut]:
-    params = {"search_keywords": place_name}
-    if check_in and check_out:
-        params |= {"date_from": check_in.isoformat(), "date_to": check_out.isoformat()}
-    url = _checked(f"https://{HOSTELWORLD}/search?{urlencode(params, quote_via=quote)}")
+    url = _checked(f"https://{HOSTELWORLD}/")
     return [HintLinkOut(kind="accommodation", provider="hostelworld", label="Hostelworld", url=url)]
 
 
 def transport_links(origin: str, destination: str, day: date | None) -> list[HintLinkOut]:
     r2r = _checked(f"https://{ROME2RIO}/map/{quote(origin, safe='')}/{quote(destination, safe='')}")
-    params = {"departureCity": origin, "arrivalCity": destination}
-    if day:
-        params["rideDate"] = day.strftime("%d.%m.%Y")
-    flix = _checked(f"https://{FLIXBUS}/search?{urlencode(params, quote_via=quote)}")
+    flix = _checked(f"https://{FLIXBUS}/search")
     return [
         HintLinkOut(kind="transport", provider="rome2rio", label="Rome2Rio", url=r2r),
         HintLinkOut(kind="transport", provider="flixbus", label="FlixBus", url=flix),

@@ -36,7 +36,7 @@ async def test_options_near_overnight_stop(alice, source, db_session) -> None:  
         ("transport", "flixbus"),
     }
     hw = next(link for link in body["links"] if link["provider"] == "hostelworld")
-    assert "search_keywords=Lagos" in hw["url"] and "date_from=2026-05-01" in hw["url"]
+    assert hw["url"] == "https://www.hostelworld.com/"
     r2r = next(link for link in body["links"] if link["provider"] == "rome2rio")
     assert r2r["url"].endswith("/map/Lagos/Faro")
 
@@ -60,12 +60,12 @@ async def test_empty_day_gives_empty_hints(alice, source, db_session) -> None:  
     assert source.calls == []
 
 
-async def test_without_start_date_links_have_no_dates(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_without_start_date_links_carry_no_query(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
     trip_id, d0, _ = await _setup(alice, db_session, start="")
     await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
     body = (await alice.get(_url(trip_id, d0))).json()
     hw = next(link for link in body["links"] if link["provider"] == "hostelworld")
-    assert "date_from" not in hw["url"]
+    assert "?" not in hw["url"]
 
 
 async def test_second_request_is_cached(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
