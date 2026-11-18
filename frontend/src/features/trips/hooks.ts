@@ -40,6 +40,11 @@ export function usePendingChanges(): number | undefined {
   return useLive(() => db.outbox.count(), []);
 }
 
+/** Local changes the sync engine will push now: not quarantined and not held back as a conflict. */
+export function useSyncablePendingChanges(): number | undefined {
+  return useLive(() => db.outbox.filter((e) => !e.quarantined && !e.conflict).count(), []);
+}
+
 /** Who skips which day, from this device (works offline). */
 export function useAbsences(tripId: string): DayAbsence[] | undefined {
   return useLive(() => readAbsences(db, tripId), [tripId]);

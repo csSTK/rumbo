@@ -6,7 +6,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { Poi } from '../pois/api'
 import { aiSettingsQuery } from '../settings/ai/api'
 import type { StopKind } from '../trips/api'
-import { usePendingChanges } from '../trips/hooks'
+import { useSyncablePendingChanges } from '../trips/hooks'
 import { PlusIcon } from '../trips/day/icons'
 import { fetchAiHints, hintsQuery, safeUrl } from './api'
 import './hints.css'
@@ -34,9 +34,10 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
   const aiHints = useMutation({ mutationFn: () => fetchAiHints(tripId, dayId) })
 
   // The hints are built from the server's stops; local day edits reach it through sync. Once the
-  // outbox drains, the cached hints (60 s stale time) describe the old day, so refetch them.
+  // syncable outbox drains (quarantined and conflicting entries stay put and do not count), the
+  // cached hints (60 s stale time) describe the old day, so refetch them once.
   const client = useQueryClient()
-  const pending = usePendingChanges()
+  const pending = useSyncablePendingChanges()
   const lastPending = useRef(pending)
   useEffect(() => {
     if (lastPending.current !== undefined && lastPending.current > 0 && pending === 0) {

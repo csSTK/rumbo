@@ -823,6 +823,23 @@ describe('route lines, stats and warnings', () => {
     )
   })
 
+  it('refetches the warnings when an edit syncs while another entry is quarantined', async () => {
+    const routing: Routing = { legs: [], issues: [issue('day_overfull', 'Day 1 is overfull.')] }
+    await setup([twoStopDay()], 'owner', routing)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByRole('button', { name: /Day 1 is overfull/ })).toBeInTheDocument()
+    // A stuck entry the server keeps refusing stays in the outbox.
+    await db.outbox.put({ key: 'stops:stuck', table: 'stops', id: 'stuck', base_version: 1, deleted: false, data: {}, rev: 1, quarantined: true })
+    const feasibilityGets = () =>
+      vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === `/api/trips/${TRIP_ID}/feasibility`).length
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(2))
+    const before = feasibilityGets()
+    await db.outbox.filter((e) => !e.quarantined).delete() // the sync pushed the edit
+    await waitFor(() => expect(feasibilityGets()).toBeGreaterThan(before))
+  })
+
   it('shows trip warnings in the trip view', async () => {
     await setup([twoStopDay()], 'owner', {
       legs: [],

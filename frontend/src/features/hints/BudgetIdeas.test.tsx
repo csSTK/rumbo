@@ -142,6 +142,40 @@ describe('BudgetIdeas', () => {
     await waitFor(() => expect(hintGets()).toBe(2))
   })
 
+  it('refetches the hints when an edit syncs while another entry is quarantined', async () => {
+    const { calls } = setup({})
+    await screen.findByText('Sintra Hostel')
+    const hintGets = () => calls.filter((c) => c.key === `GET ${HINTS}`).length
+    // A stuck entry the server keeps refusing stays in the outbox.
+    await db.outbox.put({ key: 'stops:stuck', table: 'stops', id: 'stuck', base_version: 1, deleted: false, data: {}, rev: 1, quarantined: true })
+    await writeAddStop(db, 'd1', { id: 'place-1', name: 'Pena', longitude: -9.39, latitude: 38.78, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'attraction' } as never, 'sleep')
+    await waitFor(async () => expect(await db.outbox.count()).toBe(2))
+    const before = hintGets()
+    await db.outbox.filter((e) => !e.quarantined).delete() // the sync pushed the new edit
+    await waitFor(() => expect(hintGets()).toBeGreaterThan(before))
+  })
+
+  it('refetches the hints once, when the last syncable edit of a drain lands', async () => {
+    const { calls } = setup({})
+    await screen.findByText('Sintra Hostel')
+    const hintGets = () => calls.filter((c) => c.key === `GET ${HINTS}`).length
+    await db.outbox.put({ key: 'stops:stuck', table: 'stops', id: 'stuck', base_version: 1, deleted: false, data: {}, rev: 1, quarantined: true })
+    const place = (id: string) =>
+      ({ id, name: id, longitude: -9.39, latitude: 38.78, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'attraction' }) as never
+    await writeAddStop(db, 'd1', place('place-1'), 'sleep')
+    await writeAddStop(db, 'd1', place('place-2'), 'sleep')
+    await waitFor(async () => expect(await db.outbox.count()).toBe(3))
+    const before = hintGets()
+    const [first, second] = (await db.outbox.toArray()).filter((e) => !e.quarantined && !e.conflict)
+    await db.outbox.delete(first.key) // one of two syncable edits pushed: still draining
+    await new Promise((r) => setTimeout(r, 20))
+    expect(hintGets()).toBe(before)
+    await db.outbox.delete(second.key) // the last one: the drain is done
+    await waitFor(() => expect(hintGets()).toBe(before + 1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(hintGets()).toBe(before + 1)
+  })
+
   it('shows a single "Thinking" while the AI request is pending', async () => {
     setup({ [`POST ${HINTS}/ai`]: () => new Promise<Response>(() => {}) })
     await userEvent.click(await screen.findByRole('button', { name: 'Get AI ideas' }))

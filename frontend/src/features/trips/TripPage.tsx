@@ -18,7 +18,7 @@ import {
   scheduleKeys,
   STYLE_LABEL,
 } from "./api";
-import { useDays, useLegs, usePendingChanges, useStays, useTrip } from "./hooks";
+import { useDays, useLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { mergeMarkers, stayMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones } from "./today/usePlaceZones";
@@ -137,11 +137,12 @@ export function TripPage({
   );
   const client = useQueryClient();
   useTripCheckInvalidation(tripId, data);
-  // Local edits reach the server through sync; once none are pending, the warnings are stale.
-  const pending = usePendingChanges();
+  // Local edits reach the server through sync; once the syncable outbox drains (quarantined and
+  // conflicting entries do not count), the warnings are stale, so refetch them once.
+  const pending = useSyncablePendingChanges();
   const lastPending = useRef(pending);
   useEffect(() => {
-    if (lastPending.current !== 0 && pending === 0) {
+    if (lastPending.current !== undefined && lastPending.current > 0 && pending === 0) {
       void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
       void client.invalidateQueries({ queryKey: scheduleKeys(tripId) });
     }
