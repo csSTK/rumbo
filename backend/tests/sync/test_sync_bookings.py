@@ -139,3 +139,36 @@ async def test_update_to_another_trip_is_rejected(make_actor) -> None:  # type: 
     assert res["status"] == "rejected" and res["code"] == "invalid", res
     row = next(x for x in (await pull(a))["bookings"] if x["id"] == b)
     assert row["trip_id"] == s["trip"] and row["provider"] is None and row["version"] == 1
+
+
+async def test_booking_pushed_with_stop_using_private_place_in_one_batch(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t, p, d, s, b = (_id() for _ in range(5))
+    r = await push(
+        a,
+        booking_change(b, t, start_place_id=p),
+        change("stops", s, {"day_id": d, "place_id": p, "kind": "sight"}),
+        change("days", d, {"trip_id": t}),
+        place_change(p),
+        trip_change(t),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
+    assert {x["id"]: x["start_place_id"] for x in (await pull(a))["bookings"]} == {b: p}
+
+
+async def test_booking_update_resending_unchanged_place_after_stop_deleted(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t, p, d, s, b = (_id() for _ in range(5))
+    r = await push(
+        a,
+        booking_change(b, t, start_place_id=p),
+        change("stops", s, {"day_id": d, "place_id": p, "kind": "sight"}),
+        change("days", d, {"trip_id": t}),
+        place_change(p),
+        trip_change(t),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
+    assert (await a.delete(f"/api/trips/{t}/stops/{s}")).status_code == 204
+    version = next(x for x in (await pull(a))["bookings"] if x["id"] == b)["version"]
+    r = await push(a, booking_change(b, t, version, start_place_id=p, provider="Renfe"))
+    assert r.json()["results"][0]["status"] == "applied", r.text

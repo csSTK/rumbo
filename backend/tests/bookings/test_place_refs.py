@@ -89,3 +89,39 @@ async def test_inbox_confirm_accepts_shared_place(make_actor, db_session) -> Non
     r = await a.post(confirm_url(eid), body(t, start_place_id=shared))
     assert r.status_code == 201, r.text
     assert r.json()["start_place_id"] == shared
+
+
+async def test_patch_resending_unchanged_private_place_after_stop_deleted_succeeds(
+    make_actor, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await new_trip(a)
+    private = await new_place(db_session)
+    stop = await stop_at(a, t, private)
+    created = await new_booking(a, t, start_place_id=private, end_place_id=private)
+    assert (await a.delete(f"/api/trips/{t}/stops/{stop}")).status_code == 204
+    r = await a.patch(
+        f"/api/trips/{t}/bookings/{created['id']}",
+        {"start_place_id": private, "end_place_id": private, "provider": "Renfe"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["provider"] == "Renfe" and r.json()["start_place_id"] == private
+
+
+async def test_patch_changing_to_unusable_private_place_is_still_checked(
+    make_actor, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await new_trip(a)
+    used = await new_place(db_session)
+    stop = await stop_at(a, t, used)
+    created = await new_booking(a, t, start_place_id=used)
+    assert (await a.delete(f"/api/trips/{t}/stops/{stop}")).status_code == 204
+    other = await new_place(db_session)  # never used by a stop of this trip
+    r = await a.patch(f"/api/trips/{t}/bookings/{created['id']}", {"start_place_id": other})
+    assert r.status_code == 422 and "place not found" in r.text
+    # Unchanged start place is skipped, but a changed end place in the same patch is checked.
+    r = await a.patch(
+        f"/api/trips/{t}/bookings/{created['id']}", {"start_place_id": used, "end_place_id": other}
+    )
+    assert r.status_code == 422

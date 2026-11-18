@@ -233,7 +233,12 @@ async def update_booking(
         db,
         access.trip.id,
         changes.get("stop_id"),
-        (changes.get("start_place_id"), changes.get("end_place_id")),
+        # Only a changed id is re-checked; resending the stored one must not fail when its last
+        # live stop is gone. A different id is always checked in full (rumbo-j9p.18).
+        tuple(
+            changes[f] if f in changes and changes[f] != getattr(booking, f) else None
+            for f in ("start_place_id", "end_place_id")
+        ),
     )
     new_travellers = (
         None
