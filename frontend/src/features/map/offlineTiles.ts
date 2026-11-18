@@ -213,6 +213,9 @@ async function runDownload(
   await save(true)
 }
 
+/** Bumped by every wipe, so a verifyTripTiles that started before it never writes after it. */
+let wipeGeneration = 0
+
 /**
  * Checks the index against the cache (the browser may have evicted tiles, e.g. iOS under storage
  * pressure). Missing tiles are dropped from the sizes and a complete trip becomes incomplete, so
@@ -221,6 +224,7 @@ async function runDownload(
 export async function verifyTripTiles(tripId: string): Promise<TripTiles | undefined> {
   const trip = await index.trips.get(tripId)
   if (!trip || [...active].some((d) => d.tripId === tripId)) return trip
+  const generation = wipeGeneration
   const cache = tileCacheSupported() ? await caches.open(TILE_CACHE) : null
   const sizes: Record<string, number> = {}
   let missing = false
@@ -229,6 +233,8 @@ export async function verifyTripTiles(tripId: string): Promise<TripTiles | undef
       if (url in trip.sizes) sizes[url] = trip.sizes[url]
     } else missing = true
   }
+  // A wipe during the scan: the record it checked is gone, so report what the store holds now.
+  if (generation !== wipeGeneration) return index.trips.get(tripId)
   if (!missing && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
   const next: TripTiles = {
     ...trip,
@@ -237,11 +243,12 @@ export async function verifyTripTiles(tripId: string): Promise<TripTiles | undef
     complete: trip.complete && !missing,
     updatedAt: Date.now(),
   }
-  // Write only if the entry is still the one we checked: a concurrent delete (Remove offline map)
-  // or a fresh download must not be undone by this late write.
+  // Write only if the entry is still the one we checked and no wipe happened since: a concurrent
+  // delete (Remove offline map), a wipe (clearOfflineTiles) or a fresh download must not be undone
+  // by this late write.
   return index.transaction('rw', index.trips, async () => {
     const current = await index.trips.get(tripId)
-    if (!current || current.updatedAt !== trip.updatedAt) return current
+    if (generation !== wipeGeneration || !current || current.updatedAt !== trip.updatedAt) return current
     await index.trips.put(next)
     return next
   })
@@ -257,6 +264,7 @@ async function urlsOfOtherTrips(tripId: string): Promise<Set<string>> {
 
 /** Removes every stored tile and all bookkeeping (sign-out, or another user signing in). */
 export async function clearOfflineTiles(): Promise<void> {
+  wipeGeneration++
   await index.trips.clear()
   if (tileCacheSupported()) await caches.delete(TILE_CACHE)
 }

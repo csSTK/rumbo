@@ -246,6 +246,34 @@ describe('verifyTripTiles', () => {
     expect(await readTripTiles('t1')).toBeUndefined()
   })
 
+  it('returns undefined when the tiles were wiped during the cache scan, even without evictions', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const realMatch = cache.match.bind(cache)
+    let wiped: Promise<void> | undefined
+    cache.match = async (req: string | Request) => {
+      wiped ??= clearOfflineTiles()
+      await wiped
+      return realMatch(req)
+    }
+    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
+  it('does not write the evicted-tile update after a wipe during the scan', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const urls = (await readTripTiles('t1'))!.urls
+    cache.store.delete(urls[0])
+    const realMatch = cache.match.bind(cache)
+    let wiped: Promise<void> | undefined
+    cache.match = async (req: string | Request) => {
+      wiped ??= clearOfflineTiles()
+      await wiped
+      return realMatch(req)
+    }
+    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
   it('returns undefined for an unknown trip', async () => {
     expect(await verifyTripTiles('nope')).toBeUndefined()
   })

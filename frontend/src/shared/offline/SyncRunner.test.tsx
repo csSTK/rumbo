@@ -126,6 +126,18 @@ describe('SyncRunner', () => {
     expect(order).toEqual(['abort', 'clear'])
   })
 
+  it('aborts running tile downloads before wiping them on a user change', async () => {
+    await seed('old')
+    const order: string[] = []
+    abortTiles.mockImplementation(async () => void order.push('abort'))
+    clearTiles.mockImplementation(async () => void order.push('clear'))
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('new'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(order).toEqual(['abort', 'clear'])
+  })
+
   it('keeps the data of the same user', async () => {
     await seed('same')
     const client = new QueryClient()

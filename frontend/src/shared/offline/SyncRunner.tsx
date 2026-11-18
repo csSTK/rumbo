@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ApiError } from '../api/apiFetch'
 import { meQuery, type CurrentUser } from '../../features/auth/api'
-import { clearOfflineTiles } from '../../features/map/offlineTiles'
+import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlineTiles'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { USER_KEY } from './userKey'
@@ -74,6 +74,7 @@ export function SyncRunner() {
       await Promise.all([syncEngine.stop(), stopAttachmentSync()]) // a run for the previous user must not write after the wipe
       if (cancelled) return
       if ((await db.getMeta<string>(USER_KEY)) !== userId) {
+        await abortTileDownloads() // a download of the previous user must not re-create tiles after the wipe
         await Promise.all([db.clearAll(), clearOfflineTiles()])
         await db.setMeta(USER_KEY, userId)
       }
