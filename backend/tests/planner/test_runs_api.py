@@ -298,6 +298,20 @@ async def test_reflow_run_stores_and_exposes_day_id(make_actor, db_session) -> N
     assert draft["day_id"] is None
 
 
+async def test_viewer_cannot_discard_failed_run(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    v = await make_actor("v@example.com")
+    t = await _trip(a)
+    r = await a.invite(t, "v@example.com", "viewer")
+    assert r.status_code in (200, 201), r.text
+    run = await _run(a, db_session, t, None)
+    assert await runs.set_failed(
+        db_session, uuid.UUID(run["id"]), "provider down", "ai_unavailable"
+    )
+    assert (await v.post(f"/api/trips/{t}/planner-runs/{run['id']}/discard")).status_code == 403
+    assert (await a.get(f"/api/trips/{t}/planner-runs/{run['id']}")).json()["status"] == "failed"
+
+
 async def test_failed_run_can_be_discarded(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     t = await _trip(a)

@@ -17,7 +17,8 @@
     "button": "Fix this day",
     "needsConnection": "Fixing a day needs a connection.",
     "failed": "The fix failed.",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "dismissFailed": "Could not dismiss the fix."
   },
   "proposal": {
     "problem": "Problem: ",

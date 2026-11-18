@@ -149,6 +149,18 @@ describe('FixDay', () => {
     expect(screen.queryByText('The AI timed out.')).toBeNull()
   })
 
+  it('shows an error and keeps the failed fix when dismissing fails', async () => {
+    const failing = reflowRun({ id: 'rf9', status: 'failed', proposal: null, error: 'The AI timed out.' })
+    setup({
+      [RUNS]: () => Response.json([failing]),
+      [`POST /api/trips/${TRIP}/planner-runs/rf9/discard`]: () => Response.json({ code: 'internal', message: 'boom' }, { status: 500 }),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByText('Could not dismiss the fix.')).toBeInTheDocument()
+    expect(screen.getByText('The AI timed out.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled()
+  })
+
   it('shows an older proposal once the newer failure is discarded', async () => {
     const older = reflowRun({ id: 'rf1', created_at: '2026-11-09T10:00:00Z' })
     const newer = reflowRun({ id: 'rf2', status: 'discarded', proposal: null, created_at: '2026-11-09T11:00:00Z' })

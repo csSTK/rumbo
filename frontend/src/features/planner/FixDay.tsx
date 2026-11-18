@@ -82,6 +82,11 @@ export function FixDay({ tripId, dayId, role }: { tripId: string; dayId: string;
             onClick={() => dismiss.mutate(current.id)}>
             {t('fix.dismiss')}
           </button>
+          {dismiss.isError && (
+            <p role="alert" className="planner__error">
+              {t('fix.dismissFailed')}
+            </p>
+          )}
         </div>
       )}
       {start.isError && (

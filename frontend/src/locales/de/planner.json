@@ -17,7 +17,8 @@
     "button": "Tag reparieren",
     "needsConnection": "Zum Reparieren eines Tags brauchst du eine Verbindung.",
     "failed": "Die Reparatur ist fehlgeschlagen.",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "dismissFailed": "Die Reparatur konnte nicht geschlossen werden."
   },
   "proposal": {
     "problem": "Problem: ",
