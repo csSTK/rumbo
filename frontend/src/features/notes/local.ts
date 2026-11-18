@@ -63,3 +63,23 @@ export async function writeSaveNote(db: RumboDb, tripId: string, target: NoteTar
   await enqueueChange(db, 'private_notes', id, data)
   return id
 }
+
+/**
+ * Hides my notes of deleted days and stops at once (a local tombstone, no outbox entry: the
+ * server tombstones them when the delete syncs). Queued edits of them are dropped so no push
+ * lands on a deleted target.
+ */
+export async function hideNotesOfTargets(db: RumboDb, targets: { dayIds?: string[]; stopIds?: string[] }): Promise<void> {
+  const days = new Set(targets.dayIds ?? [])
+  const stops = new Set(targets.stopIds ?? [])
+  if (days.size === 0 && stops.size === 0) return
+  const now = new Date().toISOString()
+  for (const row of await db.private_notes.toArray()) {
+    if (!live(row)) continue
+    const day = row.day_id as string | null | undefined
+    const stop = row.stop_id as string | null | undefined
+    if (!((day && days.has(day)) || (stop && stops.has(stop)))) continue
+    await db.outbox.delete(`private_notes:${row.id}`)
+    await db.private_notes.put({ ...row, deleted_at: now })
+  }
+}

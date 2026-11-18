@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { readNote } from '../notes/local'
 import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
   ForbiddenError,
@@ -423,6 +424,30 @@ describe('writing', () => {
     expect(d1.overnight_stop_id).toBeNull()
     expect(await db.stops.get('s1')).toMatchObject({ deleted_at: expect.any(String) })
     expect(await db.outbox.get('stops:s1')).toMatchObject({ deleted: true })
+  })
+})
+
+describe('private notes of deleted targets', () => {
+  const note = (id: string, extra: Record<string, unknown>) =>
+    db.private_notes.put({ id, version: 1, deleted_at: null, trip_id: T, day_id: null, stop_id: null, text: 'x', ...extra })
+
+  it('hides the note of a stop deleted offline and drops its queued edit', async () => {
+    await note('n1', { stop_id: 's1' })
+    await db.outbox.put({ key: 'private_notes:n1', table: 'private_notes', id: 'n1', base_version: 1, deleted: false, data: { text: 'y' }, rev: 1, before: null })
+    await writeDeleteStop(db, 's1')
+    expect(await readNote(db, T, { kind: 'stop', id: 's1' })).toBeNull()
+    expect(await db.private_notes.get('n1')).toMatchObject({ deleted_at: expect.any(String) })
+    expect(await db.outbox.get('private_notes:n1')).toBeUndefined()
+  })
+
+  it('hides the notes of a day and its stops deleted offline, keeping other notes', async () => {
+    await note('n1', { day_id: 'd1' })
+    await note('n2', { stop_id: 's2' })
+    await note('n3', { stop_id: null })
+    await writeDeleteDay(db, 'd1')
+    expect(await readNote(db, T, { kind: 'day', id: 'd1' })).toBeNull()
+    expect(await readNote(db, T, { kind: 'stop', id: 's2' })).toBeNull()
+    expect(await readNote(db, T, { kind: 'trip' })).not.toBeNull()
   })
 })
 

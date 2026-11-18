@@ -1,4 +1,5 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
+import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
 import type { Bbox, Day, Leg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
@@ -399,6 +400,7 @@ export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void
   if (!stop) return;
   const dayId = stop.day_id as string;
   await enqueueChange(db, "stops", stopId, {}, { deleted: true });
+  await hideNotesOfTargets(db, { stopIds: [stopId] });
   const rest = await liveStops(db, dayId);
   for (const [i, s] of rest.entries()) {
     if (s.position !== i) await db.stops.update(s.id, { position: i });
@@ -561,7 +563,9 @@ export async function writeCreateTripWithStays(db: RumboDb, body: TripCreate, ci
 async function removeDay(db: RumboDb, dayId: string): Promise<void> {
   const day = await db.days.get(dayId);
   if (!day) return;
-  for (const stop of await liveStops(db, dayId)) {
+  const stops = await liveStops(db, dayId);
+  await hideNotesOfTargets(db, { dayIds: [dayId], stopIds: stops.map((s) => s.id) });
+  for (const stop of stops) {
     const queuedStop = await db.outbox.get(outboxKey("stops", stop.id));
     if (queuedStop && queuedStop.base_version === null) {
       await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
