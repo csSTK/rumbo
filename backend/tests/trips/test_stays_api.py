@@ -282,3 +282,41 @@ async def test_day_update_rejects_changing_to_a_deleted_stay(  # type: ignore[no
     r = await a.patch(f"/api/trips/{t}/days/{d['id']}", {"stay_id": gone["id"]})
     assert r.status_code == 422, r.text
     assert (await _days(a, t))[0]["stay_id"] == live["id"]
+
+
+async def test_moving_a_day_to_another_stay_adjusts_both_nights(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 3)
+    s2 = await _stay(a, t, place, 2)
+    days = await _days(a, t)
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]['id']}", {"stay_id": s2["id"]})
+    assert r.status_code == 200, r.text
+    nights = {x["id"]: x["nights"] for x in await _stays(a, t)}
+    assert nights == {s1["id"]: 2, s2["id"]: 3}
+
+
+async def test_moving_a_stays_only_day_deletes_that_stay(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 1)
+    s2 = await _stay(a, t, place, 2)
+    days = await _days(a, t)
+    r = await a.patch(f"/api/trips/{t}/days/{days[0]['id']}", {"stay_id": s2["id"]})
+    assert r.status_code == 200, r.text
+    stays = await _stays(a, t)
+    assert [(x["id"], x["position"], x["nights"]) for x in stays] == [(s2["id"], 0, 3)]
+    assert s1["id"] not in [x["id"] for x in stays]
+
+
+async def test_detaching_a_day_from_its_stay_lowers_its_nights(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    s = await _stay(a, t, await _cached(db_session), 3)
+    days = await _days(a, t)
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]['id']}", {"stay_id": None})
+    assert r.status_code == 200, r.text
+    assert [x["nights"] for x in await _stays(a, t)] == [2]
+    assert s["nights"] == 3

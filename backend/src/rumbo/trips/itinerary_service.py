@@ -251,6 +251,8 @@ async def update_day(
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
             raise _invalid("overnight_stop_id must be a stop of this day")
     new_stay = changes.get("stay_id")
+    old_stay = day.stay_id
+    stay_moved = "stay_id" in changes and new_stay != old_stay
     if new_stay is not None and new_stay != day.stay_id:
         # Re-sending the day's current stay is a no-op, even if that stay was since deleted.
         await _require_stay(db, trip_id, new_stay)
@@ -260,6 +262,8 @@ async def update_day(
         order = [d for d in await _live_days(db, trip_id) if d.id != day.id]
         _insert_at(order, day, position)
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
+    if stay_moved:
+        await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, await _stop_outs(db, await _live_stops(db, day.id)))
@@ -291,6 +295,22 @@ async def delete_day(
     if day.stay_id is not None:
         await _shrink_stay(db, trip_id, day.stay_id, rest, now)
     await _finish(db, access, routing, before, commit=commit)
+
+
+async def _follow_day_stay_change(
+    db: AsyncSession, trip_id: uuid.UUID, old_stay: uuid.UUID | None, new_stay: uuid.UUID | None
+) -> None:
+    """A day moved between stays: both stays' nights follow their live day counts (an emptied
+    old stay is soft-deleted, like after delete_day)."""
+    await db.flush()
+    days = await _live_days(db, trip_id)
+    if old_stay is not None:
+        await _shrink_stay(db, trip_id, old_stay, days, datetime.now(UTC))
+    if new_stay is not None:
+        stay = await db.get(Stay, new_stay)
+        if stay is not None and stay.trip_id == trip_id and stay.deleted_at is None:
+            stay.nights = sum(1 for d in days if d.stay_id == new_stay)
+            await db.flush()
 
 
 async def _shrink_stay(

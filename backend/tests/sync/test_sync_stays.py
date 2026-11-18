@@ -195,3 +195,29 @@ async def test_day_update_over_sync_accepts_unchanged_stay_id_of_a_deleted_stay(
     res = r.json()["results"][0]
     assert res["status"] == "applied", r.text
     assert res["row"]["title"] == "Renamed" and res["row"]["stay_id"] == s, r.text
+
+
+async def test_day_stay_change_over_sync_adjusts_both_stays_nights(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session)
+    t, s1, s2, d1, d2, d3 = _id(), _id(), _id(), _id(), _id(), _id()
+    await push(
+        a,
+        trip_change(t),
+        _stay_change(s1, t, place, nights=1, position=0),
+        _stay_change(s2, t, place, nights=2, position=1),
+        change("days", d1, {"trip_id": t, "stay_id": s1, "position": 0}),
+        change("days", d2, {"trip_id": t, "stay_id": s2, "position": 1}),
+        change("days", d3, {"trip_id": t, "stay_id": s2, "position": 2}),
+    )
+    r = await push(a, change("days", d3, {"stay_id": s1}, base=1))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    stays = {x["id"]: x for x in (await pull(a))["stays"]}
+    assert stays[s1]["nights"] == 2 and stays[s2]["nights"] == 1
+    r = await push(a, change("days", d1, {"stay_id": s2}, base=1))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    stays = {x["id"]: x for x in (await pull(a))["stays"]}
+    assert stays[s2]["nights"] == 2
+    assert stays[s1]["nights"] == 1 and stays[s1]["deleted_at"] is None
