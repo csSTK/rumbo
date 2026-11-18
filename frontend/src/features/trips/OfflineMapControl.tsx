@@ -91,7 +91,8 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const complete = info?.complete === true
   const marked = stored?.marked
   useEffect(() => {
-    if (complete && marked === false) void markTripOffline(tripId)
+    // A failed re-mark stays unmarked and is retried on the next mount, so nothing is shown for it.
+    if (complete && marked === false) void markTripOffline(tripId).catch(() => undefined)
   }, [complete, marked, tripId])
   // The browser may have evicted tiles since the last visit: marks the trip incomplete (resume).
   useEffect(() => {
@@ -275,13 +276,18 @@ function TicketsOnly({ tripId, online, stored }: TicketsOnlyProps) {
   const { t } = useTranslation('trips')
   const [outcome, setOutcome] = useState<Phase>({ kind: 'idle' })
   const removeRun = useRef(false)
+  const makeRun = useRef(false)
   const removing = outcome.kind === 'removing'
   // A rejected make (e.g. storage busy) shows an error with retry; nothing is marked then.
   const make = async () => {
+    if (makeRun.current) return
+    makeRun.current = true
     try {
       setOutcome(ticketPhase(await markTripOffline(tripId)))
     } catch {
       setOutcome({ kind: 'makeFailed' })
+    } finally {
+      makeRun.current = false
     }
   }
   // Sequential like the map remove: one run at a time, the Removing… status until it settles.

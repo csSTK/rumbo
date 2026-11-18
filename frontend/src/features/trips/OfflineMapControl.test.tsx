@@ -5,6 +5,7 @@ import { TILEJSON_URL, clearTileIndex } from '../map/offlineTiles'
 import { FakeCache } from '../../test/fakeCaches'
 import { db } from '../../shared/offline/db'
 import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { OfflineMapControl } from './OfflineMapControl'
 
 // While set, unmarkTripOffline waits for this before running (to widen the ticket remove race).
@@ -14,11 +15,16 @@ let unmarkFailures = 0
 let unmarkCalls = 0
 // While > 0, markTripOffline rejects (and decrements).
 let markFailures = 0
+// While set, markTripOffline waits for this before running (to widen the make double-click race).
+let markGate: Promise<void> | null = null
+let markCalls = 0
 vi.mock('../../shared/offline/attachments', async (importActual) => {
   const actual = await importActual<typeof import('../../shared/offline/attachments')>()
   return {
     ...actual,
     markTripOffline: async (tripId: string) => {
+      markCalls += 1
+      await markGate
       if (markFailures > 0) {
         markFailures -= 1
         throw new Error('storage busy')
@@ -102,6 +108,8 @@ afterEach(async () => {
   unmarkFailures = 0
   unmarkCalls = 0
   markFailures = 0
+  markGate = null
+  markCalls = 0
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await clearTileIndex()
 })
@@ -371,6 +379,47 @@ describe('OfflineMapControl', () => {
       expect(await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW)).toBeEnabled()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(await readAttachment('b1')).toBeUndefined()
+    })
+
+    it('runs the tickets make once when it is clicked twice without Cache Storage', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      const user = userEvent.setup()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      let release: () => void = () => undefined
+      markGate = new Promise<void>((r) => (release = r))
+      const make = await screen.findByRole('button', { name: 'Make tickets available offline' }, SLOW)
+      await user.click(make)
+      await user.click(make)
+      release()
+      expect(await screen.findByText(/1 ticket/, {}, SLOW)).toBeInTheDocument()
+      expect(markCalls).toBe(1)
+      expect(await readAttachment('b1')).toBeDefined()
+    })
+
+    it('keeps the page working and retries the tickets when the mount re-mark fails', async () => {
+      await seedTicket()
+      const user = userEvent.setup()
+      // Download once so the trip is complete, then drop its mark so the mount effect re-marks it.
+      const { unmount } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+      await screen.findByText(/Available offline/, {}, SLOW)
+      unmount()
+      await db.offline_trips.clear()
+      await db.attachments.clear()
+      await db.attachment_files.clear()
+      markFailures = 1
+      const second = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      expect(await screen.findByText(/Available offline/, {}, SLOW)).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(await db.offline_trips.get('t1')).toBeUndefined()
+      second.unmount()
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      // The mark is written before the ticket download, so wait for both together.
+      await waitFor(async () => {
+        expect(await db.offline_trips.get('t1')).toBeDefined()
+        expect(await readAttachment('b1')).toBeDefined()
+      }, { timeout: LOCAL_WRITE_TIMEOUT })
     })
 
     it('shows an error with retry when making the tickets available fails without Cache Storage, and a retry stores them', async () => {
