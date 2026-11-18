@@ -220,3 +220,23 @@ async def test_failure_on_a_later_target_writes_nothing(alice, source, db_sessio
         select(func.count()).select_from(Place).where(Place.category == "charging")
     )
     assert count == 0
+
+
+async def test_provider_input_error_is_422(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    # The adapter's own argument checks (radius, coordinate) reject bad input.
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    source.error = ValueError("invalid coordinate")
+    assert (await alice.get(_url(trip_id, leg_id))).status_code == 422
+
+
+async def test_internal_value_error_is_not_422(alice, db_session, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # A ValueError from storing charger results is a bug, not bad input: it must escape the
+    # router unmapped (an HTTPException 422 would hide it).
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+
+    async def broken_upsert(session, results):  # type: ignore[no-untyped-def]
+        raise ValueError("bug while storing chargers")
+
+    monkeypatch.setattr("rumbo.pois.service.upsert_places", broken_upsert)
+    with pytest.raises(ValueError, match="bug while storing chargers"):
+        await alice.get(_url(trip_id, leg_id))

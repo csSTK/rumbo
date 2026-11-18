@@ -28,7 +28,7 @@ from rumbo.integrations.pois import (
     get_poi_source,
 )
 from rumbo.pois.ai_hints import ai_hints
-from rumbo.pois.charging import suggest_chargers
+from rumbo.pois.charging import ChargerInputError, suggest_chargers
 from rumbo.pois.hints import build_hints, day_stops
 from rumbo.pois.schemas import (
     AiHintsOut,
@@ -312,7 +312,7 @@ async def charging_suggestions(
             )
     except PoiError as exc:
         raise _provider_failure(exc) from None
-    except ValueError:
+    except ChargerInputError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
     if not targets:
         # The leg's stated distance is over the range but its geometry is not.

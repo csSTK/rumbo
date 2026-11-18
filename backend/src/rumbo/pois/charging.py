@@ -19,6 +19,11 @@ MAX_CHARGERS_PER_TARGET = 5
 MAX_TARGETS = 8  # bounds provider calls per request (very long legs, tiny ranges)
 
 
+class ChargerInputError(Exception):
+    """The provider rejected the arguments of a target search (point or radius): bad input.
+    Other ValueErrors are bugs and are not wrapped."""
+
+
 def _haversine_m(a: LonLat, b: LonLat) -> float:
     lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = (
@@ -101,7 +106,11 @@ async def suggest_chargers(
         async def search(
             src: PoiSource, cats: list[PoiCategory], limit: int, _p: LonLat = point
         ) -> list[PoiResult]:
-            return await src.search_around(_p, radius_m, cats, limit)
+            try:
+                return await src.search_around(_p, radius_m, cats, limit)
+            except ValueError as exc:
+                # Only the adapter's own argument checks reach here as ValueError.
+                raise ChargerInputError(str(exc)) from exc
 
         pois = await find_pois(
             db,
