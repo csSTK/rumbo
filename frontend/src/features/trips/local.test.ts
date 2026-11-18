@@ -501,6 +501,25 @@ describe('trip and day edits', () => {
   })
 })
 
+describe('deleting a day with queued stop edits', () => {
+  it('drops queued updates of synced stops in the day and keeps unrelated outbox entries', async () => {
+    await writePatchStop(db, 's1', { notes: 'edit' })
+    await writePatchStop(db, 's3', { notes: 'other day' })
+    expect(await db.outbox.get('stops:s1')).toBeDefined()
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get('stops:s1')).toBeUndefined()
+    expect(await db.outbox.get('stops:s2')).toBeUndefined()
+    expect(await db.outbox.get('stops:s3')).toMatchObject({ data: { notes: 'other day' } })
+    expect(await db.outbox.get('days:d1')).toMatchObject({ deleted: true })
+  })
+
+  it('drops a queued delete of a synced stop in the day', async () => {
+    await writeDeleteStop(db, 's2')
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get('stops:s2')).toBeUndefined()
+  })
+})
+
 describe('role guard', () => {
   async function asViewer() {
     await db.memberships.put({ trip_id: T, role: 'viewer' })

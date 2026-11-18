@@ -565,11 +565,13 @@ async function removeDay(db: RumboDb, dayId: string): Promise<void> {
   if (!day) return;
   const stops = await liveStops(db, dayId);
   await hideNotesOfTargets(db, { dayIds: [dayId], stopIds: stops.map((s) => s.id) });
-  for (const stop of stops) {
+  // The server tombstones the stops of a deleted day, so a queued update or delete of a synced stop
+  // would only 404 after the day tombstone and end up quarantined: drop it. Never-synced creates are forgotten.
+  for (const stop of await db.stops.where("day_id").equals(dayId).toArray()) {
     const queuedStop = await db.outbox.get(outboxKey("stops", stop.id));
-    if (queuedStop && queuedStop.base_version === null) {
-      await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
-    }
+    if (!queuedStop) continue;
+    if (queuedStop.base_version === null) await enqueueChange(db, "stops", stop.id, {}, { deleted: true });
+    else await db.outbox.delete(outboxKey("stops", stop.id));
   }
   // Absences the server never saw would be pushed into a day that is gone; the server tombstones the rest.
   for (const row of await db.day_absences.where("trip_id").equals(day.trip_id as string).toArray()) {
