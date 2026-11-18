@@ -361,6 +361,42 @@ async def test_apply_keeps_times_and_notes_of_kept_stops(make_actor, db_session,
     assert stops[2]["planned_departure"] == "10:15:00"
 
 
+async def test_apply_keeps_the_ids_of_kept_stops(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car")
+    day = await _day(a, t, title="Ids")
+    one = await _stop(a, t, day["id"], await _place(db_session, "Old one"), notes="N1")
+    two = await _stop(a, t, day["id"], await _place(db_session, "Old two"), notes="N2")
+    gone = await _stop(a, t, day["id"], await _place(db_session, "Old three"))
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [
+            reply(
+                reflow_json(
+                    [rs("Old two", keep=1), rs("New cafe", kind="food"), rs("Old one", keep=0)]
+                )
+            )
+        ],
+    )
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    stops = next(d for d in await _days(a, t) if d["id"] == day["id"])["stops"]
+    ids = [s["id"] for s in stops]
+    assert ids[0] == two["id"] and ids[2] == one["id"]
+    assert ids[1] not in (one["id"], two["id"], gone["id"])
+    assert gone["id"] not in ids
+    assert [s["notes"] for s in stops] == ["N2", "Better order.", "N1"]
+
+
 async def test_apply_carries_data_by_stop_identity_not_by_place(
     make_actor, db_session, llm
 ) -> None:  # type: ignore[no-untyped-def]

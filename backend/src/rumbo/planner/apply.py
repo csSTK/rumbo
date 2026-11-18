@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.integrations.routing import Router
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
-from rumbo.planner.schemas import DraftProposal, FeasibilityProposal, ReflowProposal
+from rumbo.planner.schemas import DraftProposal, DraftStop, FeasibilityProposal, ReflowProposal
 from rumbo.trips import itinerary_service, legs, stays_service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StayCreate, StopCreate, StopUpdate
@@ -243,35 +243,49 @@ async def _apply_reflow(
         raise _conflict("The day changed since this run started. Run it again.")
 
     before = await legs.snapshot(db, trip_id)
-    # User data of the kept stops comes from the live rows (found by the pipeline-set
-    # `kept_stop_id`), never from LLM output; each live stop is claimed once.
+    # Kept stops (found by the pipeline-set `kept_stop_id`, never LLM text; each live stop is
+    # claimed once) are updated IN PLACE so their ids, times, notes and links survive; only
+    # dropped stops are deleted and only new ones created.
     unclaimed = {s.id: s for s in live}
+    plan: list[tuple[uuid.UUID | None, uuid.UUID, DraftStop]] = []
+    for proposed in new_stops:
+        if proposed.place_id is None:  # checked above; keeps the type narrow
+            continue
+        kept = unclaimed.pop(proposed.kept_stop_id, None) if proposed.kept_stop_id else None
+        plan.append((kept.id if kept else None, proposed.place_id, proposed))
     try:
-        for stop in live:
-            await itinerary_service.delete_stop(db, access, None, stop.id, commit=False)
-        for proposed in new_stops:
-            if proposed.place_id is None:  # checked above; keeps the type narrow
-                continue
-            arrival = departure = None
-            notes = proposed.reason or None
-            kept = unclaimed.pop(proposed.kept_stop_id, None) if proposed.kept_stop_id else None
-            if kept is not None:
-                arrival, departure, notes = kept.planned_arrival, kept.planned_departure, kept.notes
-            await itinerary_service.create_stop(
-                db,
-                access,
-                None,
-                day.id,
-                StopCreate(
-                    place_id=proposed.place_id,
-                    kind=proposed.kind,
-                    duration_minutes=proposed.duration_minutes,
-                    planned_arrival=arrival,
-                    planned_departure=departure,
-                    notes=notes,
-                ),
-                commit=False,
-            )
+        for dropped in unclaimed.values():
+            await itinerary_service.delete_stop(db, access, None, dropped.id, commit=False)
+        for position, (kept_id, place_id, proposed) in enumerate(plan):
+            if kept_id is not None:
+                await itinerary_service.update_stop(
+                    db,
+                    access,
+                    None,
+                    kept_id,
+                    StopUpdate(
+                        place_id=place_id,
+                        kind=proposed.kind,
+                        duration_minutes=proposed.duration_minutes,
+                        position=position,
+                    ),
+                    commit=False,
+                )
+            else:
+                await itinerary_service.create_stop(
+                    db,
+                    access,
+                    None,
+                    day.id,
+                    StopCreate(
+                        place_id=place_id,
+                        kind=proposed.kind,
+                        duration_minutes=proposed.duration_minutes,
+                        notes=proposed.reason or None,
+                        position=position,
+                    ),
+                    commit=False,
+                )
         run.applied_days = [0]
         run.status = "applied"
         new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
