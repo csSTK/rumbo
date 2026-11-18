@@ -18,7 +18,7 @@ import {
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
 import { onUnauthorized } from '../api/unauthorized'
-import { clearSyncErrors, getSyncErrors, getSyncBlocked, setSyncBlocked } from './syncState'
+import { addSyncErrors, clearSyncErrors, getSyncErrors, getSyncBlocked, setSyncBlocked } from './syncState'
 
 const T1 = '00000000-0000-4000-8000-000000000001'
 const D1 = '00000000-0000-4000-8000-0000000000d1'
@@ -1592,5 +1592,35 @@ describe('discardChange', () => {
     route({})
     await engine.discardChange(`trips:${T1}`)
     expect(await db.outbox.count()).toBe(1)
+  })
+})
+
+describe('later chunks and sign-out hygiene', () => {
+  it('does not post a stop in a later chunk whose place create was quarantined in an earlier chunk', async () => {
+    for (let i = 0; i < 51; i += 1) {
+      await enqueueChange(db, 'places', `p${i}`, { name: `P${i}`, longitude: 0, latitude: 0, country_code: 'PT' })
+    }
+    await enqueueChange(db, 'stops', 's1', { place_id: 'p10', name: 'S' })
+    await db.outbox.update('places:p10', { failures: 2 })
+    const posted: string[] = []
+    route({
+      post: (body) => {
+        if (body.changes.some((c) => c.id === 'p10')) return new Response('bad', { status: 422 })
+        posted.push(...body.changes.map((c) => c.id as string))
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect((await db.outbox.get('places:p10'))?.quarantined).toBe(true)
+    expect(posted).not.toContain('s1')
+    expect(await db.outbox.get('stops:s1')).toBeDefined()
+  })
+
+  it('clears rejected-row errors on stop so the next user does not see them', async () => {
+    addSyncErrors([{ table: 'trips', id: T1, code: 'forbidden' }])
+    await engine.stop()
+    expect(getSyncErrors()).toEqual([])
   })
 })

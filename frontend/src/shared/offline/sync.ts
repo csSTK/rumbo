@@ -10,8 +10,8 @@ import {
   type SyncTableName,
 } from './db'
 import { dependsOnHeld, heldIds, isCreate } from './held'
-import { onOutboxWrite } from './outbox'
-import { addSyncErrors, setSyncBlocked, type SyncError } from './syncState'
+import { nextSeq, onOutboxWrite } from './outbox'
+import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
 const MAX_CHANGES = 500
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
@@ -176,6 +176,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           if (created && !result.row!.deleted_at && entry.deleted === false) {
             await db.outbox.put({
               key: entry.key,
+              seq: nextSeq(),
               table: entry.table,
               id: entry.id,
               base_version: result.row!.version,
@@ -213,6 +214,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put({ ...server, overnight_stop_id: wanted })
             await db.outbox.put({
               key: entry.key,
+              seq: nextSeq(),
               table: 'days',
               id: entry.id,
               base_version: server.version,
@@ -258,7 +260,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       )
     let followUps = false
     let failure: ApiError | null = null
-    for (const chunk of chunkPending(pending)) {
+    for (const planned of chunkPending(pending)) {
+      // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
+      const chunk = planned.filter((e) => !held.has(e.id) && !dependsOnHeld(e, held))
+      if (chunk.length === 0) continue
       try {
         const results = await postChanges(chunk)
         followUps = (await applyResults(chunk, results)) || followUps
@@ -548,8 +553,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       timer = null
       again = false
       setSyncBlocked(false)
+      clearSyncErrors()
       await running?.catch(() => undefined)
       setSyncBlocked(false) // a run that was in flight may have set it again
+      clearSyncErrors()
     },
     async discardChange(key) {
       const trips = new Set<string>()

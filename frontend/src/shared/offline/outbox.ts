@@ -10,7 +10,7 @@ export function onOutboxWrite(listener: () => void): () => void {
 
 let lastSeq = 0
 /** Strictly increasing, and time-based so it still orders correctly after a reload. */
-function nextSeq(): number {
+export function nextSeq(): number {
   lastSeq = Math.max(lastSeq + 1, Date.now())
   return lastSeq
 }
