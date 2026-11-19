@@ -6,6 +6,7 @@ import pytest
 
 from rumbo.integrations.geocoding import GeocodingError, MapTilerGeocoder
 from rumbo.integrations.geocoding.base import valid_bbox
+from rumbo.integrations.geocoding.maptiler import SEARCH_TYPES
 
 KEY = "super-secret-maptiler-key"
 
@@ -186,3 +187,33 @@ async def test_search_sends_bbox_when_given_and_omits_it_otherwise() -> None:
     await g.search("zoo", near=(12.57, 55.68))
     assert seen[0].url.params["bbox"] == "12.45,55.6,12.7,55.75"
     assert "bbox" not in seen[1].url.params
+
+
+async def test_search_settlement_scope_sends_restricted_types() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    await _geocoder(httpx.MockTransport(handler)).search("lis", scope="settlement")
+    assert set(seen[0].url.params["types"].split(",")) == {
+        "municipality",
+        "municipal_district",
+        "locality",
+        "neighbourhood",
+        "place",
+        "joint_municipality",
+        "joint_submunicipality",
+    }
+
+
+async def test_search_without_scope_keeps_full_types() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    await _geocoder(httpx.MockTransport(handler)).search("lis")
+    assert seen[0].url.params["types"] == SEARCH_TYPES

@@ -12,6 +12,7 @@ from rumbo.integrations.geocoding.base import (
     GeocodedPlace,
     GeocodingError,
     GeocodingNotConfiguredError,
+    SearchScope,
     valid_bbox,
 )
 
@@ -26,6 +27,11 @@ SEARCH_TYPES = (
     "country,region,subregion,county,joint_municipality,joint_submunicipality,"
     "municipality,municipal_district,locality,neighbourhood,place,postal_code,"
     "address,road,poi"
+)
+# Cities, towns, villages and districts only (for picking a stay's place).
+SETTLEMENT_TYPES = (
+    "joint_municipality,joint_submunicipality,municipality,municipal_district,"
+    "locality,neighbourhood,place"
 )
 
 
@@ -51,13 +57,14 @@ class MapTilerGeocoder:
         query: str,
         near: tuple[float, float] | None = None,
         bbox: BBox | None = None,
+        scope: SearchScope | None = None,
     ) -> list[GeocodedPlace]:
         if not self._api_key:
             raise GeocodingNotConfiguredError("Place search is not configured")
         params: dict[str, str] = {
             "key": self._api_key,
             "limit": str(MAX_RESULTS),
-            "types": SEARCH_TYPES,
+            "types": SETTLEMENT_TYPES if scope == "settlement" else SEARCH_TYPES,
         }
         if near is not None:
             params["proximity"] = f"{near[0]},{near[1]}"

@@ -1,6 +1,6 @@
 import math
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 class GeocodingError(Exception):
@@ -14,6 +14,9 @@ class GeocodingNotConfiguredError(GeocodingError):
 # (min_lon, min_lat, max_lon, max_lat). A box that crosses the antimeridian (Fiji, Chukotka) has
 # min_lon > max_lon and spans east from min_lon over +-180 to max_lon.
 BBox = tuple[float, float, float, float]
+
+# Restricts a search to a kind of place; `settlement` = cities, towns, villages and districts.
+SearchScope = Literal["settlement"]
 
 # A crossing box wider than this is treated as an inverted box, not as a real area.
 MAX_CROSSING_WIDTH_DEG = 180
@@ -63,7 +66,8 @@ class Geocoder(Protocol):
         query: str,
         near: tuple[float, float] | None = None,
         bbox: BBox | None = None,
+        scope: SearchScope | None = None,
     ) -> list[GeocodedPlace]:
         """Search places; `near` is a (longitude, latitude) bias, `bbox` a box the provider
-        favours (e.g. the city the user is planning in)."""
+        favours (e.g. the city the user is planning in), `scope` restricts the kind of result."""
         ...

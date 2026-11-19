@@ -37,14 +37,17 @@ class FakeGeocoder:
         self.error: Exception | None = None
         self.calls: list[tuple[str, tuple[float, float] | None]] = []
         self.bboxes: list[tuple[float, float, float, float] | None] = []
+        self.scopes: list[str | None] = []
 
     async def search(
         self,
         query: str,
         near: tuple[float, float] | None = None,
         bbox: tuple[float, float, float, float] | None = None,
+        scope: str | None = None,
     ) -> list[GeocodedPlace]:
         self.calls.append((query, near))
+        self.scopes.append(scope)
         self.bboxes.append(bbox)
         if self.error:
             raise self.error
@@ -285,3 +288,30 @@ async def test_search_with_antimeridian_bbox_searches_without_a_box(
     )
     assert r.status_code == 200
     assert geocoder.bboxes == [None]
+
+
+async def test_search_passes_settlement_scope_to_geocoder(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "lis", "scope": "settlement"})
+    assert r.status_code == 200
+    assert geocoder.scopes == ["settlement"]
+
+
+async def test_search_without_scope_passes_none(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "lis"})
+    assert r.status_code == 200
+    assert geocoder.scopes == [None]
+
+
+async def test_search_rejects_unknown_scope(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/places/search", params={"q": "lis", "scope": "hotel"})
+    assert r.status_code == 422
+    assert geocoder.calls == []

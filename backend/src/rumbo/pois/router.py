@@ -18,7 +18,7 @@ from rumbo.integrations.geocoding import (
     GeocodingNotConfiguredError,
     get_geocoder,
 )
-from rumbo.integrations.geocoding.base import valid_bbox
+from rumbo.integrations.geocoding.base import SearchScope, valid_bbox
 from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
@@ -120,9 +120,13 @@ async def search_places(
     user: Annotated[User, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    scope: Annotated[
+        SearchScope | None,
+        Query(description="settlement: only cities, towns, villages and districts"),
+    ] = None,
 ) -> list[PlaceOut]:
     try:
-        results = await geocoder.search(q, near, explore_bbox(bbox))
+        results = await geocoder.search(q, near, explore_bbox(bbox), scope)
     except GeocodingNotConfiguredError:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Place search unavailable"
