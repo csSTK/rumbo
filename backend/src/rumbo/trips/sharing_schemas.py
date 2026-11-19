@@ -58,6 +58,7 @@ class SharedStop(BaseModel):
 class SharedDay(BaseModel):
     position: int
     title: str | None
+    lodging: SharedPlace | None  # where the group sleeps: name + coordinates only
     stops: list[SharedStop]
 
 

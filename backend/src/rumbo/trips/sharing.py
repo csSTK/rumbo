@@ -24,7 +24,7 @@ from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
-from rumbo.trips.models import Day, Place, Stay, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip, TripMember, TripShareLink
 from rumbo.trips.schemas import TripOut
 from rumbo.trips.service import _out
 from rumbo.trips.sharing_schemas import (
@@ -122,8 +122,19 @@ async def _live_itinerary(
     return [(d, by_day[d.id]) for d in days]
 
 
+async def _live_lodging_places(db: AsyncSession, trip_id: uuid.UUID) -> dict[uuid.UUID, Place]:
+    """Live lodging id -> its place. Notes and booking stay behind."""
+    rows = await db.execute(
+        select(Lodging.id, Place)
+        .join(Place, Place.id == Lodging.place_id)
+        .where(Lodging.trip_id == trip_id, Lodging.deleted_at.is_(None))
+    )
+    return {lodging_id: place for lodging_id, place in rows.all()}
+
+
 async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
     itinerary = await _live_itinerary(db, trip.id)
+    lodging_places = await _live_lodging_places(db, trip.id)
     computed = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
     destination = (
         await db.get(Place, trip.destination_place_id)
@@ -151,6 +162,16 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
             SharedDay(
                 position=day.position,
                 title=day.title,
+                lodging=(
+                    SharedPlace(
+                        name=lodging_place.name,
+                        longitude=lodging_place.location[0],
+                        latitude=lodging_place.location[1],
+                    )
+                    if day.lodging_id is not None
+                    and (lodging_place := lodging_places.get(day.lodging_id)) is not None
+                    else None
+                ),
                 stops=[
                     SharedStop(
                         id=stop.id,
@@ -260,6 +281,24 @@ async def copy_trip(
             db.add(new_stay)
             await db.flush()
             stay_map[stay.id] = new_stay.id
+        lodging_map: dict[uuid.UUID, uuid.UUID] = {}
+        source_lodgings = await db.scalars(
+            select(Lodging)
+            .where(Lodging.trip_id == source.id, Lodging.deleted_at.is_(None))
+            .order_by(Lodging.created_at, Lodging.id)
+        )
+        for lodging in source_lodgings:
+            lodging_place = await db.get(Place, lodging.place_id)
+            if lodging_place is None or lodging_place.deleted_at is not None:
+                continue
+            if lodging_place.id not in place_map:
+                place_map[lodging_place.id] = await _place_for_copy(db, lodging_place)
+            new_lodging = Lodging(
+                trip_id=trip.id, place_id=place_map[lodging_place.id], notes=lodging.notes
+            )  # never the booking: bookings are not copied
+            db.add(new_lodging)
+            await db.flush()
+            lodging_map[lodging.id] = new_lodging.id
         for day, stops in itinerary:
             new_day = await itinerary_service.create_day(
                 db,
@@ -289,6 +328,15 @@ async def copy_trip(
                     commit=False,
                 )
                 new_ids[stop.id] = created.id
+            if day.lodging_id in lodging_map:
+                await itinerary_service.update_day(
+                    db,
+                    access,
+                    None,
+                    new_day.id,
+                    DayUpdate(lodging_id=lodging_map[day.lodging_id]),
+                    commit=False,
+                )
             if day.overnight_stop_id in new_ids:
                 await itinerary_service.update_day(
                     db,

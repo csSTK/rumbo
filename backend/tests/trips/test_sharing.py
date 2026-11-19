@@ -5,10 +5,21 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from rumbo.bookings.models import Booking
 from rumbo.common.auth import hash_token
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import get_router
-from rumbo.trips.models import Day, Place, RouteLeg, Stay, Stop, Trip, TripMember, TripShareLink
+from rumbo.trips.models import (
+    Day,
+    Lodging,
+    Place,
+    RouteLeg,
+    Stay,
+    Stop,
+    Trip,
+    TripMember,
+    TripShareLink,
+)
 from tests.helpers.routing import FakeRouter, _use
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
 
@@ -116,6 +127,34 @@ async def test_deleted_trip_link_is_404(make_actor, db_session) -> None:  # type
     assert (await _anon(owner).get(f"/api/shared/{token}")).status_code == 404
 
 
+async def _add_lodging(  # type: ignore[no-untyped-def]
+    db_session,
+    trip: str,
+    days: list[dict],
+    name: str,
+    *,
+    notes=None,
+    booking_id=None,
+    deleted=False,
+) -> Lodging:
+    place_id = uuid.UUID(await _place(db_session, name))
+    lodging = Lodging(
+        trip_id=uuid.UUID(trip),
+        place_id=place_id,
+        notes=notes,
+        booking_id=booking_id,
+        deleted_at=datetime.now(UTC) if deleted else None,
+    )
+    db_session.add(lodging)
+    await db_session.flush()
+    for day in days:
+        row = await db_session.get(Day, uuid.UUID(day["id"]))
+        assert row is not None
+        row.lodging_id = lodging.id
+    await db_session.commit()
+    return lodging
+
+
 def _keys(value, path=""):  # type: ignore[no-untyped-def]
     """Every key path of a JSON value; list items are written as `[]`."""
     out: set[str] = set()
@@ -131,6 +170,7 @@ def _keys(value, path=""):  # type: ignore[no-untyped-def]
 
 async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     owner, t, days, stops = await _setup(make_actor, db_session)
+    await _add_lodging(db_session, t, days[:1], "Hotel Sol", notes="room 12 code 9912")
     token = await _share(owner, t)
     r = await _anon(owner).get(f"/api/shared/{token}")
     assert r.status_code == 200, r.text
@@ -146,6 +186,10 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "days",
         "days[].position",
         "days[].title",
+        "days[].lodging",
+        "days[].lodging.name",
+        "days[].lodging.longitude",
+        "days[].lodging.latitude",
         "days[].stops",
         "days[].stops[].id",
         "days[].stops[].position",
@@ -166,7 +210,14 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "legs[].geometry",
     }
     text = r.text
-    for secret in ("secret note", "private stop note", "owner@example.com", "5000", "EUR"):
+    for secret in (
+        "secret note",
+        "private stop note",
+        "owner@example.com",
+        "5000",
+        "EUR",
+        "9912",
+    ):
         assert secret not in text
 
 
@@ -539,3 +590,61 @@ async def test_copy_keeps_bbox_of_cloned_private_destination_and_stay(
     copied_stay_place = await db_session.get(Place, copied_stay.place_id)
     assert copied_stay_place is not None and copied_stay_place.id != stay_place.id
     assert copied_stay_place.bbox == (9.8, 53.5, 10.1, 53.6)
+
+
+async def test_public_view_lodging_has_name_and_coordinates_only(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, _ = await _setup(make_actor, db_session)
+    await _add_lodging(db_session, t, days[:1], "Hotel Sol", notes="private")
+    gone = await _add_lodging(db_session, t, days[1:], "Hostel Gone")
+    gone.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    token = await _share(owner, t)
+    body = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    assert body["days"][0]["lodging"]["name"] == "Hotel Sol"
+    assert set(body["days"][0]["lodging"]) == {"name", "longitude", "latitude"}
+    assert body["days"][1]["lodging"] is None
+    assert "Hostel Gone" not in str(body)
+
+
+async def test_copy_keeps_lodgings_on_matching_days_without_booking(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    owner, t, days, _ = await _setup(make_actor, db_session)
+    booking_id = uuid.uuid4()
+    db_session.add(  # a booking row is needed for the FK
+        Booking(id=booking_id, trip_id=uuid.UUID(t), type="accommodation", provider="Hotel Sol")
+    )
+    await db_session.commit()
+    src = await _add_lodging(
+        db_session, t, days, "Hotel Sol", notes="late check-in", booking_id=booking_id
+    )
+    await _add_lodging(db_session, t, [], "Hostel Gone", deleted=True)
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new_id = uuid.UUID(r.json()["id"])
+    new_lodgings = list(
+        await db_session.scalars(
+            select(Lodging).where(Lodging.trip_id == new_id, Lodging.deleted_at.is_(None))
+        )
+    )
+    assert len(new_lodgings) == 1  # shared by both days, deleted one not copied
+    copy = new_lodgings[0]
+    assert copy.id != src.id
+    assert copy.booking_id is None
+    assert copy.notes == "late check-in"
+    place = await db_session.get(Place, copy.place_id)
+    assert place is not None and place.name == "Hotel Sol"
+    new_days = list(
+        await db_session.scalars(
+            select(Day)
+            .where(Day.trip_id == new_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+    )
+    assert [d.lodging_id for d in new_days] == [copy.id, copy.id]
+    # the source is untouched
+    old = await db_session.get(Lodging, src.id)
+    assert old is not None and old.booking_id == booking_id
