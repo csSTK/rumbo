@@ -28,6 +28,13 @@
   "openMaps": "In Karten öffnen",
   "allDone": "Für heute ist alles erledigt.",
   "stops": "Stopps heute",
+  "lodging": {
+    "title": "Unterkunft heute Nacht",
+    "checkIn": "Check-in",
+    "checkInAt": "Check-in ab {{time}}",
+    "checkOut": "Check-out",
+    "night": "Nacht {{n}} von {{total}}"
+  },
   "bookings": {
     "title": "Buchungen heute",
     "none": "Heute keine Buchungen.",

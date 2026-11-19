@@ -18,7 +18,7 @@ async function blockTiles(page: Page) {
   )
 }
 
-function backend(api: ApiMock, withStay = false) {
+function backend(api: ApiMock, withStay = false, withLodging = false) {
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)
@@ -33,6 +33,11 @@ function backend(api: ApiMock, withStay = false) {
     server.addStay('st1', TRIP_ID, 0, 'p-s2', 2)
     server.days.find((d) => d.id === 'd1')!.stay_id = 'st1'
     server.days.find((d) => d.id === 'd2')!.stay_id = 'st1'
+  }
+  if (withLodging) {
+    server.addLodging('l1', TRIP_ID, 'p-s3', { booking_id: 'b1' })
+    for (const d of server.days) d.lodging_id = 'l1'
+    server.bookings.find((b) => b.id === 'b1')!.details = { check_in_time: '15:00' }
   }
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
@@ -93,4 +98,15 @@ test('Today names the current stay and the night number', async ({ page, api }) 
   await page.goto(`/trips/${TRIP_ID}/today`)
   await expect(page.getByRole('heading', { name: /Day 2/ })).toBeVisible()
   await expect(page.getByText('Sintra · Night 2 of 2')).toBeVisible()
+})
+
+test('Today shows tonight\'s lodging with night number and opens it in maps', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, false, true)
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-13T08:00:00Z') // day 2 = second night at Cascais
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  const lodging = page.getByRole('region', { name: "Tonight's lodging" })
+  await expect(lodging).toContainText('Night 2 of 2')
+  await expect(lodging.getByRole('link', { name: /Cascais/ })).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\//)
 })
