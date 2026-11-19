@@ -179,6 +179,49 @@ describe('SharedTripPage', () => {
     expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination')
   })
 
+  it('shows the lodging name on the day it is slept in', async () => {
+    stubApi(
+      {},
+      {
+        ...shared,
+        days: [
+          { ...shared.days[0], lodging: { name: 'Casa Azul', longitude: -7.9, latitude: 37.0 } },
+          { position: 1, title: null, stops: [] },
+        ],
+      },
+    )
+    renderPage()
+    const day = await screen.findByRole('region', { name: 'Day 1: Coast' })
+    expect(within(day).getByText('Sleeps at Casa Azul')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Day 2' })).queryByText(/Sleeps at/)).not.toBeInTheDocument()
+  })
+
+  it('draws a lodging marker for each distinct lodging place', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        days: [
+          { ...shared.days[0], lodging: { name: 'Casa Azul', longitude: -7.9, latitude: 37.0 } },
+          { position: 1, title: null, stops: [], lodging: { name: 'Casa Azul', longitude: -7.9, latitude: 37.0 } },
+        ],
+      },
+    )
+    renderPage()
+    const marker = await screen.findByRole('img', { name: 'Casa Azul' })
+    expect(marker).toHaveAttribute('data-lodging')
+    expect(document.querySelectorAll('[data-lodging]')).toHaveLength(1)
+  })
+
+  it('shows no lodging line or marker when no day has a lodging', async () => {
+    stubApi({}, { ...shared, days: shared.days.map((d) => ({ ...d, lodging: null })) })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.queryByText(/Sleeps at/)).not.toBeInTheDocument()
+    expect(document.querySelector('[data-lodging]')).toBeNull()
+  })
+
   it('sets Referrer-Policy no-referrer while shown and removes it after', async () => {
     stubApi()
     const client = new QueryClient()

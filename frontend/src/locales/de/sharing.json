@@ -16,6 +16,7 @@
   "dayLabel": "Tag {{number}}",
   "dayLabelTitled": "Tag {{number}}: {{title}}",
   "noStops": "Keine Stopps geplant.",
+  "sleepsAt": "Übernachtung bei {{name}}",
   "minutes": "{{count}} Min.",
   "toNext": "{{distance}} · {{duration}} zum nächsten Stopp",
   "dialog": {

@@ -46,6 +46,19 @@ describe('SharedTripPage in German', () => {
     expect(screen.getByText('Keine Stopps geplant.')).toBeInTheDocument()
   })
 
+  it('shows the German lodging line on its day', async () => {
+    const withLodging = { ...shared, days: [{ ...shared.days[0], lodging: { name: 'Casa Azul', longitude: -7.9, latitude: 37.0 } }, shared.days[1]] }
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(withLodging))))
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    const day = await screen.findByRole('region', { name: 'Tag 1: Küste' })
+    expect(within(day).getByText('Übernachtung bei Casa Azul')).toBeInTheDocument()
+  })
+
   it('shows the German load error', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'x', message: 'nope' }, { status: 404 }))))
     renderWithI18n(

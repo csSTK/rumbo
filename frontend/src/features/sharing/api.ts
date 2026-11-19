@@ -26,6 +26,8 @@ export interface SharedStop {
 export interface SharedDay {
   position: number
   title: string | null
+  /** Where the group sleeps that night: name and coordinates only. */
+  lodging: SharedPlace | null
   stops: SharedStop[]
 }
 

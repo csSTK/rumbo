@@ -9,7 +9,7 @@ import type { MapMarker, RouteLine } from '../map/TripMap'
 import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
-import { copySharedTrip, sharedTripQuery, type SharedPlace, type SharedTrip } from './api'
+import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedTrip } from './api'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
@@ -35,9 +35,22 @@ function stopTime(arrival: string | null): string | null {
   return arrival ? arrival.slice(0, 5) : null
 }
 
+/** One sleep marker per distinct lodging place (the same place on consecutive nights is drawn once). */
+function lodgingMarkers(days: SharedDay[]): MapMarker[] {
+  const seen = new Set<string>()
+  return days.flatMap((d): MapMarker[] => {
+    const place = d.lodging
+    if (!place) return []
+    const key = `${place.name}|${place.longitude}|${place.latitude}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [{ id: `lodging-${d.position}`, name: place.name, lngLat: [place.longitude, place.latitude], destination: false, lodging: true }]
+  })
+}
+
 function mapData(data: SharedTrip): { markers: MapMarker[]; routes: RouteLine[] } {
   const stops = data.days.flatMap((d) => d.stops)
-  const markers = stops.map(
+  const stopMarkers = stops.map(
     (s, i): MapMarker => ({
       id: s.id,
       name: s.place.name,
@@ -45,6 +58,7 @@ function mapData(data: SharedTrip): { markers: MapMarker[]; routes: RouteLine[] 
       destination: i === stops.length - 1,
     }),
   )
+  const markers = [...stopMarkers, ...lodgingMarkers(data.days)]
   const routes = data.legs.flatMap((l): RouteLine[] =>
     l.geometry && l.geometry.length >= 2
       ? [{ id: `${l.from_stop_id}>${l.to_stop_id}`, coordinates: l.geometry, computed: true }]
@@ -218,6 +232,7 @@ export function SharedTripPage({
           return (
             <section key={day.position} className="shared__day" aria-label={label}>
               <h2 className="shared__day-title">{label}</h2>
+              {day.lodging && <p className="shared__meta">{t('sleepsAt', { name: day.lodging.name })}</p>}
               {day.stops.length === 0 ? (
                 <p className="shared__meta">{t('noStops')}</p>
               ) : (
