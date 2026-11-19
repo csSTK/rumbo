@@ -101,6 +101,19 @@ Rumbo keeps an in-app notification list for everyone; Web Push to devices is opt
 
 Train bookings in Germany and Switzerland can show live delay, platform and cancellation and send alerts. Get free keys from the DB API Marketplace ("Timetables" API: `RUMBO_DB_CLIENT_ID`, `RUMBO_DB_API_KEY`) and from opentransportdata.swiss (`RUMBO_SWISS_API_KEY`) and set them in `.env`; each provider stays off without its keys. The worker polls train bookings that have a train number and start and end stations, from 48 hours before departure until arrival. Alerts go out as notifications (see Push notifications).
 
+## Hotel search (optional Photon)
+
+Hotel, hostel and campsite name search in the lodging picker uses an OpenStreetMap geocoder. Without configuration it uses the public Overpass API (`OVERPASS_URL`). For a self-hosted geocoder, start the optional Photon container with the `photon` profile:
+
+```bash
+# In .env: the country to index (default de), then the URL the backend uses
+PHOTON_COUNTRY=de
+PHOTON_URL=http://localhost:2322
+docker compose -f docker-compose.dev.yml --profile photon up -d
+```
+
+The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-compose.dev.yml`, and it imports a prebuilt index for one region (`PHOTON_COUNTRY`: a country code such as `de`, `dk` or `ch`). The first start downloads and unpacks that index, which can take hours and needs free disk space; the image documents the size of each region, and the full planet index is about 60 GB compressed, so keep it to the countries you travel in. The index lives in the `rumbo-photon-data` volume. To update it, stop the container and recreate the volume or rebuild the index as described in the image's documentation, then start it again; `PHOTON_TIMEOUT` (default 5 s) caps each search request. Photon stays off unless `PHOTON_URL` is set and the profile is started, so `docker compose up -d` is unchanged.
+
 ## Self-hosting: persistent storage
 
 `RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments, journal photos and thumbnails, and raw inbound booking mail (`inbound_mail/`). Photo uploads are capped by `RUMBO_PHOTO_MAX_BYTES` (15 MB) and GPX track uploads by `RUMBO_GPX_MAX_BYTES` (2 MB). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.

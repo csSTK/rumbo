@@ -26,6 +26,23 @@ services:
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_UI_PORT:-8025}:8025"
 
+  # Optional self-hosted Photon (OSM geocoder) for hotel name search. Opt in with:
+  #   docker compose -f docker-compose.dev.yml --profile photon up -d
+  # PHOTON_COUNTRY is a country code (de, dk, ch, ...) or a region name; it is read by compose
+  # from .env. The first start downloads the prebuilt index for that region (GBs, can take
+  # hours); the planet index is ~60 GB compressed, so keep it to one country. Set PHOTON_URL
+  # in .env (e.g. http://localhost:2322) to make the backend use it; unset falls back to Overpass.
+  photon:
+    profiles: ["photon"]
+    image: rtuszik/photon-docker:2.5.0
+    environment:
+      REGION: ${PHOTON_COUNTRY:-de}
+      IMPORT_MODE: db
+    ports:
+      - "${PHOTON_PORT:-2322}:2322"
+    volumes:
+      - rumbo-photon-data:/photon/data
+
   # Background job worker (same code as the API). Opt in with: --profile worker.
   # Or run it on the host: cd backend && uv run python -m rumbo.worker
   worker:
@@ -52,3 +69,4 @@ services:
 
 volumes:
   rumbo-pgdata:
+  rumbo-photon-data:

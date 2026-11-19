@@ -57,6 +57,7 @@ Decided 2026-11-08. Mobile-first **installable PWA**, no native app.
 | Offline data | IndexedDB via Dexie |
 | Map | MapLibre GL JS with OpenFreeMap / MapTiler tiles (cached for offline) |
 | Routing / drive times | OpenRouteService (car and camper profiles) |
+| Accommodation search | Photon (optional, self-hosted) with Overpass fallback |
 | Backend | Python + FastAPI, managed with `uv` |
 | Database | PostgreSQL 16 + PostGIS |
 | ORM / migrations | SQLAlchemy 2 (async) + Alembic |

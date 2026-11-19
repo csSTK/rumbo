@@ -340,8 +340,8 @@ One line per file or folder: `path: what it is`.
 
 ## Root and tooling
 
-- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`; Mailpit service (SMTP 1025, UI 8025)
-- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, ORS_KEY, MAPTILER_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS, AI limits, OVERPASS_*, POI_RATE_LIMIT, PLACE_SEARCH_RATE_LIMIT, RUMBO_STORAGE_DIR, RUMBO_DOCUMENT_MAX_BYTES); copy to .env, which is git-ignored
+- docker-compose.dev.yml: dev PostgreSQL 16 + PostGIS service on `DB_*` vars, image via `DB_IMAGE` (defaults rumbo/rumbo/5432), named volume `rumbo-pgdata`; Mailpit service (SMTP 1025, UI 8025); optional `photon` service under profile `photon` (`rtuszik/photon-docker:2.5.0`, `REGION` from `PHOTON_COUNTRY` default de, `IMPORT_MODE` db, host port `PHOTON_PORT`, volume `rumbo-photon-data`; off on plain `up -d`)
+- .env.example: documented env vars (DB_*, SMTP_*, MAILPIT_*, DATABASE_URL, RUMBO_SECRET_KEY, ORS_KEY, MAPTILER_KEY, RUMBO_AI_ALLOW_PRIVATE_URLS, AI limits, OVERPASS_*, PHOTON_URL/PHOTON_TIMEOUT/PHOTON_COUNTRY/PHOTON_PORT (commented), POI_RATE_LIMIT, PLACE_SEARCH_RATE_LIMIT, RUMBO_STORAGE_DIR, RUMBO_DOCUMENT_MAX_BYTES); copy to .env, which is git-ignored
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
