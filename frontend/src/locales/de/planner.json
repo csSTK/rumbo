@@ -36,7 +36,12 @@
     "blocked": "Tage mit nicht gefundenen Stopps können nicht übernommen werden.",
     "genericError": "Etwas ist schiefgelaufen. Versuch es nochmal.",
     "applyAll": "Alle übernehmen",
-    "discard": "Entwurf verwerfen"
+    "discard": "Entwurf verwerfen",
+    "lodgings": {
+      "nights_one": "Nacht {{first}}",
+      "nights_other": "Nächte {{first}}–{{last}}"
+    },
+    "lodgingsLabel": "Unterkünfte"
   },
   "sheet": {
     "title": "KI-Entwurf",

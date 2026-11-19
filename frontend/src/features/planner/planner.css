@@ -205,6 +205,7 @@
 }
 
 .planner__stops,
+.planner__lodgings,
 .planner__issues {
   display: flex;
   flex-direction: column;
@@ -214,7 +215,8 @@
   list-style: none;
 }
 
-.planner__stop {
+.planner__stop,
+.planner__lodging {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

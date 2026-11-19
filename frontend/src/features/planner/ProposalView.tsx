@@ -34,6 +34,11 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
       ? t('proposal.hours', { hours: formatNumber(Math.round((minutes / 60) * 10) / 10) })
       : t('proposal.minutes', { count: minutes })
   }
+  // Lodging nights are 0-based inside their stay; the proposal shows them 1-based.
+  const nightsText = (first: number, last: number) =>
+    first === last
+      ? t('proposal.lodgings.nights', { count: 1, first: formatNumber(first + 1) })
+      : t('proposal.lodgings.nights', { count: last - first + 1, first: formatNumber(first + 1), last: formatNumber(last + 1) })
   const client = useQueryClient()
   const proposal = run.proposal!
   const days = proposal.days.map((day, index) => ({
@@ -112,6 +117,16 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
             <p className="planner__state">
               {t('proposal.stay', { name: stayStarts.get(index)!.name, count: stayStarts.get(index)!.nights })}
             </p>
+          )}
+          {stayStarts.has(index) && (stayStarts.get(index)!.lodgings?.length ?? 0) > 0 && (
+            <ul className="planner__lodgings" aria-label={t('proposal.lodgingsLabel')}>
+              {stayStarts.get(index)!.lodgings!.map((lodging, l) => (
+                <li key={l} className="planner__lodging">
+                  <span className="planner__stop-name">{lodging.name}</span>
+                  <span className="planner__stop-meta">{nightsText(lodging.first_night, lodging.last_night)}</span>
+                </li>
+              ))}
+            </ul>
           )}
           <Issues issues={proposal.issues.filter((i) => i.day_index === index && i.stop_index === null)} />
           <ol className="planner__stops">

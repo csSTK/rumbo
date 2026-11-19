@@ -20,12 +20,23 @@ export interface DraftDay {
   stops: DraftStop[]
 }
 
+/** A lodging on nights `first_night`..`last_night` (0-based, inclusive) of its stay. */
+export interface DraftLodging {
+  name: string
+  place_id: string
+  longitude?: number | null
+  latitude?: number | null
+  first_night: number
+  last_night: number
+}
+
 /** A base of consecutive days at one place; days belong to the stays in order. */
 export interface DraftStay {
   name: string
   place_id: string | null
   unresolved: boolean
   nights: number
+  lodgings?: DraftLodging[]
 }
 
 export interface DraftIssue {

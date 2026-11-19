@@ -36,7 +36,12 @@
     "blocked": "Days with stops that were not found cannot be applied.",
     "genericError": "Something went wrong. Try again.",
     "applyAll": "Apply all",
-    "discard": "Discard draft"
+    "discard": "Discard draft",
+    "lodgings": {
+      "nights_one": "Night {{first}}",
+      "nights_other": "Night {{first}}–{{last}}"
+    },
+    "lodgingsLabel": "Lodgings"
   },
   "sheet": {
     "title": "AI draft",

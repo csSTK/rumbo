@@ -116,3 +116,28 @@ test('planner: a viewer sees the proposal read-only', async ({ page, api }) => {
   await expect(sheet.getByText('Lisbon to Porto', { exact: true }).first()).toBeVisible()
   await expect(sheet.getByRole('button', { name: /apply|discard|draft trip/i })).toHaveCount(0)
 })
+
+test('planner: a proposed lodging is listed under its stay', async ({ page, api }) => {
+  api.signedIn()
+  backend(api, 'viewer')
+  await blockTiles(page)
+  const withLodging = {
+    ...proposedRun,
+    proposal: {
+      ...proposal,
+      issues: [],
+      stays: [
+        {
+          name: 'Porto', place_id: 'p-porto', unresolved: false, nights: 1,
+          lodgings: [{ name: 'Hotel Ribeira', place_id: 'h-ribeira', longitude: null, latitude: null, first_night: 0, last_night: 0 }],
+        },
+      ],
+    },
+  }
+  api.mock('GET', RUNS, { body: [withLodging] })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Draft an itinerary' }).click()
+  const sheet = page.getByRole('region', { name: 'AI draft' })
+  await expect(sheet.getByRole('list', { name: 'Lodgings' }).getByText('Hotel Ribeira')).toBeVisible()
+  await expect(sheet.getByText('Night 1', { exact: true })).toBeVisible()
+})
