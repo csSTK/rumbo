@@ -242,3 +242,25 @@ def test_transport_keys_default_off_and_read_from_env(monkeypatch: pytest.Monkey
     assert on.db_api_key is not None and on.db_api_key.get_secret_value() == "dbkey"
     assert on.swiss_api_key is not None and on.swiss_api_key.get_secret_value() == "chkey"
     assert "dbkey" not in repr(on) and "chkey" not in repr(on)
+
+
+def test_photon_url_defaults_off_and_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PHOTON_URL", raising=False)
+    assert Settings(_env_file=None).photon_url is None  # type: ignore[call-arg]
+    monkeypatch.setenv("PHOTON_URL", "")
+    assert Settings(_env_file=None).photon_url is None  # type: ignore[call-arg]
+    assert Settings(_env_file=None).photon_timeout == 5  # type: ignore[call-arg]
+
+
+def test_photon_url_accepts_http_and_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHOTON_URL", "http://photon:2322/")
+    assert Settings(_env_file=None).photon_url == "http://photon:2322"  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("value", ["file:///etc/passwd", "ftp://x.test", "photon:2322", "http://"])
+def test_photon_url_with_other_scheme_is_refused(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("PHOTON_URL", value)
+    with pytest.raises(ValueError, match="PHOTON_URL"):
+        Settings(_env_file=None)  # type: ignore[call-arg]

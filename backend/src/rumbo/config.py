@@ -2,9 +2,9 @@ import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The single dev .env lives at the repo root (shared with docker compose);
@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     )
     overpass_timeout: float = Field(default=30, gt=0, validation_alias="OVERPASS_TIMEOUT")
     overpass_query_timeout: int = Field(default=25, gt=0, validation_alias="OVERPASS_QUERY_TIMEOUT")
+    # Photon (komoot) geocoder for lodging name search; optional, unset = Photon off. The URL
+    # comes only from server config (never from users); only http/https is accepted.
+    photon_url: str | None = Field(default=None, validation_alias="PHOTON_URL")
+    photon_timeout: float = Field(default=5, gt=0, validation_alias="PHOTON_TIMEOUT")
     # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
     open_meteo_url: str = Field(
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"
@@ -160,6 +164,21 @@ class Settings(BaseSettings):
         if not value:
             raise RuntimeError("RUMBO_SECRET_KEY is not set; it is required for this feature")
         return value
+
+    @field_validator("photon_url")
+    @classmethod
+    def _check_photon_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        url = value.strip()
+        try:
+            parts = urlsplit(url)
+            valid = parts.scheme in ("http", "https") and bool(parts.hostname)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("PHOTON_URL must be an http or https URL")
+        return url.rstrip("/")
 
     @model_validator(mode="after")
     def _validate_trusted_proxies(self) -> "Settings":

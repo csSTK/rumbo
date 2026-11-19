@@ -9,11 +9,12 @@ from rumbo.integrations.pois.base import (
     PoiSource,
     PoiTimeoutError,
 )
-from rumbo.integrations.pois.overpass import OverpassClient, get_poi_source
+from rumbo.integrations.pois.overpass import LodgingResult, OverpassClient, get_poi_source
 
 __all__ = [
     "BBox",
     "LonLat",
+    "LodgingResult",
     "OverpassClient",
     "PoiCategory",
     "PoiError",

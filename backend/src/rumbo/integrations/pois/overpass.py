@@ -1,5 +1,6 @@
 import logging
 import math
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import httpx
@@ -8,6 +9,7 @@ from fastapi import Depends
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.country import normalize_country
 from rumbo.integrations.geocoding.base import valid_bbox
+from rumbo.integrations.geocoding.photon import ACCOMMODATION_TYPES
 from rumbo.integrations.pois.base import (
     BBox,
     LonLat,
@@ -61,6 +63,20 @@ _DETAIL_PREFIXES = ("socket:",)
 _DETAIL_KEYS = ("capacity",)
 
 
+MAX_NAME_LENGTH = 100
+_REGEX_SPECIAL = frozenset("\\.^$|?*+()[]{}")
+
+
+@dataclass(frozen=True)
+class LodgingResult:
+    osm_id: str  # "node/123", "way/456"
+    name: str
+    longitude: float
+    latitude: float
+    tourism: str  # one of ACCOMMODATION_TYPES
+    country_code: str | None = None
+
+
 class OverpassClient:
     """Overpass API (OpenStreetMap) POI source. Public data, no key."""
 
@@ -112,6 +128,29 @@ class OverpassClient:
         coords = ",".join(f"{lat},{lon}" for lon, lat in _sample(points, MAX_CORRIDOR_POINTS))
         return await self._run(f"around:{radius},{coords}", categories, limit)
 
+    async def search_lodging_by_name(
+        self,
+        name: str,
+        point: LonLat,
+        radius_m: int,
+        limit: int | None = None,
+    ) -> list[LodgingResult]:
+        """Lodging (`ACCOMMODATION_TYPES`) whose name contains `name` (case-insensitive,
+        literal: regex metacharacters are escaped) within `radius_m` of a point."""
+        pattern = _name_pattern(name)
+        radius = _radius(radius_m)
+        lon, lat = _coord(point)
+        cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
+        types = "|".join(ACCOMMODATION_TYPES)
+        query = (
+            f"[out:json][timeout:{self._query_timeout}];"
+            f'nw["tourism"~"^({types})$"]["name"~"{pattern}",i](around:{radius},{lat},{lon});'
+            f"out center {cap};"
+        )
+        elements = await self._fetch(query)
+        parsed = (_parse_lodging(e) for e in elements)
+        return [r for r in parsed if r is not None][:cap]
+
     async def _run(self, area: str, categories: list[PoiCategory], limit: int | None) -> PoiResults:
         if not categories:
             return PoiResults()
@@ -122,6 +161,16 @@ class OverpassClient:
             for selector in _SELECTORS[c]
         )
         query = f"[out:json][timeout:{self._query_timeout}];({parts});out center {cap};"
+        elements = await self._fetch(query)
+        parsed = (_parse_element(e) for e in elements)
+        out = PoiResults(r for r in parsed if r is not None)
+        del out[cap:]
+        # Judged on the raw count: malformed elements dropped above must not hide a hit cap.
+        out.truncated = len(elements) >= cap
+        return out
+
+    async def _fetch(self, query: str) -> list[Any]:
+        """POST one Overpass query; the raw elements, or a mapped `PoiError`."""
         try:
             async with httpx.AsyncClient(
                 transport=self._transport, timeout=self._timeout, headers={"User-Agent": USER_AGENT}
@@ -153,12 +202,7 @@ class OverpassClient:
             if "timed out" in remark.lower():
                 raise PoiTimeoutError("POI provider timed out")
             raise PoiError("POI provider failed to answer the query")
-        parsed = (_parse_element(e) for e in elements)
-        out = PoiResults(r for r in parsed if r is not None)
-        del out[cap:]
-        # Judged on the raw count: malformed elements dropped above must not hide a hit cap.
-        out.truncated = len(elements) >= cap
-        return out
+        return elements
 
 
 def _retry_after(response: httpx.Response) -> int | None:
@@ -174,6 +218,44 @@ def _radius(radius_m: int) -> int:
     if not 1 <= radius <= MAX_RADIUS_M:
         raise ValueError(f"radius must be between 1 and {MAX_RADIUS_M} metres")
     return radius
+
+
+def _name_pattern(name: str) -> str:
+    """A user name as a literal Overpass regex, safe inside a double-quoted QL string."""
+    text = " ".join(name.split())[:MAX_NAME_LENGTH]
+    if not text or any(ord(ch) < 32 for ch in text):
+        raise ValueError("name must not be empty")
+    # 1. regex-escape (a literal backslash becomes two); 2. escape for the QL string
+    # (every backslash doubled, quotes escaped), so a literal backslash is sent as four.
+    regex = "".join("\\" + ch if ch in _REGEX_SPECIAL else ch for ch in text)
+    return regex.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _parse_lodging(element: Any) -> LodgingResult | None:
+    """Untrusted provider data: anything malformed or incomplete is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        tags = element["tags"]
+        if kind not in ("node", "way") or not isinstance(tags, dict):
+            return None
+        tourism = tags.get("tourism")
+        name = str(tags.get("name") or "").strip()
+        if tourism not in ACCOMMODATION_TYPES or not name:
+            return None
+        pos = element if kind == "node" else element["center"]
+        lat, lon = float(pos["lat"]), float(pos["lon"])
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            return None
+        return LodgingResult(
+            osm_id=f"{kind}/{osm_id}",
+            name=name[:300],
+            longitude=lon,
+            latitude=lat,
+            tourism=tourism,
+            country_code=normalize_country(tags.get("addr:country")),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def _bbox(bbox: BBox) -> BBox:

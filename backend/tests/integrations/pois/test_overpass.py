@@ -393,3 +393,96 @@ async def test_bbox_rejects_invalid_boxes(bbox: tuple[float, float, float, float
     with pytest.raises(ValueError):
         await _client(_ok([], seen)).search_bbox(bbox, [PoiCategory.SIGHT])
     assert seen == []
+
+
+async def test_lodging_name_query_escapes_regex_and_filters_by_tourism() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    await c.search_lodging_by_name("a&o (x)", (13.4, 52.5), 5000)
+    q = _query(seen[0])
+    assert '["name"~"a&o \\\\(x\\\\)",i]' in q
+    assert "(around:5000,52.5,13.4)" in q
+    for value in ("hotel", "hostel", "guest_house", "motel", "apartment", "camp_site"):
+        assert value in q
+    assert "caravan_site" in q and "alpine_hut" in q
+    assert "[timeout:25]" in q and "out center" in q
+
+
+@pytest.mark.parametrize("name", ['a"b', "a\\b", ".*", "x]|(", 'x");out;(', "a\nb"])
+async def test_lodging_name_cannot_break_out_of_the_string(name: str) -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_lodging_by_name(name, (0, 0), 1000)
+    q = _query(seen[0])
+    assert q.count(");out;(") == 0
+    assert "\n" not in q.split('["name"~"', 1)[1].split('",i]', 1)[0]
+    # every regex metacharacter and quote in the name is preceded by a backslash
+    body = q.split('["name"~"', 1)[1].split('",i]', 1)[0]
+    assert ".*" not in body.replace("\\.\\*", "")
+
+
+async def test_lodging_blank_name_and_bad_radius_rejected() -> None:
+    c = _client(_ok([]))
+    with pytest.raises(ValueError, match="name"):
+        await c.search_lodging_by_name("  ", (0, 0), 1000)
+    with pytest.raises(ValueError, match="radius"):
+        await c.search_lodging_by_name("x", (0, 0), 10**9)
+
+
+async def test_lodging_results_parsed_and_capped() -> None:
+    hotel = {
+        "type": "way",
+        "id": 9,
+        "center": {"lat": 52.5, "lon": 13.4},
+        "tags": {"tourism": "hotel", "name": "A&O Berlin", "addr:country": "de"},
+    }
+    other = {"type": "node", "id": 1, "lat": 1, "lon": 1, "tags": {"amenity": "cafe", "name": "x"}}
+    unnamed = {"type": "node", "id": 2, "lat": 1, "lon": 1, "tags": {"tourism": "hotel"}}
+    seen: list[httpx.Request] = []
+    results = await _client(_ok([hotel, other, unnamed], seen)).search_lodging_by_name(
+        "a&o", (13.4, 52.5), 5000, limit=3
+    )
+    assert [(r.osm_id, r.name, r.tourism, r.country_code) for r in results] == [
+        ("way/9", "A&O Berlin", "hotel", "DE")
+    ]
+    assert "out center 3;" in _query(seen[0])
+
+
+async def test_lodging_errors_map_like_other_searches() -> None:
+    with pytest.raises(PoiRateLimitedError):
+        await _client(lambda r: httpx.Response(429)).search_lodging_by_name("x", (0, 0), 1000)
+    with pytest.raises(PoiError):
+        await _client(lambda r: httpx.Response(500)).search_lodging_by_name("x", (0, 0), 1000)
+
+
+def _name_body(q: str) -> str:
+    return q.split('["name"~"', 1)[1].split('",i]', 1)[0]
+
+
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [
+        ("a\\", 'a\\\\\\\\"'.rstrip('"')),  # a + four backslashes
+        ("a\\b", "a\\\\\\\\b"),
+        ('a"b', 'a\\"b'),
+        ("a&o (x)", "a&o \\\\(x\\\\)"),
+    ],
+)
+async def test_lodging_name_escaping_is_exact(name: str, sent: str) -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_lodging_by_name(name, (0, 0), 1000)
+    q = _query(seen[0])
+    assert _name_body(q) == sent
+    if name == "a\\":
+        assert f'["name"~"a{chr(92) * 4}",i]' in q
+
+
+@pytest.mark.parametrize("name", ["a\\", 'a"', '\\"', "\\\\", 'x\\"y\\', "(\\)"])
+async def test_lodging_name_body_is_a_well_formed_ql_string(name: str) -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_lodging_by_name(name, (0, 0), 1000)
+    body = _name_body(_query(seen[0]))
+    i = 0
+    while i < len(body):
+        assert body[i] != '"', "unescaped quote"
+        i += 2 if body[i] == "\\" else 1
+    assert i == len(body), "trailing backslash escapes the closing quote"
