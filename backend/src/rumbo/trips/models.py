@@ -267,6 +267,26 @@ class Day(SyncMixin, Base):
     stay_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("stays.id", ondelete="SET NULL"), index=True, default=None
     )
+    lodging_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lodgings.id", ondelete="SET NULL"), index=True, default=None
+    )
+
+
+class Lodging(SyncMixin, Base):
+    """Where the group sleeps (hotel, hostel, campsite) on one or more days of a trip. Days point
+    at it through `days.lodging_id`, so a night has at most one lodging. A lodging is for the whole
+    group, so it has no travellers."""
+
+    __tablename__ = "lodgings"
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), index=True
+    )
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("places.id"), index=True)
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="SET NULL"), index=True, default=None
+    )
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class DayAbsence(SyncMixin, Base):

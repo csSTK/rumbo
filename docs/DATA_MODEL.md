@@ -18,6 +18,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      │
                         │      └─< RouteLeg (between consecutive stops)
                         ├─< Stay >── Place (Day >── optional Stay)
+                        ├─< Lodging >── Place, (optional) Booking (Day >── optional Lodging)
                         ├─< Booking >── (optional) Stop
                         │      └─< TransportStatus
                         ├─< Expense >── (optional) Booking
@@ -139,6 +140,7 @@ Public view (`/api/shared/{token}`) exposes only title, dates, travel style, day
 | notes | text, nullable | |
 | overnight_stop_id | uuid, nullable | where you sleep (campsite, hostel) |
 | stay_id | uuid, nullable | the stay this day belongs to (any travel style; null = travel day or no stay); FK to stays `ON DELETE SET NULL`, indexed |
+| lodging_id | uuid, nullable | where the group sleeps that night (see Lodging); FK to lodgings `ON DELETE SET NULL`, indexed |
 
 A day has a position instead of its own date, so moving the trip's start date shifts every day at once.
 
@@ -153,6 +155,17 @@ A day has a position instead of its own date, so moving the trip's start date sh
 | notes | text, nullable | |
 
 A run of nights at one place, for any travel style (existing city trips got one stay at their destination, backfilled by migration 0027). Days point at their stay through `days.stay_id`, so a stay can cover several days. Sync columns (`version`, `deleted_at`) as usual.
+
+### Lodging
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | cascade on trip delete, indexed |
+| place_id | uuid | FK to places (restricted, like `stays.place_id`: a lodging's place is kept by the orphan purge), indexed |
+| booking_id | uuid, nullable | the accommodation booking this lodging comes from or is linked to; FK to bookings `ON DELETE SET NULL`, indexed |
+| notes | text, nullable | |
+
+Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip, for all travel styles. A lodging is for the whole group (no travellers). Days point at their lodging through `days.lodging_id`, so a night has at most one lodging and a stay can have several lodgings (switching hotels mid-stay); the days of a lodging are consecutive in the UI, not enforced here. Deleting a lodging sets its days' `lodging_id` to null (the days stay). Deleting its booking keeps the lodging. Sync columns (`version`, `deleted_at`) as usual.
 
 ### Stop
 | Field | Type | Notes |
