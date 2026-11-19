@@ -138,6 +138,7 @@
     "keepDays": "Tage behalten",
     "deleteDays": "Tage auch löschen",
     "add": "Aufenthalt hinzufügen",
+    "cityHint": "Suche eine Stadt oder Region und trag dein Hotel dann pro Nacht in den Tagen ein.",
     "searchPlace": "Ort für den Aufenthalt suchen",
     "placeholder": "Ort suchen",
     "needsConnection": "Die Ortssuche braucht eine Verbindung.",

@@ -57,8 +57,9 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean } = {}) {
-  await seedItinerary(trip, role, [
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" } = {}) {
+  const style = opts.style ?? "city_trip";
+  await seedItinerary({ ...trip, travel_style: style }, role, [
     day("d1", 0, "A"),
     day("d2", 1, "A", [stop("s2", 0)]),
     day("d3", 2, "B"),
@@ -76,6 +77,7 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hide
       return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
     }),
   );
+  const fetchMock = vi.mocked(fetch);
   const onSelect = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -88,7 +90,7 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hide
         canEdit={role !== "viewer"}
         role={role}
         legs={[]}
-        travelStyle="city_trip"
+        travelStyle={style}
         issues={[]}
         dailyBudget={null}
         onRetryLegs={vi.fn()}
@@ -99,13 +101,33 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hide
       />
     </QueryClientProvider>,
   );
-  return { onSelect };
+  return { onSelect, fetchMock };
 }
 
 const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` });
 const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
 
 describe("stays in the day view", () => {
+  const searchUrls = (f: ReturnType<typeof vi.fn>) =>
+    f.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/places/search"));
+
+  it("asks for cities and areas only on a city trip and shows the hint", async () => {
+    const { fetchMock } = await setup("owner", { style: "city_trip" });
+    expect(await screen.findByText(/Search a city or area/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
+    await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
+    expect(searchUrls(fetchMock).every((u) => u.includes("scope=settlement"))).toBe(true);
+  });
+
+  it("does not restrict the stay search on a road trip and shows no hint", async () => {
+    const { fetchMock } = await setup("owner", { style: "road_trip" });
+    await screen.findByRole("searchbox", { name: "Search a place to stay" });
+    expect(screen.queryByText(/Search a city or area/)).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
+    await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
+    expect(searchUrls(fetchMock).some((u) => u.includes("scope"))).toBe(false);
+  });
+
   it("groups days under stay headers with place, nights and date range", async () => {
     await setup();
     const lisbon = await header("Lisbon");

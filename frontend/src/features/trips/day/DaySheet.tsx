@@ -302,6 +302,7 @@ export function DaySheet({
           canEdit={canEdit}
           edits={edits}
           near={destination ? [destination.longitude, destination.latitude] : null}
+          travelStyle={travelStyle}
           onSelectDay={select}
         />
       )}

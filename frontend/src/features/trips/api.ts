@@ -162,13 +162,22 @@ export interface PlaceResult {
   bbox?: Bbox | null;
 }
 
-/** `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before. */
-export function placeSearchQuery(q: string, near: [number, number] | null, bbox: Bbox | null = null) {
+/**
+ * `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before.
+ * `scope` "settlement" restricts results to cities and areas.
+ */
+export function placeSearchQuery(
+  q: string,
+  near: [number, number] | null,
+  bbox: Bbox | null = null,
+  scope: "settlement" | null = null,
+) {
   const params = new URLSearchParams({ q });
   if (near) params.set("near", `${near[0]},${near[1]}`);
   if (bbox) params.set("bbox", bbox.join(","));
+  if (scope) params.set("scope", scope);
   return queryOptions({
-    queryKey: ["places", "search", q, near, bbox?.join(",") ?? ""],
+    queryKey: ["places", "search", q, near, bbox?.join(",") ?? "", scope ?? ""],
     queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
     staleTime: 60_000,
   });

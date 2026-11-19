@@ -6,7 +6,7 @@ import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
-import { type Day, formatDateRange, type PlaceResult, placeSearchQuery, type Stay } from "../api";
+import { type Day, formatDateRange, type TravelStyle, type PlaceResult, placeSearchQuery, type Stay } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { isValidStayNights, MAX_STAY_NIGHTS } from "../local";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "./icons";
@@ -22,6 +22,8 @@ interface Props {
   edits: ReturnType<typeof useDayEdits>;
   /** Place search is biased to this point (the trip destination). */
   near: [number, number] | null;
+  /** City trips search only cities and areas for a stay. */
+  travelStyle?: TravelStyle;
   onSelectDay: (dayId: string) => void;
 }
 
@@ -47,7 +49,7 @@ function rangeLabel(stay: Stay, days: Day[], startDate: string | null): string |
 }
 
 /** Days grouped under their stay (place, nights, dates), with controls for editors. */
-export function StayList({ stays, days, startDate, canEdit, edits, near, onSelectDay }: Props) {
+export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay }: Props) {
   const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
@@ -150,7 +152,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, onSelec
         </section>
       )}
 
-      {canEdit && <AddStay near={near} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
+      {canEdit && <AddStay near={near} cityOnly={travelStyle === "city_trip"} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
 
       {lowering && (
         <ConfirmDialog
@@ -240,7 +242,15 @@ function DeleteStayDialog({
 }
 
 /** Place search plus a nights count: picking a result appends the stay with that many days. */
-function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place: PlaceResult, nights: number) => void }) {
+function AddStay({
+  near,
+  cityOnly,
+  onAdd,
+}: {
+  near: [number, number] | null;
+  cityOnly: boolean;
+  onAdd: (place: PlaceResult, nights: number) => void;
+}) {
   const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -254,7 +264,7 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
   }, [text]);
 
   const enabled = online && q.length >= 2;
-  const results = useQuery({ ...placeSearchQuery(q, near), enabled });
+  const results = useQuery({ ...placeSearchQuery(q, near, null, cityOnly ? "settlement" : null), enabled });
   const count = Number(nights);
   const valid = isValidStayNights(count);
   const tooMany = Number.isInteger(count) && count > MAX_STAY_NIGHTS;
@@ -288,6 +298,7 @@ function AddStay({ near, onAdd }: { near: [number, number] | null; onAdd: (place
           onChange={(e) => setNights(e.target.value)}
         />
       </div>
+      {cityOnly && <p className="day-sheet__hint">{t("stay.cityHint")}</p>}
       {!online && <p className="day-sheet__hint">{t("stay.needsConnection")}</p>}
       {enabled && !valid && (
         <p className="day-sheet__hint">
