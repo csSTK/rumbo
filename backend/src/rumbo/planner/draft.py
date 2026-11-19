@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -49,7 +49,16 @@ from rumbo.planner import feasibility as f
 from rumbo.planner import runs
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
 from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_language
-from rumbo.planner.schemas import DraftDay, DraftIssue, DraftProposal, DraftStay, DraftStop
+from rumbo.planner.schemas import (
+    DraftDay,
+    DraftIssue,
+    DraftLodging,
+    DraftProposal,
+    DraftStay,
+    DraftStop,
+)
+from rumbo.pois.accommodation import AccommodationUnavailableError
+from rumbo.pois.schemas import AccommodationOut
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.legs import routing_profile
@@ -60,11 +69,24 @@ logger = logging.getLogger(__name__)
 MAX_TOKENS = 32_000
 MAX_GEOCODE_CALLS = 80
 MAX_ROUTE_CALLS = 120
+MAX_LODGING_SEARCHES = 20  # lodging name searches per draft (the repair round shares them)
 MAX_REPAIR_ROUNDS = 1
 MAX_ISSUES = 200  # DraftProposal.issues limit
+MAX_ASSUMPTIONS = 50  # DraftProposal.assumptions limit
 MAX_RUNNING_DRAFTS = 2  # per user and trip
 
 LonLat = tuple[float, float]
+BBox = tuple[float, float, float, float]
+
+
+class LodgingSearch(Protocol):
+    """Lodging search by name near a stay (production: `pois.accommodation.search_accommodation`
+    with the app's providers and cache, built by the router). Raises
+    `AccommodationUnavailableError` when every source failed."""
+
+    async def __call__(
+        self, db: AsyncSession, *, query: str, near: LonLat, bbox: BBox | None, lang: str
+    ) -> list[AccommodationOut]: ...
 
 
 @dataclass(frozen=True)
@@ -130,6 +152,8 @@ class DraftJob:
     settings: Settings
     geocoder: Geocoder
     router: Router
+    # Resolves a stay's lodging hints; None = lodgings are dropped (never invented)
+    lodging_search: LodgingSearch | None = None
     # AiUsage row reserved by the request handler (``service.reserve_usage``); settled by run_draft
     reservation: uuid.UUID | None = None
     # Variants of the same pipeline (reflow of one day sets these):
@@ -338,6 +362,7 @@ class Resolved:
     price_hint_minor: int | None
     price_hint_currency: str | None
     planned_arrival: time | None = None  # kept stops of a reflow only
+    bbox: BBox | None = None  # area places (a stay's city): the lodging search is limited to it
     stop_id: uuid.UUID | None = None  # kept stops of a reflow only: the live stop
 
 
@@ -351,6 +376,9 @@ class Budget:
         self.places: dict[str, Resolved | None] = {}
         self.legs: dict[tuple[LonLat, LonLat], tuple[int, int, tuple[str, ...]] | None] = {}
         self.routing_down = False
+        self.lodging_calls = 0
+        self.lodging_down = False
+        self.lodgings: dict[tuple[str, LonLat], AccommodationOut | None] = {}
 
 
 def _query(hint: str, region: str) -> str:
@@ -441,7 +469,72 @@ async def _geocode(
         opening_hours=place.opening_hours,
         price_hint_minor=place.price_hint_minor,
         price_hint_currency=place.price_hint_currency,
+        bbox=place.bbox,
     )
+
+
+async def _find_lodging(
+    db: AsyncSession, job: DraftJob, budget: Budget, hint: str, stay: Resolved
+) -> AccommodationOut | None:
+    """The first lodging search hit for a hint near the stay's place, or None (nothing found,
+    cap reached, provider busy or down). A provider failure stops further searches."""
+    key = (hint.casefold(), stay.location)
+    if key in budget.lodgings:
+        return budget.lodgings[key]
+    if job.lodging_search is None or budget.lodging_down:
+        return None
+    if budget.lodging_calls >= MAX_LODGING_SEARCHES:
+        return None
+    budget.lodging_calls += 1
+    try:
+        hits = await job.lodging_search(
+            db, query=hint, near=stay.location, bbox=stay.bbox, lang=job.locale[:2]
+        )
+    except AccommodationUnavailableError:  # includes a provider rate limit
+        budget.lodging_down = True
+        return None
+    found = hits[0] if hits else None
+    budget.lodgings[key] = found
+    return found
+
+
+async def _resolve_lodgings(
+    db: AsyncSession,
+    job: DraftJob,
+    budget: Budget,
+    draft: LlmDraft,
+    stay_places: list[Resolved | None],
+) -> tuple[list[list[DraftLodging]], list[str]]:
+    """Per stay the lodgings whose hint the search resolved (a place only from the search), and
+    an assumption note for every one that was dropped."""
+    out: list[list[DraftLodging]] = []
+    notes: list[str] = []
+    for stay, place in zip(getattr(draft, "stays", []), stay_places, strict=False):
+        kept: list[DraftLodging] = []
+        for lodging in stay.lodgings:
+            hit = (
+                await _find_lodging(db, job, budget, lodging.location_hint, place)
+                if place is not None
+                else None
+            )
+            if hit is None:
+                notes.append(
+                    f"Lodging '{lodging.name}' in {stay.name} could not be found, "
+                    "so it is not part of the plan."
+                )
+                continue
+            kept.append(
+                DraftLodging(
+                    name=lodging.name,
+                    place_id=hit.id,
+                    longitude=hit.longitude,
+                    latitude=hit.latitude,
+                    first_night=lodging.first_night,
+                    last_night=lodging.last_night,
+                )
+            )
+        out.append(kept)
+    return out, notes
 
 
 @dataclass(frozen=True)
@@ -457,6 +550,8 @@ def _assess(
     legs: list[tuple[_Pos, _Pos, int, int]],
     extra_issues: list[DraftIssue],
     stay_places: list[Resolved | None] | None = None,
+    stay_lodgings: list[list[DraftLodging]] | None = None,
+    lodging_notes: list[str] | None = None,
 ) -> tuple[DraftProposal, bool]:
     """Feasibility on the in-memory draft. Returns the proposal and whether it has blocking
     issues."""
@@ -558,10 +653,11 @@ def _assess(
                 longitude=(r.location[0] if r else None),
                 latitude=(r.location[1] if r else None),
                 nights=stay.nights,
+                lodgings=(stay_lodgings[k] if stay_lodgings else []),
             )
-            for stay, r in zip(stays, stay_places or [], strict=True)
+            for k, (stay, r) in enumerate(zip(stays, stay_places or [], strict=True))
         ],
-        assumptions=list(draft.assumptions),
+        assumptions=[*draft.assumptions, *(lodging_notes or [])][:MAX_ASSUMPTIONS],
         issues=issues,
     )
     return proposal, any(i.severity == "error" for i in issues)
@@ -640,9 +736,10 @@ async def _assess_draft(
     db: AsyncSession, job: DraftJob, budget: Budget, draft: LlmDraft
 ) -> tuple[DraftProposal, bool]:
     stay_places = await _resolve_stays(db, job, budget, draft)
+    stay_lodgings, lodging_notes = await _resolve_lodgings(db, job, budget, draft, stay_places)
     resolved = await _resolve(db, job, budget, draft)
     legs, extra = await _legs(job, budget, draft, resolved)
-    return _assess(job, draft, resolved, legs, extra, stay_places)
+    return _assess(job, draft, resolved, legs, extra, stay_places, stay_lodgings, lodging_notes)
 
 
 # --- pipeline --------------------------------------------------------------------------------

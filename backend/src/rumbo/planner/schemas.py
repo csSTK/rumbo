@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from rumbo.planner.draft_schemas import check_lodging_nights
 from rumbo.planner.feasibility import Code, Params, Severity
 from rumbo.trips.itinerary_schemas import StopKind
 
@@ -90,6 +91,27 @@ class DraftDay(BaseModel):
     stops: Annotated[list[DraftStop], Field(max_length=100)] = []
 
 
+class DraftLodging(BaseModel):
+    """A proposed lodging for nights `first_night`..`last_night` (0-based, inclusive) of its stay.
+    Only lodgings the pipeline resolved are kept, so `place_id` is always one the lodging search
+    returned, never from the model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    place_id: uuid.UUID
+    longitude: Annotated[float, Field(ge=-180, le=180)] | None = None
+    latitude: Annotated[float, Field(ge=-90, le=90)] | None = None
+    first_night: Annotated[int, Field(ge=0, le=59)]
+    last_night: Annotated[int, Field(ge=0, le=59)]
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "DraftLodging":
+        if self.last_night < self.first_night:
+            raise ValueError("last_night must not be before first_night")
+        return self
+
+
 class DraftStay(BaseModel):
     """A proposed stay: `nights` consecutive proposal days at one place. Days belong to stays
     in order. `place_id` comes from the pipeline's geocoding, never from the model."""
@@ -102,11 +124,14 @@ class DraftStay(BaseModel):
     longitude: Annotated[float, Field(ge=-180, le=180)] | None = None
     latitude: Annotated[float, Field(ge=-90, le=90)] | None = None
     nights: Annotated[int, Field(ge=1, le=60)]
+    # Lodgings on nights of this stay: inside the stay, no shared night.
+    lodgings: Annotated[list[DraftLodging], Field(max_length=60)] = []
 
     @model_validator(mode="after")
     def _resolved_xor_flagged(self) -> "DraftStay":
         if (self.place_id is None) != self.unresolved:
             raise ValueError("unresolved must be true exactly when place_id is missing")
+        check_lodging_nights(self.nights, self.lodgings)
         return self
 
 

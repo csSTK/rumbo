@@ -1,4 +1,4 @@
-"""Fake geocoder and router for planner draft and reflow tests (no network)."""
+"""Fake geocoder, router and lodging search for planner draft and reflow tests (no network)."""
 
 from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.routing import RoutedLeg
@@ -52,3 +52,39 @@ class FakeRouter:
             geometry=[origin, destination],
             countries=self.countries,
         )
+
+
+class FakeLodgingSearch:
+    """Stands in for `search_accommodation` in draft jobs: a hint containing a `missing` text
+    finds nothing, `error` is raised instead of answering; hits are stored as shared places."""
+
+    def __init__(self, missing: tuple[str, ...] = ()) -> None:
+        self.missing = missing
+        self.error: Exception | None = None
+        self.calls: list[dict] = []
+
+    async def __call__(self, db, *, query, near, bbox, lang):  # type: ignore[no-untyped-def]
+        from sqlalchemy import select
+
+        from rumbo.pois.schemas import AccommodationOut
+        from rumbo.pois.service import to_out
+        from rumbo.trips.models import Place
+
+        self.calls.append({"query": query, "near": near, "bbox": bbox, "lang": lang})
+        if self.error:
+            raise self.error
+        if any(m in query for m in self.missing):
+            return []
+        ref = f"fake-lodging:{query}"
+        place = await db.scalar(select(Place).where(Place.external_ref == ref))
+        if place is None:
+            place = Place(
+                name=f"Hotel {query}",
+                location=near,
+                country_code="PT",
+                timezone="Europe/Lisbon",
+                external_ref=ref,
+            )
+            db.add(place)
+            await db.flush()
+        return [AccommodationOut(**to_out(place).model_dump(), kind="hotel")]

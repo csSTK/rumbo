@@ -3,7 +3,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
@@ -12,14 +12,22 @@ from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
-from rumbo.integrations.geocoding import Geocoder, get_geocoder
+from rumbo.integrations.geocoding import (
+    Geocoder,
+    PhotonAccommodationSearch,
+    get_accommodation_search,
+    get_geocoder,
+)
+from rumbo.integrations.pois.overpass import OverpassClient, get_poi_source
 from rumbo.integrations.routing import Router, get_router
 from rumbo.integrations.weather import WeatherSource, get_weather_source
 from rumbo.planner import apply, fix, reflow, runs, service, wording
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
+    BBox,
     DraftJob,
     DraftRunner,
+    LodgingSearch,
     TripSnapshot,
     get_draft_runner,
     load_destination,
@@ -34,6 +42,9 @@ from rumbo.planner.schemas import (
     PlannerRunCreate,
     PlannerRunOut,
 )
+from rumbo.pois.accommodation import new_cache as new_accommodation_cache
+from rumbo.pois.accommodation import search_accommodation
+from rumbo.pois.schemas import AccommodationOut
 from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}", tags=["planner"])
@@ -125,6 +136,36 @@ async def draft_ai(
     return await require_ai(user, db)
 
 
+def _lodging_search(
+    request: Request,
+    geocoder: Geocoder,
+    overpass: OverpassClient,
+    photon: PhotonAccommodationSearch | None,
+) -> LodgingSearch:
+    """`search_accommodation` with the app's providers and the cache the places router shares."""
+    state = request.app.state
+    if not hasattr(state, "accommodation_cache"):
+        state.accommodation_cache = new_accommodation_cache()
+    cache = state.accommodation_cache
+
+    async def search(
+        db: AsyncSession, *, query: str, near: tuple[float, float], bbox: BBox | None, lang: str
+    ) -> list[AccommodationOut]:
+        return await search_accommodation(
+            db,
+            query=query,
+            near=near,
+            bbox=bbox,
+            lang=lang,
+            photon=photon,
+            overpass=overpass,
+            geocoder=geocoder,
+            cache=cache,
+        )
+
+    return search
+
+
 @router.post("/planner-runs", status_code=201)
 async def create_run(
     trip_id: uuid.UUID,
@@ -137,6 +178,9 @@ async def create_run(
     settings: Annotated[Settings, Depends(get_settings)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
     routing: Annotated[Router, Depends(get_router)],
+    overpass: Annotated[OverpassClient, Depends(get_poi_source)],
+    photon: Annotated[PhotonAccommodationSearch | None, Depends(get_accommodation_search)],
+    request: Request,
     runner: Annotated[DraftRunner, Depends(get_draft_runner)],
 ) -> PlannerRunOut:
     """Stores a run in `running`. For drafts and reflows (AI key required, daily limit checked
@@ -190,6 +234,7 @@ async def create_run(
                 settings=settings,
                 geocoder=geocoder,
                 router=routing,
+                lodging_search=_lodging_search(request, geocoder, overpass, photon),
                 locale=user.locale,
             )
         out = PlannerRunOut.model_validate(run)

@@ -2,7 +2,8 @@
 a `location_hint` and never a place id; ids only come from the resolve step. Unknown fields
 (e.g. an invented `place_id`) are ignored on validation."""
 
-from typing import Annotated
+from collections.abc import Sequence
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -35,6 +36,36 @@ class LlmDraft(BaseModel):
 MAX_STAY_NIGHTS = 60
 
 
+class LlmDraftLodging(BaseModel):
+    """Where to sleep for nights `first_night`..`last_night` (0-based, inclusive) of a stay. The
+    name and hint are untrusted text: the hint is only used for a lodging search, and the place
+    comes from that search, never from the model."""
+
+    name: Name
+    location_hint: Hint
+    first_night: Annotated[int, Field(ge=0, le=MAX_STAY_NIGHTS - 1)]
+    last_night: Annotated[int, Field(ge=0, le=MAX_STAY_NIGHTS - 1)]
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "LlmDraftLodging":
+        if self.last_night < self.first_night:
+            raise ValueError("last_night must not be before first_night")
+        return self
+
+
+def check_lodging_nights(nights: int, lodgings: Sequence[Any]) -> None:
+    """Every lodging inside the stay's `nights` and no two sharing a night (ValueError)."""
+    taken: set[int] = set()
+    for lodging in lodgings:
+        first, last = lodging.first_night, lodging.last_night
+        if last >= nights:
+            raise ValueError("a lodging must lie inside the nights of its stay")
+        span = set(range(first, last + 1))
+        if span & taken:
+            raise ValueError("lodgings of a stay must not share a night")
+        taken |= span
+
+
 class LlmDraftStay(BaseModel):
     """A base: `nights` consecutive days spent at one place. Days of the draft are assigned to
     the stays in order."""
@@ -42,6 +73,12 @@ class LlmDraftStay(BaseModel):
     name: Name
     location_hint: Hint  # geocoded like a stop's hint
     nights: Annotated[int, Field(ge=1, le=MAX_STAY_NIGHTS)]
+    lodgings: Annotated[list[LlmDraftLodging], Field(max_length=MAX_STAY_NIGHTS)] = []
+
+    @model_validator(mode="after")
+    def _lodgings_inside_the_stay(self) -> "LlmDraftStay":
+        check_lodging_nights(self.nights, self.lodgings)
+        return self
 
 
 class LlmStayDraft(LlmDraft):

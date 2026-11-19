@@ -20,11 +20,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.integrations.routing import Router
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.runs import InvalidProposal, run_not_found, validate_proposal
-from rumbo.planner.schemas import DraftProposal, DraftStop, FeasibilityProposal, ReflowProposal
+from rumbo.planner.schemas import (
+    DraftProposal,
+    DraftStay,
+    DraftStop,
+    FeasibilityProposal,
+    ReflowProposal,
+)
 from rumbo.trips import itinerary_service, legs, stays_service
+from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StayCreate, StopCreate, StopUpdate
-from rumbo.trips.models import Day, Stop, Trip
+from rumbo.trips.models import Day, Lodging, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +62,23 @@ def _stay_of_day(proposal: DraftProposal) -> list[int | None]:
     for k, stay in enumerate(proposal.stays):
         out.extend([k] * stay.nights)
     return out or [None] * len(proposal.days)
+
+
+async def _create_lodgings(
+    db: AsyncSession, trip_id: uuid.UUID, stay: DraftStay, stay_days: list[Day]
+) -> None:
+    """The stay's proposed lodgings on its freshly created days, inside the caller's transaction
+    (`lodgings_service.create_lodging` commits, so it cannot run here). The days are new, so no
+    other lodging holds them; the proposal was validated (nights inside the stay, no overlap)."""
+    for proposed in stay.lodgings:
+        if not await place_rules.usable_in_trip(db, trip_id, proposed.place_id):
+            raise _invalid(f"Lodging {proposed.name}: its place does not exist.")
+        lodging = Lodging(trip_id=trip_id, place_id=proposed.place_id)
+        db.add(lodging)
+        await db.flush()
+        for day in stay_days[proposed.first_night : proposed.last_night + 1]:
+            day.lodging_id = lodging.id
+        await db.flush()
 
 
 async def apply_run(
@@ -137,6 +161,7 @@ async def apply_run(
             owned_days = [i for i, owner in enumerate(stay_of) if owner == n]
             for i, day_row in zip(owned_days, own, strict=True):
                 stay_days[i] = day_row.id
+            await _create_lodgings(db, trip_id, stay, own)
         for i in wanted:
             draft = proposal.days[i]
             if i in stay_days:

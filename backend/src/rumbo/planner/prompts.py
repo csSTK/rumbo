@@ -21,6 +21,13 @@ name, location_hint (a searchable place text like for stops) and nights (1 to 60
 belong to the stays in order, so the nights of all stays must add up to the number of days. \
 Leave stays empty for a trip that moves on every day. The trip data may already list stays \
 (name, nights); plan the new days as stays of their own, not inside those.
+- lodgings (optional, inside a stay): where to sleep, each with name, location_hint (a \
+searchable place text such as "Hotel Rossio, Lisbon"), first_night and last_night (0-based \
+nights of that stay, inclusive; they must lie inside the stay and never share a night). Add \
+lodgings only when the request asks for accommodation (hotel, hostel, campsite, where to \
+sleep) or the travel style suggests it (e.g. hostels when backpacking, campsites for a camper); \
+otherwise leave them empty. Use real, bookable places and never invent a name you are unsure \
+about: our code looks each one up and drops those it cannot find.
 - assumptions: short notes about choices you made that the user did not state.
 
 Rules:
