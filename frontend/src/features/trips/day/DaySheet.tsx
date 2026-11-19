@@ -3,6 +3,7 @@ import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
+import { useBookings } from "../../bookings/hooks";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
@@ -139,6 +140,7 @@ export function DaySheet({
   const destination = tripData?.destination ?? null;
   const stays = useStays(tripId);
   const lodgings = useLodgings(tripId) ?? [];
+  const bookings = useBookings(tripId);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
@@ -483,7 +485,8 @@ export function DaySheet({
             defaults={picker.day ? { first: only.id, last: only.id } : { first: span[0]?.id ?? only.id, last: span[span.length - 1]?.id ?? only.id }}
             near={point ? [point.longitude, point.latitude] : null}
             bbox={walking ? (pickerStay?.place.bbox ?? null) : null}
-            onAdd={(place, dayIds) => void edits.addLodging(place, dayIds)}
+            bookings={bookings}
+            onAdd={(place, dayIds, bookingId) => void edits.addLodging(place, dayIds, bookingId ? { bookingId } : undefined)}
             onUpdate={(id, edit) => void edits.updateLodging(id, edit)}
             onClose={() => setPicker(null)}
           />

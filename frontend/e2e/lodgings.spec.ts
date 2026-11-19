@@ -75,3 +75,28 @@ test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep 
   await expect.poll(() => server.days.map((d) => d.lodging_id !== null)).toEqual([true, true, true])
   await expect(sheet.getByRole('button', { name: /has no place to sleep/ })).toHaveCount(0)
 })
+
+test('use a hotel booking as lodging from its detail page', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-alfama', 'Hotel Alfama', -9.13, 38.71)
+  server.addStay('A', TRIP_ID, 0, 'p-lisbon', 3)
+  server.addDay('d1', TRIP_ID, 0, 'A')
+  server.addDay('d2', TRIP_ID, 1, 'A')
+  server.addDay('d3', TRIP_ID, 2, 'A')
+  server.addBooking('b-hotel', TRIP_ID, {
+    type: 'accommodation', provider: 'Hotel Alfama', start_place_id: 'p-alfama',
+    starts_at: new Date(2026, 11, 1, 15).toISOString(), ends_at: new Date(2026, 11, 3, 10).toISOString(),
+  })
+  api.mock('GET', `/api/trips/${TRIP_ID}/members`, { body: [] })
+  serveSync(api, server)
+
+  await page.goto(`/trips/${TRIP_ID}/bookings/b-hotel`)
+  await page.getByRole('button', { name: 'Use as lodging' }).click()
+  await expect(page.getByText('2 nights set as place to sleep.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Update lodging' })).toBeVisible()
+  await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).map((l) => l.booking_id)).toEqual(['b-hotel'])
+  await expect.poll(() => server.days.map((d) => d.lodging_id !== null)).toEqual([true, true, false])
+})

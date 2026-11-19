@@ -51,6 +51,10 @@ interface Opts {
   lodged?: boolean;
   /** d1 points at a lodging that is not on this device (or not loaded yet). */
   orphan?: boolean;
+  /** Extra booking rows (type, provider) on the trip. */
+  bookings?: { id: string; type: string; provider: string }[];
+  /** L1 is linked to this booking id. */
+  linked?: string;
 }
 
 /** Lisbon stay (d1-d3, bbox), d4 outside any stay. */
@@ -68,8 +72,9 @@ async function setup(opts: Opts = {}) {
     place("p-old", "Old Hotel"),
   ] as never[]);
   await db.stays.bulkPut([{ id: "A", version: 1, trip_id: T, place_id: "p-lisbon", position: 0, nights: 3, notes: null, deleted_at: null }] as never[]);
+  await db.bookings.bulkPut((opts.bookings ?? []).map((b) => ({ ...b, version: 1, deleted_at: null, trip_id: T, starts_at: "2026-12-01T15:00:00Z", ends_at: null })) as never[]);
   if (opts.lodged) {
-    await db.lodgings.put({ id: "L1", version: 1, trip_id: T, place_id: "p-old", booking_id: null, notes: null, deleted_at: null } as never);
+    await db.lodgings.put({ id: "L1", version: 1, trip_id: T, place_id: "p-old", booking_id: opts.linked ?? null, notes: null, deleted_at: null } as never);
   }
   vi.stubGlobal(
     "fetch",
@@ -300,5 +305,65 @@ describe("lodgings in the stay group", () => {
     await userEvent.click(await within(await stay()).findByRole("button", { name: "Remove Old Hotel" }));
     await vi.waitFor(async () => expect(await readLodgings(db, T)).toEqual([]));
     expect(await lodgingOf()).toEqual([false, false, false, false]);
+  });
+});
+
+describe("lodging picker booking select", () => {
+  const BOOKINGS = [
+    { id: "b-hotel", type: "accommodation", provider: "Hotel Alfama" },
+    { id: "b-camp", type: "campsite", provider: "Camping Sol" },
+    { id: "b-train", type: "train", provider: "Renfe" },
+  ];
+
+  it("lists only accommodation and campsite bookings", async () => {
+    await setup({ bookings: BOOKINGS });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    const select = within(dialog).getByRole("combobox", { name: "Booking" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "No booking",
+      expect.stringContaining("Camping Sol"),
+      expect.stringContaining("Hotel Alfama"),
+    ]);
+    expect(within(select).queryByText(/Renfe/)).not.toBeInTheDocument();
+  });
+
+  it("has no select without such a booking", async () => {
+    await setup({ bookings: [BOOKINGS[2]] });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    expect(within(dialog).queryByRole("combobox", { name: "Booking" })).not.toBeInTheDocument();
+  });
+
+  it("links the chosen booking to the new lodging", async () => {
+    await setup({ bookings: BOOKINGS });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Booking" }), "b-camp");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0]?.booking_id).toBe("b-camp"));
+  });
+
+  it("changes the link from the nights dialog and can clear it", async () => {
+    await setup({ bookings: BOOKINGS, lodged: true, linked: "b-hotel" });
+    await userEvent.click(await within(await stay()).findByRole("button", { name: "Change nights of Old Hotel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nights" });
+    const select = within(dialog).getByRole("combobox", { name: "Booking" });
+    expect(select).toHaveValue("b-hotel");
+    await userEvent.selectOptions(select, "");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].booking_id).toBeNull());
+  });
+
+  it("shows No booking and keeps the link when the linked booking is gone", async () => {
+    await setup({ bookings: BOOKINGS, lodged: true, linked: "b-deleted" });
+    await userEvent.click(await within(await stay()).findByRole("button", { name: "Change nights of Old Hotel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nights" });
+    expect(within(dialog).getByRole("combobox", { name: "Booking" })).toHaveValue("");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].booking_id).toBe("b-deleted"));
   });
 });

@@ -126,5 +126,15 @@
     "everyone": "Everyone",
     "mine": "Mine",
     "noneMine": "No bookings for you."
+  },
+  "lodging": {
+    "use": "Use as lodging",
+    "update": "Update lodging",
+    "done_one": "Night set as place to sleep.",
+    "done_other": "{{count}} nights set as place to sleep.",
+    "failed": "Could not set the lodging.",
+    "moveTitle": "Move nights?",
+    "moveMessage": "Some of these nights belong to another place ({{places}}). They move here.",
+    "moveConfirm": "Move nights"
   }
 }

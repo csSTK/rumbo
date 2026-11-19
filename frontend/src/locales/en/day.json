@@ -215,6 +215,8 @@
       "chalet": "Chalet",
       "address": "Address",
       "other": "Place to sleep"
-    }
+    },
+    "booking": "Booking",
+    "noBooking": "No booking"
   }
 }

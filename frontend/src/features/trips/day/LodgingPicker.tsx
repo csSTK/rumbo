@@ -7,6 +7,9 @@ import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { accommodationSearchQuery, type AccommodationResult, type Bbox, type Day, type Lodging, type PlaceResult } from "../api";
+import { isLodgingBooking } from "../../bookings/lodging";
+import type { Booking } from "../../bookings/api";
+import { weekdayDate } from "../../bookings/dates";
 import { ConfirmDialog } from "../ConfirmDialog";
 import type { LodgingEdit } from "../local";
 import "../create-trip-sheet.css";
@@ -28,7 +31,9 @@ interface Props {
   near: [number, number] | null;
   /** City trips only: the stay place's area. */
   bbox: Bbox | null;
-  onAdd: (place: PlaceResult, dayIds: string[]) => void;
+  /** The trip's bookings; the optional Booking select lists the accommodation and campsite ones. */
+  bookings?: Booking[];
+  onAdd: (place: PlaceResult, dayIds: string[], bookingId: string | null) => void;
   onUpdate: (lodgingId: string, edit: LodgingEdit) => void;
   onClose: () => void;
 }
@@ -36,12 +41,15 @@ interface Props {
 const KINDS = ["hotel", "hostel", "guest_house", "camp_site", "caravan_site", "motel", "apartment", "chalet", "address"];
 
 /** The two-step picker: find the place by name, then choose the consecutive nights it covers. */
-export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, onAdd, onUpdate, onClose }: Props) {
+export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, bookings = [], onAdd, onUpdate, onClose }: Props) {
   const { t } = useTranslation("day");
   const [picked, setPicked] = useState<AccommodationResult | null>(null);
   const [first, setFirst] = useState(lodging && mode === "nights" ? lodging.days[0].id : defaults.first);
   const [last, setLast] = useState(lodging && mode === "nights" ? lodging.days[lodging.days.length - 1].id : defaults.last);
   const [asking, setAsking] = useState(false);
+  const lodgingBookings = bookings.filter(isLodgingBooking);
+  const startBooking = (mode === "nights" && lodging?.booking_id && lodgingBookings.some((b) => b.id === lodging.booking_id) ? lodging.booking_id : "");
+  const [bookingId, setBookingId] = useState(startBooking);
   const searching = mode !== "nights" && picked === null;
   const index = (id: string) => days.findIndex((d) => d.id === id);
   const range = days.slice(index(first), index(last) + 1);
@@ -53,8 +61,8 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
 
   function save() {
     const dayIds = range.map((d) => d.id);
-    if (mode === "add" && picked) onAdd(picked, dayIds);
-    else if (lodging) onUpdate(lodging.id, { dayIds });
+    if (mode === "add" && picked) onAdd(picked, dayIds, bookingId || null);
+    else if (lodging) onUpdate(lodging.id, { dayIds, ...(bookingId !== startBooking ? { bookingId: bookingId || null } : {}) });
     onClose();
   }
 
@@ -106,6 +114,19 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
                 </select>
               </label>
             </div>
+            {lodgingBookings.length > 0 && (
+              <label className="lodging-picker__field">
+                <span className="add-stop__label">{t("lodging.booking")}</span>
+                <select className="add-stop__input" value={bookingId} onChange={(e) => setBookingId(e.target.value)}>
+                  <option value="">{t("lodging.noBooking")}</option>
+                  {lodgingBookings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {bookingLabel(b)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {taken.map(({ day, place }) => (
               <p key={day.id} className="day-sheet__hint lodging-picker__conflict">
                 {t("lodging.sleepsAt", { n: index(day.id) + 1, place })}
@@ -137,6 +158,12 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
     </>,
     document.body,
   );
+}
+
+/** Provider (or the type) and the check-in date. */
+function bookingLabel(b: Booking): string {
+  const name = b.provider ?? b.type;
+  return b.starts_at ? `${name}, ${weekdayDate(new Date(b.starts_at))}` : name;
 }
 
 function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: Bbox | null; onPick: (p: AccommodationResult) => void }) {

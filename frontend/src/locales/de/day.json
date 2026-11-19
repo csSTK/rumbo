@@ -215,6 +215,8 @@
       "chalet": "Chalet",
       "address": "Adresse",
       "other": "Übernachtung"
-    }
+    },
+    "booking": "Buchung",
+    "noBooking": "Keine Buchung"
   }
 }

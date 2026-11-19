@@ -126,5 +126,15 @@
     "everyone": "Alle",
     "mine": "Meine",
     "noneMine": "Keine Buchungen für dich."
+  },
+  "lodging": {
+    "use": "Als Unterkunft nutzen",
+    "update": "Unterkunft aktualisieren",
+    "done_one": "Nacht als Schlafplatz gesetzt.",
+    "done_other": "{{count}} Nächte als Schlafplatz gesetzt.",
+    "failed": "Die Unterkunft konnte nicht gesetzt werden.",
+    "moveTitle": "Nächte verschieben?",
+    "moveMessage": "Einige dieser Nächte gehören zu einem anderen Ort ({{places}}). Sie ziehen hierher um.",
+    "moveConfirm": "Nächte verschieben"
   }
 }

@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readDays, readLodgings } from '../trips/local'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
 
@@ -23,16 +25,17 @@ function booking(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-async function renderDetail(row: Record<string, unknown>) {
+async function renderDetail(row: Record<string, unknown>, opts: { role?: string; start?: string | null; extra?: () => Promise<void> } = {}) {
   await db.clearAll()
   await db.setMeta('cursor', 'c0')
   await db.trips.put({
-    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: '2026-11-10', end_date: '2026-11-12',
+    id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: opts.start === undefined ? '2026-11-10' : opts.start, end_date: '2026-11-12',
     travel_style: 'road_trip', created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
   })
-  await db.memberships.put({ trip_id: TRIP, role: 'viewer' })
+  await db.memberships.put({ trip_id: TRIP, role: opts.role ?? 'viewer' })
   await db.setMeta('userId', 'u1')
   await db.bookings.put(row as never)
+  await opts.extra?.()
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
     if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
@@ -73,5 +76,72 @@ describe('booking detail travellers', () => {
     await renderDetail(booking('b-gone2', { traveller_ids: ['u8', 'u9'] }))
     expect(await screen.findByText('2 travellers')).toBeInTheDocument()
     expect(screen.queryByText('Everyone')).not.toBeInTheDocument()
+  })
+})
+
+describe('use as lodging', () => {
+  const hotel = (over: Record<string, unknown> = {}) =>
+    booking('b-hotel', {
+      type: 'accommodation', provider: 'Hotel Alfama', start_place_id: 'p-h', starts_at: '2026-11-10T15:00:00Z', ends_at: '2026-11-12T10:00:00Z', ...over,
+    })
+  const seed = (lodging?: Record<string, unknown>) => async () => {
+    for (const [i, id] of ['d1', 'd2', 'd3'].entries()) {
+      await db.days.put({ id, version: 1, deleted_at: null, trip_id: TRIP, position: i, title: null, notes: null, overnight_stop_id: null, lodging_id: null, ...(lodging && id !== 'd3' ? { lodging_id: 'L1' } : {}) } as never)
+    }
+    await db.places.put({ id: 'p-h', version: 1, deleted_at: null, name: 'Hotel Alfama', longitude: 1, latitude: 2, address: null, country_code: 'PT', timezone: 'UTC', category: 'hotel' } as never)
+    await db.places.put({ id: 'p-old', version: 1, deleted_at: null, name: 'Old Hotel', longitude: 1, latitude: 2, address: null, country_code: 'PT', timezone: null, category: 'hotel' } as never)
+    if (lodging) await db.lodgings.put({ id: 'L1', version: 1, deleted_at: null, trip_id: TRIP, place_id: 'p-old', booking_id: null, notes: null, ...lodging } as never)
+  }
+  const button = () => screen.findByRole('button', { name: /Use as lodging|Update lodging/ })
+
+  it('creates a lodging for the nights between check-in and check-out', async () => {
+    await renderDetail(hotel(), { role: 'owner', extra: seed() })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use as lodging' }))
+    await waitFor(async () => expect((await readLodgings(db, TRIP))[0]?.days.map((d) => d.id)).toEqual(['d1', 'd2']))
+    expect((await readLodgings(db, TRIP))[0].booking_id).toBe('b-hotel')
+    expect(await screen.findByRole('status')).toHaveTextContent('2 nights set as place to sleep.')
+  })
+
+  it('updates the linked lodging instead of adding another', async () => {
+    await renderDetail(hotel({ ends_at: '2026-11-11T10:00:00Z' }), { role: 'owner', extra: seed({ booking_id: 'b-hotel' }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Update lodging' }))
+    await waitFor(async () => expect((await readDays(db, TRIP)).map((d) => d.lodging_id ?? null)).toEqual(['L1', null, null]))
+    const all = await readLodgings(db, TRIP)
+    expect(all.map((l) => [l.id, l.place.name])).toEqual([['L1', 'Hotel Alfama']])
+  })
+
+  it('asks before taking nights from another lodging', async () => {
+    await renderDetail(hotel(), { role: 'owner', extra: seed({}) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use as lodging' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Old Hotel')
+    expect((await readLodgings(db, TRIP))[0].place.name).toBe('Old Hotel')
+    await userEvent.click(screen.getByRole('button', { name: 'Move nights' }))
+    await waitFor(async () => expect((await readLodgings(db, TRIP)).map((l) => l.place.name)).toEqual(['Hotel Alfama']))
+  })
+
+  it('only takes the days inside the trip when the booking reaches past it', async () => {
+    await renderDetail(hotel({ starts_at: '2026-11-11T15:00:00Z', ends_at: '2026-11-20T10:00:00Z' }), { role: 'owner', extra: seed() })
+    await userEvent.click(await button())
+    await waitFor(async () => expect((await readLodgings(db, TRIP))[0]?.days.map((d) => d.id)).toEqual(['d2', 'd3']))
+  })
+
+  it('is hidden without a trip start date', async () => {
+    await renderDetail(hotel(), { role: 'owner', start: null, extra: seed() })
+    await screen.findByRole('heading', { name: 'Hotel Alfama' })
+    expect(screen.queryByRole('button', { name: /lodging/ })).not.toBeInTheDocument()
+  })
+
+  it('is hidden for other booking types, viewers and bookings without a start place', async () => {
+    await renderDetail(hotel({ type: 'train' }), { role: 'owner', extra: seed() })
+    await screen.findByRole('heading', { name: 'Hotel Alfama' })
+    expect(screen.queryByRole('button', { name: /lodging/ })).not.toBeInTheDocument()
+    cleanup()
+    await renderDetail(hotel({ start_place_id: null }), { role: 'owner', extra: seed() })
+    await screen.findByRole('heading', { name: 'Hotel Alfama' })
+    expect(screen.queryByRole('button', { name: /lodging/ })).not.toBeInTheDocument()
+    cleanup()
+    await renderDetail(hotel(), { role: 'viewer', extra: seed() })
+    await screen.findByText('Confirmation code')
+    expect(screen.queryByRole('button', { name: /lodging/ })).not.toBeInTheDocument()
   })
 })

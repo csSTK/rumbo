@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
-import { useDays, useTrip } from '../trips/hooks'
+import { useDays, useLodgings, useTrip } from '../trips/hooks'
 import { membersQuery } from '../trips/members/api'
 import {
   deleteAttachment,
@@ -24,6 +24,7 @@ import { timeRange } from './BookingsPage'
 import { useBooking, useBookingPending } from './hooks'
 import { writeDeleteBooking, writePatchBooking } from './local'
 import { TicketView } from './TicketView'
+import { UseAsLodging } from './UseAsLodging'
 import { useTransportStatus } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
@@ -48,6 +49,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const trip = useTrip(tripId)
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
+  const lodgings = useLodgings(tripId)
   const members = useQuery(membersQuery(tripId)).data
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
@@ -227,6 +229,8 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
               </div>
             )}
           </section>
+
+          {canEdit && <UseAsLodging booking={booking} startDate={trip.data?.start_date ?? null} days={days} lodgings={lodgings} />}
 
           {canEdit && (
             <div className="booking-form__actions">
