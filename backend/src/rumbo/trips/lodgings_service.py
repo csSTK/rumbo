@@ -52,6 +52,18 @@ async def require_live_lodging(db: AsyncSession, trip_id: uuid.UUID, lodging_id:
         raise _invalid("lodging_id must be a lodging of this trip")
 
 
+async def resolve_day_lodging(
+    db: AsyncSession, trip_id: uuid.UUID, lodging_id: uuid.UUID
+) -> uuid.UUID | None:
+    """For a day written through sync: the lodging id to store. A live lodging of the trip is
+    kept, a since-deleted one of the trip becomes None (the client raced a delete), any other
+    (unknown or of another trip) is a 422."""
+    row = await db.get(Lodging, lodging_id)
+    if row is None or row.trip_id != trip_id:
+        raise _invalid("lodging_id must be a lodging of this trip")
+    return None if row.deleted_at is not None else lodging_id
+
+
 async def drop_if_empty(
     db: AsyncSession, lodging_ids: Iterable[uuid.UUID | None], now: datetime
 ) -> None:
@@ -258,4 +270,33 @@ async def delete_lodging(db: AsyncSession, access: TripAccess, lodging_id: uuid.
     for day in days:
         day.lodging_id = None
     lodging.deleted_at = datetime.now(UTC)
+    await db.commit()
+
+
+async def create_lodging_row(
+    db: AsyncSession,
+    access: TripAccess,
+    *,
+    id: uuid.UUID,
+    place_id: uuid.UUID,
+    notes: str | None,
+    booking_id: uuid.UUID | None,
+) -> None:
+    """Sync create: the lodging row only, same validation as `create_lodging`. The client sends
+    the lodging's days as day rows with `lodging_id`, so no day set is needed here."""
+    trip_id = access.trip.id
+    await lock_trip(db, trip_id)
+    await _require_place(db, trip_id, place_id)
+    if booking_id is not None:
+        await _require_booking(db, trip_id, booking_id)
+    if await db.get(Lodging, id) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A lodging with this id already exists")
+    db.add(Lodging(id=id, trip_id=trip_id, place_id=place_id, notes=notes, booking_id=booking_id))
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A lodging with this id already exists"
+        ) from None
     await db.commit()

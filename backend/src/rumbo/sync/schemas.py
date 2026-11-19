@@ -14,6 +14,7 @@ TableName = Literal[
     "trips",
     "days",
     "stays",
+    "lodgings",
     "stops",
     "places",
     "bookings",
@@ -62,6 +63,27 @@ class DayRow(SyncRow):
     notes: str | None
     overnight_stop_id: uuid.UUID | None
     stay_id: uuid.UUID | None
+    lodging_id: uuid.UUID | None
+
+
+class LodgingRow(SyncRow):
+    """The lodging only: its days are the day rows that carry its id in `lodging_id`."""
+
+    trip_id: uuid.UUID
+    place_id: uuid.UUID
+    booking_id: uuid.UUID | None
+    notes: str | None
+
+
+class LodgingWrite(BaseModel):
+    """Client-editable columns of a lodging (`trip_id` is consumed separately on create). Day
+    membership is never sent here: clients send days with `lodging_id` as their own rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID
+    notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    booking_id: uuid.UUID | None = None
 
 
 class StayRow(SyncRow):
@@ -231,6 +253,7 @@ AnyRow = (
     TripRow
     | DayRow
     | StayRow
+    | LodgingRow
     | StopRow
     | PlaceRow
     | BookingRow
@@ -285,6 +308,7 @@ class SyncPullResponse(BaseModel):
     trips: list[TripRow]
     days: list[DayRow]
     stays: list[StayRow]
+    lodgings: list[LodgingRow]
     stops: list[StopRow]
     places: list[PlaceRow]
     bookings: list[BookingRow]

@@ -16,6 +16,7 @@ def _foreign_create(table: str, id: str, ctx: dict) -> dict:  # type: ignore[typ
         "stops": {"day_id": ctx["my_day"], "place_id": ctx["place"], "kind": "sight"},
         "stays": {"trip_id": ctx["mine"], "place_id": ctx["place"], "nights": 1},
         "bookings": {"trip_id": ctx["mine"], "type": "train"},
+        "lodgings": {"trip_id": ctx["mine"], "place_id": ctx["place"]},
     }[table]
     return change(table, id, data)
 
@@ -24,13 +25,14 @@ async def _setup(make_actor):  # type: ignore[no-untyped-def]
     owner = await make_actor("owner@example.com")
     other = await make_actor("other@example.com")
     s = await seed(owner)
-    stay, booking = _id(), _id()
+    stay, booking, lodging = _id(), _id(), _id()
     r = await push(
         owner,
         change("stays", stay, {"trip_id": s["trip"], "place_id": s["place"], "nights": 1}),
+        change("lodgings", lodging, {"trip_id": s["trip"], "place_id": s["place"]}),
         change("bookings", booking, {"trip_id": s["trip"], "type": "train"}),
     )
-    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 2, r.text
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 3, r.text
     mine, my_place = _id(), _id()
     my_day = _id()
     r = await push(
@@ -47,11 +49,12 @@ async def _setup(make_actor):  # type: ignore[no-untyped-def]
         "stops": s["s1"],
         "stays": stay,
         "bookings": booking,
+        "lodgings": lodging,
     }
     return owner, other, ctx, foreign
 
 
-@pytest.mark.parametrize("table", ["trips", "days", "stops", "stays", "bookings"])
+@pytest.mark.parametrize("table", ["trips", "days", "stops", "stays", "bookings", "lodgings"])
 async def test_foreign_id_create_is_the_invalid_rejection(make_actor, table) -> None:  # type: ignore[no-untyped-def]
     _, other, ctx, foreign = await _setup(make_actor)
     r = await push(other, _foreign_create(table, foreign[table], ctx))

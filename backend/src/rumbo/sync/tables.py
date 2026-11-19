@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.exc import IntegrityError
@@ -47,6 +48,8 @@ from rumbo.sync.schemas import (
     ExpenseRow,
     JournalEntryRow,
     JournalEntryWrite,
+    LodgingRow,
+    LodgingWrite,
     PlaceCreate,
     PlaceRow,
     PrivateNoteRow,
@@ -60,18 +63,30 @@ from rumbo.sync.schemas import (
 )
 from rumbo.trips import absences
 from rumbo.trips import itinerary_service as itinerary
+from rumbo.trips import lodgings_service as lodgings
 from rumbo.trips import service as trip_service
 from rumbo.trips import stays_service as stays
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import (
     DayCreate,
     DayUpdate,
+    LodgingUpdate,
     StayCreate,
     StayUpdate,
     StopCreate,
     StopUpdate,
 )
-from rumbo.trips.models import Day, DayAbsence, Place, RouteLeg, Stay, Stop, Trip, TripMember
+from rumbo.trips.models import (
+    Day,
+    DayAbsence,
+    Lodging,
+    Place,
+    RouteLeg,
+    Stay,
+    Stop,
+    Trip,
+    TripMember,
+)
 from rumbo.trips.schemas import TripCreate, TripUpdate
 
 
@@ -191,12 +206,36 @@ async def _create_day(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     data.pop("overnight_stop_id", None)  # a new day has no stops yet; set it with an update
     access = await _access(ctx, trip_id, "editor")
+    lodging_id = await _day_lodging(ctx, trip_id, data)
     await itinerary.create_day(ctx.db, access, ctx.routing, DayCreate(id=id, **data))
+    if lodging_id is not None:
+        # DayCreate has no lodging_id: attach it with the same rules as a day update.
+        await itinerary.update_day(
+            ctx.db, access, ctx.routing, id, DayUpdate(lodging_id=lodging_id)
+        )
+
+
+async def _day_lodging(ctx: Ctx, trip_id: uuid.UUID, data: Data) -> uuid.UUID | None:
+    """Consume `lodging_id` from a day's data: a live lodging of the trip stays, a since-deleted
+    one is dropped (stored as null), a foreign or unknown one is rejected."""
+    raw = data.pop("lodging_id", None)
+    if raw is None:
+        return None
+    try:
+        lodging_id = _UUID.validate_python(raw)
+    except ValidationError:
+        raise SyncRejected(422, "invalid", "lodging_id must be a UUID") from None
+    try:
+        return await lodgings.resolve_day_lodging(ctx.db, trip_id, lodging_id)
+    except HTTPException as error:
+        raise SyncRejected(error.status_code, "invalid", str(error.detail)) from None
 
 
 async def _update_day(ctx: Ctx, row: Day, access: TripAccess, data: Data) -> None:
     if "trip_id" in data:
         raise SyncRejected(422, "invalid", "A day cannot move to another trip")
+    if data.get("lodging_id") is not None:
+        data["lodging_id"] = await _day_lodging(ctx, row.trip_id, data)
     await itinerary.update_day(ctx.db, access, ctx.routing, row.id, DayUpdate(**data))
 
 
@@ -234,6 +273,44 @@ async def _update_stay(ctx: Ctx, row: Stay, access: TripAccess, data: Data) -> N
 async def _delete_stay(ctx: Ctx, row: Stay, access: TripAccess) -> None:
     # Days stay (detached); the client deletes the ones it wants gone as separate changes.
     await stays.delete_stay(ctx.db, access, ctx.routing, row.id, delete_days=False)
+
+
+# --- lodgings (the row only: clients send the lodging's days as day rows with `lodging_id`) ---
+
+
+def _lodging_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return Lodging.trip_id.in_(_member_trips(uid))
+
+
+def _lodging_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_lodging_visible(uid), _fresh(Lodging, lo, Lodging.trip_id.in_(full)))
+
+
+async def _trip_id_of_lodging(ctx: Ctx, row: Lodging) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_lodging(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    body = LodgingWrite(**data)
+    await lodgings.create_lodging_row(
+        ctx.db, access, id=id, place_id=body.place_id, notes=body.notes, booking_id=body.booking_id
+    )
+
+
+async def _update_lodging(ctx: Ctx, row: Lodging, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "A lodging cannot move to another trip")
+    LodgingWrite.model_validate({"place_id": row.place_id, **data})  # rejects unknown keys
+    await lodgings.update_lodging(ctx.db, access, row.id, LodgingUpdate(**data))
+
+
+async def _delete_lodging(ctx: Ctx, row: Lodging, access: TripAccess) -> None:
+    # Its days are detached; the client deletes the ones it wants gone as separate changes.
+    await lodgings.delete_lodging(ctx.db, access, row.id)
 
 
 # --- stops ---
@@ -281,7 +358,13 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
         Trip.id.in_(_member_trips(uid)), Trip.destination_place_id.is_not(None)
     )
     in_stays = select(Stay.place_id).where(Stay.trip_id.in_(_member_trips(uid)))
-    return or_(Place.id.in_(used), Place.id.in_(destination), Place.id.in_(in_stays))
+    in_lodgings = select(Lodging.place_id).where(Lodging.trip_id.in_(_member_trips(uid)))
+    return or_(
+        Place.id.in_(used),
+        Place.id.in_(destination),
+        Place.id.in_(in_stays),
+        Place.id.in_(in_lodgings),
+    )
 
 
 def _place_changed(
@@ -299,6 +382,9 @@ def _place_changed(
     newly_stayed = select(Stay.place_id).where(
         or_(Stay.updated_at > lo if lo is not None else true(), Stay.trip_id.in_(full))
     )
+    newly_lodged = select(Lodging.place_id).where(
+        or_(Lodging.updated_at > lo if lo is not None else true(), Lodging.trip_id.in_(full))
+    )
     return and_(
         _place_visible(uid),
         _fresh(
@@ -308,6 +394,7 @@ def _place_changed(
                 Place.id.in_(newly_used),
                 Place.id.in_(newly_destined),
                 Place.id.in_(newly_stayed),
+                Place.id.in_(newly_lodged),
             ),
         ),
     )
@@ -757,6 +844,17 @@ TABLES: dict[str, SyncTable] = {
             create=_create_stay,
             update=_update_stay,
             delete=_delete_stay,
+        ),
+        SyncTable(
+            "lodgings",
+            Lodging,
+            LodgingRow.model_validate,
+            _lodging_visible,
+            _lodging_changed,
+            trip_id_of=_trip_id_of_lodging,
+            create=_create_lodging,
+            update=_update_lodging,
+            delete=_delete_lodging,
         ),
         SyncTable(
             "days",
