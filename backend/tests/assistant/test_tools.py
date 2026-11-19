@@ -11,8 +11,15 @@ from rumbo.integrations.llm.types import ToolSpec
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
 
-READ = {"get_trip", "get_day", "search_places", "get_route_leg", "run_feasibility"}
-WRITE = {"propose_changes", "set_stay_nights", "propose_checklist_items"}
+READ = {
+    "get_trip",
+    "get_day",
+    "search_places",
+    "get_route_leg",
+    "run_feasibility",
+    "search_accommodation",
+}
+WRITE = {"propose_changes", "set_stay_nights", "propose_checklist_items", "set_lodging"}
 
 
 class FakeGeocoder:

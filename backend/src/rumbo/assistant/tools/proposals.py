@@ -8,7 +8,14 @@ import uuid
 from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
@@ -16,8 +23,14 @@ from rumbo.assistant.tools.read import Args
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, normalize
-from rumbo.trips import itinerary_service, stays_service
-from rumbo.trips.itinerary_schemas import DayTitle, Minutes, Position, StopKind
+from rumbo.trips import itinerary_service, lodgings_service, stays_service
+from rumbo.trips.itinerary_schemas import (
+    DayTitle,
+    LodgingDayIds,
+    Minutes,
+    Position,
+    StopKind,
+)
 from rumbo.trips.models import Place
 
 MAX_OPS = 30
@@ -66,14 +79,74 @@ class AddChecklistItems(_Op):
     items: list[SuggestionItem] = Field(min_length=1, max_length=MAX_SUGGESTIONS)
 
 
+class SetLodging(_Op):
+    """Create a lodging on days, move or re-place an existing one (`lodging_id`), or remove it
+    (`remove`). Applied alone in a proposal: the lodgings service commits by itself."""
+
+    op: Literal["set_lodging"]
+    lodging_id: uuid.UUID | None = Field(
+        default=None, description="An existing lodging from get_trip to move, change or remove."
+    )
+    place_id: uuid.UUID | None = Field(
+        default=None, description="A place_id from search_accommodation (not with remove)."
+    )
+    day_ids: LodgingDayIds | None = Field(
+        default=None, description="Consecutive day ids that sleep here (not with remove)."
+    )
+    remove: bool = False
+
+    @model_validator(mode="after")
+    def _shape(self) -> "SetLodging":
+        if self.remove:
+            if self.lodging_id is None or self.place_id is not None or self.day_ids is not None:
+                raise ValueError("remove needs only lodging_id")
+        elif self.place_id is None or self.day_ids is None:
+            raise ValueError("place_id and day_ids are required unless remove is true")
+        return self
+
+
 # What `propose_changes` accepts (itinerary edits only) and what may be stored and applied.
 ItineraryOp = Annotated[
     AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights, Field(discriminator="op")
 ]
 Op = Annotated[
-    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddChecklistItems,
+    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddChecklistItems | SetLodging,
     Field(discriminator="op"),
 ]
+
+
+def lodging_problem(
+    op: SetLodging,
+    days: dict[uuid.UUID, Any],
+    lodgings: dict[uuid.UUID, Any],
+    allowed_places: set[uuid.UUID],
+) -> str | None:
+    """Why `op` cannot apply to the current trip, or None. `days` are the live DayOut by id,
+    `lodgings` the live LodgingOut by id, `allowed_places` the place ids the model may use
+    (search results and places already used by the trip)."""
+    if op.lodging_id is not None and op.lodging_id not in lodgings:
+        return "Lodging not found in this trip."
+    if op.remove:
+        return None
+    if op.place_id not in allowed_places:
+        return "Place unknown: use a place_id from search_accommodation."
+    chosen = []
+    for day_id in op.day_ids or []:
+        if day_id not in days:
+            return "Day not found in this trip."
+        chosen.append(days[day_id])
+    if len({d.id for d in chosen}) != len(chosen):
+        return "day_ids must not repeat."
+    chosen.sort(key=lambda d: d.position)
+    if any(b.position != a.position + 1 for a, b in zip(chosen, chosen[1:], strict=False)):
+        return "day_ids must be consecutive days."
+    for d in chosen:
+        if d.lodging_id not in (None, op.lodging_id):
+            return (
+                f"Day {d.position + 1} already has another lodging: remove it or move it "
+                "with its lodging_id first."
+            )
+    return None
 
 
 class ProposeChangesArgs(Args):
@@ -260,8 +333,79 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
     )
 
 
+class SetLodgingArgs(Args):
+    summary: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="One or two sentences for the user: what this change does.")
+    lodging_id: uuid.UUID | None = Field(
+        default=None, description="An existing lodging from get_trip to move, change or remove."
+    )
+    place_id: uuid.UUID | None = Field(
+        default=None, description="A place_id from search_accommodation (not with remove)."
+    )
+    day_ids: LodgingDayIds | None = Field(
+        default=None, description="Consecutive day ids that sleep here (not with remove)."
+    )
+    remove: bool = False
+
+
+async def set_lodging(ctx: ToolContext, args: SetLodgingArgs) -> Output:
+    try:
+        op = SetLodging(
+            op="set_lodging",
+            lodging_id=args.lodging_id,
+            place_id=args.place_id,
+            day_ids=args.day_ids,
+            remove=args.remove,
+        )
+    except ValidationError as exc:
+        raise ToolError(f"Invalid arguments: {exc.errors()[0]['msg']}") from None
+    days = {d.id: d for d in await itinerary_service.list_days(ctx.db, ctx.trip.id)}
+    lodgings = {x.id: x for x in await lodgings_service.list_lodgings(ctx.db, ctx.trip.id)}
+    allowed = {s.place_id for d in days.values() for s in d.stops}
+    allowed |= {x.place_id for x in lodgings.values()} | ctx.known_place_ids
+    problem = lodging_problem(op, days, lodgings, allowed)
+    place = await ctx.db.get(Place, op.place_id) if op.place_id is not None else None
+    if problem is None and op.place_id is not None and (place is None or place.deleted_at):
+        problem = "Place unknown: use a place_id from search_accommodation."
+    if problem is not None:
+        raise ToolError(problem)
+    item = op.model_dump(mode="json", exclude_none=True)
+    item["label"] = lodging_label(op, days, lodgings, place.name if place else None)
+    return Output(
+        {
+            "status": "proposal_created",
+            "message": "The proposal is shown to the user as a card. Nothing is changed until "
+            "the user confirms; tell them what you propose and ask them to confirm.",
+        },
+        {"summary": args.summary, "ops": [item]},
+    )
+
+
+def lodging_label(
+    op: SetLodging, days: dict[uuid.UUID, Any], lodgings: dict[uuid.UUID, Any], name: str | None
+) -> str:
+    if op.remove:
+        return f"Remove lodging {lodgings[op.lodging_id].place.name}"  # type: ignore[index]
+    numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
+    span = f"day {numbers[0]}" if len(numbers) == 1 else f"days {numbers[0]}-{numbers[-1]}"
+    verb = "Change lodging to" if op.lodging_id is not None else "Stay at"
+    return f"{verb} {name} on {span}"
+
+
 # TODO(lt4 follow-up): propose_expense and get_budget_summary once the budget epic exists.
 PROPOSAL_TOOLS = [
+    Tool(
+        "set_lodging",
+        "Propose where the group sleeps: a lodging (hotel, hostel, campsite) on consecutive "
+        "days, with a place_id from search_accommodation and day ids from get_trip. Give "
+        "lodging_id to move or change an existing lodging, or remove=true with lodging_id to "
+        "delete it. This saves nothing; the user must confirm first. Days that already have "
+        "another lodging are refused.",
+        SetLodgingArgs,
+        set_lodging,
+        "editor",
+    ),
     Tool(
         "propose_changes",
         "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day. This "

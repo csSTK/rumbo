@@ -35,6 +35,7 @@ from rumbo.assistant.prompts import (
 )
 from rumbo.assistant.schemas import ViewContext
 from rumbo.assistant.tools import ToolContext, ToolResult, run_tool, specs_for_role
+from rumbo.assistant.tools.base import LodgingSearch
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
@@ -274,6 +275,7 @@ async def run_turn(
     user_text: str,
     context: str,
     locale: str = "en",
+    lodging_search: LodgingSearch | None = None,
 ) -> AsyncIterator[Event]:
     """Yield ``(event, data)``: text, tool, proposal, done. Raises the client's ``LlmError``
     (the caller turns it into an ``error`` event)."""
@@ -283,6 +285,8 @@ async def run_turn(
         db=db,
         access=access,
         geocoder=geocoder,
+        lodging_search=lodging_search,
+        locale=locale,
         known_place_ids=place_ids_in_tool_results(stored[-MAX_HISTORY_MESSAGES:]),
     )
     await service.append_message(db, session, "user", [{"type": "text", "text": user_text}])
@@ -389,6 +393,7 @@ async def event_stream(
     user_text: str,
     context: str,
     locale: str = "en",
+    lodging_search: LodgingSearch | None = None,
 ) -> AsyncIterator[str]:
     """SSE text for the response body. Errors become an ``error`` event (the HTTP status is
     already 200); a failed turn still gets an assistant notice so the history stays valid.
@@ -405,6 +410,7 @@ async def event_stream(
             user_text=user_text,
             context=context,
             locale=locale,
+            lodging_search=lodging_search,
         ):
             yield sse(event, data)
     except Exception as exc:

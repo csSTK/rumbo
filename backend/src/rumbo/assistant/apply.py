@@ -26,19 +26,28 @@ from rumbo.assistant.tools.proposals import (
     Op,
     RemoveStop,
     RenameDay,
+    SetLodging,
     SetStayNights,
     dedupe_items,
     doomed_days,
     live_titles,
+    lodging_problem,
     touches,
 )
 from rumbo.auth.models import User
 from rumbo.checklist import service as checklist_service
 from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.integrations.routing import Router
-from rumbo.trips import itinerary_service, legs, stays_service
+from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
 from rumbo.trips.access import TripAccess, get_trip_access
-from rumbo.trips.itinerary_schemas import DayUpdate, StayUpdate, StopCreate, StopUpdate
+from rumbo.trips.itinerary_schemas import (
+    DayUpdate,
+    LodgingCreate,
+    LodgingUpdate,
+    StayUpdate,
+    StopCreate,
+    StopUpdate,
+)
 from rumbo.trips.models import Place
 
 logger = logging.getLogger(__name__)
@@ -99,8 +108,16 @@ async def _validate(
     if any(touches(op, days, stops) & doomed for op in ops):
         raise StaleProposal
     stay_touched: set[uuid.UUID] = set()
+    if any(isinstance(op, SetLodging) for op in ops) and len(ops) != 1:
+        raise StaleProposal  # the lodgings service commits itself: it only runs alone
     for op in ops:
         match op:
+            case SetLodging():
+                lodgings = {x.id: x for x in await lodgings_service.list_lodgings(db, trip_id)}
+                allowed = {s.place_id for s in stops.values()}
+                allowed |= {x.place_id for x in lodgings.values()} | known_place_ids
+                if lodging_problem(op, days, lodgings, allowed) is not None:
+                    raise StaleProposal
             case SetStayNights():
                 if op.stay_id not in stay_ids or op.stay_id in stay_touched:
                     raise StaleProposal
@@ -157,6 +174,28 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                 await itinerary_service.update_day(
                     db, access, None, op.day_id, DayUpdate(title=op.title), commit=False
                 )
+            case SetLodging():
+                # Commits by itself (see `_validate`: always the only op of its proposal); any
+                # failure raises before that commit and the caller rolls everything back.
+                if op.remove and op.lodging_id is not None:
+                    await lodgings_service.delete_lodging(db, access, op.lodging_id)
+                elif op.lodging_id is not None:
+                    await lodgings_service.update_lodging(
+                        db,
+                        access,
+                        op.lodging_id,
+                        LodgingUpdate.model_validate(
+                            op.model_dump(include={"place_id", "day_ids"})
+                        ),
+                    )
+                else:
+                    await lodgings_service.create_lodging(
+                        db,
+                        access,
+                        LodgingCreate.model_validate(
+                            op.model_dump(include={"place_id", "day_ids"})
+                        ),
+                    )
             case AddChecklistItems():
                 fresh = dedupe_items(op.items, await live_titles(db, access.trip.id))
                 for item in fresh:

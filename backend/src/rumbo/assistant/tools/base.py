@@ -9,8 +9,10 @@ from typing import Any
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.integrations.geocoding import Geocoder
+from rumbo.integrations.geocoding import Geocoder, PhotonAccommodationSearch
 from rumbo.integrations.llm.types import ToolSpec
+from rumbo.integrations.pois.overpass import OverpassClient
+from rumbo.pois.accommodation import AccommodationCache
 from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.models import Trip
 
@@ -18,6 +20,15 @@ from rumbo.trips.models import Trip
 class ToolError(Exception):
     """An expected failure. The message is safe to show to the model (no internals, no ids
     from other trips)."""
+
+
+@dataclass(frozen=True)
+class LodgingSearch:
+    """Sources behind `search_accommodation` (the same ones as GET /places/accommodation)."""
+
+    photon: PhotonAccommodationSearch | None
+    overpass: OverpassClient
+    cache: AccommodationCache
 
 
 @dataclass
@@ -31,6 +42,9 @@ class ToolContext:
     # Place ids the model may put into a proposal besides the ones already used in the trip:
     # filled by `search_places`; the orchestrator may seed it for later turns.
     known_place_ids: set[uuid.UUID] = field(default_factory=set)
+    # None: lodging search is not wired (the tool answers "unavailable").
+    lodging_search: LodgingSearch | None = None
+    locale: str = "en"
 
     @property
     def trip(self) -> Trip:

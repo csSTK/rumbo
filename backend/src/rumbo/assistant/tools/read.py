@@ -17,7 +17,14 @@ from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.integrations.geocoding import GeocodingError
 from rumbo.planner import service as planner
 from rumbo.pois import service as pois
-from rumbo.trips import itinerary_service, legs, stays_service
+from rumbo.pois.accommodation import (
+    AccommodationRateLimitedError,
+    AccommodationUnavailableError,
+)
+from rumbo.pois.accommodation import (
+    search_accommodation as search_lodging,
+)
+from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
 from rumbo.trips.itinerary_schemas import DayOut, StopOut
 from rumbo.trips.models import Place
 
@@ -53,6 +60,18 @@ class SearchArgs(Args):
     )
     near_stop_id: uuid.UUID | None = Field(
         default=None, description="Bias results towards this stop of the trip."
+    )
+
+
+class AccommodationArgs(Args):
+    query: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] = Field(description="Name of a hotel, hostel or campsite, or an address.")
+    near: Near | None = Field(
+        default=None, description="Search around this point (longitude, latitude)."
+    )
+    stay_id: uuid.UUID | None = Field(
+        default=None, description="Search around this stay of the trip (id from get_trip)."
     )
 
 
@@ -102,6 +121,24 @@ async def stays_overview(
     ]
 
 
+async def lodgings_overview(
+    db: AsyncSession, trip_id: uuid.UUID, days: list[DayOut]
+) -> list[dict[str, Any]]:
+    """The trip's live lodgings: id, place and the numbers of the days they cover."""
+    number = {d.id: d.position + 1 for d in days}
+    return [
+        {
+            "id": x.id,
+            "place_id": x.place_id,
+            "place": x.place.name,
+            "day_numbers": [number[i] for i in x.day_ids if i in number],
+            "day_ids": x.day_ids,
+            "notes": x.notes,
+        }
+        for x in await lodgings_service.list_lodgings(db, trip_id)
+    ]
+
+
 async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
@@ -118,6 +155,7 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "daily_budget_currency": trip.daily_budget_currency,
             "your_role": ctx.role,
             "stays": await stays_overview(ctx.db, trip.id, days),
+            "lodgings": await lodgings_overview(ctx.db, trip.id, days),
             "days": [
                 {
                     "id": d.id,
@@ -126,6 +164,7 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
                     if trip.start_date
                     else None,
                     "title": d.title,
+                    "lodging_id": d.lodging_id,
                     "stop_count": len(d.stops),
                     "stops": [s.place.name for s in d.stops],
                 }
@@ -148,6 +187,7 @@ async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
                     "title": d.title,
                     "notes": d.notes,
                     "overnight_stop_id": d.overnight_stop_id,
+                    "lodging_id": d.lodging_id,
                     "stops": [_stop_json(s) for s in d.stops],
                 }
             )
@@ -190,6 +230,75 @@ async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
                     "latitude": o.latitude,
                 }
                 for o in map(pois.to_out, places)
+            ]
+        }
+    )
+
+
+async def _lodging_anchor(ctx: ToolContext, args: AccommodationArgs) -> tuple[float, float]:
+    if args.near is not None and args.stay_id is not None:
+        raise ToolError("Give either near or stay_id, not both.")
+    if args.near is not None:
+        return (args.near.longitude, args.near.latitude)
+    place_id = None
+    if args.stay_id is not None:
+        stay = next(
+            (
+                s
+                for s in await stays_service.list_stays(ctx.db, ctx.trip.id)
+                if s.id == args.stay_id
+            ),
+            None,
+        )
+        if stay is None:
+            raise ToolError("Stay not found in this trip.")
+        place_id = stay.place_id
+    else:
+        stops = [s for d in await _days(ctx) for s in d.stops]
+        if stops:
+            return (stops[0].place.longitude, stops[0].place.latitude)
+        place_id = ctx.trip.destination_place_id
+    place = await ctx.db.get(Place, place_id) if place_id is not None else None
+    if place is None or place.deleted_at is not None:
+        raise ToolError("Give near (longitude, latitude) or a stay_id to search around.")
+    return (place.location[0], place.location[1])
+
+
+async def search_accommodation(ctx: ToolContext, args: AccommodationArgs) -> Output:
+    if ctx.lodging_search is None:
+        raise ToolError("Lodging search is unavailable right now.")
+    near = await _lodging_anchor(ctx, args)
+    try:
+        found = await search_lodging(
+            ctx.db,
+            query=args.query,
+            near=near,
+            bbox=None,
+            lang=ctx.locale[:2],
+            photon=ctx.lodging_search.photon,
+            overpass=ctx.lodging_search.overpass,
+            geocoder=ctx.geocoder,
+            cache=ctx.lodging_search.cache,
+        )
+    except AccommodationRateLimitedError:
+        raise ToolError("The lodging provider is busy, try again shortly.") from None
+    except AccommodationUnavailableError:
+        raise ToolError("Lodging search is unavailable right now.") from None
+    found = found[:MAX_RESULTS]
+    ctx.known_place_ids.update(p.id for p in found)
+    return Output(
+        {
+            "places": [
+                {
+                    "place_id": o.id,
+                    "name": o.name,
+                    "kind": o.kind,
+                    "address": o.address,
+                    "country": o.country_code,
+                    "longitude": o.longitude,
+                    "latitude": o.latitude,
+                }
+                for o in found
             ]
         }
     )
@@ -257,6 +366,14 @@ READ_TOOLS = [
         "place_id can be used in propose_changes.",
         SearchArgs,
         search_places,
+        "viewer",
+    ),
+    Tool(
+        "search_accommodation",
+        "Search hotels, hostels, campsites or addresses by name around a point or a stay of the "
+        "trip (default: the first stop). The returned place_id can be used in set_lodging.",
+        AccommodationArgs,
+        search_accommodation,
         "viewer",
     ),
     Tool(

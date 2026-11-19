@@ -2,7 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -18,12 +18,21 @@ from rumbo.assistant.schemas import (
     ChatSessionOut,
     ConfirmOut,
 )
+from rumbo.assistant.tools.base import LodgingSearch
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
-from rumbo.integrations.geocoding import Geocoder, get_geocoder
+from rumbo.integrations.geocoding import (
+    Geocoder,
+    PhotonAccommodationSearch,
+    get_accommodation_search,
+    get_geocoder,
+)
+from rumbo.integrations.pois import get_poi_source
+from rumbo.integrations.pois.overpass import OverpassClient
 from rumbo.integrations.routing import Router, get_router
+from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.trips.access import get_trip_access
 
 router = APIRouter(tags=["assistant"])
@@ -68,6 +77,9 @@ async def send_message(
     ai: Annotated[AiAccess, Depends(require_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    overpass: Annotated[OverpassClient, Depends(get_poi_source)],
+    photon: Annotated[PhotonAccommodationSearch | None, Depends(get_accommodation_search)],
+    request: Request,
 ) -> StreamingResponse:
     """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`."""
     session = await service.get_own_session(db, user, session_id)
@@ -92,6 +104,13 @@ async def send_message(
         await finish()
         raise
 
+    state = request.app.state
+    if not hasattr(state, "accommodation_cache"):  # shared with GET /places/accommodation
+        state.accommodation_cache = new_accommodation_cache()
+    lodging_search = LodgingSearch(
+        photon=photon, overpass=overpass, cache=state.accommodation_cache
+    )
+
     async def events() -> AsyncIterator[str]:
         nonlocal started
         started = True
@@ -105,6 +124,7 @@ async def send_message(
                     access=access,
                     client=client,
                     geocoder=geocoder,
+                    lodging_search=lodging_search,
                     user_text=body.text,
                     context=context,
                     locale=user.locale,
