@@ -25,7 +25,7 @@ function booking(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-async function renderDetail(row: Record<string, unknown>, opts: { role?: string; start?: string | null; extra?: () => Promise<void> } = {}) {
+async function renderDetail(row: Record<string, unknown>, opts: { role?: 'owner' | 'editor' | 'viewer'; start?: string | null; extra?: () => Promise<void> } = {}) {
   await db.clearAll()
   await db.setMeta('cursor', 'c0')
   await db.trips.put({
