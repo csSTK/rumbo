@@ -19,7 +19,7 @@ import {
   STYLE_LABEL,
 } from "./api";
 import { useDays, useLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
-import { mergeMarkers, stayMarkers } from "./mergeMarkers";
+import { lodgingMarkers, mergeMarkers, stayMarkers } from "./mergeMarkers";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones, usePlacesSynced } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
@@ -29,8 +29,9 @@ import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreateTripSheet } from "./CreateTripSheet";
-import { writeDeleteTrip } from "./local";
+import { readLodgings, writeDeleteTrip } from "./local";
 import { db } from "../../shared/offline/db";
+import { useLive } from "../../shared/offline/useLive";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { legsForDay, withPlaceholderLegs } from "./day/stats";
@@ -99,6 +100,7 @@ export function TripPage({
   const { data, isPending, missing } = useTrip(tripId);
   const dayList = useDays(tripId);
   const stayList = useStays(tripId);
+  const lodgingList = useLive(() => readLodgings(db, tripId), [tripId]);
   const zones = usePlaceZones(dayList);
   const placesSynced = usePlacesSynced(dayList);
   // Open Today once per visit, as soon as the local store has the trip and the places of its stops (their
@@ -178,9 +180,19 @@ export function TripPage({
     () => (data ? cityFitBbox(data.travel_style, stayList ?? [], selectedId, data.destination) : null),
     [data, stayList, selectedId],
   );
+  // The day view shows the lodging of the selected day; the overview shows every lodging.
+  const lodgingPins = useMemo(
+    () =>
+      lodgingList
+        ? lodgingMarkers(
+            selected ? lodgingList.filter((l) => l.days.some((d) => d.id === selected.id)) : lodgingList,
+          )
+        : [],
+    [lodgingList, selected],
+  );
   const markers = useMemo(
-    () => mergeMarkers(stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
-    [stayPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
+    () => mergeMarkers(stayPins, lodgingPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
+    [stayPins, lodgingPins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(

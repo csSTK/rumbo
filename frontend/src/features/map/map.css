@@ -33,6 +33,14 @@
   background: var(--color-ink);
 }
 
+/* A lodging (where the nights are spent): a mid-size muted ink dot with a glass ring, between the stops and the stays. */
+.trip-map__marker[data-lodging] {
+  width: var(--space-8);
+  height: var(--space-8);
+  border: var(--space-1) solid var(--color-surface-glass);
+  background: var(--color-ink-muted);
+}
+
 /* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
 .trip-map__marker[data-proposed] {
   border: thin dashed var(--color-accent);

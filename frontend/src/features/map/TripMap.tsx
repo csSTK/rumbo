@@ -18,6 +18,8 @@ export interface MapMarker {
   poi?: boolean
   /** The place of a stay (nights at one place), drawn as a larger ink marker under the stops. */
   stay?: boolean
+  /** Where the traveller sleeps (a hotel, hostel or campsite), drawn as a sleep marker; does not drive the fit. */
+  lodging?: boolean
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }
@@ -72,7 +74,7 @@ const NO_INSET: MapInset = { bottom: 0, left: 0 }
 /** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 function fitMarkers(markers: MapMarker[]): MapMarker[] {
   const placed = markers.filter((m) => !m.poi)
-  const stops = placed.filter((m) => !m.stay)
+  const stops = placed.filter((m) => !m.stay && !m.lodging)
   return stops.length > 0 ? stops : placed
 }
 
@@ -169,6 +171,7 @@ export default function TripMap({
       if (m.proposed) element.setAttribute('data-proposed', '')
       if (m.poi) element.setAttribute('data-poi', '')
       if (m.stay) element.setAttribute('data-stay', '')
+      if (m.lodging) element.setAttribute('data-lodging', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     return () => placed.forEach((m) => m.remove())
@@ -178,7 +181,7 @@ export default function TripMap({
   // set of stops changes, so adding search results never moves the view.
   const markersRef = useRef(markers)
   markersRef.current = markers
-  const hasStops = markers.some((m) => !m.poi && !m.stay)
+  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging)
   const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
     fitMarkers(markers)
@@ -188,7 +191,7 @@ export default function TripMap({
   useEffect(() => {
     const map = mapRef.current
     const stops = fitMarkers(markersRef.current)
-    const area = fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay) ? fitBbox : null
+    const area = fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging) ? fitBbox : null
     if (!map || (stops.length === 0 && !area)) return
     const lngs = stops.map((m) => m.lngLat[0])
     const lats = stops.map((m) => m.lngLat[1])

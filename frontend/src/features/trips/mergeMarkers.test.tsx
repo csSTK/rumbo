@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MapMarker } from '../map/TripMap'
-import type { Stay } from './api'
+import type { Lodging, Stay } from './api'
 import { renderWithI18n } from '../../test/renderWithI18n'
-import { mergeMarkers, stayMarkers } from './mergeMarkers'
+import { lodgingMarkers, mergeMarkers, stayMarkers } from './mergeMarkers'
 
 const marker = (id: string, name = id, extra: Partial<MapMarker> = {}): MapMarker => ({
   id,
@@ -51,5 +51,29 @@ describe('stayMarkers', () => {
       { id: 'B', nights: 1, place: { id: 'p2', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },
     ] as unknown as Stay[]
     expect(stayMarkers(stays).map((m) => m.name)).toEqual(['Porto, 3 Nächte', 'Porto, 1 Nacht'])
+  })
+})
+
+describe('lodgingMarkers', () => {
+  it('makes one lodging marker per lodging at its place, named after the place', () => {
+    const lodgings = [
+      { id: 'L1', place: { id: 'p1', name: 'Hotel Sol', longitude: -9.1, latitude: 38.7, country_code: 'PT' } },
+      { id: 'L2', place: { id: 'p2', name: 'Campsite Mar', longitude: -8.9, latitude: 38.6, country_code: 'PT' } },
+    ] as unknown as Lodging[]
+    expect(lodgingMarkers(lodgings)).toEqual([
+      { id: 'lodging-L1', name: 'Hotel Sol', lngLat: [-9.1, 38.7], destination: false, lodging: true },
+      { id: 'lodging-L2', name: 'Campsite Mar', lngLat: [-8.9, 38.6], destination: false, lodging: true },
+    ])
+  })
+
+  it('makes no markers for no lodgings', () => {
+    expect(lodgingMarkers([])).toEqual([])
+  })
+
+  it('keeps lodging markers apart from stay markers of the same place', () => {
+    const place = { id: 'p1', name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT' }
+    const stay = stayMarkers([{ id: 'A', nights: 2, place } as unknown as Stay])[0]
+    const lodging = lodgingMarkers([{ id: 'A', place } as unknown as Lodging])[0]
+    expect(mergeMarkers([stay], [lodging]).map((m) => m.id)).toEqual(['stay-A', 'lodging-A'])
   })
 })

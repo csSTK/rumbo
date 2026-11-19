@@ -1,6 +1,6 @@
 import { i18n } from "../../shared/i18n";
 import type { MapMarker } from "../map/TripMap";
-import type { Stay } from "./api";
+import type { Lodging, Stay } from "./api";
 
 /**
  * Merges marker lists for the map. Markers are keyed by their id (the place id for search and
@@ -25,5 +25,16 @@ export function stayMarkers(stays: Stay[]): MapMarker[] {
     lngLat: [s.place.longitude, s.place.latitude],
     destination: false,
     stay: true,
+  }));
+}
+
+/** One marker per lodging at its place (a sleep marker); the id is prefixed so it never clashes with a stop, stay or place id. */
+export function lodgingMarkers(lodgings: Lodging[]): MapMarker[] {
+  return lodgings.map((l) => ({
+    id: `lodging-${l.id}`,
+    name: l.place.name,
+    lngLat: [l.place.longitude, l.place.latitude],
+    destination: false,
+    lodging: true,
   }));
 }
