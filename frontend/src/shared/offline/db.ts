@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
-export const SYNC_TABLES = ['trips', 'places', 'stays', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
+export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
@@ -79,6 +79,8 @@ export class RumboDb extends Dexie {
   /** Who skips a day (rows are immutable: toggling creates or tombstones one). Scoped by `trip_id`. */
   day_absences!: EntityTable<SyncedRow, 'id'>
   stays!: EntityTable<SyncedRow, 'id'>
+  /** Where nights are spent (hotel, hostel, campsite); days point at one via `lodging_id`. Scoped by `trip_id`. */
+  lodgings!: EntityTable<SyncedRow, 'id'>
   stops!: EntityTable<SyncedRow, 'id'>
   places!: EntityTable<SyncedRow, 'id'>
   bookings!: EntityTable<SyncedRow, 'id'>
@@ -155,6 +157,10 @@ export class RumboDb extends Dexie {
     // Day absences never synced before: same, so earlier ones are pulled.
     this.version(12)
       .stores({ day_absences: 'id, trip_id' })
+      .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // Lodgings (and `days.lodging_id`) never synced before: same, so earlier ones are pulled.
+    this.version(13)
+      .stores({ lodgings: 'id, trip_id' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 

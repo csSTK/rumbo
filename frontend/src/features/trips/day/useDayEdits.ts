@@ -2,16 +2,20 @@ import { useState } from "react";
 import { db } from "../../../shared/offline/db";
 import type { PlaceResult, StopKind, StopPatch } from "../api";
 import {
+  writeAddLodging,
   writeAddStop,
   writeCreateDay,
   writeCreateStay,
   writeDeleteDay,
+  writeDeleteLodging,
   writeDeleteStay,
   writeDeleteStop,
   writeMoveDay,
   writeMoveStay,
   writePatchStop,
   writeSetStayNights,
+  writeUpdateLodging,
+  type LodgingEdit,
 } from "../local";
 
 /**
@@ -52,6 +56,10 @@ export function useDayEdits(tripId: string) {
     setNights: (stayId: string, nights: number) => run(() => writeSetStayNights(db, stayId, nights)),
     moveStay: (stayId: string, position: number) => run(() => writeMoveStay(db, stayId, position)),
     removeStay: (stayId: string, deleteDays: boolean) => run(() => writeDeleteStay(db, stayId, deleteDays)),
+    addLodging: (place: PlaceResult, dayIds: string[], options?: { notes?: string | null; bookingId?: string | null }) =>
+      run(() => writeAddLodging(db, tripId, place, dayIds, options)),
+    updateLodging: (lodgingId: string, edit: LodgingEdit) => run(() => writeUpdateLodging(db, lodgingId, edit)),
+    removeLodging: (lodgingId: string) => run(() => writeDeleteLodging(db, lodgingId)),
     /** The last edit could not be written to this device. */
     failed,
   };

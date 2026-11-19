@@ -96,6 +96,8 @@ export interface Day {
   overnight_stop_id: string | null;
   /** The stay (nights at one place) the day belongs to; null for a day outside any stay. */
   stay_id?: string | null;
+  /** The lodging (where the night is spent) the day belongs to; null when none. */
+  lodging_id?: string | null;
   version: number;
   stops: Stop[];
 }
@@ -110,6 +112,19 @@ export interface Stay {
   nights: number;
   notes: string | null;
   version: number;
+  days: Day[];
+}
+
+/** A place to sleep (hotel, hostel, campsite) shared by one or more days, with them joined from the local store. */
+export interface Lodging {
+  id: string;
+  trip_id: string;
+  place_id: string;
+  place: PlaceBrief;
+  booking_id: string | null;
+  notes: string | null;
+  version: number;
+  /** Live days that sleep here, in trip order. */
   days: Day[];
 }
 
@@ -160,6 +175,11 @@ export interface PlaceResult {
   category: string | null;
   /** The geocoder's area of the place, when it has one. */
   bbox?: Bbox | null;
+}
+
+/** A result of GET /api/places/accommodation: a place plus what kind of lodging it is. */
+export interface AccommodationResult extends PlaceResult {
+  kind: string;
 }
 
 /**

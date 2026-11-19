@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeCreateEntry } from '../journal/local'
 import { enqueueChange } from '../../shared/offline/outbox'
 import { readNote } from '../notes/local'
@@ -33,6 +33,10 @@ import {
   writeSetStayNights,
   readAbsences,
   writeSetAbsent,
+  readLodgings,
+  writeAddLodging,
+  writeDeleteLodging,
+  writeUpdateLodging,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -942,5 +946,112 @@ describe('guardedTransaction (rumbo-11y.106)', () => {
       }),
     ).rejects.toThrow('boom')
     expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('lodgings', () => {
+  const lPlace = (id: string, name: string) => ({
+    id, name, longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel',
+  })
+  const lodging = (id: string, place_id: string, extra: Record<string, unknown> = {}) => ({
+    id, version: 1, trip_id: T, place_id, booking_id: null, notes: null, deleted_at: null, ...extra,
+  })
+
+  /** Days d1..d3 (d1, d2 sleep at L1) and a stay-less d4. */
+  async function seedLodgings() {
+    await db.days.clear()
+    await db.stops.clear()
+    await db.days.bulkPut([
+      day('d1', 0, { lodging_id: 'L1' }), day('d2', 1, { lodging_id: 'L1' }), day('d3', 2), day('d4', 3),
+    ])
+    await db.lodgings.put(lodging('L1', 'p-s1'))
+  }
+
+  it('reads lodgings with place and live days, hiding tombstones and lodgings without place', async () => {
+    await seedLodgings()
+    await db.lodgings.put({ ...lodging('L2', 'p-s2'), deleted_at: NOW })
+    await db.lodgings.put(lodging('L3', 'p-missing'))
+    const all = await readLodgings(db, T)
+    expect(all.map((l) => [l.id, l.place.name, l.days.map((d) => d.id)])).toEqual([['L1', 'Lisbon', ['d1', 'd2']]])
+    expect((await readDays(db, T)).map((d) => d.lodging_id)).toEqual(['L1', 'L1', null, null])
+  })
+
+  it('adds a lodging: caches the place, queues lodging before days, works while offline', async () => {
+    await seedLodgings()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const id = await writeAddLodging(db, T, lPlace('p-hotel', 'Hotel Sol'), ['d3', 'd4'], { notes: 'late check-in', bookingId: 'b1' })
+    expect(await db.places.get('p-hotel')).toBeDefined()
+    expect(await db.outbox.get('places:p-hotel')).toBeUndefined()
+    expect(await db.outbox.get(`lodgings:${id}`)).toMatchObject({
+      base_version: null,
+      data: { trip_id: T, place_id: 'p-hotel', booking_id: 'b1', notes: 'late check-in' },
+    })
+    expect((await db.outbox.get('days:d3'))?.data).toEqual({ lodging_id: id })
+    expect((await db.outbox.get('days:d4'))?.data).toEqual({ lodging_id: id })
+    const tables = (await db.outbox.toArray()).map((e) => e.table).sort((a, b) => SYNC_TABLES.indexOf(a) - SYNC_TABLES.indexOf(b))
+    expect(tables.indexOf('lodgings')).toBeLessThan(tables.indexOf('days'))
+    expect((await readLodgings(db, T)).map((l) => [l.id === id ? 'new' : l.id, l.days.length])).toEqual([['L1', 2], ['new', 2]])
+    vi.restoreAllMocks()
+  })
+
+  it('moving a day to another lodging deletes the lodging it leaves empty', async () => {
+    await seedLodgings()
+    const id = await writeAddLodging(db, T, lPlace('p-hotel', 'Hotel Sol'), ['d1', 'd2'])
+    expect(await db.outbox.get('lodgings:L1')).toMatchObject({ deleted: true })
+    expect((await readLodgings(db, T)).map((l) => l.id)).toEqual([id])
+  })
+
+  it('updates place, notes, booking and days of a lodging', async () => {
+    await seedLodgings()
+    await writeUpdateLodging(db, 'L1', { place: lPlace('p-new', 'Camping Sea'), notes: 'n', bookingId: 'b2', dayIds: ['d2', 'd3'] })
+    expect((await db.outbox.get('lodgings:L1'))?.data).toEqual({ place_id: 'p-new', notes: 'n', booking_id: 'b2' })
+    expect((await db.outbox.get('days:d1'))?.data).toEqual({ lodging_id: null })
+    expect((await db.outbox.get('days:d3'))?.data).toEqual({ lodging_id: 'L1' })
+    expect(await db.outbox.get('days:d2')).toBeUndefined()
+    expect((await readLodgings(db, T))[0].days.map((d) => d.id)).toEqual(['d2', 'd3'])
+    expect(await db.places.get('p-new')).toBeDefined()
+  })
+
+  it('refuses days of another trip and an empty day list', async () => {
+    await seedLodgings()
+    await expect(writeAddLodging(db, T, lPlace('p-h', 'H'), ['nope'])).rejects.toThrow(RangeError)
+    await expect(writeUpdateLodging(db, 'L1', { dayIds: [] })).rejects.toThrow(RangeError)
+  })
+
+  it('deleting a lodging tombstones it and clears its days lodging_id', async () => {
+    await seedLodgings()
+    await writeDeleteLodging(db, 'L1')
+    expect(await db.outbox.get('lodgings:L1')).toMatchObject({ deleted: true })
+    expect((await db.outbox.get('days:d1'))?.data).toEqual({ lodging_id: null })
+    expect((await db.outbox.get('days:d2'))?.data).toEqual({ lodging_id: null })
+    expect(await readLodgings(db, T)).toEqual([])
+  })
+
+  it('deleting a day keeps a lodging with other days, deleting the last day deletes the lodging', async () => {
+    await seedLodgings()
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get('lodgings:L1')).toBeUndefined()
+    await writeDeleteDay(db, 'd2')
+    expect(await db.outbox.get('lodgings:L1')).toMatchObject({ deleted: true })
+    expect(await readLodgings(db, T)).toEqual([])
+  })
+
+  it('removing the last days through the nights stepper deletes the lodging', async () => {
+    await seedLodgings()
+    await db.stays.put({ id: 'A', version: 1, trip_id: T, place_id: 'p-s1', position: 0, nights: 4, notes: null, deleted_at: null })
+    for (const id of ['d1', 'd2', 'd3', 'd4']) await db.days.update(id, { stay_id: 'A' })
+    await writeSetStayNights(db, 'A', 2)
+    await writeSetStayNights(db, 'A', 1)
+    await writeSetStayNights(db, 'A', 1)
+    expect((await readLodgings(db, T)).map((l) => l.days.map((d) => d.id))).toEqual([['d1']])
+    await writeDeleteStay(db, 'A', true)
+    expect(await db.outbox.get('lodgings:L1')).toMatchObject({ deleted: true })
+  })
+
+  it('a viewer cannot write lodgings', async () => {
+    await seedLodgings()
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    await expect(writeAddLodging(db, T, lPlace('p-h', 'H'), ['d3'])).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(writeDeleteLodging(db, 'L1')).rejects.toBeInstanceOf(ForbiddenError)
   })
 })

@@ -34,6 +34,7 @@ interface PullResponse {
   trips: SyncedRow[]
   days: SyncedRow[]
   stays?: SyncedRow[]
+  lodgings?: SyncedRow[]
   day_absences?: SyncedRow[]
   stops: SyncedRow[]
   places: SyncedRow[]
@@ -68,12 +69,13 @@ function positionRank(e: OutboxEntry): number {
 }
 
 /**
- * Table order of a push: SYNC_TABLES, except a stay delete goes after the days. The server detaches
- * the stay's live days (and bumps their version), so the client's own day changes (deletes,
- * `stay_id: null`) must land first or they would conflict on the old base version.
+ * Table order of a push: SYNC_TABLES, except a stay or lodging delete goes after the days. The server
+ * detaches the row's live days (and bumps their version), so the client's own day changes (deletes,
+ * `stay_id`/`lodging_id: null`) must land first or they would conflict on the old base version.
+ * A lodging create goes before the days that point at it (it is ahead of `days` in SYNC_TABLES).
  */
 function tableRank(e: OutboxEntry): number {
-  const table = e.table === 'stays' && e.deleted ? 'days' : e.table
+  const table = (e.table === 'stays' || e.table === 'lodgings') && e.deleted ? 'days' : e.table
   return SYNC_TABLES.indexOf(table) + (table !== e.table ? 0.5 : 0)
 }
 
@@ -97,13 +99,13 @@ export interface SyncEngine {
 }
 
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
-async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
+async function postChanges(entries: OutboxEntry[], deferredBookings: ReadonlySet<string>): Promise<ChangeResult[]> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
     base_version: e.base_version,
     deleted: e.deleted,
-    data: e.data,
+    data: withoutDeferredBooking(e, deferredBookings),
   }))
   let results: ChangeResult[] | undefined
   try {
@@ -118,6 +120,19 @@ async function postChanges(entries: OutboxEntry[]): Promise<ChangeResult[]> {
   }
   if (results?.length === entries.length) return results
   throw new Error('Sync push failed')
+}
+
+/**
+ * Bookings sort after days, so a lodging created or updated in the same push as its (never synced)
+ * booking would be rejected: such a lodging is pushed without `booking_id` (its other fields go along), and applyResults queues the link
+ * as an update once the booking exists (same follow-up idea as a day's overnight stop).
+ */
+function withoutDeferredBooking(e: OutboxEntry, deferred: ReadonlySet<string>): Record<string, unknown> {
+  const booking = e.data.booking_id
+  if (e.table !== 'lodgings' || e.deleted || typeof booking !== 'string' || !deferred.has(booking))
+    return e.data
+  const { booking_id: _later, ...rest } = e.data
+  return rest
 }
 
 /** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */
@@ -223,6 +238,27 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
               rev: 1,
             })
             followUps = true
+          } else if (
+            entry.table === 'lodgings' &&
+            !entry.deleted &&
+            typeof entry.data.booking_id === 'string' &&
+            server.booking_id !== entry.data.booking_id
+          ) {
+            // Pushed without its booking (see withoutDeferredBooking): link it in the next round.
+            const booking_id = entry.data.booking_id
+            await rows.put({ ...server, booking_id })
+            await db.outbox.put({
+              key: entry.key,
+              seq: nextSeq(),
+              table: 'lodgings',
+              id: entry.id,
+              base_version: server.version,
+              deleted: false,
+              data: { booking_id },
+              rev: 1,
+              before: server,
+            })
+            followUps = true
           } else {
             await rows.put(server)
           }
@@ -252,6 +288,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function push(): Promise<boolean> {
     const all = await db.outbox.toArray()
     const held = heldIds(all)
+    const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e)).map((e) => e.id))
     const pending = all
       .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id))
       .sort(
@@ -265,7 +302,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const chunk = planned.filter((e) => !held.has(e.id) && !dependsOnHeld(e, held))
       if (chunk.length === 0) continue
       try {
-        const results = await postChanges(chunk)
+        const results = await postChanges(chunk, deferred)
         followUps = (await applyResults(chunk, results)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
@@ -277,7 +314,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           try {
-            followUps = (await applyResults([entry], await postChanges([entry]))) || followUps
+            followUps = (await applyResults([entry], await postChanges([entry], deferred))) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
             await recordFailure(entry)
@@ -347,7 +384,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'stays' || e.table === 'lodgings' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -366,6 +403,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
         const noteIds = await db.private_notes.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const lodgingIds = await db.lodgings.where('trip_id').anyOf(goneTrips).primaryKeys()
         const absenceIds = await db.day_absences.where('trip_id').anyOf(goneTrips).primaryKeys()
         const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
         for (const id of goneTrips) leaving.add(id)
@@ -380,6 +418,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.checklist_items.bulkDelete(checklistIds)
         await db.private_notes.bulkDelete(noteIds)
         await db.stays.bulkDelete(stayIds)
+        await db.lodgings.bulkDelete(lodgingIds)
         await db.day_absences.bulkDelete(absenceIds)
         await db.meta.bulkDelete(goneTrips.map((id) => `members:${id}`))
         await db.transport_status.bulkDelete(statusIds)
@@ -395,6 +434,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...checklistIds.map((id) => `checklist_items:${id}`),
           ...noteIds.map((id) => `private_notes:${id}`),
           ...stayIds.map((id) => `stays:${id}`),
+          ...lodgingIds.map((id) => `lodgings:${id}`),
           ...absenceIds.map((id) => `day_absences:${id}`),
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))

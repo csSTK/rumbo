@@ -1,7 +1,7 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
-import type { Bbox, Day, Leg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Bbox, Day, Leg, Lodging, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -221,6 +221,7 @@ export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
       notes: (d.notes as string | null) ?? null,
       overnight_stop_id: (d.overnight_stop_id as string | null) ?? null,
       stay_id: (d.stay_id as string | null | undefined) ?? null,
+      lodging_id: (d.lodging_id as string | null | undefined) ?? null,
       version: d.version,
       stops,
     };
@@ -252,6 +253,31 @@ export async function readStays(db: RumboDb, tripId: string): Promise<Stay[]> {
       version: s.version,
       days: days.filter((d) => d.stay_id === s.id),
     }));
+}
+
+/** The trip's live lodgings (place cached; a lodging whose place is not cached is hidden), each with its live days in trip order, oldest first. */
+export async function readLodgings(db: RumboDb, tripId: string): Promise<Lodging[]> {
+  const days = await readDays(db, tripId);
+  const rows = (await db.lodgings.where("trip_id").equals(tripId).toArray()).filter(live);
+  const places = new Map(
+    (await db.places.bulkGet(rows.map((l) => l.place_id as string)))
+      .filter((p): p is SyncedRow => p !== undefined && live(p))
+      .map((p) => [p.id, p]),
+  );
+  return rows
+    .filter((l) => places.has(l.place_id as string))
+    .map((l) => ({
+      id: l.id,
+      trip_id: tripId,
+      place_id: l.place_id as string,
+      place: toPlaceBrief(places.get(l.place_id as string)!),
+      booking_id: (l.booking_id as string | null | undefined) ?? null,
+      notes: (l.notes as string | null | undefined) ?? null,
+      version: l.version,
+      days: days.filter((d) => d.lodging_id === l.id),
+    }))
+    .filter((l) => l.days.length > 0)
+    .sort((a, b) => a.days[0].position - b.days[0].position);
 }
 
 /** Computed legs between stops that still exist; the server derives them, they arrive by sync. */
@@ -619,6 +645,15 @@ async function removeDay(db: RumboDb, dayId: string): Promise<void> {
     }
   }
   await enqueueChange(db, "days", dayId, {}, { deleted: true });
+  // A lodging that loses its last day goes too (the server detaches days; it does not delete empty lodgings).
+  const lodgingId = day.lodging_id as string | null | undefined;
+  const lodging = lodgingId ? await db.lodgings.get(lodgingId) : undefined;
+  if (lodging && live(lodging)) {
+    const others = (await db.days.where("trip_id").equals(day.trip_id as string).toArray()).filter(
+      (d) => live(d) && d.id !== dayId && d.lodging_id === lodging.id,
+    );
+    if (others.length === 0) await enqueueChange(db, "lodgings", lodging.id, {}, { deleted: true });
+  }
 }
 
 // ---- day absences ------------------------------------------------------------------------
@@ -807,5 +842,116 @@ export async function writeDeleteStay(db: RumboDb, stayId: string, deleteDays = 
       await numberDays(db, days.filter((d) => !gone.has(d.id)));
       await syncEndDate(db, tripId);
     }
+  });
+}
+
+// ---- lodgings ----------------------------------------------------------------------------
+//
+// A lodging is a row of its own; which days sleep there is each day's `lodging_id` (the days are
+// separate day changes, as the server expects). The engine pushes a lodging before the days that
+// point at it, and a lodging delete after the days. A lodging linked to a booking the server has
+// not seen yet is pushed without the link, which follows as an update (see sync.ts).
+
+async function tripOfLodging(db: RumboDb, lodgingId: string): Promise<string | undefined> {
+  return (await db.lodgings.get(lodgingId))?.trip_id as string | undefined;
+}
+
+async function liveLodgingDays(db: RumboDb, lodgingId: string, tripId: string): Promise<SyncedRow[]> {
+  return (await db.days.where("trip_id").equals(tripId).toArray()).filter((d) => live(d) && d.lodging_id === lodgingId);
+}
+
+/** Days of the trip, validated: every id must be a live day of this trip. */
+async function tripDays(db: RumboDb, tripId: string, dayIds: string[]): Promise<SyncedRow[]> {
+  const ids = [...new Set(dayIds)];
+  const rows = (await db.days.bulkGet(ids)).filter((d): d is SyncedRow => d !== undefined && live(d) && d.trip_id === tripId);
+  if (rows.length !== ids.length) throw new RangeError("A lodging's days must be days of the trip.");
+  return rows;
+}
+
+/** Hands `dayIds` over to a lodging; a lodging that loses its last day to this is deleted. */
+async function assignDays(db: RumboDb, tripId: string, lodgingId: string, days: SyncedRow[]): Promise<void> {
+  const oldOwners = new Set<string>();
+  for (const d of days) {
+    if (d.lodging_id === lodgingId) continue;
+    if (typeof d.lodging_id === "string") oldOwners.add(d.lodging_id);
+    await enqueueChange(db, "days", d.id, { lodging_id: lodgingId });
+  }
+  for (const owner of oldOwners) {
+    const old = await db.lodgings.get(owner);
+    if (old && live(old) && (await liveLodgingDays(db, owner, tripId)).length === 0) {
+      await enqueueChange(db, "lodgings", owner, {}, { deleted: true });
+    }
+  }
+}
+
+/** Creates a lodging at `place` for `dayIds` (days sleeping elsewhere switch over); returns its id. The place is cached like a stop's. */
+export async function writeAddLodging(
+  db: RumboDb,
+  tripId: string,
+  place: PlaceResult,
+  dayIds: string[],
+  options: { notes?: string | null; bookingId?: string | null } = {},
+): Promise<string> {
+  await requireRole(db, tripId);
+  const id = crypto.randomUUID();
+  await db.transaction("rw", [...db.tables], async () => {
+    const days = await tripDays(db, tripId, dayIds);
+    await cachePlace(db, place);
+    await enqueueChange(db, "lodgings", id, {
+      trip_id: tripId,
+      place_id: place.id,
+      booking_id: options.bookingId ?? null,
+      notes: options.notes ?? null,
+    });
+    await assignDays(db, tripId, id, days);
+  });
+  return id;
+}
+
+export interface LodgingEdit {
+  place?: PlaceResult;
+  notes?: string | null;
+  bookingId?: string | null;
+  /** The days that sleep here afterwards: others are released (lodging_id null), new ones taken over. */
+  dayIds?: string[];
+}
+
+/** Changes a lodging's place, notes, booking and days. */
+export async function writeUpdateLodging(db: RumboDb, lodgingId: string, edit: LodgingEdit): Promise<void> {
+  await requireRole(db, await tripOfLodging(db, lodgingId));
+  const lodging = await db.lodgings.get(lodgingId);
+  if (!lodging || !live(lodging)) return;
+  const tripId = lodging.trip_id as string;
+  await db.transaction("rw", [...db.tables], async () => {
+    const patch: Record<string, unknown> = {};
+    if (edit.place) {
+      await cachePlace(db, edit.place);
+      patch.place_id = edit.place.id;
+    }
+    if (edit.notes !== undefined) patch.notes = edit.notes;
+    if (edit.bookingId !== undefined) patch.booking_id = edit.bookingId;
+    const wanted = edit.dayIds ? await tripDays(db, tripId, edit.dayIds) : undefined;
+    if (wanted && wanted.length === 0) throw new RangeError("A lodging needs at least one day.");
+    if (Object.keys(patch).length > 0) await enqueueChange(db, "lodgings", lodgingId, patch);
+    if (wanted) {
+      const keep = new Set(wanted.map((d) => d.id));
+      for (const d of await liveLodgingDays(db, lodgingId, tripId)) {
+        if (!keep.has(d.id)) await enqueueChange(db, "days", d.id, { lodging_id: null });
+      }
+      await assignDays(db, tripId, lodgingId, wanted);
+    }
+  });
+}
+
+/** Deletes a lodging (tombstone); its days stay and sleep nowhere (lodging_id null). */
+export async function writeDeleteLodging(db: RumboDb, lodgingId: string): Promise<void> {
+  await requireRole(db, await tripOfLodging(db, lodgingId));
+  const lodging = await db.lodgings.get(lodgingId);
+  if (!lodging || !live(lodging)) return;
+  await db.transaction("rw", [...db.tables], async () => {
+    for (const d of await liveLodgingDays(db, lodgingId, lodging.trip_id as string)) {
+      await enqueueChange(db, "days", d.id, { lodging_id: null });
+    }
+    await enqueueChange(db, "lodgings", lodgingId, {}, { deleted: true });
   });
 }

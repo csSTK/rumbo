@@ -1656,3 +1656,122 @@ describe('later chunks and sign-out hygiene', () => {
     expect(getSyncErrors()).toEqual([])
   })
 })
+
+describe('lodgings', () => {
+  const lodgingRow = { id: 'L1', trip_id: T1, place_id: 'p1', booking_id: null, notes: null, version: 1, deleted_at: null }
+  const applied = (body: { changes: Record<string, unknown>[] }) =>
+    Response.json({
+      results: body.changes.map((c) => ({
+        table: c.table,
+        id: c.id,
+        status: 'applied',
+        row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) },
+      })),
+    })
+
+  it('stores pulled lodgings and day lodging_ids, and drops lodgings with their trip', async () => {
+    const dayRow = { id: D1, trip_id: T1, position: 0, lodging_id: 'L1', version: 1, deleted_at: null }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], lodgings: [lodgingRow], days: [dayRow] })) })
+    await engine.syncNow()
+    expect(await db.lodgings.get('L1')).toMatchObject({ place_id: 'p1' })
+    expect(await db.days.get(D1)).toMatchObject({ lodging_id: 'L1' })
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.lodgings.count()).toBe(0)
+  })
+
+  it('keeps a trip whose only pending create is a lodging', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'lodgings', 'L1', { trip_id: T1, place_id: 'p1', booking_id: null, notes: null })
+    route({ get: () => Response.json(pullBody({ memberships: [] })), post: () => new Response('down', { status: 503 }) })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toBeDefined()
+  })
+
+  it('pushes lodging creates before the days that point at them and lodging deletes after the days', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.days.put({ id: D1, trip_id: T1, position: 0, version: 1, lodging_id: 'Lold', deleted_at: null })
+    await db.lodgings.put({ ...lodgingRow, id: 'Lold' } as never)
+    await enqueueChange(db, 'days', D1, { lodging_id: null })
+    await enqueueChange(db, 'lodgings', 'Lold', {}, { deleted: true })
+    await enqueueChange(db, 'days', 'D2', { trip_id: T1, position: 1, lodging_id: 'L1' })
+    await enqueueChange(db, 'lodgings', 'L1', { trip_id: T1, place_id: 'p1', booking_id: null, notes: null })
+    const order: string[] = []
+    route({ post: (body) => (order.push(...body.changes.map((c) => `${c.table}:${c.id}${c.deleted ? ':del' : ''}`)), applied(body)) })
+    await engine.syncNow()
+    expect(order.indexOf('lodgings:L1')).toBeLessThan(order.indexOf('days:D2'))
+    expect(order.indexOf(`days:${D1}`)).toBeLessThan(order.indexOf('lodgings:Lold:del'))
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('pushes a lodging without the booking created in the same push, then links it as an update', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'bookings', 'B1', { trip_id: T1, type: 'accommodation' })
+    await enqueueChange(db, 'lodgings', 'L1', { trip_id: T1, place_id: 'p1', booking_id: 'B1', notes: null })
+    const pushed: Record<string, unknown>[] = []
+    route({
+      post: (body) => {
+        pushed.push(...body.changes)
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: { id: c.id, version: c.base_version === null ? 1 : 2, deleted_at: null, ...(c.data as object) },
+          })),
+        })
+      },
+    })
+    await engine.syncNow()
+    const lodgingPushes = pushed.filter((c) => c.table === 'lodgings')
+    expect(lodgingPushes[0]).toMatchObject({ base_version: null })
+    expect(lodgingPushes[0].data).not.toHaveProperty('booking_id')
+    expect(lodgingPushes[1]).toMatchObject({ base_version: 1, data: { booking_id: 'B1' } })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.lodgings.get('L1')).toMatchObject({ booking_id: 'B1' })
+  })
+
+  it('pushes the booking link at once when the booking already exists on the server', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'lodgings', 'L1', { trip_id: T1, place_id: 'p1', booking_id: 'Bold', notes: null })
+    const pushed: Record<string, unknown>[] = []
+    route({ post: (body) => (pushed.push(...body.changes), applied(body)) })
+    await engine.syncNow()
+    expect(pushed.filter((c) => c.table === 'lodgings')).toHaveLength(1)
+    expect(pushed[0].data).toMatchObject({ booking_id: 'Bold' })
+  })
+
+  it('pushes a lodging update without a booking created in the same push, keeps its other fields, then links it', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.lodgings.put(lodgingRow as never)
+    await enqueueChange(db, 'bookings', 'B1', { trip_id: T1, type: 'accommodation' })
+    await enqueueChange(db, 'lodgings', 'L1', { notes: 'late', booking_id: 'B1' })
+    const serverRows: Record<string, Record<string, unknown>> = {}
+    const pushed: Record<string, unknown>[] = []
+    route({
+      post: (body) => {
+        pushed.push(...body.changes)
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: (serverRows[c.id as string] = {
+              ...(serverRows[c.id as string] ?? lodgingRow),
+              id: c.id,
+              version: ((c.base_version as number | null) ?? 0) + 1,
+              ...(c.data as object),
+            }),
+          })),
+        })
+      },
+    })
+    await engine.syncNow()
+    const updates = pushed.filter((c) => c.table === 'lodgings')
+    expect(updates[0]).toMatchObject({ base_version: 1, data: { notes: 'late' } })
+    expect(updates[0].data).not.toHaveProperty('booking_id')
+    expect(updates[1]).toMatchObject({ base_version: 2, data: { booking_id: 'B1' } })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.lodgings.get('L1')).toMatchObject({ booking_id: 'B1', notes: 'late' })
+  })
+})

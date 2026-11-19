@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes' | 'day_absences'
+  table: 'trips' | 'stays' | 'lodgings' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes' | 'day_absences'
   id: string
   base_version: number | null
   deleted: boolean
@@ -20,6 +20,7 @@ const NOW = '2026-11-09T10:00:00Z'
 export class FakeSyncServer {
   trips: Row[] = []
   stays: Row[] = []
+  lodgings: Row[] = []
   days: Row[] = []
   stops: Row[] = []
   places: Row[] = []
@@ -66,9 +67,9 @@ export class FakeSyncServer {
     })
   }
 
-  addDay(id: string, trip_id: string, position: number, stay_id: string | null = null) {
+  addDay(id: string, trip_id: string, position: number, stay_id: string | null = null, lodging_id: string | null = null) {
     this.days.push({
-      id, version: 1, trip_id, position, title: null, notes: null, overnight_stop_id: null, stay_id,
+      id, version: 1, trip_id, position, title: null, notes: null, overnight_stop_id: null, stay_id, lodging_id,
       created_at: NOW, updated_at: NOW, deleted_at: null,
     })
   }
@@ -77,6 +78,13 @@ export class FakeSyncServer {
     this.stays.push({
       id, version: 1, trip_id, position, place_id, nights, notes: null,
       created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+  }
+
+  addLodging(id: string, trip_id: string, place_id: string, extra: Record<string, unknown> = {}) {
+    this.lodgings.push({
+      id, version: 1, trip_id, place_id, booking_id: null, notes: null,
+      created_at: NOW, updated_at: NOW, deleted_at: null, ...extra,
     })
   }
 
@@ -105,6 +113,7 @@ export class FakeSyncServer {
       memberships: this.memberships,
       trips: this.trips,
       stays: this.stays,
+      lodgings: this.lodgings,
       days: this.days,
       stops: this.stops,
       places: this.places,
@@ -149,6 +158,10 @@ export class FakeSyncServer {
         for (const d of this.days.filter((d) => d.stay_id === row!.id)) d.stay_id = null
         this.liveStays(row.trip_id as string).forEach((s, i) => (s.position = i))
       }
+      if (c.table === 'lodgings') {
+        // The server detaches the days of a deleted lodging (lodging_id null).
+        for (const d of this.days.filter((d) => d.lodging_id === row!.id)) d.lodging_id = null
+      }
       if (c.table === 'days') {
         this.liveDays(row.trip_id as string).forEach((d, i) => (d.position = i))
         for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
@@ -181,7 +194,7 @@ export class FakeSyncServer {
         row.position = this.checklist_items.filter((r) => !r.deleted_at).length
         row.checked_by_user_id = row.checked_at ? 'u1' : null
       }
-      if (c.table === 'day_absences') delete row.position
+      if (c.table === 'day_absences' || c.table === 'lodgings') delete row.position
       if (c.table === 'journal_entries') {
         // The server stamps the caller as author.
         delete row.position
