@@ -1,8 +1,8 @@
 """Which places a trip may reference. Shared by bookings and polls.
 
 A place is usable by a trip when it is shared cache (`external_ref` set, usable by any trip) or
-user-created and used by a live stop of that trip. Private places of other trips, places used only
-by deleted stops, and deleted places are not usable.
+user-created and used by a live stop or lodging of that trip. Private places of other trips,
+places used only by deleted stops, and deleted places are not usable.
 """
 
 import uuid
@@ -10,7 +10,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.trips.models import Day, Place, Stay, Stop, Trip
+from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip
 
 
 async def usable_in_trip(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> bool:
@@ -30,21 +30,35 @@ async def usable_in_trip(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UU
         )
         .limit(1)
     )
-    return found is not None
+    if found is not None:
+        return True
+    lodging = await db.scalar(
+        select(Lodging.id)
+        .where(
+            Lodging.place_id == place_id,
+            Lodging.trip_id == trip_id,
+            Lodging.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return lodging is not None
 
 
 async def _referencing_trips(db: AsyncSession, place_id: uuid.UUID) -> set[uuid.UUID]:
-    """Trips with a live stop, stay or destination at this place."""
+    """Trips with a live stop, stay, lodging or destination at this place."""
     via_stops = select(Day.trip_id).join(Stop, Stop.day_id == Day.id)
     via_stops = via_stops.where(
         Stop.place_id == place_id, Stop.deleted_at.is_(None), Day.deleted_at.is_(None)
     )
     via_stays = select(Stay.trip_id).where(Stay.place_id == place_id, Stay.deleted_at.is_(None))
+    via_lodgings = select(Lodging.trip_id).where(
+        Lodging.place_id == place_id, Lodging.deleted_at.is_(None)
+    )
     via_dest = select(Trip.id).where(
         Trip.destination_place_id == place_id, Trip.deleted_at.is_(None)
     )
     found: set[uuid.UUID] = set()
-    for query in (via_stops, via_stays, via_dest):
+    for query in (via_stops, via_stays, via_lodgings, via_dest):
         found.update((await db.scalars(query)).all())
     return found
 

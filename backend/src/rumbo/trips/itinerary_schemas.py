@@ -36,6 +36,7 @@ class DayUpdate(BaseModel):
     overnight_stop_id: uuid.UUID | None = None
     position: Position | None = None
     stay_id: uuid.UUID | None = None  # a stay of this trip; null detaches the day
+    lodging_id: uuid.UUID | None = None  # a live lodging of this trip; null clears it
 
 
 class StopCreate(BaseModel):
@@ -112,6 +113,7 @@ class DayOut(BaseModel):
     notes: str | None
     overnight_stop_id: uuid.UUID | None
     stay_id: uuid.UUID | None
+    lodging_id: uuid.UUID | None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -159,6 +161,55 @@ class StayOut(BaseModel):
     position: int
     nights: int
     notes: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+LodgingNotes = Annotated[str, StringConstraints(max_length=20_000)]
+LodgingDayIds = Annotated[list[uuid.UUID], Field(min_length=1, max_length=366)]
+
+
+class LodgingCreate(BaseModel):
+    """`day_ids`: live days of the trip, consecutive by position. A day already in another
+    lodging is a 409 unless `replace` moves it here."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID | None = None
+    place_id: uuid.UUID
+    day_ids: LodgingDayIds
+    notes: LodgingNotes | None = None
+    booking_id: uuid.UUID | None = None  # a live accommodation/campsite booking of this trip
+    replace: bool = False
+
+
+class LodgingUpdate(BaseModel):
+    """PATCH body: only sent fields change. `day_ids` replaces the lodging's day set (days left
+    out lose it); `notes` and `booking_id` accept null to clear."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID | None = None
+    day_ids: LodgingDayIds | None = None
+    notes: LodgingNotes | None = None
+    booking_id: uuid.UUID | None = None
+    replace: bool = False
+
+    def model_post_init(self, __context: object) -> None:
+        for field in ("place_id", "day_ids"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+
+
+class LodgingOut(BaseModel):
+    id: uuid.UUID
+    trip_id: uuid.UUID
+    place_id: uuid.UUID
+    place: PlaceBrief
+    booking_id: uuid.UUID | None
+    notes: str | None
+    day_ids: list[uuid.UUID]  # live days of this lodging, in day order
     version: int
     created_at: datetime
     updated_at: datetime

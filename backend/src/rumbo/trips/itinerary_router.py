@@ -8,13 +8,16 @@ from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import itinerary_service as service
-from rumbo.trips import legs, stays_service
+from rumbo.trips import legs, lodgings_service, stays_service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.itinerary_schemas import (
     DayCreate,
     DayOut,
     DayUpdate,
     LegOut,
+    LodgingCreate,
+    LodgingOut,
+    LodgingUpdate,
     StayCreate,
     StayOut,
     StayUpdate,
@@ -113,6 +116,33 @@ async def delete_stay(
     delete_days: bool = False,
 ) -> Response:
     await stays_service.delete_stay(db, access, routing, stay_id, delete_days=delete_days)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/lodgings")
+async def list_lodgings(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[LodgingOut]:
+    return await lodgings_service.list_lodgings(db, access.trip.id)
+
+
+@router.post("/lodgings", status_code=status.HTTP_201_CREATED)
+async def create_lodging(
+    trip_id: uuid.UUID, body: LodgingCreate, access: Editor, db: Db
+) -> LodgingOut:
+    return await lodgings_service.create_lodging(db, access, body)
+
+
+@router.patch("/lodgings/{lodging_id}")
+async def update_lodging(
+    trip_id: uuid.UUID, lodging_id: uuid.UUID, body: LodgingUpdate, access: Editor, db: Db
+) -> LodgingOut:
+    return await lodgings_service.update_lodging(db, access, lodging_id, body)
+
+
+@router.delete("/lodgings/{lodging_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_lodging(
+    trip_id: uuid.UUID, lodging_id: uuid.UUID, access: Editor, db: Db
+) -> Response:
+    await lodgings_service.delete_lodging(db, access, lodging_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

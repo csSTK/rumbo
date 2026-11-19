@@ -21,7 +21,7 @@ from rumbo.integrations.routing import Router
 from rumbo.journal import entries as journal_entries
 from rumbo.journal import media as journal_media
 from rumbo.notes import service as private_notes
-from rumbo.trips import absences, legs
+from rumbo.trips import absences, legs, lodgings_service
 from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import (
@@ -165,6 +165,7 @@ def _day_out(day: Day, stops: list[StopOut]) -> DayOut:
         notes=day.notes,
         overnight_stop_id=day.overnight_stop_id,
         stay_id=day.stay_id,
+        lodging_id=day.lodging_id,
         version=day.version,
         created_at=day.created_at,
         updated_at=day.updated_at,
@@ -276,6 +277,9 @@ async def update_day(
         stop = await db.get(Stop, changes["overnight_stop_id"])
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
             raise _invalid("overnight_stop_id must be a stop of this day")
+    old_lodging = day.lodging_id
+    if changes.get("lodging_id") is not None and changes["lodging_id"] != old_lodging:
+        await lodgings_service.require_live_lodging(db, trip_id, changes["lodging_id"])
     new_stay = changes.get("stay_id")
     old_stay = day.stay_id
     stay_moved = "stay_id" in changes and new_stay != old_stay
@@ -290,6 +294,9 @@ async def update_day(
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
+    if old_lodging is not None and day.lodging_id != old_lodging:
+        await db.flush()
+        await lodgings_service.drop_if_empty(db, [old_lodging], datetime.now(UTC))
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, await _stop_outs(db, await _live_stops(db, day.id)))
@@ -319,6 +326,7 @@ async def delete_day(
     await unlink_bookings_from_stops(db, [s.id for s in stops])
     await absences.clear_days(db, [day.id])
     await db.flush()
+    await lodgings_service.drop_if_empty(db, [day.lodging_id], now)
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
     if day.stay_id is not None:
