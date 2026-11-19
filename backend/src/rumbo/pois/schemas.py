@@ -25,6 +25,13 @@ class PlaceOut(BaseModel):
     bbox: tuple[float, float, float, float] | None = None
 
 
+class AccommodationOut(PlaceOut):
+    """A lodging or address match; `kind` is the OSM tourism value (hotel, hostel, guest_house,
+    camp_site, ...) or `address`."""
+
+    kind: str
+
+
 Query = Annotated[str, Field(min_length=1, max_length=200)]
 
 

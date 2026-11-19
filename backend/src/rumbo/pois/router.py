@@ -16,6 +16,8 @@ from rumbo.integrations.geocoding import (
     Geocoder,
     GeocodingError,
     GeocodingNotConfiguredError,
+    PhotonAccommodationSearch,
+    get_accommodation_search,
     get_geocoder,
 )
 from rumbo.integrations.geocoding.base import SearchScope, valid_bbox
@@ -28,10 +30,19 @@ from rumbo.integrations.pois import (
     PoiSource,
     get_poi_source,
 )
+from rumbo.integrations.pois.overpass import OverpassClient
+from rumbo.pois.accommodation import (
+    AccommodationCache,
+    AccommodationRateLimitedError,
+    AccommodationUnavailableError,
+    search_accommodation,
+)
+from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import ChargerInputError, suggest_chargers
 from rumbo.pois.hints import build_hints, day_stops
 from rumbo.pois.schemas import (
+    AccommodationOut,
     AiHintsOut,
     ChargingSuggestionsOut,
     HintsOut,
@@ -136,6 +147,53 @@ async def search_places(
     places = await upsert_places(session, results)
     await session.commit()
     return [to_out(p) for p in places]
+
+
+@router.get("/accommodation", dependencies=[Depends(_search_rate_limit)])
+async def search_accommodation_places(
+    request: Request,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    near: Annotated[str, Query(description="lon,lat of the stay")],
+    bbox: Annotated[tuple[float, float, float, float] | None, Depends(_bbox)],
+    user: Annotated[User, Depends(current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    overpass: Annotated[OverpassClient, Depends(get_poi_source)],
+    photon: Annotated[PhotonAccommodationSearch | None, Depends(get_accommodation_search)],
+) -> list[AccommodationOut]:
+    try:
+        point = parse_near(near)
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "near: invalid value") from None
+    if not q.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "q: must not be blank")
+    state = request.app.state
+    if not hasattr(state, "accommodation_cache"):
+        state.accommodation_cache = new_accommodation_cache()
+    cache: AccommodationCache = state.accommodation_cache
+    try:
+        results = await search_accommodation(
+            session,
+            query=q,
+            near=point,
+            bbox=bbox,
+            lang=user.locale[:2],
+            photon=photon,
+            overpass=overpass,
+            geocoder=geocoder,
+            cache=cache,
+        )
+    except AccommodationRateLimitedError as exc:
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Lodging provider is busy, try again shortly",
+            headers,
+        ) from None
+    except AccommodationUnavailableError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Lodging search failed") from None
+    await session.commit()
+    return results
 
 
 def _poi_cache(request: Request) -> PoiCache:
