@@ -1,5 +1,5 @@
 import { i18n } from '../../shared/i18n'
-import type { Day, PlaceBrief, Stay, Trip } from '../trips/api'
+import type { Day, Lodging, PlaceBrief, Stay, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
 
 export interface IcsOptions {
@@ -7,6 +7,8 @@ export interface IcsOptions {
   places?: Map<string, PlaceBrief>
   /** The trip's stays, to name a day without title after its stay's place. */
   stays?: Stay[]
+  /** The trip's lodgings: an all-day event each, from the first night to the check-out date. */
+  lodgings?: Lodging[]
   /** DTSTAMP; defaults to now. */
   now?: Date
 }
@@ -71,10 +73,10 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
   const lines: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rumbo//Trip export//EN', 'CALSCALE:GREGORIAN']
   lines.push(`X-WR-CALNAME:${escapeText(i18n.t('calendar:calendarName', { title: trip.title }))}`)
 
+  const ordered = [...days].sort((a, b) => a.position - b.position)
   if (trip.start_date) {
     const stayPlace = new Map<string, string>()
     for (const s of opts.stays ?? []) stayPlace.set(s.id, s.place.name)
-    const ordered = [...days].sort((a, b) => a.position - b.position)
     ordered.forEach((day, i) => {
       const stops = [...day.stops].sort((a, b) => a.position - b.position)
       const title =
@@ -92,6 +94,23 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
       if (description) lines.push(`DESCRIPTION:${escapeText(description)}`)
       lines.push('END:VEVENT')
     })
+
+    // Night i belongs to ordered day i: the stay runs from its first day's date to the day after its last day.
+    const dayIndex = new Map(ordered.map((d, i) => [d.id, i]))
+    for (const l of opts.lodgings ?? []) {
+      const idx = l.days.map((d) => dayIndex.get(d.id)).filter((i): i is number => i !== undefined)
+      if (idx.length === 0) continue
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${l.id}@rumbo`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${dateValue(trip.start_date as string, Math.min(...idx))}`,
+        `DTEND;VALUE=DATE:${dateValue(trip.start_date as string, Math.max(...idx) + 1)}`,
+        `SUMMARY:${escapeText(i18n.t('export:ics.lodging', { place: l.place.name }))}`,
+      )
+      if (l.place.name.trim()) lines.push(`LOCATION:${escapeText(l.place.name)}`)
+      lines.push('END:VEVENT')
+    }
   }
 
   for (const b of bookings) {

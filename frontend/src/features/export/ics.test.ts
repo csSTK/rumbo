@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
-import type { Day, PlaceBrief, Stay, Stop, Trip } from '../trips/api'
+import type { Day, Lodging, PlaceBrief, Stay, Stop, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
 import { buildIcs, escapeText, foldLine, hasCalendarEvents } from './ics'
 
@@ -135,5 +135,45 @@ describe('hasCalendarEvents', () => {
 
   it('is true with a dated booking and no start_date', () => {
     expect(hasCalendarEvents(trip({ start_date: null }), [], [booking()])).toBe(true)
+  })
+})
+
+describe('buildIcs lodgings', () => {
+  const lodging = (id: string, placeName: string, days: Day[]): Lodging => ({
+    id, trip_id: 't1', place_id: `p-${placeName}`, place: place(placeName), booking_id: null, notes: null, version: 1, days,
+  })
+  const four = [day({ id: 'd1', position: 0 }), day({ id: 'd2', position: 1 }), day({ id: 'd3', position: 2 }), day({ id: 'd4', position: 3 })]
+
+  it('writes an all-day event per lodging from its first night to the check-out date', () => {
+    const lodgings = [lodging('l1', 'Hotel Sol', [four[0], four[1]]), lodging('l2', 'Hostel Mar', [four[2], four[3]])]
+    const ics = unfold(buildIcs(trip(), four, [], { lodgings }))
+    const event = (uid: string) => ics.split('BEGIN:VEVENT').find((e) => e.includes(`UID:${uid}@rumbo`)) ?? ''
+    expect(event('l1')).toContain('DTSTART;VALUE=DATE:20270501')
+    expect(event('l1')).toContain('DTEND;VALUE=DATE:20270503')
+    expect(event('l2')).toContain('DTSTART;VALUE=DATE:20270503')
+    expect(event('l2')).toContain('DTEND;VALUE=DATE:20270505')
+  })
+
+  it('names the event Stay with the place and sets the place as LOCATION', () => {
+    const ics = unfold(buildIcs(trip(), four, [], { lodgings: [lodging('l1', 'Hotel Sol', [four[0]])] }))
+    expect(ics).toContain('SUMMARY:Stay: Hotel Sol')
+    expect(ics).toContain('LOCATION:Hotel Sol')
+  })
+
+  it('writes no lodging events without a trip start_date', () => {
+    const ics = buildIcs(trip({ start_date: null }), four, [], { lodgings: [lodging('l1', 'Hotel Sol', [four[0]])] })
+    expect(ics).not.toContain('UID:l1@rumbo')
+  })
+
+  it('escapes the place name in SUMMARY and LOCATION', () => {
+    const ics = unfold(buildIcs(trip(), four, [], { lodgings: [lodging('l1', 'Hotel Sol, Plaza; Norte', [four[0]])] }))
+    expect(ics).toContain(String.raw`SUMMARY:Stay: Hotel Sol\, Plaza\; Norte`)
+    expect(ics).toContain(String.raw`LOCATION:Hotel Sol\, Plaza\; Norte`)
+  })
+
+  it('writes the lodging summary in German', async () => {
+    await i18n.changeLanguage('de')
+    const ics = buildIcs(trip(), four, [], { lodgings: [lodging('l1', 'Hotel Sol', [four[0]])] })
+    expect(ics).toContain('SUMMARY:Unterkunft: Hotel Sol')
   })
 })

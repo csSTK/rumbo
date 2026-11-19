@@ -1,7 +1,8 @@
 {
   "gpx": {
     "tripFallback": "Trip",
-    "stopFallback": "Stop"
+    "stopFallback": "Stop",
+    "lodgingFallback": "Lodging"
   },
   "menu": {
     "trigger": "Export",
@@ -17,5 +18,8 @@
   },
   "file": {
     "day": "day"
+  },
+  "ics": {
+    "lodging": "Stay: {{place}}"
   }
 }

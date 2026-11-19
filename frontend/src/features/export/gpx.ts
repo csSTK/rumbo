@@ -1,9 +1,11 @@
 import { i18n } from '../../shared/i18n'
-import type { Day, Leg, Stop, Trip } from '../trips/api'
+import type { Day, Leg, Lodging, Stop, Trip } from '../trips/api'
 
 export interface GpxOptions {
   /** Export only this day's stops and the legs between them. */
   dayId?: string
+  /** Lodgings as waypoints (type 'lodging'); a day export keeps only the lodgings that sleep on that day. */
+  lodgings?: Lodging[]
   /** Timestamp for metadata (defaults to now); injectable for tests. */
   now?: Date
 }
@@ -52,6 +54,15 @@ export function buildGpx(trip: Trip, days: Day[], legs: Leg[], opts: GpxOptions 
     out.push(`    <name>${text(stopName(s))}</name>`)
     if (s.notes) out.push(`    <desc>${text(s.notes)}</desc>`)
     out.push('  </wpt>')
+  }
+
+  const lodgings = (opts.lodgings ?? []).filter((l) => !opts.dayId || l.days.some((d) => d.id === opts.dayId))
+  for (const l of lodgings) {
+    const name = l.place.name.trim() ? l.place.name : i18n.t('export:gpx.lodgingFallback')
+    out.push(`  <wpt lat="${l.place.latitude}" lon="${l.place.longitude}">`)
+    out.push(`    <name>${text(name)}</name>`)
+    if (l.notes) out.push(`    <desc>${text(l.notes)}</desc>`)
+    out.push('    <type>lodging</type>', '  </wpt>')
   }
 
   for (const l of legs) {

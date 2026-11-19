@@ -5,7 +5,7 @@ import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { readBookings } from '../bookings/local'
 import type { Day, PlaceBrief, Stay } from '../trips/api'
-import { readDays, readLegs, readStays, readTrip } from '../trips/local'
+import { readDays, readLegs, readLodgings, readStays, readTrip } from '../trips/local'
 import { buildGpx } from './gpx'
 import { buildIcs, hasCalendarEvents } from './ics'
 import './export.css'
@@ -137,22 +137,23 @@ export function ExportMenu({
     const days = (await readDays(db, tripId)).sort((a, b) => a.position - b.position)
     const legs = await readLegs(db, tripId)
     const stays = await readStays(db, tripId)
+    const lodgings = await readLodgings(db, tripId)
     const base = fileStem(trip.title)
 
     if (kind === 'ics') {
       const bookings = await readBookings(db, tripId)
       if (!hasCalendarEvents(trip, days, bookings)) return
-      const ics = buildIcs(trip, days, bookings, { places: placesOf(days, stays), stays })
+      const ics = buildIcs(trip, days, bookings, { places: placesOf(days, stays), stays, lodgings })
       download(`${base}.ics`, 'text/calendar', ics)
       return
     }
     if (kind === 'gpxTrip') {
-      download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs))
+      download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs, { lodgings }))
       return
     }
     const index = days.findIndex((d) => d.id === selectedDayId)
     if (index < 0) return
-    const gpx = buildGpx(trip, days, legs, { dayId: days[index].id })
+    const gpx = buildGpx(trip, days, legs, { dayId: days[index].id, lodgings })
     download(`${base}-${t('file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
   }
 

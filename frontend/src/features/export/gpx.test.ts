@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Day, Leg, Stop, Trip } from '../trips/api'
+import type { Day, Leg, Lodging, Stop, Trip } from '../trips/api'
 import { buildGpx } from './gpx'
 
 const NOW = new Date('2027-05-01T10:00:00Z')
@@ -128,3 +128,48 @@ describe('buildGpx', () => {
     expect(doc.getElementsByTagName('wpt')[0].getElementsByTagName('name')[0].textContent).toBe('Stop')
   })
 })
+
+describe('buildGpx lodgings', () => {
+  const lodging = (id: string, name: string, days: Day[]): Lodging => ({
+    id,
+    trip_id: 't1',
+    place_id: `p-${id}`,
+    place: { id: `p-${id}`, name, longitude: -4.1, latitude: 40.6, country_code: 'ES', timezone: null },
+    booking_id: null,
+    notes: null,
+    version: 1,
+    days,
+  })
+  const sleepDay = day('n1', 0, [stop('a', 'n1', 0, 'Museum', -3.7, 40.4)])
+  const nextDay = day('n2', 1, [])
+  const lodgings = [lodging('l1', 'Hotel Sol', [sleepDay]), lodging('l2', 'Camp Mar', [nextDay])]
+
+  it('writes a lodging waypoint per lodging for the whole trip, typed lodging', () => {
+    const doc = parse(buildGpx(trip, [sleepDay, nextDay], [], { lodgings, now: NOW }))
+    const lodgingWpts = Array.from(doc.getElementsByTagName('wpt')).filter(
+      (w) => w.getElementsByTagName('type')[0]?.textContent === 'lodging',
+    )
+    expect(lodgingWpts.map((w) => w.getElementsByTagName('name')[0].textContent)).toEqual(['Hotel Sol', 'Camp Mar'])
+    expect(lodgingWpts[0].getAttribute('lat')).toBe('40.6')
+    expect(lodgingWpts[0].getAttribute('lon')).toBe('-4.1')
+  })
+
+  it('writes only the lodging of the selected day on a day export', () => {
+    const doc = parse(buildGpx(trip, [sleepDay, nextDay], [], { dayId: 'n2', lodgings, now: NOW }))
+    const names = Array.from(doc.getElementsByTagName('wpt')).map((w) => w.getElementsByTagName('name')[0].textContent)
+    expect(names).toEqual(['Camp Mar'])
+  })
+
+  it('writes no lodging waypoint on a day export for a day without a lodging', () => {
+    const doc = parse(buildGpx(trip, [sleepDay, nextDay], [], { dayId: 'n1', lodgings: [lodgings[1]], now: NOW }))
+    const types = Array.from(doc.getElementsByTagName('type')).map((t) => t.textContent)
+    expect(types).not.toContain('lodging')
+  })
+
+  it('escapes the lodging name', () => {
+    const doc = parse(buildGpx(trip, [sleepDay], [], { lodgings: [lodging('l3', 'Sol & <Mar>', [sleepDay])], now: NOW }))
+    const wpts = Array.from(doc.getElementsByTagName('wpt'))
+    expect(wpts.at(-1)?.getElementsByTagName('name')[0].textContent).toBe('Sol & <Mar>')
+  })
+})
+
