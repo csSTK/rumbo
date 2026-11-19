@@ -1,0 +1,304 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../../shared/offline/db";
+import type { Issue } from "../api";
+import { readDays, readLodgings } from "../local";
+import { seedItinerary, type SeedDay } from "../testSeed";
+import { DaySheet } from "./DaySheet";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const T = "11111111-1111-4111-8111-111111111111";
+const NOW = "2026-11-09T10:00:00Z";
+const trip = {
+  id: T,
+  title: "Portugal",
+  start_date: "2026-12-01",
+  end_date: "2026-12-04",
+  travel_style: "city_trip",
+  vehicle_profile: null,
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
+const day = (id: string, position: number, stay: string | null, lodging: string | null = null): SeedDay =>
+  ({ id, trip_id: T, position, title: null, notes: null, overnight_stop_id: null, stay_id: stay, lodging_id: lodging, version: 1, stops: [] }) as SeedDay;
+
+const place = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, version: 1, deleted_at: null, name, longitude: -9.14, latitude: 38.72, address: null, country_code: "PT", timezone: null, category: "city", ...extra,
+});
+
+const HOTEL = { id: "p-hotel", name: "Hotel Alfama", longitude: -9.13, latitude: 38.71, address: "Rua 1, Lisbon", country_code: "PT", timezone: null, category: "hotel", kind: "hotel" };
+const HOSTEL = { ...HOTEL, id: "p-hostel", name: "Sunny Hostel", kind: "hostel" };
+
+interface Opts {
+  role?: "owner" | "editor" | "viewer";
+  style?: "city_trip" | "road_trip";
+  issues?: Issue[];
+  selectedId?: string | null;
+  /** d1 and d2 sleep at "Old Hotel" (lodging L1). */
+  lodged?: boolean;
+  /** d1 points at a lodging that is not on this device (or not loaded yet). */
+  orphan?: boolean;
+}
+
+/** Lisbon stay (d1-d3, bbox), d4 outside any stay. */
+async function setup(opts: Opts = {}) {
+  const role = opts.role ?? "owner";
+  const style = opts.style ?? "city_trip";
+  await seedItinerary({ ...trip, travel_style: style }, role, [
+    day("d1", 0, "A", opts.lodged ? "L1" : opts.orphan ? "L9" : null),
+    day("d2", 1, "A", opts.lodged ? "L1" : null),
+    day("d3", 2, "A"),
+    day("d4", 3, null),
+  ]);
+  await db.places.bulkPut([
+    place("p-lisbon", "Lisbon", { bbox: [-9.3, 38.6, -9.0, 38.8] }),
+    place("p-old", "Old Hotel"),
+  ] as never[]);
+  await db.stays.bulkPut([{ id: "A", version: 1, trip_id: T, place_id: "p-lisbon", position: 0, nights: 3, notes: null, deleted_at: null }] as never[]);
+  if (opts.lodged) {
+    await db.lodgings.put({ id: "L1", version: 1, trip_id: T, place_id: "p-old", booking_id: null, notes: null, deleted_at: null } as never);
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (url.startsWith("/api/places/accommodation")) return Promise.resolve(Response.json([HOTEL, HOSTEL, { ...HOTEL, id: "p-addr", name: "Rua 5", kind: "address" }]));
+      return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
+    }),
+  );
+  const fetchMock = vi.mocked(fetch);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DaySheet
+        tripId={T}
+        days={await readDays(db, T)}
+        selectedId={opts.selectedId ?? null}
+        onSelect={vi.fn()}
+        canEdit={role !== "viewer"}
+        role={role}
+        legs={[]}
+        travelStyle={style}
+        issues={opts.issues ?? []}
+        dailyBudget={null}
+        onRetryLegs={vi.fn()}
+        retryingLegs={false}
+        onPoiMarkers={vi.fn()}
+        onChargerMarkers={vi.fn()}
+        onPollMarkers={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  return { fetchMock };
+}
+
+const stay = () => screen.findByRole("group", { name: "Stay Lisbon" });
+const accommodationUrls = (f: ReturnType<typeof vi.fn>) =>
+  f.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/places/accommodation"));
+const lodgingOf = async () => (await readDays(db, T)).map((d) => d.lodging_id !== null && d.lodging_id !== undefined);
+async function search(text = "Alf") {
+  const dialog = await screen.findByRole("dialog", { name: "Place to sleep" });
+  await userEvent.type(within(dialog).getByRole("searchbox", { name: "Search by name" }), text);
+  return dialog;
+}
+
+describe("lodging picker entry points", () => {
+  it("opens from the stay group on a city trip as Add hotel", async () => {
+    await setup();
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    expect(await screen.findByRole("dialog", { name: "Place to sleep" })).toBeInTheDocument();
+  });
+
+  it("calls it Add place to sleep on a road trip", async () => {
+    await setup({ style: "road_trip" });
+    expect(within(await stay()).getByRole("button", { name: "Add place to sleep" })).toBeInTheDocument();
+    expect(within(await stay()).queryByRole("button", { name: "Add hotel" })).not.toBeInTheDocument();
+  });
+
+  it("opens from the day view row", async () => {
+    await setup({ selectedId: "d2" });
+    const row = await screen.findByRole("group", { name: "Place to sleep" });
+    await userEvent.click(within(row).getByRole("button", { name: "Add hotel" }));
+    expect(await screen.findByRole("dialog", { name: "Place to sleep" })).toBeInTheDocument();
+  });
+
+  it("opens from the no-place-to-sleep warning", async () => {
+    const issue: Issue = { severity: "warning", day_id: "d2", stop_id: null, code: "no_overnight", message: "Day 2 has no place to sleep." };
+    await setup({ selectedId: "d2", issues: [issue] });
+    await userEvent.click(await screen.findByRole("button", { name: /Day 2 has no place to sleep/ }));
+    const region = screen.getByRole("region", { name: "Warning details" });
+    await userEvent.click(within(region).getByRole("button", { name: "Add hotel" }));
+    expect(await screen.findByRole("dialog", { name: "Place to sleep" })).toBeInTheDocument();
+  });
+
+  it("shows viewers the lodgings read-only without any button", async () => {
+    await setup({ role: "viewer", lodged: true });
+    const g = await stay();
+    expect(await within(g).findByText("Old Hotel")).toBeInTheDocument();
+    expect(within(g).queryByRole("button", { name: /Add hotel|Change|Remove/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a viewer no add button for a day whose lodging is not resolved", async () => {
+    await setup({ role: "viewer", orphan: true, selectedId: "d1" });
+    await screen.findByRole("button", { name: "Day 1" });
+    expect(screen.queryByRole("button", { name: /Add hotel|Add place to sleep/ })).not.toBeInTheDocument();
+  });
+
+  it("shows viewers tonight's lodging in the day view without a button", async () => {
+    await setup({ role: "viewer", lodged: true, selectedId: "d1" });
+    const row = await screen.findByRole("group", { name: "Place to sleep" });
+    expect(await within(row).findByText("Old Hotel")).toBeInTheDocument();
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("lodging picker flow", () => {
+  it("searches near the stay place with its bbox on a city trip", async () => {
+    const { fetchMock } = await setup();
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    await search();
+    await vi.waitFor(() => expect(accommodationUrls(fetchMock).length).toBeGreaterThan(0));
+    const url = new URL(accommodationUrls(fetchMock)[0], "http://x");
+    expect(url.searchParams.get("q")).toBe("Alf");
+    expect(url.searchParams.get("near")).toBe("-9.14,38.72");
+    expect(url.searchParams.get("bbox")).toBe("-9.3,38.6,-9,38.8");
+  });
+
+  it("searches with near only on a road trip", async () => {
+    const { fetchMock } = await setup({ style: "road_trip" });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add place to sleep" }));
+    await search();
+    await vi.waitFor(() => expect(accommodationUrls(fetchMock).length).toBeGreaterThan(0));
+    const url = new URL(accommodationUrls(fetchMock)[0], "http://x");
+    expect(url.searchParams.get("near")).toBe("-9.14,38.72");
+    expect(url.searchParams.has("bbox")).toBe(false);
+  });
+
+  it("lists name, kind and address of each result", async () => {
+    await setup();
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    const hotel = await within(dialog).findByRole("button", { name: /Hotel Alfama/ });
+    expect(hotel).toHaveTextContent("Hotel");
+    expect(hotel).toHaveTextContent("Rua 1, Lisbon");
+    expect(within(dialog).getByRole("button", { name: /Sunny Hostel/ })).toHaveTextContent("Hostel");
+    expect(within(dialog).getByRole("button", { name: /Rua 5/ })).toHaveTextContent("Address");
+  });
+
+  it("adds a hotel for the days of the stay without a lodging, then nights 1-2 only after changing the range", async () => {
+    await setup();
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    expect(within(dialog).getByRole("combobox", { name: "First night" })).toHaveValue("d1");
+    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d3");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Last night" }), "d2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect(await lodgingOf()).toEqual([true, true, false, false]));
+    const [l] = await readLodgings(db, T);
+    expect(l.place.name).toBe("Hotel Alfama");
+    expect(l.days.map((d) => d.id)).toEqual(["d1", "d2"]);
+    expect(screen.queryByRole("dialog", { name: "Place to sleep" })).not.toBeInTheDocument();
+  });
+
+  it("defaults the nights to the opened day from the day view", async () => {
+    await setup({ selectedId: "d2" });
+    const row = await screen.findByRole("group", { name: "Place to sleep" });
+    await userEvent.click(within(row).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    expect(within(dialog).getByRole("combobox", { name: "First night" })).toHaveValue("d2");
+    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect(await lodgingOf()).toEqual([false, true, false, false]));
+  });
+
+  it("changes the place from the day view row", async () => {
+    await setup({ lodged: true, selectedId: "d2" });
+    const row = await screen.findByRole("group", { name: "Place to sleep" });
+    await userEvent.click(await within(row).findByRole("button", { name: "Change place" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Sunny Hostel/ }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].place.name).toBe("Sunny Hostel"));
+  });
+
+  it("asks first and moves the day only after confirming", async () => {
+    await setup({ lodged: true });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    // d3 is free; stretch the range back to d2, which sleeps at Old Hotel.
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "First night" }), "d2");
+    expect(within(dialog).getByText("Day 2 sleeps at Old Hotel.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask).toHaveTextContent("Old Hotel");
+    expect(await lodgingOf()).toEqual([true, true, false, false]);
+    await userEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect((await readLodgings(db, T)).length).toBe(1);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Move nights" }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T)).map((l) => [l.place.name, l.days.map((d) => d.id)])).toEqual([
+      ["Old Hotel", ["d1"]],
+      ["Hotel Alfama", ["d2", "d3"]],
+    ]));
+  });
+
+  it("disables the search offline and says why", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await setup();
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Place to sleep" });
+    expect(within(dialog).getByRole("searchbox", { name: "Search by name" })).toBeDisabled();
+    expect(within(dialog).getByText("Searching needs a connection.")).toBeInTheDocument();
+  });
+});
+
+describe("lodgings in the stay group", () => {
+  it("lists each lodging with its nights and offers change place, change nights and remove", async () => {
+    await setup({ lodged: true });
+    const g = await stay();
+    expect(await within(g).findByText("Old Hotel")).toBeInTheDocument();
+    expect(within(g).getByText("Night 1–2")).toBeInTheDocument();
+    expect(within(g).getByRole("button", { name: "Change place of Old Hotel" })).toBeInTheDocument();
+    expect(within(g).getByRole("button", { name: "Change nights of Old Hotel" })).toBeInTheDocument();
+    expect(within(g).getByRole("button", { name: "Remove Old Hotel" })).toBeInTheDocument();
+  });
+
+  it("changes the place", async () => {
+    await setup({ lodged: true });
+    await userEvent.click(await within(await stay()).findByRole("button", { name: "Change place of Old Hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Sunny Hostel/ }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T)).map((l) => [l.place.name, l.days.length])).toEqual([["Sunny Hostel", 2]]));
+  });
+
+  it("changes the nights", async () => {
+    await setup({ lodged: true });
+    await userEvent.click(await within(await stay()).findByRole("button", { name: "Change nights of Old Hotel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nights" });
+    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d2");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Last night" }), "d3");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].days.map((d) => d.id)).toEqual(["d1", "d2", "d3"]));
+  });
+
+  it("removes the lodging and leaves its days without one", async () => {
+    await setup({ lodged: true });
+    await userEvent.click(await within(await stay()).findByRole("button", { name: "Remove Old Hotel" }));
+    await vi.waitFor(async () => expect(await readLodgings(db, T)).toEqual([]));
+    expect(await lodgingOf()).toEqual([false, false, false, false]);
+  });
+});

@@ -802,3 +802,117 @@ button.participants__chip:focus-visible {
     transition: none;
   }
 }
+
+/* Lodgings: places to sleep under a stay, the day-view row and the picker. */
+.lodging-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lodging-list__item,
+.lodging-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.lodging-row {
+  padding-bottom: var(--space-5);
+}
+
+.lodging-list__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lodging-list__name,
+.lodging-row__name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.lodging-row__label {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+.lodging-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lodging-list__button,
+.lodging-list__add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-glass-soft);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.lodging-list__add {
+  align-self: flex-start;
+}
+
+.lodging-list__button:active,
+.lodging-list__add:active {
+  transform: scale(var(--press-scale));
+}
+
+.lodging-list__button:focus-visible,
+.lodging-list__add:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.lodging-picker__nights {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.lodging-picker__chosen {
+  margin: 0;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+}
+
+.lodging-picker__field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.lodging-picker__conflict {
+  padding: 0;
+  color: var(--color-warning-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lodging-list__button:active,
+  .lodging-list__add:active {
+    transform: none;
+  }
+}

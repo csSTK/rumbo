@@ -203,6 +203,20 @@ export function placeSearchQuery(
   });
 }
 
+/**
+ * Lodging search by name (hotels, hostels, campsites, plus addresses). `near` is the search
+ * centre; `bbox` (city trips) limits the results to the stay's area.
+ */
+export function accommodationSearchQuery(q: string, near: [number, number], bbox: Bbox | null = null) {
+  const params = new URLSearchParams({ q, near: `${near[0]},${near[1]}` });
+  if (bbox) params.set("bbox", bbox.join(","));
+  return queryOptions({
+    queryKey: ["places", "accommodation", q, near, bbox?.join(",") ?? ""],
+    queryFn: () => apiFetch<AccommodationResult[]>(`/places/accommodation?${params}`),
+    staleTime: 60_000,
+  });
+}
+
 export interface StopPatch {
   position?: number;
   kind?: StopKind;

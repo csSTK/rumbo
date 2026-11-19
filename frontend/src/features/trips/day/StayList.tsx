@@ -6,10 +6,11 @@ import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
-import { type Day, formatDateRange, type TravelStyle, type PlaceResult, placeSearchQuery, type Stay } from "../api";
+import { type Day, formatDateRange, type Lodging, type TravelStyle, type PlaceResult, placeSearchQuery, type Stay } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { isValidStayNights, MAX_STAY_NIGHTS } from "../local";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "./icons";
+import type { LodgingPickerMode } from "./LodgingPicker";
 import type { useDayEdits } from "./useDayEdits";
 import "../create-trip-sheet.css";
 
@@ -25,6 +26,10 @@ interface Props {
   /** City trips search only cities and areas for a stay. */
   travelStyle?: TravelStyle;
   onSelectDay: (dayId: string) => void;
+  /** The trip's lodgings; each is listed under the stay of its first day. */
+  lodgings?: Lodging[];
+  /** Opens the lodging picker (editors only; viewers get no buttons). */
+  onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
 }
 
 /** ISO date `index` days after `start`, without time zone shifts. */
@@ -48,8 +53,17 @@ function rangeLabel(stay: Stay, days: Day[], startDate: string | null): string |
   return first === last ? i18n.t("day:sheet.day", { n: first + 1 }) : i18n.t("day:stay.dayRange", { first: first + 1, last: last + 1 });
 }
 
+/** "Night 1" / "Night 1–3": the lodging's days counted within the stay. */
+function lodgingNights(lodging: Lodging, stay: Stay): string {
+  const numbers = lodging.days.map((d) => stay.days.findIndex((x) => x.id === d.id) + 1).filter((n) => n > 0);
+  if (numbers.length === 0) return "";
+  const first = Math.min(...numbers);
+  const last = Math.max(...numbers);
+  return first === last ? i18n.t("day:lodging.night", { n: first }) : i18n.t("day:lodging.nightRange", { first, last });
+}
+
 /** Days grouped under their stay (place, nights, dates), with controls for editors. */
-export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay }: Props) {
+export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay, lodgings = [], onLodging }: Props) {
   const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
@@ -139,6 +153,39 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
               )}
             </div>
             <div className="stay__days">{stay.days.map((d) => dayButton(d, t("stay.dayIn", { n: days.findIndex((x) => x.id === d.id) + 1, place: stay.place.name })))}</div>
+            {lodgings.some((l) => l.days[0]?.stay_id === stay.id) && (
+            <ul className="lodging-list" aria-label={t("lodging.listLabel", { place: stay.place.name })}>
+              {lodgings
+                .filter((l) => l.days[0]?.stay_id === stay.id)
+                .map((l) => (
+                  <li key={l.id} className="lodging-list__item">
+                    <div className="lodging-list__text">
+                      <span className="lodging-list__name">{l.place.name}</span>
+                      <span className="stay__meta">{lodgingNights(l, stay)}</span>
+                    </div>
+                    {canEdit && onLodging && (
+                      <div className="lodging-list__actions">
+                        <button type="button" className="lodging-list__button" aria-label={t("lodging.changePlaceOf", { name: l.place.name })} onClick={() => onLodging({ mode: "place", stay, lodging: l })}>
+                          {t("lodging.changePlace")}
+                        </button>
+                        <button type="button" className="lodging-list__button" aria-label={t("lodging.changeNightsOf", { name: l.place.name })} onClick={() => onLodging({ mode: "nights", stay, lodging: l })}>
+                          {t("lodging.changeNights")}
+                        </button>
+                        <button type="button" className="stay__icon stay__icon--danger" aria-label={t("lodging.removeOf", { name: l.place.name })} onClick={() => void edits.removeLodging(l.id)}>
+                          <TrashIcon />
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+            </ul>
+            )}
+            {canEdit && onLodging && (
+              <button type="button" className="lodging-list__add" onClick={() => onLodging({ mode: "add", stay })}>
+                <PlusIcon />
+                {t(travelStyle === "city_trip" ? "lodging.addHotel" : "lodging.addPlace")}
+              </button>
+            )}
           </section>
         );
       })}

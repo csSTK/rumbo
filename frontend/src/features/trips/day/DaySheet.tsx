@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Bbox, type Day, type Issue, type Leg, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
-import { usePendingChanges, useStays, useTrip } from "../hooks";
+import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
+import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
@@ -28,6 +28,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { PlusIcon, TrashIcon } from "./icons";
 import { legsForDay, summarize } from "./stats";
 import { StopDetail } from "./StopDetail";
+import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { StayList } from "./StayList";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
@@ -89,6 +90,15 @@ function anchorOf(
   };
 }
 
+/** An open lodging picker: what it does, for which stay or day, and which lodging it changes. */
+interface PickerRequest {
+  mode: LodgingPickerMode;
+  stay?: Stay;
+  /** The day the picker was opened from (day view, warning). */
+  day?: Day;
+  lodging?: Lodging;
+}
+
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
 export function DaySheet({
   tripId,
@@ -128,6 +138,8 @@ export function DaySheet({
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
   const stays = useStays(tripId);
+  const lodgings = useLodgings(tripId) ?? [];
+  const [picker, setPicker] = useState<PickerRequest | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
   const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
@@ -143,6 +155,15 @@ export function DaySheet({
 
   /** "Suggest chargers" for an EV range warning on a routed leg; editors, online (the control disables itself offline). */
   function chargerAction(issue: Issue) {
+    if (canEdit && issue.code === "no_overnight") {
+      const target = days.find((d) => d.id === issue.day_id);
+      if (!target) return null;
+      return (
+        <button type="button" className="day-sheet__secondary" onClick={() => setPicker({ mode: "add", day: target })}>
+          {t(walking ? "lodging.addHotel" : "lodging.addPlace")}
+        </button>
+      );
+    }
     if (!canEdit || issue.code !== "ev_range") return null;
     const leg = legs.find((l) => l.id !== undefined && l.to_stop_id === issue.stop_id);
     const from = days.flatMap((d) => d.stops).find((s) => s.id === leg?.from_stop_id);
@@ -216,6 +237,31 @@ export function DaySheet({
       )}
 
       {selected && !openStop && <DayParticipants key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}
+
+      {selected && !openStop && (canEdit || selected.lodging_id) && (
+        <div className="lodging-row" role="group" aria-label={t("lodging.rowLabel")}>
+          {(() => {
+            const tonight = lodgings.find((l) => l.id === selected.lodging_id);
+            return tonight ? (
+              <>
+                <span className="lodging-row__name">{tonight.place.name}</span>
+                {canEdit && (
+                  <button type="button" className="lodging-list__button" onClick={() => setPicker({ mode: "place", day: selected, lodging: tonight })}>
+                    {t("lodging.changePlace")}
+                  </button>
+                )}
+              </>
+            ) : canEdit ? (
+              <>
+                <span className="lodging-row__label">{t("lodging.rowLabel")}</span>
+                <button type="button" className="lodging-list__button" onClick={() => setPicker({ mode: "add", day: selected })}>
+                  {t(walking ? "lodging.addHotel" : "lodging.addPlace")}
+                </button>
+              </>
+            ) : null;
+          })()}
+        </div>
+      )}
 
       {canEdit && selected && !openStop && (
         <div className="day-sheet__manage" role="group" aria-label={t("sheet.manage")}>
@@ -304,6 +350,8 @@ export function DaySheet({
           near={destination ? [destination.longitude, destination.latitude] : null}
           travelStyle={travelStyle}
           onSelectDay={select}
+          lodgings={lodgings}
+          onLodging={(request) => setPicker(request)}
         />
       )}
 
@@ -419,6 +467,28 @@ export function DaySheet({
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
+      {picker && canEdit && (() => {
+        const pickerStay = picker.stay ?? stays?.find((s) => s.id === picker.day?.stay_id) ?? picker.lodging?.days.map((d) => stays?.find((s) => s.id === d.stay_id)).find(Boolean);
+        const free = pickerStay?.days.filter((d) => !d.lodging_id) ?? [];
+        const span = free.length > 0 ? free : (pickerStay?.days ?? []);
+        const only = picker.day ?? span[0] ?? days[0];
+        const lastStop = picker.day?.stops[picker.day.stops.length - 1]?.place;
+        const point = pickerStay?.place ?? lastStop ?? destination;
+        return (
+          <LodgingPicker
+            mode={picker.mode}
+            days={days}
+            lodgings={lodgings}
+            lodging={picker.lodging}
+            defaults={picker.day ? { first: only.id, last: only.id } : { first: span[0]?.id ?? only.id, last: span[span.length - 1]?.id ?? only.id }}
+            near={point ? [point.longitude, point.latitude] : null}
+            bbox={walking ? (pickerStay?.place.bbox ?? null) : null}
+            onAdd={(place, dayIds) => void edits.addLodging(place, dayIds)}
+            onUpdate={(id, edit) => void edits.updateLodging(id, edit)}
+            onClose={() => setPicker(null)}
+          />
+        );
+      })()}
     </GlassSheet>
   );
 }

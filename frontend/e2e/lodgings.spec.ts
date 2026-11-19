@@ -1,0 +1,77 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+
+const trip = {
+  id: TRIP_ID, title: 'Portugal', start_date: '2026-12-01', end_date: '2026-12-03', travel_style: 'city_trip',
+  vehicle_profile: null, max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
+  daily_budget_currency: null, cover_image_url: null, version: 1, created_at: NOW, updated_at: NOW, role: 'owner',
+}
+
+const result = (id: string, name: string, kind: string) => ({
+  id, name, longitude: -9.13, latitude: 38.71, address: 'Rua 1, Lisbon', country_code: 'PT', timezone: null, category: kind, kind,
+})
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep warning clears', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addStay('A', TRIP_ID, 0, 'p-lisbon', 3)
+  server.addDay('d1', TRIP_ID, 0, 'A')
+  server.addDay('d2', TRIP_ID, 1, 'A')
+  server.addDay('d3', TRIP_ID, 2, 'A')
+  serveSync(api, server)
+  // The server checks each day: one without a lodging has no place to sleep.
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, {
+    respond: () =>
+      server.days
+        .filter((d) => !d.deleted_at && !d.lodging_id)
+        .map((d) => ({ severity: 'warning', day_id: d.id, stop_id: null, code: 'no_overnight', message: `Day ${Number(String(d.id).slice(1))} has no place to sleep.` })),
+  })
+  api.mock('GET', '/api/places/accommodation', {
+    respond: (request) =>
+      new URL(request.url()).searchParams.get('q')?.startsWith('Alf')
+        ? [result('p-alfama', 'Hotel Alfama', 'hotel')]
+        : [result('p-sunny', 'Sunny Hostel', 'hostel')],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  const stay = sheet.getByRole('group', { name: 'Stay Lisbon' })
+  await expect(sheet.getByRole('button', { name: /has no place to sleep/ }).first()).toBeVisible()
+
+  // Nights 1-2 at the first hotel.
+  await stay.getByRole('button', { name: 'Add hotel' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Place to sleep' })
+  await dialog.getByRole('searchbox', { name: 'Search by name' }).fill('Alf')
+  await dialog.getByRole('button', { name: /Hotel Alfama/ }).click()
+  await dialog.getByRole('combobox', { name: 'Last night' }).selectOption('d2')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(stay.getByText('Hotel Alfama')).toBeVisible()
+  await expect(stay.getByText('Night 1–2')).toBeVisible()
+
+  // Night 3 at another one: the free night is preselected.
+  await stay.getByRole('button', { name: 'Add hotel' }).click()
+  await dialog.getByRole('searchbox', { name: 'Search by name' }).fill('Sun')
+  await dialog.getByRole('button', { name: /Sunny Hostel/ }).click()
+  await expect(dialog.getByRole('combobox', { name: 'First night' })).toHaveValue('d3')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(stay.getByText('Sunny Hostel')).toBeVisible()
+  await expect(stay.getByText('Night 3', { exact: true })).toBeVisible()
+
+  await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).length).toBe(2)
+  await expect.poll(() => server.days.map((d) => d.lodging_id !== null)).toEqual([true, true, true])
+  await expect(sheet.getByRole('button', { name: /has no place to sleep/ })).toHaveCount(0)
+})
