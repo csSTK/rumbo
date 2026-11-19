@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.trips.models import Place, RouteLeg
+from rumbo.trips.models import Day, Lodging, Place, RouteLeg
 from tests.helpers.trips import _day, _leg, _place, _stop, _trip
 
 
@@ -126,3 +126,26 @@ async def test_other_trips_do_not_leak(make_actor, db_session) -> None:  # type:
     assert (await a.get(f"/api/trips/{clean}/feasibility")).json() == []
     codes = {i["code"] for i in (await a.get(f"/api/trips/{other}/feasibility")).json()}
     assert {"ev_range", "drive_time_exceeded"} <= codes
+
+
+async def test_lodging_covers_no_overnight_unless_deleted(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _custom_place(db_session)
+    d0, d1, _d2 = [await _day(a, t) for _ in range(3)]
+    lodging = Lodging(trip_id=t, place_id=place.id)
+    db_session.add(lodging)
+    await db_session.flush()
+
+    async def warned() -> set[str]:
+        r = await a.get(f"/api/trips/{t}/feasibility")
+        return {i["day_id"] for i in r.json() if i["code"] == "no_overnight"}
+
+    assert await warned() == {d0["id"], d1["id"]}
+    for d in (d0, d1):
+        (await db_session.get(Day, d["id"])).lodging_id = lodging.id  # type: ignore[union-attr]
+    await db_session.flush()
+    assert await warned() == set()
+    lodging.deleted_at = datetime.now(UTC)
+    await db_session.flush()
+    assert await warned() == {d0["id"], d1["id"]}

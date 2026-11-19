@@ -125,6 +125,17 @@ def test_no_overnight_negative() -> None:
     assert f.check_no_overnight(d, [stop(0, D0, 0, kind="sight")]) == []
 
 
+def test_no_overnight_counts_lodging_day() -> None:
+    sight = [stop(0, D0, 0, kind="sight")]
+    with_lodging = [f.DayData(id=D0, position=0, has_lodging=True), f.DayData(id=D1, position=1)]
+    assert f.check_no_overnight(with_lodging, sight) == []
+    without = [f.DayData(id=D0, position=0), f.DayData(id=D1, position=1)]
+    assert codes(f.check_no_overnight(without, sight)) == ["no_overnight"]
+    # the last day is never warned, with or without a lodging
+    last = [f.DayData(id=D0, position=0, has_lodging=True), f.DayData(id=D1, position=1)]
+    assert f.check_no_overnight(last, []) == []
+
+
 # ev_range
 def test_ev_range_positive() -> None:
     stops = [stop(0, D0, 0), stop(1, D0, 1)]

@@ -20,7 +20,7 @@ from rumbo.integrations.weather import (
 from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
-from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
+from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,11 @@ async def check_trip(
             select(RouteLeg).where(RouteLeg.trip_id == trip.id, RouteLeg.deleted_at.is_(None))
         )
     ).all()
+    lodging_ids = set(
+        await db.scalars(
+            select(Lodging.id).where(Lodging.trip_id == trip.id, Lodging.deleted_at.is_(None))
+        )
+    )
     issues = f.run_checks(
         f.TripData(
             travel_style=trip.travel_style,
@@ -164,7 +169,10 @@ async def check_trip(
             daily_budget_minor=trip.daily_budget_minor,
             daily_budget_currency=trip.daily_budget_currency,
         ),
-        [f.DayData(d.id, d.position, d.overnight_stop_id) for d in days],
+        [
+            f.DayData(d.id, d.position, d.overnight_stop_id, d.lodging_id in lodging_ids)
+            for d in days
+        ],
         [_stop_data(s, p) for s, p in rows],
         [
             f.LegData(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.distance_m, lg.duration_s)

@@ -88,6 +88,7 @@ class DayData:
     id: uuid.UUID
     position: int
     overnight_stop_id: uuid.UUID | None = None
+    has_lodging: bool = False  # days.lodging_id points at a live lodging
 
 
 @dataclass(frozen=True)
@@ -249,7 +250,10 @@ def check_no_overnight(days: Sequence[DayData], stops: Sequence[StopData]) -> li
             params={"day": _day_no(day)},
         )
         for day in days
-        if day.position != last and day.overnight_stop_id is None and day.id not in sleeping
+        if day.position != last
+        and day.overnight_stop_id is None
+        and not day.has_lodging
+        and day.id not in sleeping
     ]
 
 
