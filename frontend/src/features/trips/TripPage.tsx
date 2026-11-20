@@ -1,4 +1,5 @@
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
+import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -145,6 +146,12 @@ export function TripPage({
     [dayList, syncedLegs, data?.vehicle_profile, data?.travel_style],
   );
   const client = useQueryClient();
+  // A bulk write leaves pairs unrouted (the server routes 10 per call): fill them without user action.
+  useAutoRecomputeLegs(
+    tripId,
+    legs.filter((l) => l.status === "uncomputed").length,
+    online && data?.id === tripId && data.role !== "viewer",
+  );
   useTripCheckInvalidation(tripId, data);
   // Local edits reach the server through sync; once the syncable outbox drains (quarantined and
   // conflicting entries do not count), the warnings are stale, so refetch them once.

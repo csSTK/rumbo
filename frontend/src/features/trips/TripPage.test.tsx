@@ -809,14 +809,22 @@ describe('route lines, stats and warnings', () => {
     })
   })
 
-  it('lets editors retry uncomputed legs and then shows the drive time', async () => {
+  it('recomputes uncomputed legs automatically for editors and then shows the drive time', async () => {
     const calls = await setup([twoStopDay()], 'owner', { legs: [leg('s1', 's2')], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(calls).toEqual([`POST /api/trips/${TRIP_ID}/legs/recompute`]))
     expect(await screen.findByText('45 min')).toBeInTheDocument()
     expect(screen.queryByText('Drive time unknown')).not.toBeInTheDocument()
+  })
+
+  it('does not recompute legs for viewers', async () => {
+    const calls = await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(calls).toEqual([])
   })
 
   it('does not offer retry to viewers', async () => {
