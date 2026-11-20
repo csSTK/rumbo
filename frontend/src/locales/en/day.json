@@ -160,6 +160,22 @@
     "aStop": "A stop",
     "drive_time_exceeded": "Day {{day}} has {{hours}} h of driving (limit {{limit}} h).",
     "day_overfull": "Day {{day}} needs {{hours}} h but {{start}}-{{end}} has {{window}} h.",
+    "day_overfull_transport": "Day {{day}} needs {{hours}} h but {{start}}-{{end}} has {{window}} h, of which {{transport}} h in transport.",
+    "stop_outside_presence": {
+      "arrival": "Day {{day}}: {{name}} at {{time}} is before {{transport}} arrives ({{transport_time}}).",
+      "departure": "Day {{day}}: {{name}} at {{time}} is after {{transport}} leaves ({{transport_time}}).",
+      "during": "Day {{day}}: {{name}} at {{time}} is planned while {{transport}} is under way."
+    },
+    "transportKind": {
+      "flight": "flight",
+      "train": "train",
+      "bus": "bus",
+      "ferry": "ferry"
+    },
+    "transport": {
+      "named": "your {{kind}} {{number}}",
+      "plain": "your {{kind}}"
+    },
     "closed": "{{name}} is closed on {{date}} at {{time}}.",
     "no_overnight": "Day {{day}} has no place to sleep.",
     "ev_range": "A drive of {{km}} km exceeds the EV range of {{range}} km; add a charging stop.",

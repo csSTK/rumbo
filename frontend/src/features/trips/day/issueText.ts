@@ -29,11 +29,23 @@ export function useIssueText(): (issue: IssueLike) => string {
     if (issue.code === "routing_unavailable") return t(key("routing_unavailable"));
     if (!p || Object.keys(p).length === 0) return issue.message;
     const known = (k: string) => i18n.exists(key(k), { ns: "day" });
+    const kindWord = (kind: unknown) => (known(`transportKind.${String(kind)}`) ? t(key(`transportKind.${String(kind)}`)) : String(kind));
     switch (issue.code) {
       case "drive_time_exceeded":
         return t(key("drive_time_exceeded"), { day: p.day, hours: hours(p.hours), limit: hours(p.limit_hours) });
       case "day_overfull":
+        if (p.transport_hours !== undefined) {
+          return t(key("day_overfull_transport"), { day: p.day, hours: hours(p.hours), start: p.window_start, end: p.window_end, window: formatNumber(Number(p.window_hours)), transport: hours(p.transport_hours) });
+        }
         return t(key("day_overfull"), { day: p.day, hours: hours(p.hours), start: p.window_start, end: p.window_end, window: formatNumber(Number(p.window_hours)) });
+      case "stop_outside_presence": {
+        const boundary = String(p.boundary);
+        if (!known(`stop_outside_presence.${boundary}`)) return issue.message;
+        const transport = p.number
+          ? t(key("transport.named"), { kind: kindWord(p.kind), number: p.number })
+          : t(key("transport.plain"), { kind: kindWord(p.kind) });
+        return t(key(`stop_outside_presence.${boundary}`), { day: p.day, name: p.name || t(key("aStop")), time: p.time, transport, transport_time: p.transport_time });
+      }
       case "closed":
         return t(key("closed"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), time: p.time });
       case "no_overnight":

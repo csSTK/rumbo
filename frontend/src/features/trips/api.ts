@@ -268,6 +268,7 @@ export type IssueCode =
   | "ev_range"
   | "budget"
   | "unresolved_place"
+  | "stop_outside_presence"
   | "weather";
 
 export interface Issue {

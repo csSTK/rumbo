@@ -160,6 +160,22 @@
     "aStop": "Ein Stopp",
     "drive_time_exceeded": "Tag {{day}}: {{hours}} Std. Fahrt (Limit {{limit}} Std.).",
     "day_overfull": "Tag {{day}} braucht {{hours}} Std., aber {{start}}-{{end}} hat nur {{window}} Std.",
+    "day_overfull_transport": "Tag {{day}} braucht {{hours}} Std., aber {{start}}-{{end}} hat nur {{window}} Std., davon {{transport}} Std. unterwegs.",
+    "stop_outside_presence": {
+      "arrival": "Tag {{day}}: {{name}} um {{time}} ist vor der Ankunft {{transport}} ({{transport_time}}).",
+      "departure": "Tag {{day}}: {{name}} um {{time}} ist nach der Abfahrt {{transport}} ({{transport_time}}).",
+      "during": "Tag {{day}}: {{name}} um {{time}} liegt mitten in der Reise {{transport}}."
+    },
+    "transportKind": {
+      "flight": "Flug",
+      "train": "Zug",
+      "bus": "Bus",
+      "ferry": "Fähre"
+    },
+    "transport": {
+      "named": "per {{kind}} {{number}}",
+      "plain": "per {{kind}}"
+    },
     "closed": "{{name}} hat am {{date}} um {{time}} Uhr geschlossen.",
     "no_overnight": "Tag {{day}} hat keine Übernachtung.",
     "ev_range": "Diese Fahrt ({{km}} km) ist länger als deine Reichweite von {{range}} km. Plane einen Ladestopp ein.",

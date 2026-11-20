@@ -17,6 +17,11 @@ describe('useIssueText', () => {
   it.each<[string, Issue, string]>([
     ['drive_time_exceeded', make('drive_time_exceeded', { day: 2, hours: 9.5, limit_hours: 8 }), 'Tag 2: 9,5 Std. Fahrt (Limit 8 Std.).'],
     ['day_overfull', make('day_overfull', { day: 1, hours: 15, window_start: '08:00', window_end: '22:00', window_hours: 14 }), 'Tag 1 braucht 15 Std., aber 08:00-22:00 hat nur 14 Std.'],
+    ['day_overfull with transport', make('day_overfull', { day: 1, hours: 6, window_start: '08:00', window_end: '22:00', window_hours: 14, transport_hours: 10 }), 'Tag 1 braucht 6 Std., aber 08:00-22:00 hat nur 14 Std., davon 10 Std. unterwegs.'],
+    ['stop before arrival', make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }), 'Tag 1: Hotel um 06:00 ist vor der Ankunft per Flug LH 720 (07:30).'],
+    ['stop after departure', make('stop_outside_presence', { day: 2, name: 'Museum', time: '14:00', kind: 'train', number: 'ICE 1', boundary: 'departure', transport_time: '13:10' }), 'Tag 2: Museum um 14:00 ist nach der Abfahrt per Zug ICE 1 (13:10).'],
+    ['stop during transport without number', make('stop_outside_presence', { day: 2, name: 'Hafen', time: '10:00', kind: 'ferry', number: '', boundary: 'during', transport_time: '09:30' }), 'Tag 2: Hafen um 10:00 liegt mitten in der Reise per Fähre.'],
+    ['stop before arrival without name or number', make('stop_outside_presence', { day: 1, name: '', time: '06:00', kind: 'bus', number: '', boundary: 'arrival', transport_time: '07:30' }), 'Tag 1: Ein Stopp um 06:00 ist vor der Ankunft per Bus (07:30).'],
     ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
     ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
     ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
@@ -44,6 +49,7 @@ describe('useIssueText', () => {
     [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum is closed on Mon 09 Nov at 20:00.'), 'Museum is closed on Mon 09 Nov at 20:00.'],
     [make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }, 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'), 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'],
     [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
+    [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
   ])('shows the server message exactly in English', (issue, expected) => {
     expect(text(issue, 'en')).toBe(expected)
   })
