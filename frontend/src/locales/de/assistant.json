@@ -25,6 +25,20 @@
     "reject": "Ablehnen",
     "confirmed": "Übernommen",
     "rejected": "Abgelehnt",
-    "stale": "Gilt nicht mehr"
+    "stale": "Gilt nicht mehr",
+    "op": {
+      "set_stay_nights": "{{name}} von {{old}} auf {{new}} Nächte ändern",
+      "set_stay_nights_shrinks": "{{name}} von {{old}} auf {{new}} Nächte ändern (die letzten Tage und ihre Stopps werden entfernt)",
+      "add_stop": "{{name}} zu Tag {{day}} hinzufügen",
+      "move_stop": "{{name}} auf Tag {{day}} verschieben",
+      "remove_stop": "{{name}} entfernen",
+      "rename_day": "Tag {{day}} in {{title}} umbenennen",
+      "add_checklist_items": "{{count}} Packlisten-Einträge hinzufügen: {{names}}",
+      "lodging_add": "Übernachtung in {{name}} an den Tagen {{first}}-{{last}}",
+      "lodging_add_one": "Übernachtung in {{name}} an Tag {{first}}",
+      "lodging_move": "Unterkunft ändern auf {{name}} an den Tagen {{first}}-{{last}}",
+      "lodging_move_one": "Unterkunft ändern auf {{name}} an Tag {{first}}",
+      "lodging_remove": "Unterkunft {{name}} entfernen"
+    }
   }
 }

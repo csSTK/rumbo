@@ -190,6 +190,7 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
     touched: set[uuid.UUID] = set()
     renamed: set[uuid.UUID] = set()
     ops: list[dict[str, Any]] = []
+    display: list[dict[str, Any]] = []
 
     def day(day_id: uuid.UUID) -> Any:
         if day_id not in days:
@@ -221,8 +222,15 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 place = await ctx.db.get(Place, current.place_id)
                 name = place.name if place else "the stay"
                 item["label"] = f"Change {name} from {current.nights} to {op.nights} nights"
-                if op.nights < current.nights:
+                shrinks = op.nights < current.nights
+                if shrinks:
                     item["label"] += " (the last days and their stops are removed)"
+                shown = describe(
+                    "set_stay_nights_shrinks" if shrinks else "set_stay_nights",
+                    name=name,
+                    old=current.nights,
+                    new=op.nights,
+                )
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
@@ -233,20 +241,25 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 if place is None:
                     raise ToolError("Place unknown: use a place_id from search_places.")
                 item["label"] = f"Add {place.name} to day {target.position + 1}"
+                shown = describe("add_stop", name=place.name, day=target.position + 1)
             case MoveStop():
                 s = stop(op.stop_id)
                 target = day(op.day_id) if op.day_id is not None else day(s.day_id)
                 item["label"] = f"Move {s.place.name} to day {target.position + 1}"
+                shown = describe("move_stop", name=s.place.name, day=target.position + 1)
             case RemoveStop():
                 s = stop(op.stop_id)
                 item["label"] = f"Remove {s.place.name}"
+                shown = describe("remove_stop", name=s.place.name)
             case RenameDay():
                 d = day(op.day_id)
                 if op.day_id in renamed:
                     raise ToolError("A day can be renamed only once per proposal.")
                 renamed.add(op.day_id)
                 item["label"] = f"Rename day {d.position + 1} to {op.title}"
+                shown = describe("rename_day", day=d.position + 1, title=op.title)
         ops.append(item)
+        display.append(shown)
 
     doomed = doomed_days(stays, days.values(), args.ops)
     if any(touches(op, days, stops) & doomed for op in args.ops):
@@ -254,7 +267,7 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
             "A shrinking stay removes days that other operations in this proposal use. "
             "Propose the nights change on its own."
         )
-    proposal = {"summary": args.summary, "ops": ops}
+    proposal = {"summary": args.summary, "ops": ops, "display": display}
     return Output(
         {
             "status": "proposal_created",
@@ -322,6 +335,7 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
     item = op.model_dump(mode="json", exclude_none=True)
     names = ", ".join(i.title for i in items[:5]) + (", ..." if len(items) > 5 else "")
     item["label"] = f"Add {len(items)} packing item(s): {names}"
+    shown = describe("add_checklist_items", count=len(items), names=names)
     return Output(
         {
             "status": "proposal_created",
@@ -329,7 +343,7 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
             "the user confirms; tell them what you propose and ask them to confirm.",
             "items": len(items),
         },
-        {"summary": args.summary, "ops": [item]},
+        {"summary": args.summary, "ops": [item], "display": [shown]},
     )
 
 
@@ -372,14 +386,33 @@ async def set_lodging(ctx: ToolContext, args: SetLodgingArgs) -> Output:
         raise ToolError(problem)
     item = op.model_dump(mode="json", exclude_none=True)
     item["label"] = lodging_label(op, days, lodgings, place.name if place else None)
+    shown = lodging_display(op, days, lodgings, place.name if place else None)
     return Output(
         {
             "status": "proposal_created",
             "message": "The proposal is shown to the user as a card. Nothing is changed until "
             "the user confirms; tell them what you propose and ask them to confirm.",
         },
-        {"summary": args.summary, "ops": [item]},
+        {"summary": args.summary, "ops": [item], "display": [shown]},
     )
+
+
+def describe(code: str, **params: Any) -> dict[str, Any]:
+    """Language-neutral op text for the client: a code plus params it renders via i18n. The
+    English `label` stays as the fallback for clients/messages without it."""
+    return {"code": code, "params": params}
+
+
+def lodging_display(
+    op: SetLodging, days: dict[uuid.UUID, Any], lodgings: dict[uuid.UUID, Any], name: str | None
+) -> dict[str, Any]:
+    if op.remove:
+        return describe("lodging_remove", name=lodgings[op.lodging_id].place.name)  # type: ignore[index]
+    numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
+    code = "lodging_move" if op.lodging_id is not None else "lodging_add"
+    if numbers[0] == numbers[-1]:
+        code += "_one"
+    return describe(code, name=name, first=numbers[0], last=numbers[-1])
 
 
 def lodging_label(

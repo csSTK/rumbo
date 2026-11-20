@@ -330,6 +330,10 @@ async def test_proposal_is_stored_pending_and_nothing_is_written(  # type: ignor
     msg = await db_session.get(ChatMessage, uuid.UUID(mid))
     assert msg is not None and msg.role == "assistant" and msg.proposal_status == "pending"
     assert msg.proposal and len(msg.proposal["ops"]) == 3
+    assert [o["code"] for o in card["ops"]] == ["rename_day", "add_stop", "remove_stop"]
+    assert card["ops"][0]["params"] == {"day": 2, "title": "Beach"} and card["ops"][0]["label"]
+    assert card["ops"][1]["params"]["name"] == place.name
+    assert [d["code"] for d in msg.proposal["display"]] == ["rename_day", "add_stop", "remove_stop"]
     assert await _days(a, tid) == before  # nothing written without confirm
 
 

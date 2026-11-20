@@ -167,6 +167,7 @@ async def test_proposal_stores_nothing_and_confirm_creates_lodging(chat, llm) ->
     assert card is not None and card["status"] == "pending"
     op = card["ops"][0]
     assert op["op"] == "set_lodging" and op["label"]
+    assert op["code"] == "lodging_add" and op["params"]["first"] == 1 and op["params"]["last"] == 2
     assert await _lodgings(a, tid) == []  # nothing written before confirm
     r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
     assert r.status_code == 200, r.text

@@ -25,6 +25,20 @@
     "reject": "Reject",
     "confirmed": "Applied",
     "rejected": "Rejected",
-    "stale": "No longer applies"
+    "stale": "No longer applies",
+    "op": {
+      "set_stay_nights": "Change {{name}} from {{old}} to {{new}} nights",
+      "set_stay_nights_shrinks": "Change {{name}} from {{old}} to {{new}} nights (the last days and their stops are removed)",
+      "add_stop": "Add {{name}} to day {{day}}",
+      "move_stop": "Move {{name}} to day {{day}}",
+      "remove_stop": "Remove {{name}}",
+      "rename_day": "Rename day {{day}} to {{title}}",
+      "add_checklist_items": "Add {{count}} packing items: {{names}}",
+      "lodging_add": "Stay at {{name}} on days {{first}}-{{last}}",
+      "lodging_add_one": "Stay at {{name}} on day {{first}}",
+      "lodging_move": "Change lodging to {{name}} on days {{first}}-{{last}}",
+      "lodging_move_one": "Change lodging to {{name}} on day {{first}}",
+      "lodging_remove": "Remove lodging {{name}}"
+    }
   }
 }

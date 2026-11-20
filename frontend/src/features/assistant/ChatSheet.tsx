@@ -27,6 +27,10 @@ const TOOLS = ['search_places', 'get_trip', 'get_day', 'get_route_leg', 'run_fea
 /** The status line for a running tool call, in the active language. */
 const toolLabel = (name: string) => i18n.t(TOOLS.includes(name) ? `assistant:tool.${name}` : 'assistant:tool.fallback')
 
+function withDisplay(p: NonNullable<ChatMessage['proposal']>) {
+  return p.ops.map((op, i) => ({ ...op, ...p.display?.[i] }))
+}
+
 function toItems(messages: ChatMessage[]): ChatItem[] {
   const items: ChatItem[] = []
   for (const m of messages) {
@@ -37,7 +41,7 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
       .join('\n')
     const proposal =
       m.proposal && m.proposal_status
-        ? { messageId: m.id, summary: m.proposal.summary, ops: m.proposal.ops, state: m.proposal_status, error: null }
+        ? { messageId: m.id, summary: m.proposal.summary, ops: withDisplay(m.proposal), state: m.proposal_status, error: null }
         : undefined
     if (text || proposal) items.push({ key: m.id, role: m.role, text, proposal })
   }

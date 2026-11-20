@@ -29,7 +29,7 @@ export function ProposalCard({
       <p className="proposal__summary">{summary}</p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (
-          <li key={i}>{op.label}</li>
+          <li key={i}>{op.code ? t(`proposal.op.${op.code}`, op.params ?? {}) : op.label}</li>
         ))}
       </ul>
       {error && (

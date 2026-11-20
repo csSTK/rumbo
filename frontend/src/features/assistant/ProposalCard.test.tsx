@@ -55,3 +55,31 @@ describe('ProposalCard set_lodging', () => {
     expect(screen.getByRole('button', { name: 'Ablehnen' })).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard op codes', () => {
+  const de = (ops: { op: string; label: string; code?: string; params?: Record<string, string | number> }[]) =>
+    renderWithI18n(
+      <ProposalCard summary="x" ops={ops} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      { language: 'de' },
+    )
+
+  it('renders lodging ops in German from code and params', () => {
+    de([
+      { op: 'set_lodging', label: 'Stay at Hotel Sintra on days 2-3', code: 'lodging_add', params: { name: 'Hotel Sintra', first: 2, last: 3 } },
+      { op: 'set_lodging', label: 'x', code: 'lodging_move_one', params: { name: 'Hostel Porto', first: 2, last: 2 } },
+      { op: 'set_lodging', label: 'x', code: 'lodging_remove', params: { name: 'Hotel Sintra' } },
+    ])
+    expect(screen.getByText('Übernachtung in Hotel Sintra an den Tagen 2-3')).toBeInTheDocument()
+    expect(screen.getByText('Unterkunft ändern auf Hostel Porto an Tag 2')).toBeInTheDocument()
+    expect(screen.getByText('Unterkunft Hotel Sintra entfernen')).toBeInTheDocument()
+  })
+
+  it('renders itinerary ops in German', () => {
+    de([
+      { op: 'add_stop', label: 'x', code: 'add_stop', params: { name: 'Sintra', day: 2 } },
+      { op: 'set_stay_nights', label: 'x', code: 'set_stay_nights', params: { name: 'Porto', old: 2, new: 3 } },
+    ])
+    expect(screen.getByText('Sintra zu Tag 2 hinzufügen')).toBeInTheDocument()
+    expect(screen.getByText('Porto von 2 auf 3 Nächte ändern')).toBeInTheDocument()
+  })
+})

@@ -375,12 +375,21 @@ async def run_turn(
                 {
                     "message_id": str(assistant_msg.id),
                     "summary": proposal["summary"],
-                    "ops": [
-                        {"label": op.get("label", ""), "op": op["op"]} for op in proposal["ops"]
-                    ],
+                    "ops": _event_ops(proposal),
                     "status": "pending",
                 },
             )
+
+
+def _event_ops(proposal: dict[str, Any]) -> list[dict[str, Any]]:
+    display = proposal.get("display") or []
+    out: list[dict[str, Any]] = []
+    for i, op in enumerate(proposal["ops"]):
+        item: dict[str, Any] = {"label": op.get("label", ""), "op": op["op"]}
+        if i < len(display):
+            item.update(display[i])
+        out.append(item)
+    return out
 
 
 async def event_stream(

@@ -12,7 +12,10 @@ export interface ChatSession {
 
 export interface ProposalOp {
   op: string
+  /** English fallback for old messages without a code. */
   label: string
+  code?: string
+  params?: Record<string, string | number | boolean>
 }
 
 export type ProposalStatus = 'pending' | 'confirmed' | 'rejected'
@@ -21,7 +24,7 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant' | 'tool'
   content: { type: string; text?: string }[]
-  proposal: { summary: string; ops: ProposalOp[] } | null
+  proposal: { summary: string; ops: ProposalOp[]; display?: { code: string; params: ProposalOp['params'] }[] } | null
   proposal_status: ProposalStatus | null
   created_at: string
 }
