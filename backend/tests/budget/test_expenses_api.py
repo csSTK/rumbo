@@ -142,6 +142,32 @@ async def test_unknown_currency_is_422(make_actor, db_session) -> None:  # type:
     assert r.status_code == 422
 
 
+async def test_create_rejects_withdrawn_bgn_currency(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    await _seed_rates(db_session)
+    a, _, _, _, _, t = await _setup(make_actor, db_session)
+    r = await a.post(f"/api/trips/{t}/expenses", _body(currency="BGN"))
+    assert r.status_code == 422
+    assert (await a.get(f"/api/trips/{t}/expenses")).json() == []
+
+
+async def test_update_rejects_bgn_currency_and_keeps_expense(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    await _seed_rates(db_session)
+    a, _, _, _, _, t = await _setup(make_actor, db_session)
+    e = (await a.post(f"/api/trips/{t}/expenses", _body(amount_minor=1000))).json()
+    r = await a.patch(f"/api/trips/{t}/expenses/{e['id']}", {"currency": "BGN"})
+    assert r.status_code == 422
+    after = (await a.get(f"/api/trips/{t}/expenses/{e['id']}")).json()
+    assert (after["currency"], after["version"]) == ("EUR", 1)
+
+
+async def test_daily_budget_currency_rejects_bgn(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, _, _, _, t = await _setup(make_actor, db_session)
+    r = await a.patch(
+        f"/api/trips/{t}", {"daily_budget_minor": 5000, "daily_budget_currency": "BGN"}
+    )
+    assert r.status_code == 422
+
+
 async def test_members_only_and_day_of_same_trip(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, _, _, d, ids, t = await _setup(make_actor, db_session)
     outsider = str(await db_session.scalar(select(User.id).where(User.email == "d@example.com")))
