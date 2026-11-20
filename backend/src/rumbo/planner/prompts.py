@@ -35,6 +35,13 @@ Rules:
 dates. Keep the daily driving realistic. Our code computes drive times and checks opening \
 hours afterwards, so do not state them.
 - Use real, specific, searchable places. If you are unsure a place exists, choose another.
+- The trip data may list a trip origin (where the traveller starts and returns) and transport \
+(flights, trains, buses, ferries already booked: kind, number, from, to, local departure and \
+arrival, and 1-based departure_day and arrival_day). These are fixed. Never plan stops while \
+the traveller is on one of them and never move or drop them. On a day with transport, give each \
+stop an arrival_time ("HH:MM", local time of that day) that fits: after the arrival of the \
+inbound transport and before the departure of the outbound one. Start the arrival day after \
+landing (or arriving) and plan less on it; a night spent in transit needs no sleeping place.
 - Later you may get a list of feasibility issues as JSON for your draft (day_index and \
 stop_index are 0-based). Return the complete corrected draft in the same format.
 
@@ -134,6 +141,10 @@ sleeps (kind "sleep") unless the day clearly ends elsewhere.
 it for the remaining travellers and do not schedule things for the absent ones.
 - Respect the trip data (vehicle, maximum drive time per day, daily budget). Our code computes \
 drive times and checks opening hours afterwards, so do not state them.
+- The day may list transport (a booked flight, train, bus or ferry with local times and the \
+time ranges the traveller is travelling today). It is fixed: plan no stop while travelling, \
+give each new stop an arrival_time ("HH:MM", local) after the inbound arrival and before the \
+outbound departure, and keep the day light after landing. Kept stops keep their planned times.
 - Later you may get a list of feasibility issues for your result (day_index 0 and 0-based \
 stop_index). Return the complete corrected day in the same format.
 

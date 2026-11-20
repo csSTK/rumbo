@@ -28,10 +28,8 @@ from rumbo.planner.draft import (
     DraftJob,
     DraftRunner,
     LodgingSearch,
-    TripSnapshot,
     get_draft_runner,
-    load_destination,
-    load_stays,
+    trip_snapshot,
 )
 from rumbo.planner.schemas import (
     DayScheduleOut,
@@ -217,19 +215,7 @@ async def create_run(
             job = DraftJob(
                 run_id=run.id,
                 access=ai,
-                trip=TripSnapshot(
-                    title=trip.title,
-                    travel_style=trip.travel_style,
-                    start_date=trip.start_date,
-                    end_date=trip.end_date,
-                    vehicle_profile=trip.vehicle_profile,
-                    max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
-                    ev_range_km=trip.ev_range_km,
-                    daily_budget_minor=trip.daily_budget_minor,
-                    daily_budget_currency=trip.daily_budget_currency,
-                    destination=await load_destination(db, trip),
-                    stays=await load_stays(db, trip),
-                ),
+                trip=await trip_snapshot(db, trip),
                 prompt=body.prompt,
                 settings=settings,
                 geocoder=geocoder,

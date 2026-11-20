@@ -2,10 +2,12 @@
 a `location_hint` and never a place id; ids only come from the resolve step. Unknown fields
 (e.g. an invented `place_id`) are ignored on validation."""
 
+import re
 from collections.abc import Sequence
+from datetime import time
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from rumbo.trips.itinerary_schemas import StopKind
 
@@ -19,7 +21,20 @@ class LlmDraftStop(BaseModel):
     kind: StopKind
     location_hint: Hint  # "Praia da Ursa, Sintra": used for geocoding only
     duration_minutes: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    # local arrival time "HH:MM"; only used to check stops against flights/trains of the day
+    arrival_time: time | None = None
     reason: Text  # one sentence, shown to the user
+
+    @field_validator("arrival_time", mode="before")
+    @classmethod
+    def _plain_hh_mm(cls, value: Any) -> time | None:
+        """Only a plain local "HH:MM" string: no zone, seconds or numbers (the checks compare
+        against naive local times)."""
+        if value is None:
+            return None
+        if not isinstance(value, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            raise ValueError('arrival_time must be a local time like "14:30"')
+        return time(int(value[:2]), int(value[3:]))
 
 
 class LlmDraftDay(BaseModel):

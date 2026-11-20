@@ -20,7 +20,7 @@ from rumbo.config import Settings
 from rumbo.integrations.geocoding import Geocoder
 from rumbo.integrations.routing import Router
 from rumbo.planner import service
-from rumbo.planner.draft import DraftJob, Resolved, TripSnapshot, load_destination, load_stays
+from rumbo.planner.draft import DraftJob, Resolved, day_transport_prompt, trip_snapshot
 from rumbo.planner.draft_schemas import LlmDraft, LlmDraftDay, LlmDraftStop
 from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, reflow_turn
 from rumbo.trips.absences import absent_names_by_day
@@ -105,19 +105,9 @@ async def snapshot_job(
     absent = (await absent_names_by_day(db, trip.id, [day.id])).get(day.id)
     if absent:
         day_data["absent_members"] = absent
-    snapshot = TripSnapshot(
-        title=trip.title,
-        travel_style=trip.travel_style,
-        start_date=trip.start_date,
-        end_date=trip.end_date,
-        vehicle_profile=trip.vehicle_profile,
-        max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
-        ev_range_km=trip.ev_range_km,
-        daily_budget_minor=trip.daily_budget_minor,
-        daily_budget_currency=trip.daily_budget_currency,
-        destination=await load_destination(db, trip),
-        stays=await load_stays(db, trip),
-    )
+    snapshot = await trip_snapshot(db, trip)
+    if windows := (snapshot.windows or {}).get(day.position):
+        day_data["transport"] = day_transport_prompt(windows)
     pinned = {
         i: Resolved(
             place_id=place.id,

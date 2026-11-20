@@ -47,6 +47,8 @@ from rumbo.integrations.llm.types import (
 from rumbo.integrations.routing import Router, RoutingError, Unroutable
 from rumbo.planner import feasibility as f
 from rumbo.planner import runs
+from rumbo.planner import service as planner_service
+from rumbo.planner import transport as tr
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
 from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_language
 from rumbo.planner.schemas import (
@@ -71,6 +73,7 @@ MAX_GEOCODE_CALLS = 80
 MAX_ROUTE_CALLS = 120
 MAX_LODGING_SEARCHES = 20  # lodging name searches per draft (the repair round shares them)
 MAX_REPAIR_ROUNDS = 1
+REPAIR_CODES = frozenset({"stop_outside_presence"})  # warnings that still trigger the repair
 MAX_ISSUES = 200  # DraftProposal.issues limit
 MAX_ASSUMPTIONS = 50  # DraftProposal.assumptions limit
 MAX_RUNNING_DRAFTS = 2  # per user and trip
@@ -109,9 +112,102 @@ class TripSnapshot:
     # [{name, nights}] of the trip's live stays in order (see `load_stays`); same provider-data
     # caveat as the destination.
     stays: list[dict[str, Any]] | None = None
+    # {name, country_code, longitude, latitude} of the trip origin (home) place; same caveat
+    origin: dict[str, Any] | None = None
+    # Fixed transport bookings as prompt data (see `transport_prompt`): no codes, prices, notes
+    transport: list[dict[str, Any]] | None = None
+    # The windows themselves by day position, for the feasibility checks (not sent to the model)
+    windows: Mapping[int, tuple[tr.DayTransport, ...]] | None = None
 
     def for_prompt(self) -> dict[str, Any]:
-        return {k: v for k, v in vars(self).items() if v is not None}
+        return {k: v for k, v in vars(self).items() if v is not None and k != "windows"}
+
+
+async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
+    """The trip's origin place as prompt data, or None when none is set."""
+    if trip.origin_place_id is None:
+        return None
+    place = await db.get(Place, trip.origin_place_id)
+    if place is None:
+        return None
+    lon, lat = place.location
+    return {
+        "name": place.name,
+        "country_code": place.country_code,
+        "longitude": lon,
+        "latitude": lat,
+    }
+
+
+def _local(moment: Any) -> str:
+    return f"{moment:%Y-%m-%dT%H:%M}"
+
+
+def _hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def transport_prompt(
+    windows: Mapping[int, Any], start_date: date | None
+) -> list[dict[str, Any]] | None:
+    """Each transport booking once, with local departure/arrival and 1-based trip day numbers.
+    Only kind, number, place names and times: never confirmation codes, prices, notes or files."""
+    seen: dict[str, tr.DayTransport] = {}
+    for pos in sorted(windows):
+        for w in windows[pos]:
+            seen.setdefault(w.booking_id, w)
+    out = []
+    for w in sorted(seen.values(), key=lambda w: w.departure):
+        item: dict[str, Any] = {
+            "kind": w.kind,
+            "number": w.number,
+            "from": w.from_name,
+            "to": w.to_name,
+            "departs_local": _local(w.departure),
+            "arrives_local": _local(w.arrival),
+        }
+        if start_date is not None:
+            item["departure_day"] = (w.departure.date() - start_date).days + 1
+            item["arrival_day"] = (w.arrival.date() - start_date).days + 1
+        out.append({k: v for k, v in item.items() if v is not None})
+    return out or None
+
+
+def day_transport_prompt(windows: Any) -> list[dict[str, Any]]:
+    """One day's transport as prompt data: the busy local time ranges next to the booking."""
+    return [
+        {
+            "kind": w.kind,
+            "number": w.number,
+            "from": w.from_name,
+            "to": w.to_name,
+            "departs_local": _local(w.departure),
+            "arrives_local": _local(w.arrival),
+            "travelling_today": [f"{_hhmm(a)}-{_hhmm(b)}" for a, b in w.busy],
+        }
+        for w in windows
+    ]
+
+
+async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
+    """The request-time snapshot of the trip for a draft or reflow job."""
+    windows = await planner_service.day_transport(db, trip)
+    return TripSnapshot(
+        title=trip.title,
+        travel_style=trip.travel_style,
+        start_date=trip.start_date,
+        end_date=trip.end_date,
+        vehicle_profile=trip.vehicle_profile,
+        max_drive_minutes_per_day=trip.max_drive_minutes_per_day,
+        ev_range_km=trip.ev_range_km,
+        daily_budget_minor=trip.daily_budget_minor,
+        daily_budget_currency=trip.daily_budget_currency,
+        destination=await load_destination(db, trip),
+        stays=await load_stays(db, trip),
+        origin=await load_origin(db, trip),
+        transport=transport_prompt(windows, trip.start_date),
+        windows={pos: tuple(ws) for pos, ws in windows.items()} or None,
+    )
 
 
 async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
@@ -537,6 +633,13 @@ async def _resolve_lodgings(
     return out, notes
 
 
+def _arrival(stop: Any, resolved: Resolved | None) -> time | None:
+    """A kept stop's planned time wins; else the model's optional local arrival time."""
+    if resolved is not None and resolved.planned_arrival is not None:
+        return resolved.planned_arrival
+    return getattr(stop, "arrival_time", None)
+
+
 @dataclass(frozen=True)
 class _Pos:
     day: int
@@ -558,7 +661,17 @@ def _assess(
     trip = job.trip
     day_ids = [uuid.uuid4() for _ in draft.days]
     stop_ids = [[uuid.uuid4() for _ in d.stops] for d in draft.days]
-    days = [f.DayData(id=day_ids[i], position=job.day_position + i) for i in range(len(draft.days))]
+    windows = {pos: list(ws) for pos, ws in (trip.windows or {}).items()}
+    overnight = tr.overnight_positions(windows)
+    days = [
+        f.DayData(
+            id=day_ids[i],
+            position=job.day_position + i,
+            has_overnight_transport=(job.day_position + i) in overnight,
+            transport=tuple(windows.get(job.day_position + i, ())),
+        )
+        for i in range(len(draft.days))
+    ]
     stops = [
         f.StopData(
             id=stop_ids[i][j],
@@ -568,7 +681,7 @@ def _assess(
             name=s.name,
             place_resolved=resolved[i][j] is not None,
             opening_hours=r.opening_hours if (r := resolved[i][j]) else None,
-            planned_arrival=r.planned_arrival if r else None,
+            planned_arrival=_arrival(s, r),
             duration_minutes=s.duration_minutes,
             price_hint_minor=r.price_hint_minor if r else None,
             price_hint_currency=r.price_hint_currency if r else None,
@@ -660,7 +773,8 @@ def _assess(
         assumptions=[*draft.assumptions, *(lodging_notes or [])][:MAX_ASSUMPTIONS],
         issues=issues,
     )
-    return proposal, any(i.severity == "error" for i in issues)
+    # A stop while travelling is only a warning for the user, but the model must fix it.
+    return proposal, any(i.severity == "error" or i.code in REPAIR_CODES for i in issues)
 
 
 async def _legs(
