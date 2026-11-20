@@ -222,6 +222,7 @@ async def create_run(
                 router=routing,
                 lodging_search=_lodging_search(request, geocoder, overpass, photon),
                 locale=user.locale,
+                day_position=await service.live_day_count(db, trip),
             )
         out = PlannerRunOut.model_validate(run)
     except BaseException:

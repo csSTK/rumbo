@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
@@ -143,6 +143,17 @@ async def trip_day_numbers(db: AsyncSession, trip: Trip) -> set[int]:
         select(Day.position).where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
     )
     return {p + 1 for p in positions}
+
+
+async def live_day_count(db: AsyncSession, trip: Trip) -> int:
+    """How many live days the trip has: the position where apply appends a draft's days."""
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(Day)
+            .where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
+        )
+    ) or 0
 
 
 async def check_trip(
