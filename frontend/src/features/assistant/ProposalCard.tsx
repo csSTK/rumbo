@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useFormatters } from '../../shared/i18n'
 import type { ProposalOp, ProposalStatus } from './api'
 
 export type CardState = ProposalStatus | 'stale'
@@ -24,12 +25,19 @@ export function ProposalCard({
   onReject: () => void
 }) {
   const { t } = useTranslation('assistant')
+  const { formatDate } = useFormatters()
+  const text = (op: ProposalOp) => {
+    if (!op.code) return op.label
+    const params = { ...op.params }
+    if (typeof params.date === 'string') params.date = formatDate(params.date)
+    return t(`proposal.op.${op.code}`, params)
+  }
   return (
     <div role="group" aria-label={t('proposal.label')} className="proposal">
       <p className="proposal__summary">{summary}</p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (
-          <li key={i}>{op.code ? t(`proposal.op.${op.code}`, op.params ?? {}) : op.label}</li>
+          <li key={i}>{text(op)}</li>
         ))}
       </ul>
       {error && (

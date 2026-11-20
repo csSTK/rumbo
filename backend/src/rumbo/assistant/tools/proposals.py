@@ -6,6 +6,7 @@ user taps Confirm (see the confirm endpoint), re-validated against the then-curr
 
 import uuid
 from collections.abc import Iterable
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -19,7 +20,11 @@ from pydantic import (
 from sqlalchemy import select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
+from rumbo.assistant.tools.budget import member_names
 from rumbo.assistant.tools.read import Args
+from rumbo.auth.schemas import CurrencyCode
+from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
+from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, normalize
@@ -31,7 +36,7 @@ from rumbo.trips.itinerary_schemas import (
     Position,
     StopKind,
 )
-from rumbo.trips.models import Place
+from rumbo.trips.models import Day, Place, TripMember
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
@@ -105,12 +110,34 @@ class SetLodging(_Op):
         return self
 
 
+class AddExpense(_Op):
+    """Create an expense. Applied alone in a proposal: the budget service commits by itself."""
+
+    op: Literal["add_expense"]
+    day_id: uuid.UUID | None = None
+    paid_by_user_id: uuid.UUID | None = None  # default: the user who confirms
+    category: Category
+    amount_minor: Minor
+    currency: CurrencyCode
+    spent_on: date
+    note: Note | None = None
+    split_method: SplitMethod = "none"
+    shares: list[ShareIn] = Field(default_factory=list, max_length=100)
+
+
 # What `propose_changes` accepts (itinerary edits only) and what may be stored and applied.
 ItineraryOp = Annotated[
     AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights, Field(discriminator="op")
 ]
 Op = Annotated[
-    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddChecklistItems | SetLodging,
+    AddStop
+    | MoveStop
+    | RemoveStop
+    | RenameDay
+    | SetStayNights
+    | AddChecklistItems
+    | SetLodging
+    | AddExpense,
     Field(discriminator="op"),
 ]
 
@@ -147,6 +174,100 @@ def lodging_problem(
                 "with its lodging_id first."
             )
     return None
+
+
+async def expense_problem(
+    db: Any, trip_id: uuid.UUID, op: AddExpense, payer: uuid.UUID
+) -> str | None:
+    """Why `op` cannot be created in the current trip, or None. `payer` is the paying member
+    (the op's own or, by default, the user who confirms)."""
+    if op.currency not in MINOR_UNIT_EXPONENTS:
+        return f"Unsupported currency: {op.currency}."
+    members = set(await db.scalars(select(TripMember.user_id).where(TripMember.trip_id == trip_id)))
+    if payer not in members:
+        return "paid_by_user_id must be a member of this trip (see get_budget_summary)."
+    if op.day_id is not None and not await db.scalar(
+        select(Day.id).where(Day.id == op.day_id, Day.trip_id == trip_id, Day.deleted_at.is_(None))
+    ):
+        return "Day not found in this trip."
+    users = [s.user_id for s in op.shares]
+    if len(set(users)) != len(users):
+        return "A member can appear only once in shares."
+    if not set(users) <= members:
+        return "shares can only name trip members (see get_budget_summary)."
+    if op.split_method == "none" and op.shares:
+        return "split_method 'none' takes no shares."
+    if op.split_method == "shares" and (not op.shares or any(s.weight is None for s in op.shares)):
+        return "split_method 'shares' needs a weight for every member."
+    if op.split_method == "exact":
+        if not op.shares or any(s.amount_minor is None for s in op.shares):
+            return "split_method 'exact' needs an amount for every member."
+        if sum(s.amount_minor or 0 for s in op.shares) != op.amount_minor:
+            return "The exact amounts must add up to amount_minor."
+    return None
+
+
+def format_amount(amount_minor: int, currency: str) -> str:
+    exponent = MINOR_UNIT_EXPONENTS.get(currency, 2)
+    if exponent == 0:
+        return str(amount_minor)
+    whole, frac = divmod(amount_minor, 10**exponent)
+    return f"{whole}.{frac:0{exponent}d}"
+
+
+class ProposeExpenseArgs(Args):
+    summary: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="One or two sentences for the user: what this adds.")
+    category: Category
+    amount_minor: Minor = Field(description="Amount in minor units (cents) of `currency`.")
+    currency: CurrencyCode = Field(description="ISO 4217 code, e.g. EUR.")
+    spent_on: date = Field(description="YYYY-MM-DD.")
+    day_id: uuid.UUID | None = Field(default=None, description="A day id from get_trip.")
+    paid_by_user_id: uuid.UUID | None = Field(
+        default=None, description="A member user_id from get_budget_summary; default: the user."
+    )
+    note: Note | None = None
+    split_method: SplitMethod = Field(
+        default="none",
+        description="none, equal (empty shares: all members), shares (weights) or exact.",
+    )
+    shares: list[ShareIn] = Field(default_factory=list, max_length=100)
+
+
+async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
+    try:
+        op = AddExpense(op="add_expense", **args.model_dump(exclude={"summary"}, exclude_none=True))
+    except ValidationError as exc:
+        raise ToolError(f"Invalid arguments: {exc.errors()[0]['msg']}") from None
+    problem = await expense_problem(
+        ctx.db, ctx.trip.id, op, op.paid_by_user_id or ctx.access.user.id
+    )
+    if problem is not None:
+        raise ToolError(problem)
+    amount = format_amount(op.amount_minor, op.currency)
+    item = op.model_dump(mode="json", exclude_none=True)
+    item["label"] = f"Add expense: {amount} {op.currency} ({op.category})"
+    payer_id = op.paid_by_user_id or ctx.access.user.id
+    payer = (await member_names(ctx)).get(payer_id, "Member")
+    item["label"] += f" on {op.spent_on.isoformat()}, paid by {payer}"
+    shown = describe(
+        "add_expense" if op.split_method == "equal" else "add_expense_split",
+        amount=amount,
+        currency=op.currency,
+        category=op.category,
+        date=op.spent_on.isoformat(),
+        payer=payer,
+        split=op.split_method,
+    )
+    return Output(
+        {
+            "status": "proposal_created",
+            "message": "The proposal is shown to the user as a card. Nothing is saved until "
+            "the user confirms; tell them what you propose and ask them to confirm.",
+        },
+        {"summary": args.summary, "ops": [item], "display": [shown]},
+    )
 
 
 class ProposeChangesArgs(Args):
@@ -426,8 +547,16 @@ def lodging_label(
     return f"{verb} {name} on {span}"
 
 
-# TODO(lt4 follow-up): propose_expense and get_budget_summary once the budget epic exists.
 PROPOSAL_TOOLS = [
+    Tool(
+        "propose_expense",
+        "Propose an expense for the trip budget (category, amount in minor units, currency, "
+        "date, optional day, payer and split). Use member user_ids from get_budget_summary. "
+        "This saves nothing; the user must confirm first.",
+        ProposeExpenseArgs,
+        propose_expense,
+        "editor",
+    ),
     Tool(
         "set_lodging",
         "Propose where the group sleeps: a lodging (hotel, hostel, campsite) on consecutive "

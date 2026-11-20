@@ -172,7 +172,7 @@ An assistant panel inside a trip, like Shipir's AI chat: "Add a beach day after 
 
 - **Tool use, run by our code** (manual loop or the SDK's tool runner), tools are thin adapters over existing services, scoped to the current trip and the user's role in it:
   - read: `get_trip`, `get_day`, `search_places` (OSM/POIs near a point or route), `get_route_leg`, `get_budget_summary`, `run_feasibility`
-  - write proposals: `propose_changes` (add/move/remove stops, change day titles), `propose_expense`
+  - write proposals: `propose_changes` (add/move/remove stops, change day titles), `propose_expense` (confirm creates the expense through the budget service; payer and split members must belong to the trip)
 - **Writes need an explicit Confirm** in the chat, exactly as in Shipir: the model only creates a proposal card; nothing is saved until the user taps Confirm. Viewers of a trip get read tools only.
 - **No tools outside the trip:** no web, no email, no other trips, no settings, no raw SQL. Emails stay out of the chat entirely (prompt injection risk).
 - **Sessions are per user and per trip, owner-only** (`ChatSession`, `ChatMessage`), deleted with the trip and after 90 days.

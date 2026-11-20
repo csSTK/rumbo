@@ -18,8 +18,15 @@ READ = {
     "get_route_leg",
     "run_feasibility",
     "search_accommodation",
+    "get_budget_summary",
 }
-WRITE = {"propose_changes", "set_stay_nights", "propose_checklist_items", "set_lodging"}
+WRITE = {
+    "propose_changes",
+    "set_stay_nights",
+    "propose_checklist_items",
+    "set_lodging",
+    "propose_expense",
+}
 
 
 class FakeGeocoder:

@@ -83,3 +83,25 @@ describe('ProposalCard op codes', () => {
     expect(screen.getByText('Porto von 2 auf 3 Nächte ändern')).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard add_expense', () => {
+  const params = { amount: '42.50', currency: 'EUR', category: 'food', date: '2026-11-10', payer: 'Ana', split: 'exact' }
+  const op = (code: string) => [{ op: 'add_expense', label: 'x', code, params }]
+  it('shows amount, category, date and payer in English', () => {
+    card(op('add_expense') as never)
+    expect(screen.getByText('Add expense: 42.50 EUR (Food) on 11/10/2026, paid by Ana')).toBeInTheDocument()
+  })
+  it('names a non-equal split', () => {
+    card(op('add_expense_split') as never)
+    expect(screen.getByText(/paid by Ana; split: Exact amounts$/)).toBeInTheDocument()
+  })
+  it('renders the expense op in German with category, date and split', () => {
+    renderWithI18n(
+      <ProposalCard summary="x" ops={op('add_expense_split') as never} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      { language: 'de' },
+    )
+    expect(
+      screen.getByText('Ausgabe hinzufügen: 42.50 EUR (Essen) am 10.11.2026, bezahlt von Ana; Aufteilung: Exakte Beträge'),
+    ).toBeInTheDocument()
+  })
+})

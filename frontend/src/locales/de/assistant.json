@@ -38,7 +38,9 @@
       "lodging_add_one": "Übernachtung in {{name}} an Tag {{first}}",
       "lodging_move": "Unterkunft ändern auf {{name}} an den Tagen {{first}}-{{last}}",
       "lodging_move_one": "Unterkunft ändern auf {{name}} an Tag {{first}}",
-      "lodging_remove": "Unterkunft {{name}} entfernen"
+      "lodging_remove": "Unterkunft {{name}} entfernen",
+      "add_expense": "Ausgabe hinzufügen: {{amount}} {{currency}} ($t(budget:category.{{category}})) am {{date}}, bezahlt von {{payer}}",
+      "add_expense_split": "Ausgabe hinzufügen: {{amount}} {{currency}} ($t(budget:category.{{category}})) am {{date}}, bezahlt von {{payer}}; Aufteilung: $t(budget:split.{{split}})"
     }
   }
 }

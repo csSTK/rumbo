@@ -21,6 +21,7 @@ from rumbo.assistant import service
 from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.tools.proposals import (
     AddChecklistItems,
+    AddExpense,
     AddStop,
     MoveStop,
     Op,
@@ -30,11 +31,14 @@ from rumbo.assistant.tools.proposals import (
     SetStayNights,
     dedupe_items,
     doomed_days,
+    expense_problem,
     live_titles,
     lodging_problem,
     touches,
 )
 from rumbo.auth.models import User
+from rumbo.budget import service as budget_service
+from rumbo.budget.schemas import ExpenseCreate
 from rumbo.checklist import service as checklist_service
 from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.integrations.routing import Router
@@ -95,7 +99,11 @@ def place_ids_in_tool_results(messages: Iterable[ChatMessage]) -> set[uuid.UUID]
 
 
 async def _validate(
-    db: AsyncSession, trip_id: uuid.UUID, ops: list[Any], known_place_ids: set[uuid.UUID]
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    ops: list[Any],
+    known_place_ids: set[uuid.UUID],
+    user_id: uuid.UUID,
 ) -> None:
     days = {d.id: d for d in await itinerary_service.list_days(db, trip_id)}
     stops = {s.id: s for d in days.values() for s in d.stops}
@@ -110,8 +118,13 @@ async def _validate(
     stay_touched: set[uuid.UUID] = set()
     if any(isinstance(op, SetLodging) for op in ops) and len(ops) != 1:
         raise StaleProposal  # the lodgings service commits itself: it only runs alone
+    if any(isinstance(op, AddExpense) for op in ops) and len(ops) != 1:
+        raise StaleProposal  # the budget service commits itself: it only runs alone
     for op in ops:
         match op:
+            case AddExpense():
+                if await expense_problem(db, trip_id, op, op.paid_by_user_id or user_id):
+                    raise StaleProposal
             case SetLodging():
                 lodgings = {x.id: x for x in await lodgings_service.list_lodgings(db, trip_id)}
                 allowed = {s.place_id for s in stops.values()}
@@ -196,6 +209,11 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                             op.model_dump(include={"place_id", "day_ids"})
                         ),
                     )
+            case AddExpense():
+                # Commits by itself (see `_validate`: always the only op of its proposal).
+                await budget_service.create_expense(
+                    db, access, ExpenseCreate.model_validate(op.model_dump(exclude={"op"}))
+                )
             case AddChecklistItems():
                 fresh = dedupe_items(op.items, await live_titles(db, access.trip.id))
                 for item in fresh:
@@ -264,7 +282,7 @@ async def confirm(
             ]
         )
         known = place_ids_in_tool_results(await service.list_messages(db, session))
-        await _validate(db, trip_id, ops, known)
+        await _validate(db, trip_id, ops, known, user.id)
     except (StaleProposal, ValidationError):
         raise await _reject_stale(db, message) from None
 
