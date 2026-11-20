@@ -371,6 +371,7 @@ One line per file or folder: `path: what it is`.
 - .claude/scripts/: red-green-check.sh (new tests must fail on old code) and its test, rendered by wavework
 - .claude/wavework/dashboard/: pipeline dashboard (recorder, hooks, server, UI), rendered by wavework
 - docs/CODE_MAP.md: this file
+- docs/research/transit.md: research for public transport routing on city trips (Transitous/MOTIS, self-hosted MOTIS/OTP, Navitia, Google, HERE, deep links) with comparison table, recommendation and open questions (rumbo-31c.1, no code)
 - backend/src/rumbo/integrations/routing/: `Router` protocol, `RoutedLeg` (incl. ISO `countries`), `Unroutable` result, `RoutingError` hierarchy with `http_status` 502/503/429 (base.py); `OrsRouter` + `get_router` (ors.py; profiles car/ev/motorbike=driving-car, camper=driving-hgv, foot=foot-walking (no countryinfo, no tolls); requests `countryinfo`, maps European ORS country ids to ISO codes; key in Authorization header, never logged); Douglas-Peucker `simplify_line` (simplify.py; work bounded to 100 distance evaluations per point, remaining segments stay unsplit)
 - backend/src/rumbo/trips/models.py: also `RouteLeg` (synced, unique per live stop pair; `from_stop_id`/`to_stop_id` nullable plus `origin_end` (`start`/`end`) for origin legs, CHECK `origin_end` (0042), `geography(LineString)` geometry via `GeographyLineString`, `toll_countries` array) and `TripShareLink` (trip cascade, unique `token_hash`, creator SET NULL, `revoked_at`)
 - backend/migrations/versions/20261109_0005_route_legs_table.py: creates route_legs (revision 0005)
