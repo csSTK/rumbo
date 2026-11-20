@@ -377,3 +377,16 @@ async def on_origin_changed(db: AsyncSession, trip: Trip) -> list[Pair]:
     """
     await db.flush()
     return await _sync_origin_legs(db, trip, await _live_legs(db, trip.id), drop_all=True)
+
+
+async def on_place_moved(db: AsyncSession, place_id: uuid.UUID) -> list[tuple[Trip, list[Pair]]]:
+    """Called when a place's coordinates were edited (after the change, before the commit).
+
+    Every live trip using the place as its origin drops both origin legs (their geometry and
+    drive time belong to the old position) and gets the origin pairs to route after the commit.
+    """
+    await db.flush()
+    trips = await db.scalars(
+        select(Trip).where(Trip.origin_place_id == place_id, Trip.deleted_at.is_(None))
+    )
+    return [(trip, await on_origin_changed(db, trip)) for trip in trips]

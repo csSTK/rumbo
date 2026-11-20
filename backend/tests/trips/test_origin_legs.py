@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import select
 
 from rumbo.integrations.routing import RoutingError
@@ -177,3 +179,80 @@ async def test_sync_pull_includes_origin_legs_and_push_is_read_only(  # type: ig
     )
     assert r.json()["results"][0]["status"] != "applied", r.text
     assert len([leg for leg in await _live(db_session, t) if leg.origin_end]) == 2
+
+
+async def test_moving_origin_place_reroutes_both_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips import legs
+
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    old_ids = {leg.id for leg in await _live(db_session, t) if leg.origin_end}
+    assert len(old_ids) == 2
+    home.location = (-8.0, 39.0)
+    moved = await legs.on_place_moved(db_session, home.id)
+    assert [len(pairs) for _, pairs in moved] == [2]
+    trip, pairs = moved[0]
+    await db_session.commit()
+    deleted = await db_session.scalars(
+        select(RouteLeg).where(RouteLeg.id.in_(old_ids), RouteLeg.deleted_at.is_not(None))
+    )
+    assert len(deleted.all()) == 2
+    router.calls.clear()
+    await legs.compute(db_session, trip, router, pairs)
+    assert len(router.calls) == 2
+    assert all((-8.0, 39.0) in (c[0], c[1]) for c in router.calls)
+    live = [leg for leg in await _live(db_session, t) if leg.origin_end]
+    assert sorted(leg.origin_end for leg in live) == ["end", "start"]
+    assert not old_ids & {leg.id for leg in live}
+
+
+async def test_moving_unrelated_place_keeps_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips import legs
+
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    assert await legs.on_place_moved(db_session, uuid.UUID(str(place))) == []
+    assert len([leg for leg in await _live(db_session, t) if leg.origin_end]) == 2
+
+
+async def test_search_reviving_moved_origin_place_reroutes_origin_legs(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import UTC, datetime
+
+    from rumbo.integrations.geocoding import GeocodedPlace, get_geocoder
+
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    old_ids = {leg.id for leg in await _live(db_session, t) if leg.origin_end}
+    home.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    class _Geocoder:
+        async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+            return [
+                GeocodedPlace(
+                    name="Home",
+                    longitude=-8.0,
+                    latitude=39.0,
+                    address=None,
+                    country_code="PT",
+                    timezone="Europe/Lisbon",
+                    category="city",
+                    external_ref=home.external_ref,
+                )
+            ]
+
+    a.app.dependency_overrides[get_geocoder] = lambda: _Geocoder()
+    router.calls.clear()
+    r = await a.get("/api/places/search?q=Home")
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    live = [leg for leg in await _live(db_session, t) if leg.origin_end]
+    assert sorted(leg.origin_end for leg in live) == ["end", "start"]
+    assert not old_ids & {leg.id for leg in live}
+    assert len(router.calls) == 2
+    assert all((-8.0, 39.0) in (c[0], c[1]) for c in router.calls)

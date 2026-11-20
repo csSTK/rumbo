@@ -31,6 +31,7 @@ from rumbo.integrations.pois import (
     get_poi_source,
 )
 from rumbo.integrations.pois.overpass import OverpassClient
+from rumbo.integrations.routing import Router, get_router
 from rumbo.pois.accommodation import (
     AccommodationCache,
     AccommodationRateLimitedError,
@@ -58,6 +59,7 @@ from rumbo.pois.service import (
     explore_bbox,
     find_pois,
     new_cache,
+    reroute_pending,
     sort_by_distance,
     to_out,
     upsert_places,
@@ -131,6 +133,7 @@ async def search_places(
     user: Annotated[User, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    route: Annotated[Router, Depends(get_router)],
     scope: Annotated[
         SearchScope | None,
         Query(description="settlement: only cities, towns, villages and districts"),
@@ -146,6 +149,7 @@ async def search_places(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Place search failed") from None
     places = await upsert_places(session, results)
     await session.commit()
+    await reroute_pending(session, route)
     return [to_out(p) for p in places]
 
 

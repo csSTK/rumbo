@@ -11,8 +11,11 @@ from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
+from rumbo.integrations.routing import Router
 from rumbo.pois.schemas import PlaceOut, PoiOut
 from rumbo.trips.models import Place
+
+_PENDING = "origin_reroutes"
 
 
 def _apply(place: Place, g: GeocodedPlace) -> None:
@@ -46,6 +49,26 @@ async def _get_by_ref(session: AsyncSession, ref: str) -> Place | None:
     return await session.scalar(select(Place).where(Place.external_ref == ref))
 
 
+async def _origin_moved(session: AsyncSession, place: Place) -> None:
+    """A revived place moved: trips using it as origin drop their origin legs in the caller's
+    transaction (so no stale geometry is ever committed). The pairs to route wait in
+    `session.info` for `reroute_pending` after the caller's commit."""
+    from rumbo.trips import legs  # trips imports pois; keep the edge lazy
+
+    moved = await legs.on_place_moved(session, place.id)
+    if moved:
+        session.info.setdefault(_PENDING, []).extend(moved)
+
+
+async def reroute_pending(session: AsyncSession, router: Router) -> None:
+    """Route the origin legs dropped by `upsert_places`; call after the commit. Callers that
+    skip it leave the legs uncomputed (filled by POST /legs/recompute)."""
+    from rumbo.trips import legs
+
+    for trip, pairs in session.info.pop(_PENDING, []):
+        await legs.compute(session, trip, router, pairs)
+
+
 async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> list[Place]:
     """Store provider results once (keyed by `external_ref`) and return the shared rows.
 
@@ -66,7 +89,10 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
                 if place is None:
                     raise
         if place.deleted_at is not None:
+            old_location = place.location
             _apply(place, g)
+            if place.location != old_location:
+                await _origin_moved(session, place)
         if g.opening_hours is not None:
             # Hours change at the provider; a result without hours keeps what is stored.
             place.opening_hours = g.opening_hours
