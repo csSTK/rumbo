@@ -12,6 +12,9 @@ Choices where the data model leaves room:
   that morning's driving).
 - `max_drive_minutes_per_day` defaults to 480 when the trip has none.
 - `day_overfull` compares stop time plus drive time with the 08:00-22:00 window (840 min).
+- With transport windows on a day (planner/transport.py), `day_overfull` subtracts the transport's
+  busy minutes inside the 08:00-22:00 window, and `stop_outside_presence` warns about a stop
+  planned before the day's inbound arrival or after its outbound departure (local times).
 - `ev_range` flags every single drive leg longer than `ev_range_km`; a charging stop would have
   split it into shorter legs.
 - `weather` flags a day whose forecast (passed in, never fetched here) reaches a threshold:
@@ -45,6 +48,7 @@ Code = Literal[
     "day_overfull",
     "closed",
     "no_overnight",
+    "stop_outside_presence",
     "ev_range",
     "budget",
     "unresolved_place",
@@ -176,6 +180,25 @@ def check_drive_time(
     ]
 
 
+def _transport_minutes_in_window(day: DayData) -> int:
+    """Union of the day's transport busy intervals, clipped to the DAY_START..DAY_END window."""
+    lo = DAY_START.hour * 60 + DAY_START.minute
+    hi = DAY_END.hour * 60 + DAY_END.minute
+    clipped = sorted(
+        (max(a, lo), min(b, hi))
+        for w in day.transport
+        for a, b in w.busy
+        if min(b, hi) > max(a, lo)
+    )
+    total, end = 0, lo
+    for a, b in clipped:
+        a = max(a, end)
+        if b > a:
+            total += b - a
+            end = b
+    return total
+
+
 def check_day_overfull(
     trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
 ) -> list[Issue]:
@@ -183,24 +206,96 @@ def check_day_overfull(
     stop_minutes: dict[uuid.UUID, float] = defaultdict(float)
     for s in stops:
         stop_minutes[s.day_id] += _stop_minutes(s)
-    return [
-        Issue(
-            "warning",
-            "day_overfull",
-            f"Day {_day_no(day)} needs {total / 60:.1f} h but "
-            f"{DAY_START:%H:%M}-{DAY_END:%H:%M} has {DAY_WINDOW_MINUTES / 60:.0f} h.",
-            day_id=day.id,
-            params={
-                "day": _day_no(day),
-                "hours": round(total / 60, 1),
-                "window_start": f"{DAY_START:%H:%M}",
-                "window_end": f"{DAY_END:%H:%M}",
-                "window_hours": DAY_WINDOW_MINUTES // 60,
-            },
-        )
-        for day in days
-        if (total := stop_minutes.get(day.id, 0) + drive.get(day.id, 0)) > DAY_WINDOW_MINUTES
-    ]
+    issues = []
+    for day in days:
+        total = stop_minutes.get(day.id, 0) + drive.get(day.id, 0)
+        away = _transport_minutes_in_window(day)
+        if total <= DAY_WINDOW_MINUTES - away:
+            continue
+        params: Params = {
+            "day": _day_no(day),
+            "hours": round(total / 60, 1),
+            "window_start": f"{DAY_START:%H:%M}",
+            "window_end": f"{DAY_END:%H:%M}",
+            "window_hours": DAY_WINDOW_MINUTES // 60,
+        }
+        if away:
+            params["transport_hours"] = round(away / 60, 1)
+            message = (
+                f"Day {_day_no(day)} needs {total / 60:.1f} h but only "
+                f"{(DAY_WINDOW_MINUTES - away) / 60:.1f} h of {DAY_START:%H:%M}-{DAY_END:%H:%M} "
+                f"are left after {away / 60:.1f} h of transport."
+            )
+        else:
+            message = (
+                f"Day {_day_no(day)} needs {total / 60:.1f} h but "
+                f"{DAY_START:%H:%M}-{DAY_END:%H:%M} has {DAY_WINDOW_MINUTES / 60:.0f} h."
+            )
+        issues.append(Issue("warning", "day_overfull", message, day_id=day.id, params=params))
+    return issues
+
+
+def check_stop_outside_presence(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData]
+) -> list[Issue]:
+    """A stop planned before the inbound arrival or after the outbound departure of the same
+    local date. Stop times are place-local (naive), transport times local to the day."""
+    if trip.start_date is None:
+        return []
+    by_day: dict[uuid.UUID, list[StopData]] = defaultdict(list)
+    for s in stops:
+        by_day[s.day_id].append(s)
+    issues = []
+    for day in days:
+        if not day.transport:
+            continue
+        date_ = trip.start_date + timedelta(days=day.position)
+        for w in day.transport:
+            for s in by_day.get(day.id, []):
+                leaving = s.planned_departure or s.planned_arrival
+                checks = []
+                arrives = s.planned_arrival or s.planned_departure
+                dep_t = w.departure.time().replace(second=0, microsecond=0)
+                arr_t = w.arrival.time().replace(second=0, microsecond=0)
+                if w.departure.date() == date_ == w.arrival.date():
+                    # same-day transport: the stop must not overlap the trip itself
+                    if arrives is not None and leaving is not None:
+                        if arrives < arr_t and leaving > dep_t:
+                            checks.append(("during", arrives, w.departure, "during"))
+                else:
+                    if w.arrival.date() == date_ and s.planned_arrival is not None:
+                        if s.planned_arrival < arr_t:
+                            checks.append(
+                                ("arrival", s.planned_arrival, w.arrival, "before arrival")
+                            )
+                    if w.departure.date() == date_ and leaving is not None:
+                        if leaving > dep_t:
+                            checks.append(("departure", leaving, w.departure, "after departure"))
+                for boundary, at, moment, text in checks:
+                    number = f" {w.number}" if w.number else ""
+                    issues.append(
+                        Issue(
+                            "warning",
+                            "stop_outside_presence",
+                            f"{_label(s)} is planned at {at:%H:%M}, {text} of {w.kind}{number} "
+                            f"at {moment:%H:%M}."
+                            if boundary != "during"
+                            else f"{_label(s)} is planned at {at:%H:%M}, while {w.kind}{number} "
+                            f"runs ({moment:%H:%M}-{w.arrival:%H:%M}).",
+                            day_id=day.id,
+                            stop_id=s.id,
+                            params={
+                                "day": _day_no(day),
+                                "name": s.name or "",
+                                "time": f"{at:%H:%M}",
+                                "kind": w.kind,
+                                "number": w.number or "",
+                                "boundary": boundary,
+                                "transport_time": f"{moment:%H:%M}",
+                            },
+                        )
+                    )
+    return issues
 
 
 def _is_open(expression: str, moment: datetime) -> bool | None:
@@ -404,6 +499,7 @@ def run_checks(
         *check_day_overfull(trip, days, stops, legs),
         *check_closed(trip, days, stops),
         *check_no_overnight(days, stops),
+        *check_stop_outside_presence(trip, days, stops),
         *([] if city else check_ev_range(trip, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
