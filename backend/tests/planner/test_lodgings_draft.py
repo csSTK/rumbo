@@ -387,3 +387,16 @@ async def test_lodging_shows_the_name_of_the_resolved_place(make_actor, db_sessi
     p = DraftProposal.model_validate(run.proposal)
     # the fake search names its hit "Hotel <hint>", not what the model called it
     assert [x.name for x in p.stays[0].lodgings] == ["Hotel Rossio"]
+
+
+async def test_proposal_does_not_warn_no_overnight_for_nights_covered_by_a_lodging(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, job, rid = await _start(make_actor)
+    lisbon = {**LISBON, "lodgings": [LISBON["lodgings"][0]]}  # nights 0-1 of 3
+    llm.script = [reply(draft([lisbon, PORTO]))]
+    run = await _run(db_session, job, rid, FakeLodgingSearch())
+    p = DraftProposal.model_validate(run.proposal)
+    warned = sorted(i.day_index for i in p.issues if i.code == "no_overnight")
+    # days 0-1 are covered; day 2 (uncovered night) and day 3 (Porto) still warn; day 4 is last
+    assert warned == [2, 3]

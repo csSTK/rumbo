@@ -647,6 +647,19 @@ class _Pos:
     stop: int
 
 
+def _lodged_days(draft: LlmDraft, stay_lodgings: list[list[DraftLodging]] | None) -> set[int]:
+    """Draft day indexes whose night is covered by a proposed lodging of their stay (night n of
+    a stay = the stay's n-th day)."""
+    lodged: set[int] = set()
+    first_day = 0
+    for stay, lodgings in zip(getattr(draft, "stays", []), stay_lodgings or [], strict=False):
+        for lodging in lodgings:
+            last = min(lodging.last_night, stay.nights - 1)
+            lodged.update(first_day + n for n in range(lodging.first_night, last + 1))
+        first_day += stay.nights
+    return lodged
+
+
 def _assess(
     job: DraftJob,
     draft: LlmDraft,
@@ -664,10 +677,12 @@ def _assess(
     stop_ids = [[uuid.uuid4() for _ in d.stops] for d in draft.days]
     windows = {pos: list(ws) for pos, ws in (trip.windows or {}).items()}
     overnight = tr.overnight_positions(windows)
+    lodged = _lodged_days(draft, stay_lodgings)
     days = [
         f.DayData(
             id=day_ids[i],
             position=job.day_position + i,
+            has_lodging=i in lodged,
             has_overnight_transport=(job.day_position + i) in overnight,
             transport=tuple(windows.get(job.day_position + i, ())),
         )
