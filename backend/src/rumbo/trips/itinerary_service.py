@@ -237,22 +237,34 @@ async def create_day(
     body: DayCreate,
     *,
     commit: bool = True,
+    lodging_id: uuid.UUID | None = None,
 ) -> DayOut:
+    """`lodging_id` (sync) attaches the new day to a live lodging in the same transaction, under
+    the same rules as a day update."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
+    broken_before = (
+        await lodgings_service.non_consecutive_lodgings(db, trip_id)
+        if lodging_id is not None
+        else set()
+    )
+    if lodging_id is not None:
+        await lodgings_service.require_live_lodging(db, trip_id, lodging_id)
     days = await _live_days(db, trip_id)
     if body.stay_id is not None:
         await _require_stay(db, trip_id, body.stay_id)
     if body.id is not None and await db.get(Day, body.id) is not None:
         raise _conflict("A day with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
-    day = Day(trip_id=trip_id, position=0, **values)
+    day = Day(trip_id=trip_id, position=0, lodging_id=lodging_id, **values)
     order = list(days)
     _insert_at(order, day, body.position)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
     day.position = order.index(day)
     await _flush_new(db, day, commit=commit, conflict="A day with this id already exists")
+    if lodging_id is not None:
+        await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, [])

@@ -306,3 +306,34 @@ async def test_sync_soft_delete_of_a_linked_booking_clears_the_lodging_link(  # 
     assert r.json()["results"][0]["status"] == "applied", r.text
     got = [x for x in (await pull(a))["lodgings"] if x["id"] == lod]
     assert got[0]["booking_id"] is None and got[0]["version"] == 2
+
+
+async def test_retried_day_create_after_the_lodging_was_deleted_is_applied(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t, place, days = await _trip_with_days(a, db_session, 1)
+    lod = _id()
+    await push(a, _lodging(lod, t, place), change("days", days[0], {"lodging_id": lod}, base=1))
+    new_day = _id()
+    create = change("days", new_day, {"trip_id": t, "position": 1, "lodging_id": lod})
+    first = (await push(a, create)).json()["results"][0]
+    assert first["status"] == "applied", first
+    await push(a, change("lodgings", lod, base=1, deleted=True))
+    retry = (await push(a, create)).json()["results"][0]
+    assert retry["status"] == "applied", retry
+    assert retry["row"]["lodging_id"] is None
+
+
+async def test_day_create_with_lodging_is_one_transaction(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t, place, days = await _trip_with_days(a, db_session, 2)
+    lod = _id()
+    await push(a, _lodging(lod, t, place), change("days", days[0], {"lodging_id": lod}, base=1))
+    new_day = _id()
+    # Appended after an unrelated day, the lodging's days would not be consecutive: rejected.
+    r = (
+        await push(a, change("days", new_day, {"trip_id": t, "position": 2, "lodging_id": lod}))
+    ).json()["results"][0]
+    assert r["status"] == "rejected", r
+    assert new_day not in ids((await pull(a))["days"]), "a rejected create left a day behind"

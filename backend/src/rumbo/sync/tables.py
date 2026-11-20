@@ -207,12 +207,19 @@ async def _create_day(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     data.pop("overnight_stop_id", None)  # a new day has no stops yet; set it with an update
     access = await _access(ctx, trip_id, "editor")
     lodging_id = await _day_lodging(ctx, trip_id, data)
-    await itinerary.create_day(ctx.db, access, ctx.routing, DayCreate(id=id, **data))
-    if lodging_id is not None:
-        # DayCreate has no lodging_id: attach it with the same rules as a day update.
-        await itinerary.update_day(
-            ctx.db, access, ctx.routing, id, DayUpdate(lodging_id=lodging_id)
-        )
+    await itinerary.create_day(
+        ctx.db, access, ctx.routing, DayCreate(id=id, **data), lodging_id=lodging_id
+    )
+
+
+def _day_same(row: Day, current: dict[str, Any], data: Data) -> bool:
+    """A retried create is a no-op. A `lodging_id` the day does not carry is tolerated when the
+    day has none: the lodging was deleted since (the create stored null)."""
+    return all(
+        current.get(k, _MISSING) == v or (k == "lodging_id" and row.lodging_id is None)
+        for k, v in data.items()
+        if k != "position"
+    )
 
 
 async def _day_lodging(ctx: Ctx, trip_id: uuid.UUID, data: Data) -> uuid.UUID | None:
@@ -894,6 +901,7 @@ TABLES: dict[str, SyncTable] = {
             _day_visible,
             _day_changed,
             trip_id_of=_trip_id_of_day,
+            same=_day_same,
             create=_create_day,
             update=_update_day,
             delete=_delete_day,
