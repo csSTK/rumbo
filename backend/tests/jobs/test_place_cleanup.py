@@ -130,3 +130,15 @@ async def test_places_referenced_by_lodgings_are_kept(db_session: AsyncSession) 
     assert await purge_orphan_places(db_session, NOW) == 1
     left = set(await db_session.scalars(select(Place.name)))
     assert left == {"lodging live", "lodging soft-deleted"}
+
+
+async def test_place_used_as_trip_origin_is_kept(db_session: AsyncSession) -> None:
+    origin = _place("origin", created_at=OLD)
+    unused = _place("unused", created_at=OLD)
+    db_session.add_all([origin, unused])
+    await db_session.flush()
+    db_session.add(Trip(title="Alps", travel_style="road_trip", origin_place_id=origin.id))
+    await db_session.flush()
+
+    assert await purge_orphan_places(db_session, NOW) == 1
+    assert set(await db_session.scalars(select(Place.name))) == {"origin"}

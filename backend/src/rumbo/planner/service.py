@@ -176,6 +176,7 @@ async def check_trip(
         [
             f.LegData(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.distance_m, lg.duration_s)
             for lg in legs
+            if lg.from_stop_id is not None and lg.to_stop_id is not None
         ],
         forecasts={
             day_id: w.forecast
@@ -316,7 +317,11 @@ async def day_schedule(db: AsyncSession, trip: Trip, day_id: uuid.UUID) -> DaySc
             )
             for s in stops
         ],
-        [sch.ScheduleLeg(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.duration_s) for lg in legs],
+        [
+            sch.ScheduleLeg(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.duration_s)
+            for lg in legs
+            if lg.from_stop_id is not None and lg.to_stop_id is not None
+        ],
     )
     issues = [i for i in await check_trip(db, trip) if i.day_id == day.id]
     return DayScheduleOut(

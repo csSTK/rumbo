@@ -145,6 +145,10 @@ class Trip(SyncMixin, Base):
     destination_place_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("places.id", ondelete="SET NULL"), default=None, index=True
     )
+    # Where the journey starts (home, departure airport). Deleting the place clears it.
+    origin_place_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("places.id", ondelete="SET NULL"), default=None, index=True
+    )
 
 
 class TripMember(Base):
@@ -350,6 +354,14 @@ class RouteLeg(SyncMixin, Base):
         CheckConstraint(_in("mode", LEG_MODES), name="mode"),
         CheckConstraint("distance_m >= 0", name="distance_m"),
         CheckConstraint("duration_s >= 0", name="duration_s"),
+        CheckConstraint(
+            "(origin_end IS NULL AND from_stop_id IS NOT NULL AND to_stop_id IS NOT NULL)"
+            " OR (origin_end IS NOT NULL AND origin_end = 'start'"
+            " AND from_stop_id IS NULL AND to_stop_id IS NOT NULL)"
+            " OR (origin_end IS NOT NULL AND origin_end = 'end'"
+            " AND to_stop_id IS NULL AND from_stop_id IS NOT NULL)",
+            name="origin_end",
+        ),
         Index(
             "uq_route_legs_from_stop_id_to_stop_id",
             "from_stop_id",
@@ -362,10 +374,14 @@ class RouteLeg(SyncMixin, Base):
     trip_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("trips.id", ondelete="CASCADE"), index=True
     )
-    from_stop_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stops.id", ondelete="CASCADE"))
-    to_stop_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("stops.id", ondelete="CASCADE"), index=True
+    # NULL on origin legs: from_stop_id when origin_end='start', to_stop_id when 'end'.
+    from_stop_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stops.id", ondelete="CASCADE"), default=None
     )
+    to_stop_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stops.id", ondelete="CASCADE"), index=True, default=None
+    )
+    origin_end: Mapped[str | None] = mapped_column(Text, default=None)
     mode: Mapped[str] = mapped_column(String(10))
     distance_m: Mapped[int]
     duration_s: Mapped[int]

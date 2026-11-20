@@ -131,7 +131,12 @@ async def _live_legs(db: AsyncSession, trip_id: uuid.UUID) -> dict[PairKey, Rout
     rows = await db.scalars(
         select(RouteLeg).where(RouteLeg.trip_id == trip_id, RouteLeg.deleted_at.is_(None))
     )
-    return {(leg.from_stop_id, leg.to_stop_id): leg for leg in rows}
+    # Origin legs (a NULL stop id) are not stop-to-stop pairs; a later bead manages them.
+    return {
+        (leg.from_stop_id, leg.to_stop_id): leg
+        for leg in rows
+        if leg.from_stop_id is not None and leg.to_stop_id is not None
+    }
 
 
 async def prepare(

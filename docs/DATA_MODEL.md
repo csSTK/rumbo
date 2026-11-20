@@ -95,6 +95,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | daily_budget_minor + currency | int + char(3), nullable | budget tracker baseline |
 | cover_image_url | text, nullable | |
 | destination_place_id | uuid, nullable | the place picked in 'Where to?' (all travel styles); FK to places `ON DELETE SET NULL`, indexed |
+| origin_place_id | uuid, nullable | where the journey starts (home, departure airport); FK to places `ON DELETE SET NULL`, indexed; kept by `place_cleanup` |
 
 ### TripMember
 | Field | Type | Notes |
@@ -202,7 +203,8 @@ Shared cache of places across users (OSM data is public). User-created places ge
 | --- | --- | --- |
 | id | uuid | |
 | trip_id | uuid | |
-| from_stop_id / to_stop_id | uuid | consecutive stops, also across days |
+| from_stop_id / to_stop_id | uuid, nullable | consecutive stops, also across days; one is NULL on an origin leg |
+| origin_end | text, nullable | `NULL` for stop-to-stop legs; `start` = origin -> first stop (`from_stop_id` NULL), `end` = last stop -> origin (`to_stop_id` NULL). CHECK `ck_route_legs_origin_end` enforces the combinations; the downgrade deletes origin legs |
 | mode | enum | `drive`, `walk`, `transit`, `ferry`, `flight` |
 | distance_m / duration_s | int | from OpenRouteService |
 | geometry | geography(LineString), nullable | simplified, for the map and offline use |
