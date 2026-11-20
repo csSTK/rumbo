@@ -1,9 +1,11 @@
 """Purge of attachment blobs of long soft-deleted bookings (rumbo-11y.26)."""
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.bookings.models import Booking
@@ -20,14 +22,25 @@ NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
 DAY = timedelta(days=1)
 
 
+CREATED_TRIPS: list[uuid.UUID] = []
+
+
 @pytest.fixture(autouse=True)
-def setup(
+async def setup(
     monkeypatch: pytest.MonkeyPatch,
     storage: FileStorage,
     maker: async_sessionmaker[AsyncSession],
-) -> None:
+) -> AsyncIterator[None]:
     monkeypatch.setattr("rumbo.jobs.booking_attachment_purge.get_sessionmaker", lambda: maker)
     monkeypatch.setattr("rumbo.jobs.booking_attachment_purge.get_storage", lambda: storage)
+    CREATED_TRIPS.clear()
+    try:
+        yield
+    finally:  # committed rows would leak into other tests; bookings cascade with their trip
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id.in_(CREATED_TRIPS)))
+            await s.commit()
+        CREATED_TRIPS.clear()
 
 
 async def add_booking(
@@ -42,6 +55,7 @@ async def add_booking(
         trip = Trip(title="t", travel_style="road_trip")
         s.add(trip)
         await s.flush()
+        CREATED_TRIPS.append(trip.id)
         row = Booking(
             trip_id=trip.id,
             type="other",
