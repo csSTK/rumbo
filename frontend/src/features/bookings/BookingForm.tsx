@@ -31,6 +31,17 @@ function toIso(local: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+/**
+ * The zone the form's times were typed in. A new booking linked to a stop or place lets the server default it
+ * from that place; one without links takes the device zone. An existing zone is kept.
+ */
+function bookingZone(initial: Partial<Booking> | undefined, stopId: string): { timezone?: string } {
+  if (initial?.timezone) return { timezone: initial.timezone }
+  if (initial?.id || stopId || initial?.start_place_id || initial?.end_place_id) return {}
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return device ? { timezone: device } : {}
+}
+
 interface Props {
   tripId: string
   initial?: Partial<Booking>
@@ -126,6 +137,7 @@ export function BookingForm({
       price_minor: priceMinor,
       currency: code3,
       details: cleaned,
+      ...bookingZone(initial, stopId),
       // only sent when the picker was shown, so an offline edit keeps what the server has
       ...(members && !hideTravellers ? { traveller_ids: members.map((m) => m.user_id).filter((id) => travellers.includes(id)) } : {}),
     })

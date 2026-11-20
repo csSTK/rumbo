@@ -40,7 +40,7 @@ function clock(now: Date, zone: string | null): string {
  * The bookings relevant on `date` (YYYY-MM-DD in `timeZone`, device zone when null), in time order.
  * A booking shows when its start (check-in, departure, start) or its end (check-out, arrival, end) falls on
  * that date, or when it spans the date (a stay, a rental) without either; those carry no time and come first.
- * Instants are converted with the Today zone, never the zone of the booking's own place (rumbo-11y.27).
+ * Instants are converted in the booking's own zone, else the Today zone; transport between two known places uses each end's place zone.
  */
 export function todaysBookings(
   bookings: Booking[],
@@ -58,8 +58,10 @@ export function todaysBookings(
     const from = booking.start_place_id ? places?.get(booking.start_place_id) : undefined;
     const to = booking.end_place_id ? places?.get(booking.end_place_id) : undefined;
     const own = isTransport(booking) && from && to && end;
-    const startZone = own ? (from.timezone ?? timeZone) : timeZone;
-    const endZone = own ? (to.timezone ?? timeZone) : timeZone;
+    // Otherwise the booking's own zone (rumbo-11y.27), then the Today zone.
+    const ownZone = booking.timezone ?? timeZone;
+    const startZone = own ? (from.timezone ?? ownZone) : ownZone;
+    const endZone = own ? (to.timezone ?? ownZone) : ownZone;
     const startDate = localDate(start, startZone);
     const endDate = end ? localDate(end, endZone) : startDate;
     const shift = own && endDate > startDate ? ` ${i18n.t("today:nextDay", { count: Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) })}` : "";

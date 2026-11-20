@@ -3,6 +3,7 @@
 import uuid
 from datetime import datetime, time
 from typing import TYPE_CHECKING, Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
     AfterValidator,
@@ -143,6 +144,19 @@ Code = Annotated[
     StringConstraints(strip_whitespace=True, max_length=100),
     AfterValidator(_blank_to_none),
 ]
+
+
+def _iana(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise ValueError("must be an IANA time zone such as Europe/Lisbon") from None
+    return value
+
+
+Timezone = Annotated[str | None, Field(max_length=64), AfterValidator(_iana)]
 Instant = Annotated[datetime | None, AfterValidator(_aware)]
 Price = Annotated[int, Field(ge=0, le=2_000_000_000)]
 
@@ -167,6 +181,7 @@ class BookingCreate(_BookingBody):
     ends_at: Instant = None
     start_place_id: uuid.UUID | None = None
     end_place_id: uuid.UUID | None = None
+    timezone: Timezone = None
     price_minor: Price | None = None
     currency: CurrencyCode | None = None
     details: dict[str, Any] = Field(default_factory=dict)
@@ -191,6 +206,7 @@ class BookingUpdate(_BookingBody):
     ends_at: Instant = None
     start_place_id: uuid.UUID | None = None
     end_place_id: uuid.UUID | None = None
+    timezone: Timezone = None
     price_minor: Price | None = None
     currency: CurrencyCode | None = None
     details: dict[str, Any] | None = None
@@ -222,6 +238,7 @@ class BookingOut(BaseModel):
     ends_at: datetime | None
     start_place_id: uuid.UUID | None
     end_place_id: uuid.UUID | None
+    timezone: str | None
     price_minor: int | None
     currency: str | None
     details: dict[str, Any]

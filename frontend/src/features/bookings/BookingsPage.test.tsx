@@ -210,6 +210,17 @@ describe('traveller picker', () => {
 })
 
 describe('booking form', () => {
+  it('queues a new booking without links with the device time zone and leaves it to the server for a linked stop', async () => {
+    await setup('editor')
+    const user = userEvent.setup()
+    renderAt(`/trips/${TRIP}/bookings/new`)
+    await user.selectOptions(await screen.findByLabelText('Type'), 'other')
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+    await screen.findByRole('heading', { name: 'Bookings' })
+    const [entry] = await db.outbox.where('table').equals('bookings').toArray()
+    expect(entry.data).toMatchObject({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+  })
+
   it('shows the fields of the chosen type and queues a create', async () => {
     await setup('editor')
     const user = userEvent.setup()

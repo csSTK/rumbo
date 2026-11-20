@@ -99,3 +99,11 @@ describe("todaysBookings transport in place zones", () => {
     expect(todaysBookings([train], "2027-06-02", "Asia/Shanghai", places).map((r) => r.label)).toEqual(["In progress"]);
   });
 });
+
+describe("todaysBookings booking zone", () => {
+  it("uses the booking's own time zone over the Today zone", () => {
+    const tokyo = { ...booking("jp", "bus", "2027-06-02T15:30:00Z"), timezone: "Asia/Tokyo" }; // 00:30 on Jun 3 in Tokyo
+    expect(rows([tokyo], "2027-06-03")).toEqual([["jp", "Departs 00:30"]]);
+    expect(rows([tokyo], "2027-06-02")).toEqual([]);
+  });
+});

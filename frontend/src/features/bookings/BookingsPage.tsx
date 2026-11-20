@@ -15,7 +15,7 @@ import './bookings.css'
 
 export function timeRange(b: Booking): string | null {
   if (!b.starts_at) return null
-  return b.ends_at ? `${timeOfDay(b.starts_at)} – ${timeOfDay(b.ends_at)}` : timeOfDay(b.starts_at)
+  return b.ends_at ? `${timeOfDay(b.starts_at, b.timezone)} – ${timeOfDay(b.ends_at, b.timezone)}` : timeOfDay(b.starts_at, b.timezone)
 }
 
 /** All bookings of a trip, grouped by the trip day they start on. */

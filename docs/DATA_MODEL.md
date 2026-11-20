@@ -227,6 +227,7 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | price_minor + currency | int + char(3), nullable | |
 | details | jsonb | type-specific fields (seat, platform, room), validated by a Pydantic schema per type |
 | attachment_url | text, nullable | ticket PDF / QR, cached offline |
+| timezone | text, nullable | IANA zone the booking's times are local to (validated); defaulted on create from the start place, else the stop's place, else the end place; clients group and show times in it, falling back to the viewer's zone when null |
 | attachment_version | int, default 0 | bumped when the attachment is set, replaced or removed; offline clients refetch the ticket only on this |
 | source | enum | `manual`, `email` |
 | inbound_email_id | uuid, nullable | FK to inbound_emails, ON DELETE SET NULL; the email the booking was confirmed from |

@@ -10,9 +10,16 @@ export interface BookingGroup {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** Local calendar date (YYYY-MM-DD) of an instant. */
-export function localDate(iso: string): string {
+/** Calendar date (YYYY-MM-DD) of an instant in an IANA zone; the device zone when the zone is missing or invalid. */
+export function localDate(iso: string, timeZone?: string | null): string {
   const d = new Date(iso)
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+    } catch {
+      // unknown zone: fall through to the device zone
+    }
+  }
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
@@ -28,7 +35,7 @@ function dateLabel(date: string): string {
 }
 
 /**
- * Groups by the local date of `starts_at`. Dates that fall on a trip day (start_date + position)
+ * Groups by the date of `starts_at` in the booking's own time zone (device zone when it has none). Dates that fall on a trip day (start_date + position)
  * are labelled "Day N · date"; other dates by date alone; bookings without a date go last.
  */
 export function groupBookings(bookings: Booking[], dayCount: number, tripStart: string | null): BookingGroup[] {
@@ -39,7 +46,10 @@ export function groupBookings(bookings: Booking[], dayCount: number, tripStart: 
   const undated: Booking[] = []
   for (const b of bookings) {
     if (!b.starts_at) undated.push(b)
-    else byDate.set(localDate(b.starts_at), [...(byDate.get(localDate(b.starts_at)) ?? []), b])
+    else {
+      const date = localDate(b.starts_at, b.timezone)
+      byDate.set(date, [...(byDate.get(date) ?? []), b])
+    }
   }
   const groups = [...byDate.keys()].sort().map((date): BookingGroup => {
     const n = dayNumber.get(date)

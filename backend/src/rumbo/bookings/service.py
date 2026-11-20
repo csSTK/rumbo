@@ -23,7 +23,7 @@ from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Day, Stop, TripMember
+from rumbo.trips.models import Day, Place, Stop, TripMember
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
@@ -90,6 +90,22 @@ async def _check_refs(
     for place_id in {p for p in place_ids if p is not None}:
         if not await usable_in_trip(db, trip_id, place_id):
             raise _invalid("place not found")
+
+
+async def _place_timezone(
+    db: AsyncSession,
+    start_place_id: uuid.UUID | None,
+    stop_id: uuid.UUID | None,
+    end_place_id: uuid.UUID | None,
+) -> str | None:
+    """Zone of the first linked place: start place, the stop's place, end place."""
+    place_id = start_place_id
+    if place_id is None and stop_id is not None:
+        place_id = await db.scalar(select(Stop.place_id).where(Stop.id == stop_id))
+    place_id = place_id or end_place_id
+    if place_id is None:
+        return None
+    return await db.scalar(select(Place.timezone).where(Place.id == place_id))
 
 
 async def _checked_travellers(
@@ -187,6 +203,10 @@ async def add_booking(
         db, trip_id, body.traveller_ids if sent else default_travellers or []
     )
     values = body.model_dump(exclude={"id", "details", "traveller_ids"})
+    if values["timezone"] is None:
+        values["timezone"] = await _place_timezone(
+            db, body.start_place_id, body.stop_id, body.end_place_id
+        )
     details = _validated_details(body.type, body.details)
     if body.id is not None:
         existing = await db.get(Booking, body.id)

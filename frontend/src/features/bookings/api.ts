@@ -27,6 +27,8 @@ export interface Booking {
   ends_at: string | null
   start_place_id: string | null
   end_place_id: string | null
+  /** IANA zone the booking's times are local to; null/absent = unknown (the viewer's zone stands in). */
+  timezone?: string | null
   price_minor: number | null
   currency: string | null
   details: Record<string, unknown>
@@ -52,6 +54,8 @@ export type BookingInput = Pick<
 > & {
   type: BookingType
   traveller_ids?: string[]
+  /** IANA zone of the booking's times; omitted lets the server default it from the linked place. */
+  timezone?: string
   /** Where a transport booking starts and ends (places on the server already). */
   start_place_id?: string | null
   end_place_id?: string | null

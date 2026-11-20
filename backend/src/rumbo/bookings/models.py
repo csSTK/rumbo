@@ -69,6 +69,9 @@ class Booking(SyncMixin, Base):
     end_place_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("places.id"), default=None, index=True
     )
+    # IANA zone the booking's times are local to; groups it by trip day for viewers in any zone.
+    # Defaulted from the linked place on create; null = unknown (clients fall back to their zone).
+    timezone: Mapped[str | None] = mapped_column(String(64), default=None)
     price_minor: Mapped[int | None] = mapped_column(default=None)
     currency: Mapped[str | None] = mapped_column(String(3), default=None)
     details: Mapped[dict[str, Any]] = mapped_column(

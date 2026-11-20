@@ -252,3 +252,18 @@ async def test_booking_places_reach_members_on_full_and_incremental_pull(  # typ
     assert {p1, p2} <= ids(inc["places"])
     assert {p1, p2} <= ids((await pull(b_user))["places"])
     assert {p1, p2}.isdisjoint(ids((await pull(outsider))["places"]))
+
+
+async def test_booking_timezone_syncs_and_defaults_from_place(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    explicit, defaulted = _id(), _id()
+    await push(a, booking_change(explicit, s["trip"], timezone="Asia/Tokyo"))
+    await push(a, booking_change(defaulted, s["trip"], stop_id=s["s1"]))
+    rows = {r["id"]: r for r in (await pull(a))["bookings"]}
+    assert rows[explicit]["timezone"] == "Asia/Tokyo"
+    assert rows[defaulted]["timezone"] is not None
+    bad = (await push(a, booking_change(_id(), s["trip"], timezone="Nope/Zone"))).json()["results"][
+        0
+    ]
+    assert bad["status"] != "applied"
