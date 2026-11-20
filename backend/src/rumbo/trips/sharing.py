@@ -135,7 +135,12 @@ async def _live_lodging_places(db: AsyncSession, trip_id: uuid.UUID) -> dict[uui
 async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
     itinerary = await _live_itinerary(db, trip.id)
     lodging_places = await _live_lodging_places(db, trip.id)
-    computed = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
+    # The trip origin stays off the public page: no origin legs.
+    computed = [
+        leg
+        for leg in await legs.list_legs(db, trip)
+        if leg.status == "computed" and leg.origin_end is None
+    ]
     destination = (
         await db.get(Place, trip.destination_place_id)
         if trip.destination_place_id is not None
@@ -356,6 +361,7 @@ async def copy_trip(
                     commit=False,
                 )
         pairs = await legs.consecutive_pairs(db, trip.id)
+        pairs += await legs.origin_pairs(db, trip)
         await db.commit()
     except Exception:
         await db.rollback()

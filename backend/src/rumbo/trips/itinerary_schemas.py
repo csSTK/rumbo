@@ -222,8 +222,11 @@ class LegOut(BaseModel):
     retry with POST /legs/recompute) or not_applicable (the trip has no vehicle profile).
     """
 
-    from_stop_id: uuid.UUID
-    to_stop_id: uuid.UUID
+    # An origin leg (road trips with a trip origin) has no stop on the origin side: the start
+    # leg has from_stop_id null, the end leg to_stop_id null.
+    from_stop_id: uuid.UUID | None
+    to_stop_id: uuid.UUID | None
+    origin_end: Literal["start", "end"] | None = None
     status: Literal["computed", "uncomputed", "not_applicable"]
     mode: str | None = None
     distance_m: int | None = None

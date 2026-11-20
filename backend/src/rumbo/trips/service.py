@@ -147,11 +147,11 @@ async def update_trip(
     )
     for field, value in changes.items():
         setattr(trip, field, value)
-    if origin_changed:
-        await legs.on_origin_changed(db, trip)
+    pairs = await legs.on_origin_changed(db, trip) if origin_changed else []
     # Legs of the old profile are wrong (or not applicable): drop them all in this transaction.
     # Without a router (sync push) they stay uncomputed until POST /legs/recompute.
-    pairs = await legs.invalidate_all(db, trip.id) if profile_changed else []
+    if profile_changed:
+        pairs = await legs.invalidate_all(db, trip.id)
     await db.commit()
     if pairs and router is not None:
         await legs.compute(db, trip, router, pairs)

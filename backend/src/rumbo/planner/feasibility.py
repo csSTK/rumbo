@@ -117,11 +117,19 @@ class StopData:
 
 @dataclass(frozen=True)
 class LegData:
-    from_stop_id: uuid.UUID
-    to_stop_id: uuid.UUID
+    from_stop_id: uuid.UUID | None
+    to_stop_id: uuid.UUID | None
     mode: str
     distance_m: int
     duration_s: int
+    # Origin legs: 'start' (origin -> first stop, from_stop_id None) counts toward the first
+    # stop's day, 'end' (last stop -> origin, to_stop_id None) toward the last stop's day.
+    origin_end: str | None = None
+
+    @property
+    def stop_id(self) -> uuid.UUID | None:
+        """The stop whose day the leg's time counts toward."""
+        return self.to_stop_id if self.to_stop_id is not None else self.from_stop_id
 
 
 def _label(stop: StopData) -> str:
@@ -138,8 +146,8 @@ def _drive_minutes_by_day(
     day_of = {s.id: s.day_id for s in stops}
     totals: dict[uuid.UUID, float] = defaultdict(float)
     for leg in legs:
-        if leg.mode == "drive" and leg.to_stop_id in day_of:
-            totals[day_of[leg.to_stop_id]] += leg.duration_s / 60
+        if leg.mode == "drive" and leg.stop_id in day_of:
+            totals[day_of[leg.stop_id]] += leg.duration_s / 60
     return totals
 
 
@@ -369,14 +377,12 @@ def check_ev_range(
             "ev_range",
             f"Drive of {leg.distance_m / 1000:.0f} km exceeds the EV range of "
             f"{trip.ev_range_km} km; add a charging stop.",
-            day_id=by_id[leg.to_stop_id].day_id,
-            stop_id=leg.to_stop_id,
+            day_id=by_id[leg.stop_id].day_id,
+            stop_id=leg.stop_id,
             params={"km": round(leg.distance_m / 1000), "range_km": trip.ev_range_km},
         )
         for leg in legs
-        if leg.mode == "drive"
-        and leg.to_stop_id in by_id
-        and leg.distance_m / 1000 > trip.ev_range_km
+        if leg.mode == "drive" and leg.stop_id in by_id and leg.distance_m / 1000 > trip.ev_range_km
     ]
 
 

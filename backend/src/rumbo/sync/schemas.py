@@ -126,8 +126,10 @@ class PlaceRow(SyncRow):
 
 class RouteLegRow(SyncRow):
     trip_id: uuid.UUID
-    from_stop_id: uuid.UUID
-    to_stop_id: uuid.UUID
+    # Origin legs (server-derived): from_stop_id is null for 'start', to_stop_id for 'end'.
+    from_stop_id: uuid.UUID | None
+    to_stop_id: uuid.UUID | None
+    origin_end: Literal["start", "end"] | None
     mode: str
     distance_m: int
     duration_s: int

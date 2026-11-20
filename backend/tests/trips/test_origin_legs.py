@@ -1,0 +1,179 @@
+from sqlalchemy import select
+
+from rumbo.integrations.routing import RoutingError
+from rumbo.trips.models import RouteLeg
+from tests.helpers.routing import FakeRouter, _use
+from tests.helpers.sync import pull, push
+from tests.helpers.trips import _day, _place, _stop, _trip
+from tests.trips.test_sharing import _share
+from tests.trips.test_trip_destination_api import _cached
+
+
+async def _legs(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
+    r = await actor.get(f"/api/trips/{trip}/legs")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _origin(legs: list[dict], end: str) -> dict:
+    return next(leg for leg in legs if leg["origin_end"] == end)
+
+
+async def _setup(make_actor, db_session, n=3, **extra):  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    home = await _cached(db_session, "Home")
+    t = await _trip(a, origin_place_id=str(home.id), **extra)
+    d = await _day(a, t)
+    place = await _place(db_session)
+    stops = [await _stop(a, t, d["id"], place) for _ in range(n)]
+    return a, t, d, place, stops, router, home
+
+
+async def _live(db_session, trip: str) -> list[RouteLeg]:  # type: ignore[no-untyped-def]
+    return list(
+        await db_session.scalars(
+            select(RouteLeg).where(RouteLeg.trip_id == trip, RouteLeg.deleted_at.is_(None))
+        )
+    )
+
+
+async def test_road_trip_with_origin_stores_start_and_end_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="camper"
+    )
+    legs = await _legs(a, t)
+    start, end = _origin(legs, "start"), _origin(legs, "end")
+    assert start["from_stop_id"] is None and start["to_stop_id"] == stops[0]["id"]
+    assert end["to_stop_id"] is None and end["from_stop_id"] == stops[-1]["id"]
+    assert start["status"] == end["status"] == "computed"
+    assert start["geometry"] and end["geometry"]
+    assert len(legs) == 4
+    live = await _live(db_session, t)
+    assert sorted(leg.origin_end or "" for leg in live) == ["", "", "end", "start"]
+    assert any(c[2] == "camper" and c[0] == (-9.14, 38.72) for c in router.calls)
+
+
+async def test_removing_origin_soft_deletes_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    r = await a.patch(f"/api/trips/{t}", {"origin_place_id": None})
+    assert r.status_code == 200
+    assert [leg["origin_end"] for leg in await _legs(a, t)] == [None, None]
+    assert [leg.origin_end for leg in await _live(db_session, t) if leg.origin_end] == []
+    deleted = (
+        await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_not(None)))
+    ).all()
+    assert {leg.origin_end for leg in deleted} == {"end", "start"}
+
+
+async def test_setting_origin_later_computes_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    other = await _cached(db_session, "Elsewhere")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", {"origin_place_id": str(other.id)})
+    assert r.status_code == 200
+    assert len(router.calls) == 2  # replaced start and end only
+    assert len([leg for leg in await _legs(a, t) if leg["status"] == "computed"]) == 4
+    assert len([leg for leg in await _live(db_session, t) if leg.origin_end]) == 2
+
+
+async def test_city_trip_with_origin_has_no_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, travel_style="city_trip"
+    )
+    assert all(leg["origin_end"] is None for leg in await _legs(a, t))
+    assert [leg for leg in await _live(db_session, t) if leg.origin_end] == []
+
+
+async def test_trip_without_vehicle_profile_has_no_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(make_actor, db_session)
+    assert all(leg["origin_end"] is None for leg in await _legs(a, t))
+    assert router.calls == []
+
+
+async def test_changing_first_stop_recomputes_only_the_start_leg(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    before = await _legs(a, t)
+    end_before = _origin(before, "end")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"position": 0})
+    assert r.status_code == 200
+    after = await _legs(a, t)
+    start, end = _origin(after, "start"), _origin(after, "end")
+    assert start["to_stop_id"] == stops[1]["id"]
+    assert end["version"] == end_before["version"]
+    assert end["computed_at"] == end_before["computed_at"]
+    origin_calls = [c for c in router.calls if c[0] == (-9.14, 38.72) or c[1] == (-9.14, 38.72)]
+    assert len(origin_calls) == 1
+
+
+async def test_never_two_live_origin_legs_per_end(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    await a.patch(f"/api/trips/{t}/stops/{stops[2]['id']}", {"position": 0})
+    await a.patch(f"/api/trips/{t}/stops/{stops[0]['id']}", {"position": 2})
+    await a.post(f"/api/trips/{t}/legs/recompute")
+    live = [leg.origin_end for leg in await _live(db_session, t) if leg.origin_end]
+    assert sorted(live) == ["end", "start"]
+
+
+async def test_recompute_fills_missing_origin_legs_after_outage(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    router.error = RoutingError("down")
+    _use(a, router)
+    home = await _cached(db_session, "Home")
+    t = await _trip(a, origin_place_id=str(home.id), vehicle_profile="car")
+    d = await _day(a, t)
+    await _stop(a, t, d["id"], await _place(db_session))
+    legs = await _legs(a, t)
+    assert {leg["status"] for leg in legs} == {"uncomputed"}
+    assert sorted(leg["origin_end"] for leg in legs) == ["end", "start"]
+    router.error = None
+    legs = (await a.post(f"/api/trips/{t}/legs/recompute")).json()
+    assert {leg["status"] for leg in legs} == {"computed"}
+
+
+async def test_shared_page_excludes_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    token = await _share(a, t)
+    r = await a.client.get(f"/api/shared/{token}")
+    assert r.status_code == 200, r.text
+    legs = r.json()["legs"]
+    assert len(legs) == 2
+    assert all(leg["from_stop_id"] and leg["to_stop_id"] for leg in legs)
+
+
+async def test_sync_pull_includes_origin_legs_and_push_is_read_only(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    rows = [leg for leg in (await pull(a))["route_legs"] if leg["deleted_at"] is None]
+    origin = [leg for leg in rows if leg["origin_end"]]
+    assert sorted(leg["origin_end"] for leg in origin) == ["end", "start"]
+    start = next(leg for leg in origin if leg["origin_end"] == "start")
+    assert start["from_stop_id"] is None and start["to_stop_id"] == stops[0]["id"]
+    r = await push(
+        a,
+        {
+            "table": "route_legs",
+            "id": start["id"],
+            "base_version": start["version"],
+            "data": {},
+            "deleted": True,
+        },
+    )
+    assert r.json()["results"][0]["status"] != "applied", r.text
+    assert len([leg for leg in await _live(db_session, t) if leg.origin_end]) == 2

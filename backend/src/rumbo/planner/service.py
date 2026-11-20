@@ -174,9 +174,15 @@ async def check_trip(
         await _day_data(db, trip, days, rows, lodging_ids),
         [_stop_data(s, p) for s, p in rows],
         [
-            f.LegData(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.distance_m, lg.duration_s)
+            f.LegData(
+                lg.from_stop_id,
+                lg.to_stop_id,
+                lg.mode,
+                lg.distance_m,
+                lg.duration_s,
+                lg.origin_end,
+            )
             for lg in legs
-            if lg.from_stop_id is not None and lg.to_stop_id is not None
         ],
         forecasts={
             day_id: w.forecast

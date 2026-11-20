@@ -53,7 +53,9 @@ from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
-PairKey = tuple[uuid.UUID, uuid.UUID]
+# Stop-to-stop legs have two stop ids; an origin leg has None for the origin end:
+# (None, first_stop) for origin_end='start' and (last_stop, None) for 'end'.
+PairKey = tuple[uuid.UUID | None, uuid.UUID | None]
 
 # Quota protection for the recompute endpoint: at most this many ORS calls per request (the rest
 # stays `uncomputed`, the client calls again), and pairs ORS reported as unroutable are not
@@ -91,11 +93,12 @@ def _cooling_down(pair: "Pair") -> bool:
 
 @dataclass(frozen=True)
 class Pair:
-    from_id: uuid.UUID
-    to_id: uuid.UUID
+    from_id: uuid.UUID | None
+    to_id: uuid.UUID | None
     origin: LonLat
     destination: LonLat
     transfer: bool = False  # city trip: the days belong to different stays, never routed
+    origin_end: str | None = None  # 'start' / 'end' for a leg from / to the trip origin
 
     @property
     def key(self) -> PairKey:
@@ -123,6 +126,40 @@ async def routable_pairs(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     return [p for p in await consecutive_pairs(db, trip_id) if not p.transfer]
 
 
+async def origin_pairs(db: AsyncSession, trip: Trip) -> list[Pair]:
+    """The origin -> first stop and last stop -> origin legs the trip should have.
+
+    Only road-style trips with a vehicle profile and an origin get them; city trips and trips
+    without a profile reach the first stay by booked transport. "First stop" is the first live
+    stop of the itinerary (day 1 unless it is empty), "last stop" the last one.
+    """
+    if trip.origin_place_id is None or trip.travel_style == "city_trip":
+        return []
+    if _profile(trip) is None:
+        return []
+    origin = await db.scalar(
+        select(Place.location).where(Place.id == trip.origin_place_id, Place.deleted_at.is_(None))
+    )
+    if origin is None:
+        return []
+    rows = await db.execute(
+        select(Stop.id, Place.location)
+        .join(Day, Day.id == Stop.day_id)
+        .join(Place, Place.id == Stop.place_id)
+        .where(Day.trip_id == trip.id, Day.deleted_at.is_(None), Stop.deleted_at.is_(None))
+        .order_by(Day.position, Stop.position)
+    )
+    stops = [(sid, (float(loc[0]), float(loc[1]))) for sid, loc in rows]
+    if not stops:
+        return []
+    home = (float(origin[0]), float(origin[1]))
+    first, last = stops[0], stops[-1]
+    return [
+        Pair(None, first[0], home, first[1], origin_end="start"),
+        Pair(last[0], None, last[1], home, origin_end="end"),
+    ]
+
+
 async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> set[PairKey]:
     return {p.key for p in await routable_pairs(db, trip_id)}
 
@@ -131,12 +168,28 @@ async def _live_legs(db: AsyncSession, trip_id: uuid.UUID) -> dict[PairKey, Rout
     rows = await db.scalars(
         select(RouteLeg).where(RouteLeg.trip_id == trip_id, RouteLeg.deleted_at.is_(None))
     )
-    # Origin legs (a NULL stop id) are not stop-to-stop pairs; a later bead manages them.
-    return {
-        (leg.from_stop_id, leg.to_stop_id): leg
-        for leg in rows
-        if leg.from_stop_id is not None and leg.to_stop_id is not None
-    }
+    return {(leg.from_stop_id, leg.to_stop_id): leg for leg in rows}
+
+
+async def _sync_origin_legs(
+    db: AsyncSession,
+    trip: Trip,
+    live: dict[PairKey, RouteLeg],
+    dirty_stops: frozenset[uuid.UUID] = frozenset(),
+    drop_all: bool = False,
+) -> list[Pair]:
+    """Soft-delete origin legs that no longer match and return the origin pairs to route."""
+    wanted = await origin_pairs(db, trip)
+    keys = {p.key for p in wanted}
+    now = datetime.now(UTC)
+    for key, leg in live.items():
+        if leg.origin_end is None:
+            continue
+        stop = key[0] if key[0] is not None else key[1]
+        if drop_all or key not in keys or stop in dirty_stops:
+            leg.deleted_at = now
+    live_after = {k for k, leg in live.items() if leg.deleted_at is None}
+    return [p for p in wanted if p.key not in live_after]
 
 
 async def prepare(
@@ -154,10 +207,19 @@ async def prepare(
         return key[0] in dirty_stops or key[1] in dirty_stops
 
     now = datetime.now(UTC)
-    for key, leg in (await _live_legs(db, trip_id)).items():
-        if key not in current or dirty(key):
+    live = await _live_legs(db, trip_id)
+    for key, leg in live.items():
+        if leg.origin_end is None and (key not in current or dirty(key)):
             leg.deleted_at = now
-    return [p for p in pairs if p.key not in before or dirty(p.key)]
+    todo = [p for p in pairs if p.key not in before or dirty(p.key)]
+    trip = await db.get(Trip, trip_id)
+    if trip is not None:
+        # Origin legs follow the first and last stop; the ones still missing are retried here
+        # unless ORS reported them unroutable recently.
+        todo += [
+            p for p in await _sync_origin_legs(db, trip, live, dirty_stops) if not _cooling_down(p)
+        ]
+    return todo
 
 
 async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
@@ -169,7 +231,11 @@ async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     now = datetime.now(UTC)
     for leg in (await _live_legs(db, trip_id)).values():
         leg.deleted_at = now
-    return await routable_pairs(db, trip_id)
+    pairs = await routable_pairs(db, trip_id)
+    trip = await db.get(Trip, trip_id)
+    if trip is not None:
+        pairs += await origin_pairs(db, trip)
+    return pairs
 
 
 async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]) -> None:
@@ -203,6 +269,7 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
         async with db.begin_nested():
             await lock_trip(db, trip.id)
             current = {p.key: p for p in await routable_pairs(db, trip.id)}
+            current.update({p.key: p for p in await origin_pairs(db, trip)})
             existing = await _live_legs(db, trip.id)
             now = datetime.now(UTC)
             for pair, routed in results:
@@ -210,11 +277,17 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
                 # Skip pairs that vanished, were filled meanwhile or whose places moved.
                 if fresh is None or pair.key in existing or fresh != pair:
                     continue
+                if pair.origin_end is not None:
+                    # At most one live origin leg per end: retire a stale one before storing.
+                    for old in existing.values():
+                        if old.origin_end == pair.origin_end and old.deleted_at is None:
+                            old.deleted_at = now
                 db.add(
                     RouteLeg(
                         trip_id=trip.id,
                         from_stop_id=pair.from_id,
                         to_stop_id=pair.to_id,
+                        origin_end=pair.origin_end,
                         mode="walk" if profile == "foot" else "drive",
                         distance_m=routed.distance_m,
                         duration_s=routed.duration_s,
@@ -246,32 +319,40 @@ def _profile(trip: Trip) -> Profile | None:
     return routing_profile(trip.travel_style, trip.vehicle_profile)
 
 
+def _leg_out(pair: Pair, leg: RouteLeg | None, applicable: bool) -> LegOut:
+    if leg is None:
+        return LegOut(
+            from_stop_id=pair.from_id,
+            to_stop_id=pair.to_id,
+            origin_end=pair.origin_end,
+            status="uncomputed" if applicable else "not_applicable",
+        )
+    return LegOut(
+        from_stop_id=pair.from_id,
+        to_stop_id=pair.to_id,
+        origin_end=pair.origin_end,
+        status="computed",
+        mode=leg.mode,
+        distance_m=leg.distance_m,
+        duration_s=leg.duration_s,
+        geometry=leg.geometry,
+        toll_countries=leg.toll_countries,
+        computed_at=leg.computed_at,
+        version=leg.version,
+    )
+
+
 async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
     pairs = await consecutive_pairs(db, trip.id)
     existing = await _live_legs(db, trip.id)
-    outs: list[LegOut] = []
-    for pair in pairs:
+    applicable = _profile(trip) is not None
+    outs = [
         # A transfer is never routed: a leftover leg row for it is not reported as computed.
-        leg = None if pair.transfer else existing.get(pair.key)
-        if leg is not None:
-            outs.append(
-                LegOut(
-                    from_stop_id=pair.from_id,
-                    to_stop_id=pair.to_id,
-                    status="computed",
-                    mode=leg.mode,
-                    distance_m=leg.distance_m,
-                    duration_s=leg.duration_s,
-                    geometry=leg.geometry,
-                    toll_countries=leg.toll_countries,
-                    computed_at=leg.computed_at,
-                    version=leg.version,
-                )
-            )
-        else:
-            routed = _profile(trip) is not None and not pair.transfer
-            status = "uncomputed" if routed else "not_applicable"
-            outs.append(LegOut(from_stop_id=pair.from_id, to_stop_id=pair.to_id, status=status))
+        _leg_out(p, None if p.transfer else existing.get(p.key), applicable and not p.transfer)
+        for p in pairs
+    ]
+    # Origin legs come after the stop legs (start first); only when the trip should have them.
+    outs += [_leg_out(p, existing.get(p.key), True) for p in await origin_pairs(db, trip)]
     return outs
 
 
@@ -283,13 +364,16 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     """
     pairs = await consecutive_pairs(db, trip.id)
     existing = await _live_legs(db, trip.id)
+    pairs += await origin_pairs(db, trip)
     todo = [p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p)]
     await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
     return await list_legs(db, trip)
 
 
-async def on_origin_changed(db: AsyncSession, trip: Trip) -> None:
-    """Hook called when a trip's origin was set, changed or cleared (before the commit).
-
-    No-op until the origin-leg bead (rumbo-6qv.3) recomputes the legs from/to the origin here.
+async def on_origin_changed(db: AsyncSession, trip: Trip) -> list[Pair]:
+    """Called when a trip's origin was set, changed or cleared (after the attribute change,
+    before the commit). Soft-deletes the old origin legs (their geometry belongs to the old
+    origin) and returns the origin pairs to route after the commit (none when cleared).
     """
+    await db.flush()
+    return await _sync_origin_legs(db, trip, await _live_legs(db, trip.id), drop_all=True)
