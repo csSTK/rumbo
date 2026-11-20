@@ -218,20 +218,20 @@ async def test_viewer_reads_but_cannot_write_and_foreign_trip_is_404(  # type: i
 async def test_day_patch_sets_and_clears_lodging_id(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, t, place, days = await _setup(make_actor, db_session)
     lod = await _lodging(a, t, place, days[:2])
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": lod["id"]})
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": lod["id"]})
     assert r.status_code == 200 and r.json()["lodging_id"] == lod["id"]
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": None})
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": None})
     assert r.json()["lodging_id"] is None
     b = await make_actor("b@example.com")
     tb = await _trip(b)
     await _stay(b, tb, place, 1)
     foreign = await _lodging(b, tb, place, [(await _days(b, tb))[0]["id"]])
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": foreign["id"]})
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": foreign["id"]})
     assert r.status_code == 422
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": str(uuid.uuid4())})
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": str(uuid.uuid4())})
     assert r.status_code == 422
     await a.delete(f"/api/trips/{t}/lodgings/{lod['id']}")
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": lod["id"]})
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": lod["id"]})
     assert r.status_code == 422
 
 
@@ -303,3 +303,52 @@ async def test_openapi_exposes_lodging_endpoints(make_actor) -> None:  # type: i
     spec = (await a.get("/api/openapi.json")).json()
     assert "/api/trips/{trip_id}/lodgings/{lodging_id}" in spec["paths"]
     assert "lodging_id" in spec["components"]["schemas"]["DayOut"]["properties"]
+
+
+async def test_day_patch_rejects_joining_a_non_adjacent_day(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    lod = await _lodging(a, t, place, days[:2])
+    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"lodging_id": lod["id"]})
+    assert r.status_code == 422
+    await db_session.rollback()  # the request's session ends without commit
+    assert (await _day_lodging(a, t))[3] is None
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": lod["id"]})
+    assert r.status_code == 200
+
+
+async def test_day_patch_rejects_removing_a_middle_day(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    lod = await _lodging(a, t, place, days[:3])
+    r = await a.patch(f"/api/trips/{t}/days/{days[1]}", {"lodging_id": None})
+    assert r.status_code == 422
+    await db_session.rollback()  # the request's session ends without commit
+    assert await _day_lodging(a, t) == [lod["id"]] * 3 + [None]
+    r = await a.patch(f"/api/trips/{t}/days/{days[2]}", {"lodging_id": None})  # an end day is fine
+    assert r.status_code == 200
+
+
+async def test_day_move_cannot_split_a_lodging(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, place, days = await _setup(make_actor, db_session)
+    lod = await _lodging(a, t, place, days[:3])
+    r = await a.patch(f"/api/trips/{t}/days/{days[1]}", {"position": 3})
+    assert r.status_code == 422
+    await db_session.rollback()  # the request's session ends without commit
+    assert await _day_lodging(a, t) == [lod["id"]] * 3 + [None]
+    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"position": 1})  # into the middle
+    assert r.status_code == 422
+    await db_session.rollback()  # the request's session ends without commit
+    r = await a.patch(f"/api/trips/{t}/days/{days[0]}", {"position": 2})  # within the lodging
+    assert r.status_code == 200
+
+
+async def test_deleting_a_middle_day_keeps_the_lodging_consecutive(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    lod = await _lodging(a, t, place, days[:3])
+    assert (await a.delete(f"/api/trips/{t}/days/{days[1]}")).status_code == 204
+    assert await _day_lodging(a, t) == [lod["id"], lod["id"], None]

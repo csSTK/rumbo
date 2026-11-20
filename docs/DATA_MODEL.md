@@ -166,7 +166,7 @@ A run of nights at one place, for any travel style (existing city trips got one 
 | booking_id | uuid, nullable | the accommodation booking this lodging comes from or is linked to; FK to bookings `ON DELETE SET NULL`, indexed |
 | notes | text, nullable | |
 
-Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip, for all travel styles. A lodging is for the whole group (no travellers). Days point at their lodging through `days.lodging_id`, so a night has at most one lodging and a stay can have several lodgings (switching hotels mid-stay); the days of a lodging are consecutive in the UI, not enforced here. Deleting a lodging sets its days' `lodging_id` to null (the days stay). Deleting its booking keeps the lodging. Sync columns (`version`, `deleted_at`) as usual.
+Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip, for all travel styles. A lodging is for the whole group (no travellers). Days point at their lodging through `days.lodging_id`, so a night has at most one lodging and a stay can have several lodgings (switching hotels mid-stay); the days of a lodging are consecutive by position: the lodgings REST API and the day PATCH (`lodging_id`, `position`) reject a change that would split them with 422; sync writes of days do not check it. Deleting a lodging sets its days' `lodging_id` to null (the days stay). Deleting its booking keeps the lodging. Sync columns (`version`, `deleted_at`) as usual.
 
 ### Stop
 | Field | Type | Notes |

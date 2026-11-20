@@ -64,6 +64,35 @@ async def resolve_day_lodging(
     return None if row.deleted_at is not None else lodging_id
 
 
+async def non_consecutive_lodgings(db: AsyncSession, trip_id: uuid.UUID) -> set[uuid.UUID]:
+    """Live lodgings whose live days are not a gap-free run of positions (pending changes are
+    flushed first). The lodging API rejects such sets; the day PATCH uses this to do the same."""
+    await db.flush()
+    rows = await db.execute(
+        select(Day.lodging_id, Day.position)
+        .where(Day.trip_id == trip_id, Day.deleted_at.is_(None), Day.lodging_id.is_not(None))
+        .order_by(Day.position)
+    )
+    positions: dict[uuid.UUID, list[int]] = {}
+    for lodging_id, position in rows:
+        if lodging_id is None:
+            continue
+        positions.setdefault(lodging_id, []).append(position)
+    return {
+        lid
+        for lid, ps in positions.items()
+        if any(b != a + 1 for a, b in zip(ps, ps[1:], strict=False))
+    }
+
+
+async def require_still_consecutive(
+    db: AsyncSession, trip_id: uuid.UUID, broken_before: set[uuid.UUID]
+) -> None:
+    """422 if a change split a lodging's days (lodgings already split before are left alone)."""
+    if await non_consecutive_lodgings(db, trip_id) - broken_before:
+        raise _invalid("A lodging's days must be consecutive")
+
+
 async def drop_if_empty(
     db: AsyncSession, lodging_ids: Iterable[uuid.UUID | None], now: datetime
 ) -> None:

@@ -278,6 +278,10 @@ async def update_day(
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
             raise _invalid("overnight_stop_id must be a stop of this day")
     old_lodging = day.lodging_id
+    check_lodgings = "lodging_id" in changes or position is not None
+    broken_before = (
+        await lodgings_service.non_consecutive_lodgings(db, trip_id) if check_lodgings else set()
+    )
     if changes.get("lodging_id") is not None and changes["lodging_id"] != old_lodging:
         await lodgings_service.require_live_lodging(db, trip_id, changes["lodging_id"])
     new_stay = changes.get("stay_id")
@@ -294,6 +298,8 @@ async def update_day(
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
+    if check_lodgings:
+        await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
     if old_lodging is not None and day.lodging_id != old_lodging:
         await db.flush()
         await lodgings_service.drop_if_empty(db, [old_lodging], datetime.now(UTC))
