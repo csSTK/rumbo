@@ -218,5 +218,20 @@
     },
     "booking": "Buchung",
     "noBooking": "Keine Buchung"
+  },
+  "transport": {
+    "title": "Transport",
+    "travelDay": "Reisetag",
+    "departs": "Abfahrt {{time}}",
+    "arrives": "Ankunft {{time}}",
+    "nextDay": "+{{count}}",
+    "route": "{{from}} → {{to}}",
+    "travelDays": "Reisetage",
+    "overnight": {
+      "flight": "Nachtflug",
+      "train": "Nachtzug",
+      "bus": "Nachtbus",
+      "ferry": "Nachtfähre"
+    }
   }
 }

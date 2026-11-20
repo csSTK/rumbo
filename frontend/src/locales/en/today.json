@@ -47,6 +47,7 @@
     "converted": "Some amounts are converted after sync.",
     "add": "Add expense"
   },
+  "nextDay": "+{{count}}",
   "events": {
     "stay": { "start": "Check-in", "end": "Check-out", "ongoing": "Staying" },
     "transport": { "start": "Departs", "end": "Arrives", "ongoing": "In progress" },

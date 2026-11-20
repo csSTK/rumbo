@@ -9,7 +9,11 @@ import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from 
 import { useParticipants } from "./day/DayParticipants";
 import { etaLabel } from "./day/StopRow";
 import { meQuery } from "../auth/api";
-import { localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
+import { useBookings } from "../bookings/hooks";
+import { isMine, useMineFilter, useMyId } from "../bookings/mine";
+import { isTransport } from "../bookings/transport";
+import { useTransportPlaces } from "./day/useTransport";
+import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
@@ -98,9 +102,25 @@ export function TodayPage({ tripId }: { tripId: string }) {
   const now = useNow();
   const online = useOnlineStatus();
 
+  const bookings = useBookings(tripId);
+  const places = useTransportPlaces();
+  const me = useMyId();
+  const [mine] = useMineFilter(tripId);
+  // Arrivals of my transport (Mine respected) switch Today to the arrival zone once they happened.
+  const arrivals = useMemo(() => {
+    const out: Arrival[] = [];
+    if (!bookings || !places || (mine && me === undefined)) return out;
+    for (const b of bookings) {
+      if (!isTransport(b) || !b.ends_at || !b.end_place_id || (mine && me && !isMine(b, me))) continue;
+      const zone = places.get(b.end_place_id)?.timezone;
+      const at = new Date(b.ends_at);
+      if (zone && !Number.isNaN(at.getTime())) out.push({ at, zone });
+    }
+    return out;
+  }, [bookings, places, mine, me]);
   const pick = useMemo(
-    () => (trip && days && zones ? pickToday(trip, days, now, zones) : null),
-    [trip, days, zones, now],
+    () => (trip && days && zones ? pickToday(trip, days, now, zones, arrivals) : null),
+    [trip, days, zones, now, arrivals],
   );
   const day: Day | null = pick?.status === "today" ? pick.day : null;
   const stays = useStays(tripId);

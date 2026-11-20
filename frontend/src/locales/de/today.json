@@ -47,6 +47,7 @@
     "converted": "Einige Beträge werden nach der Synchronisierung umgerechnet.",
     "add": "Ausgabe hinzufügen"
   },
+  "nextDay": "+{{count}}",
   "events": {
     "stay": { "start": "Check-in", "end": "Check-out", "ongoing": "Aufenthalt" },
     "transport": { "start": "Abfahrt", "end": "Ankunft", "ongoing": "Unterwegs" },

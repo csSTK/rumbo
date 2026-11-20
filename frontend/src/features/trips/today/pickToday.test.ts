@@ -152,3 +152,16 @@ describe('mapsUrl', () => {
     expect(mapsUrl('1;javascript:alert(1)' as unknown as number, 0)).toBeNull()
   })
 })
+
+describe('pickToday on a travel day', () => {
+  const arrival = { at: at('2027-06-01T17:00:00Z'), zone: 'Asia/Shanghai' } // 01:00 in Beijing on Jun 2
+  it('uses the arrival zone once the transport has arrived', () => {
+    // 18:00 UTC on Jun 1 is still Jun 1 on the device, but already 02:00 on Jun 2 in Beijing, after the arrival.
+    const r = pickToday(trip('2027-06-01', '2027-06-04'), [day(0), day(1)], at('2027-06-01T18:00:00Z'), new Map(), [arrival])
+    expect(r).toMatchObject({ status: 'today', date: '2027-06-02', dayIndex: 1, timeZone: 'Asia/Shanghai' })
+  })
+  it('keeps the device zone before the arrival', () => {
+    const r = pickToday(trip('2027-06-01', '2027-06-04'), [day(0), day(1)], at('2027-06-01T12:00:00Z'), new Map(), [arrival])
+    expect(r).toMatchObject({ status: 'today', timeZone: null })
+  })
+})

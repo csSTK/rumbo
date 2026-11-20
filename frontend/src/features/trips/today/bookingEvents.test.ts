@@ -82,3 +82,20 @@ describe("todaysBookings", () => {
     expect(rows([booking("x", "bus", "2027-06-02T10:00:00Z")], "2027-06-02", null).length).toBe(1);
   });
 });
+
+describe("todaysBookings transport in place zones", () => {
+  const places = new Map([
+    ["ham", { name: "Hamburg", timezone: "Europe/Berlin" }],
+    ["pek", { name: "Beijing", timezone: "Asia/Shanghai" }],
+  ]);
+  const flight = { ...booking("lh", "flight", "2027-06-01T16:40:00Z", "2027-06-02T02:55:00Z"), start_place_id: "ham", end_place_id: "pek" };
+  it("shows the departure in the start zone and the arrival in the arrival zone with +1", () => {
+    // The Today zone (Lisbon) is ignored for both ends.
+    expect(todaysBookings([flight], "2027-06-01", "Europe/Lisbon", places).map((r) => r.label)).toEqual(["Departs 18:40"]);
+    expect(todaysBookings([flight], "2027-06-02", "Asia/Shanghai", places).map((r) => r.label)).toEqual(["Arrives 10:55 +1"]);
+  });
+  it("shows a long train as in progress between departure and arrival dates", () => {
+    const train = { ...booking("tr", "train", "2027-06-01T16:40:00Z", "2027-06-03T02:55:00Z"), start_place_id: "ham", end_place_id: "pek" };
+    expect(todaysBookings([train], "2027-06-02", "Asia/Shanghai", places).map((r) => r.label)).toEqual(["In progress"]);
+  });
+});

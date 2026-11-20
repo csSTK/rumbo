@@ -87,6 +87,31 @@ describe("TodayBookings Mine filter without a known user", () => {
   });
 });
 
+describe("TodayBookings transport zones", () => {
+  const trip = { start_place_id: "ham", end_place_id: "pek", details: { flight_number: "LH 720" } };
+  beforeEach(async () => {
+    localStorage.clear();
+    await db.setMeta("userId", "u1");
+    await db.places.bulkPut([
+      { id: "ham", version: 1, deleted_at: null, name: "Hamburg", timezone: "Europe/Berlin" },
+      { id: "pek", version: 1, deleted_at: null, name: "Beijing", timezone: "Asia/Shanghai" },
+    ] as never[]);
+  });
+  afterEach(() => localStorage.clear());
+  it("shows the arrival in the arrival place zone with +1, offline, and Mine hides others' flights", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await put(
+      row("mine", "flight", "2027-06-01T16:40:00Z", "2027-06-02T02:55:00Z", { ...trip, traveller_ids: ["u1"] }),
+      row("other", "flight", "2027-06-01T16:40:00Z", "2027-06-02T02:55:00Z", { ...trip, traveller_ids: ["u2"] }),
+    );
+    render(<TodayBookings tripId={TRIP} day={day} date="2027-06-02" timeZone="Asia/Shanghai" />);
+    expect(await screen.findAllByText("Arrives 10:55 +1")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(screen.getAllByText("Arrives 10:55 +1")).toHaveLength(1);
+    expect(screen.queryByText("P-other")).not.toBeInTheDocument();
+  });
+});
+
 describe("TodayBookings", () => {
   it("lists today's bookings in time order with event labels, each opening the booking", async () => {
     await put(

@@ -3,7 +3,11 @@ import type { MapInset, MapMarker } from "../../map/TripMap";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
+import { Link } from "@tanstack/react-router";
 import { useBookings } from "../../bookings/hooks";
+import { coversNight, isTravelDay } from "../../bookings/transport";
+import { DayTransport, overnightLabel } from "./DayTransport";
+import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
@@ -141,6 +145,7 @@ export function DaySheet({
   const stays = useStays(tripId);
   const lodgings = useLodgings(tripId) ?? [];
   const bookings = useBookings(tripId);
+  const transport = useTransportByDay(tripId, tripData, days);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
@@ -240,11 +245,25 @@ export function DaySheet({
 
       {selected && !openStop && <DayParticipants key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}
 
-      {selected && !openStop && (canEdit || selected.lodging_id) && (
+      {selected && !openStop && (
+        <DayTransport
+          key={`transport-${selected.id}`}
+          tripId={tripId}
+          rows={transport.get(selected.id) ?? []}
+          travelDay={isTravelDay(selected, transport.get(selected.id) ?? [])}
+        />
+      )}
+
+      {selected && !openStop && (canEdit || selected.lodging_id || coversNight(transport.get(selected.id) ?? [])) && (
         <div className="lodging-row" role="group" aria-label={t("lodging.rowLabel")}>
           {(() => {
             const tonight = lodgings.find((l) => l.id === selected.lodging_id);
-            return tonight ? (
+            const overnight = transport.get(selected.id)?.find((r) => r.role === "overnight");
+            return !tonight && overnight ? (
+              <Link to="/trips/$tripId/bookings/$bookingId" params={{ tripId, bookingId: overnight.booking.id }} className="lodging-row__name transport__overnight">
+                {overnightLabel(t, overnight)}
+              </Link>
+            ) : tonight ? (
               <>
                 <span className="lodging-row__name">{tonight.place.name}</span>
                 {canEdit && (
@@ -353,6 +372,7 @@ export function DaySheet({
           travelStyle={travelStyle}
           onSelectDay={select}
           lodgings={lodgings}
+          transport={transport}
           onLodging={(request) => setPicker(request)}
         />
       )}

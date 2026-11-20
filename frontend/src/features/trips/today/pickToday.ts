@@ -39,6 +39,12 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / MS_PER_DAY);
 }
 
+/** An arrival instant and the IANA zone of the place it arrives at. */
+export interface Arrival {
+  at: Date;
+  zone: string;
+}
+
 export type TodayPick =
   | { status: "no-dates" }
   | { status: "before"; daysUntil: number }
@@ -72,6 +78,7 @@ export function pickToday(
   days: Day[],
   now: Date,
   zones: ReadonlyMap<string, string | null>,
+  arrivals: Arrival[] = [],
 ): TodayPick {
   if (!trip.start_date) return { status: "no-dates" };
   const indexAt = (zone: string | null) => daysBetween(trip.start_date as string, localDate(now, zone));
@@ -83,6 +90,17 @@ export function pickToday(
     index = indexAt(zone);
   }
   zone = zoneOfDay(days, index, zones) ?? zone;
+  // On a travel day (outside any stay) the zone is the arrival place's once the transport has arrived.
+  const settled = days.find((d) => d.position === index);
+  if (!settled?.stay_id) {
+    const landed = arrivals
+      .filter((a) => a.at.getTime() <= now.getTime() && validZone(a.zone) && localDate(a.at, a.zone) === localDate(now, a.zone))
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+    if (landed) {
+      zone = landed.zone;
+      index = indexAt(zone);
+    }
+  }
 
   const lastIndex = trip.end_date
     ? daysBetween(trip.start_date, trip.end_date)

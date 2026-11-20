@@ -1,5 +1,6 @@
 import { i18n } from "../../../shared/i18n";
 import type { Booking } from "../../bookings/api";
+import { isTransport, type TransportPlace } from "../../bookings/transport";
 import { localClock, localDate } from "./pickToday";
 
 export interface TodayBooking {
@@ -41,18 +42,30 @@ function clock(now: Date, zone: string | null): string {
  * that date, or when it spans the date (a stay, a rental) without either; those carry no time and come first.
  * Instants are converted with the Today zone, never the zone of the booking's own place (rumbo-11y.27).
  */
-export function todaysBookings(bookings: Booking[], date: string, timeZone: string | null): TodayBooking[] {
+export function todaysBookings(
+  bookings: Booking[],
+  date: string,
+  timeZone: string | null,
+  places?: ReadonlyMap<string, TransportPlace>,
+): TodayBooking[] {
   const out: TodayBooking[] = [];
   for (const booking of bookings) {
     if (!booking.starts_at) continue;
     const labels = labelsFor(booking.type);
     const start = new Date(booking.starts_at);
     const end = booking.ends_at ? new Date(booking.ends_at) : null;
-    const startDate = localDate(start, timeZone);
-    const endDate = end ? localDate(end, timeZone) : startDate;
+    // Transport between two known places shows each end in its own place's zone (an arrival can be a day later: +1).
+    const from = booking.start_place_id ? places?.get(booking.start_place_id) : undefined;
+    const to = booking.end_place_id ? places?.get(booking.end_place_id) : undefined;
+    const own = isTransport(booking) && from && to && end;
+    const startZone = own ? (from.timezone ?? timeZone) : timeZone;
+    const endZone = own ? (to.timezone ?? timeZone) : timeZone;
+    const startDate = localDate(start, startZone);
+    const endDate = end ? localDate(end, endZone) : startDate;
+    const shift = own && endDate > startDate ? ` ${i18n.t("today:nextDay", { count: Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) })}` : "";
     const parts: { label: string; minutes: number }[] = [];
-    if (startDate === date) parts.push({ label: `${labels.start} ${clock(start, timeZone)}`, minutes: localClock(start, timeZone) });
-    if (end && endDate === date) parts.push({ label: `${labels.end} ${clock(end, timeZone)}`, minutes: localClock(end, timeZone) });
+    if (startDate === date) parts.push({ label: `${labels.start} ${clock(start, startZone)}`, minutes: localClock(start, startZone) });
+    if (end && endDate === date) parts.push({ label: `${labels.end} ${clock(end, endZone)}${shift}`, minutes: localClock(end, endZone) });
     if (parts.length > 0) {
       out.push({ booking, label: parts.map((p) => p.label).join(" · "), sortKey: parts[0].minutes });
     } else if (startDate < date && date < endDate) {

@@ -11,6 +11,7 @@ import { ScopeToggle } from "../../bookings/ScopeToggle";
 import { TicketView } from "../../bookings/TicketView";
 import { useTransportStatuses, type TransportStatus } from "../../bookings/transportStatus";
 import { TransportStatusBadge } from "../../bookings/TransportStatusBadge";
+import { useTransportPlaces } from "../day/useTransport";
 import { todaysBookings, type TodayBooking } from "./bookingEvents";
 import type { TodaySectionProps } from "./TodaySections";
 
@@ -43,12 +44,13 @@ export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
   const bookings = useBookings(tripId);
   const me = useMyId();
   const [mine, setMine] = useMineFilter(tripId);
+  const places = useTransportPlaces();
   const statuses = useTransportStatuses(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
   // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
   const scopeReady = !mine || me !== undefined;
-  const entries = useMemo(() => (bookings && scopeReady ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
-    [bookings, mine, me, date, timeZone, i18n.language]);
+  const entries = useMemo(() => (bookings && scopeReady ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone, places) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
+    [bookings, mine, me, date, timeZone, places, i18n.language]);
   if (!bookings) return null;
   return (
     <section className="today__bookings" aria-labelledby="today-bookings-title">
