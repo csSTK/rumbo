@@ -199,3 +199,54 @@ async def test_sync_type_change_with_invalid_details_is_rejected(make_actor) -> 
     res = r.json()["results"][0]
     assert res["status"] == "rejected", res
     assert res["row"] is None or res["row"]["type"] == "train"
+
+
+async def _flight_with_places(a, db_session):  # type: ignore[no-untyped-def]
+    from rumbo.trips.models import Place
+
+    places = []
+    for name, lon in (("Hamburg Airport", 9.99), ("Lisbon Airport", -9.13)):
+        pl = Place(
+            name=name,
+            location=(lon, 50.0),
+            country_code="PT",
+            timezone="Europe/Lisbon",
+            external_ref=f"osm:{uuid.uuid4()}",
+        )
+        db_session.add(pl)
+        places.append(pl)
+    await db_session.flush()
+    p1, p2 = str(places[0].id), str(places[1].id)
+    await db_session.commit()
+    s = await seed(a)
+    return s, p1, p2
+
+
+async def test_booking_places_reach_members_on_full_and_incremental_pull(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    b_user = await make_actor("b@example.com")
+    outsider = await make_actor("c@example.com")
+    s, p1, p2 = await _flight_with_places(a, db_session)
+    await invite(a, s["trip"], "b@example.com", "editor")
+    full = await pull(b_user)
+    assert {p1, p2}.isdisjoint(ids(full["places"]))
+    cursor = full["cursor"]
+    bk = _id()
+    r = await push(
+        a,
+        booking_change(
+            bk,
+            s["trip"],
+            type="flight",
+            details={"flight_number": "TP1"},
+            start_place_id=p1,
+            end_place_id=p2,
+        ),
+    )
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    inc = await pull(b_user, cursor)
+    assert {p1, p2} <= ids(inc["places"])
+    assert {p1, p2} <= ids((await pull(b_user))["places"])
+    assert {p1, p2}.isdisjoint(ids((await pull(outsider))["places"]))

@@ -11,7 +11,7 @@ import { etaLabel } from "./day/StopRow";
 import { meQuery } from "../auth/api";
 import { useBookings } from "../bookings/hooks";
 import { isMine, useMineFilter, useMyId } from "../bookings/mine";
-import { isTransport } from "../bookings/transport";
+import { isTransport, isTravelDay, transportForDay } from "../bookings/transport";
 import { useTransportPlaces } from "./day/useTransport";
 import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
 import { TodaySections } from "./today/TodaySections";
@@ -127,6 +127,10 @@ export function TodayPage({ tripId }: { tripId: string }) {
   const stay = day ? stays?.find((s) => s.id === day.stay_id) : undefined;
   const nightIndex = stay && day ? stay.days.findIndex((d) => d.id === day.id) : -1;
   const stayLine = stay && nightIndex >= 0 ? t("stay", { place: stay.place.name, n: nightIndex + 1, total: stay.nights }) : null;
+  const travelDay = useMemo(
+    () => !!(day && bookings && places && trip && isTravelDay(day, transportForDay(bookings, places, trip, day))),
+    [day, bookings, places, trip],
+  );
   const schedule = useQuery({ ...scheduleQuery(tripId, day?.id ?? ""), enabled: online && day !== null });
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
@@ -218,6 +222,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
       {back}
       <h1 className="today__title">{trip.title}</h1>
       {stayLine && <p className="today__stay">{stayLine}</p>}
+      {travelDay && <p className="today__stay">{t("travelDay")}</p>}
       {day && <TodayParticipants tripId={tripId} dayId={day.id} />}
       {body}
     </section>

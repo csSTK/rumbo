@@ -21,6 +21,7 @@
   },
   "day": "Tag {{n}}",
   "stay": "{{place}} · Nacht {{n}} von {{total}}",
+  "travelDay": "Reisetag",
   "nextLeg": "Nächste Etappe",
   "next": "Als Nächstes",
   "timeMissingWalking": "Gehzeit noch nicht verfügbar",

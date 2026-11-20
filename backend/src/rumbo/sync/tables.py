@@ -362,7 +362,17 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
     )
     in_stays = select(Stay.place_id).where(Stay.trip_id.in_(_member_trips(uid)))
     in_lodgings = select(Lodging.place_id).where(Lodging.trip_id.in_(_member_trips(uid)))
+    # Places of a transport booking (airports, stations) travel with the booking.
+    live_bookings = and_(Booking.trip_id.in_(_member_trips(uid)), Booking.deleted_at.is_(None))
+    in_bookings_start = select(Booking.start_place_id).where(
+        live_bookings, Booking.start_place_id.is_not(None)
+    )
+    in_bookings_end = select(Booking.end_place_id).where(
+        live_bookings, Booking.end_place_id.is_not(None)
+    )
     return or_(
+        Place.id.in_(in_bookings_start),
+        Place.id.in_(in_bookings_end),
         Place.id.in_(used),
         Place.id.in_(destination),
         Place.id.in_(origin),
@@ -393,12 +403,24 @@ def _place_changed(
     newly_lodged = select(Lodging.place_id).where(
         or_(Lodging.updated_at > lo if lo is not None else true(), Lodging.trip_id.in_(full))
     )
+    booking_fresh = and_(
+        or_(Booking.updated_at > lo if lo is not None else true(), Booking.trip_id.in_(full)),
+        Booking.deleted_at.is_(None),
+    )
+    newly_booked_start = select(Booking.start_place_id).where(
+        booking_fresh, Booking.start_place_id.is_not(None)
+    )
+    newly_booked_end = select(Booking.end_place_id).where(
+        booking_fresh, Booking.end_place_id.is_not(None)
+    )
     return and_(
         _place_visible(uid),
         _fresh(
             Place,
             lo,
             or_(
+                Place.id.in_(newly_booked_start),
+                Place.id.in_(newly_booked_end),
                 Place.id.in_(newly_used),
                 Place.id.in_(newly_destined),
                 Place.id.in_(newly_origin),

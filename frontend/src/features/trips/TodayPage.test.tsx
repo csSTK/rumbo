@@ -248,6 +248,35 @@ describe('TodayPage', () => {
     expect(await screen.findByText('Porto · Night 2 of 3')).toBeInTheDocument()
   })
 
+  it('labels a day without a stay that has transport as a travel day', async () => {
+    await seed()
+    await db.places.put({ id: 'p-ham', version: 1, deleted_at: null, name: 'Hamburg', longitude: 9.99, latitude: 53.63, country_code: 'DE', timezone: 'Europe/Berlin' })
+    await db.places.put({ id: 'p-lis', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9.13, latitude: 38.77, country_code: 'PT', timezone: 'Europe/Lisbon' })
+    await db.bookings.put({
+      id: 'fl', version: 1, deleted_at: null, trip_id: TRIP_ID, type: 'flight', start_place_id: 'p-ham', end_place_id: 'p-lis',
+      starts_at: '2027-06-02T06:00:00Z', ends_at: '2027-06-02T09:00:00Z', details: { flight_number: 'TP1' },
+    } as never)
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByText('Travel day')).toBeInTheDocument()
+  })
+
+  it('shows no travel day label on a day with a stay', async () => {
+    await seed()
+    await db.places.put({ id: 'p-ham', version: 1, deleted_at: null, name: 'Hamburg', longitude: 9.99, latitude: 53.63, country_code: 'DE', timezone: 'Europe/Berlin' })
+    await db.places.put({ id: 'p-lis', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9.13, latitude: 38.77, country_code: 'PT', timezone: 'Europe/Lisbon' })
+    await db.bookings.put({
+      id: 'fl', version: 1, deleted_at: null, trip_id: TRIP_ID, type: 'flight', start_place_id: 'p-ham', end_place_id: 'p-lis',
+      starts_at: '2027-06-02T06:00:00Z', ends_at: '2027-06-02T09:00:00Z', details: { flight_number: 'TP1' },
+    } as never)
+    await db.stays.put({ id: 'st1', trip_id: TRIP_ID, place_id: 'p-lis', position: 0, nights: 3, notes: null, version: 1, deleted_at: null })
+    for (const id of ['d0', 'd1', 'd2']) await db.days.update(id, { stay_id: 'st1' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByText('Lisbon · Night 2 of 3')
+    expect(screen.queryByText('Travel day')).not.toBeInTheDocument()
+  })
+
   it('shows no stay line for a day outside any stay', async () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
