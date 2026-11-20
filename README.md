@@ -91,7 +91,7 @@ The public share page `/shared/<token>` is served by whatever serves the fronten
 
 ## Email booking import
 
-The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Back up that directory together with the database and the secret key.
+The worker polls one IMAP mailbox for forwarded booking mails. Set `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` and `IMAP_FOLDER` in `.env` (TLS only), and `IMAP_ADDRESS` to that mailbox's plain address; plus-addressing (`address+token@...`) must work on that mailbox. Each user forwards to their own plus-address, which the app shows only to users with an AI key, and extraction runs on that user's own key. Raw mails are stored encrypted in `RUMBO_STORAGE_DIR/inbound_mail` and deleted after `INBOUND_MAIL_RETENTION_DAYS` (default 30); the drafts stay. Use a dedicated import mailbox: `\Seen` mails older than `IMAP_CLEANUP_DAYS` (default 30) are deleted from it daily, which needs a server with UIDPLUS (UID EXPUNGE); otherwise the cleanup fails and logs an error. Back up that directory together with the database and the secret key.
 
 ## Push notifications
 

@@ -1,6 +1,7 @@
 """IMAP mailbox adapter over stdlib `imaplib` (sync calls run in a worker thread).
 
-Generic: lists unseen messages with their sizes, fetches one raw message and flags it \\Seen.
+Generic: lists unseen messages with their sizes, fetches one raw message, flags it \\Seen and
+deletes old \\Seen messages (UID EXPUNGE, only the uids given).
 It knows nothing about users or bookings. TLS is always on (`IMAP4_SSL`, certificate and host
 verified); there is no plaintext option. The password is never logged or put into errors.
 Bodies are fetched with BODY.PEEK so reading alone never changes flags.
@@ -13,6 +14,7 @@ import re
 import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from types import TracebackType
 from typing import Any, Protocol
 
@@ -52,6 +54,7 @@ def default_client_factory(host: str, port: int) -> _Client:
     return imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=30)
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _UID_RE = re.compile(r"\d{1,20}")
 _FETCH_RE = re.compile(rb"UID (\d+)\b.*?RFC822\.SIZE (\d+)|RFC822\.SIZE (\d+).*?UID (\d+)", re.S)
 
@@ -147,6 +150,31 @@ class ImapMailbox:
         await self._call(
             lambda: _ok(self._require().uid("STORE", uid, "+FLAGS", r"(\Seen)"), "store")
         )
+
+    async def list_seen_before(self, before: date) -> list[str]:
+        """UIDs of \\Seen messages whose arrival (internal) date is before `before`."""
+        return await self._call(lambda: self._list_seen_before(before))
+
+    def _list_seen_before(self, before: date) -> list[str]:
+        # IMAP dates use English month abbreviations whatever the locale.
+        day = f"{before.day:02d}-{_MONTHS[before.month - 1]}-{before.year}"
+        found = _ok(self._require().uid("SEARCH", "SEEN", "BEFORE", day), "search")
+        return [u.decode() for u in (found[0] or b"").split()]
+
+    async def delete(self, uids: list[str]) -> None:
+        """Flags the messages \\Deleted and expunges exactly them (UID EXPUNGE, RFC 4315)."""
+        for uid in uids:
+            _check_uid(uid)
+        if not uids:
+            return
+        uid_set = ",".join(uids)
+
+        def run() -> None:
+            client = self._require()
+            _ok(client.uid("STORE", uid_set, "+FLAGS", r"(\Deleted)"), "store")
+            _ok(client.uid("EXPUNGE", uid_set), "expunge")
+
+        await self._call(run)
 
     @staticmethod
     async def _call[T](func: Callable[[], T]) -> T:

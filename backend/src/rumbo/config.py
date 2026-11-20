@@ -67,6 +67,10 @@ class Settings(BaseSettings):
         default=30, gt=0, validation_alias="INBOUND_MAIL_RETENTION_DAYS"
     )
 
+    # \Seen mails older than this many days are deleted from the polled mailbox (our own raw
+    # copy has its own retention above).
+    imap_cleanup_days: int = Field(default=30, gt=0, validation_alias="IMAP_CLEANUP_DAYS")
+
     # MapTiler key for place search (server-side only; never sent to the client).
     maptiler_key: SecretStr | None = Field(default=None, validation_alias="MAPTILER_KEY")
 

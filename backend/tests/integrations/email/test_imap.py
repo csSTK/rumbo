@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 
 import pytest
 
@@ -18,6 +19,8 @@ class FakeImap4:
     def __init__(self, messages: dict[int, bytes]) -> None:
         self.messages = messages
         self.seen: set[int] = set()
+        self.old: set[int] = set()
+        self.deleted: set[int] = set()
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         self.logged_out = False
         self.fail_login = False
@@ -38,6 +41,20 @@ class FakeImap4:
 
     def uid(self, command: str, *args: str) -> tuple[str, list[object]]:
         self.calls.append((command, args))
+        if command == "SEARCH" and args[0] == "SEEN":
+            assert args[1] == "BEFORE"
+            self.search_before = args[2]
+            uids = [u for u in self.old if u in self.seen and u not in self.deleted]
+            return "OK", [b" ".join(str(u).encode() for u in uids)]
+        if command == "STORE" and args[1:] == ("+FLAGS", r"(\Deleted)"):
+            self.deleted.update(int(x) for x in args[0].split(","))
+            return "OK", [b"ok"]
+        if command == "EXPUNGE":
+            gone = {int(x) for x in args[0].split(",")}
+            assert gone <= self.deleted  # UID EXPUNGE only touches what we flagged
+            for u in gone:
+                self.messages.pop(u, None)
+            return "OK", [b"ok"]
         if command == "SEARCH":
             uids = [u for u in self.messages if u not in self.seen]
             return "OK", [b" ".join(str(u).encode() for u in uids)]
@@ -136,3 +153,33 @@ def test_default_factory_is_tls_only() -> None:
     ssl_cls.assert_called_once()
     assert ssl_cls.call_args.args[:2] == ("imap.example.com", 993)
     assert ssl_cls.call_args.kwargs["ssl_context"] is not None
+
+
+async def test_lists_seen_mails_before_a_date_using_an_english_month() -> None:
+    fake = FakeImap4({1: b"a", 2: b"b", 3: b"c"})
+    fake.seen = {1, 2}
+    fake.old = {1, 3}
+    async with mailbox(fake) as box:
+        assert await box.list_seen_before(date(2026, 10, 5)) == ["1"]
+    assert fake.search_before == "05-Oct-2026"
+
+
+async def test_delete_flags_and_expunges_only_the_given_uids() -> None:
+    fake = FakeImap4({1: b"a", 2: b"b", 3: b"c"})
+    async with mailbox(fake) as box:
+        await box.delete(["1", "3"])
+    assert fake.deleted == {1, 3}
+    assert set(fake.messages) == {2}
+
+
+async def test_delete_nothing_sends_no_commands() -> None:
+    fake = FakeImap4({1: b"a"})
+    async with mailbox(fake) as box:
+        await box.delete([])
+    assert not [c for c in fake.calls if c[0] in ("STORE", "EXPUNGE")]
+
+
+async def test_delete_rejects_a_malformed_uid() -> None:
+    async with mailbox(FakeImap4({1: b"a"})) as box:
+        with pytest.raises(ImapError):
+            await box.delete(["1", "2:*"])
