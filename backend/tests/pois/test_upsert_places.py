@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -94,3 +95,30 @@ async def test_antimeridian_bbox_is_stored(db_session: AsyncSession) -> None:
     fiji = (177.2, -17.0, -179.8, -16.0)
     [place] = await upsert_places(db_session, [_place(bbox=fiji)])
     assert place.bbox == fiji
+
+
+async def test_reused_place_stored_as_zz_gets_its_country_from_the_point(
+    db_session: AsyncSession,
+) -> None:
+    [place] = await upsert_places(db_session, [_place()])
+    place.country_code = "ZZ"  # stored before OSM POIs resolved a country
+    await db_session.flush()
+    stored = replace(_place(), country_code="ZZ")  # the provider result has none either
+    await upsert_places(db_session, [stored])
+    assert (await _stored(db_session, "osm:node/77")).country_code == "PT"
+
+
+async def test_reused_place_keeps_zz_when_the_point_has_no_country(
+    db_session: AsyncSession,
+) -> None:
+    g = replace(_place(), longitude=-30.0, latitude=30.0, country_code="ZZ")
+    await upsert_places(db_session, [g])
+    await upsert_places(db_session, [g])
+    assert (await _stored(db_session, "osm:node/77")).country_code == "ZZ"
+
+
+async def test_known_country_is_never_overwritten_by_the_lookup(db_session: AsyncSession) -> None:
+    g = replace(_place(), country_code="MC")  # tag differs from the point lookup (PT)
+    await upsert_places(db_session, [g])
+    await upsert_places(db_session, [g])
+    assert (await _stored(db_session, "osm:node/77")).country_code == "MC"

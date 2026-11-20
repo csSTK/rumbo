@@ -93,6 +93,11 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
             _apply(place, g)
             if place.location != old_location:
                 await _origin_moved(session, place)
+        if place.country_code == UNKNOWN_COUNTRY:
+            # Stored before POI places resolved a country: fix it on reuse.
+            known = g.country_code if g.country_code != UNKNOWN_COUNTRY else None
+            lon, lat = place.location
+            place.country_code = known or country_for_point(lon, lat) or UNKNOWN_COUNTRY
         if g.opening_hours is not None:
             # Hours change at the provider; a result without hours keeps what is stored.
             place.opening_hours = g.opening_hours
