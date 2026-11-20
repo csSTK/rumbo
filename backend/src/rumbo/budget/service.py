@@ -11,8 +11,9 @@ re-pull the expense together with its full share list.
 """
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, exists, func, or_, select
@@ -35,6 +36,7 @@ from rumbo.budget.schemas import (
     TransferOut,
 )
 from rumbo.budget.splits import SplitError, allocate, split_equal, split_exact, split_shares
+from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
@@ -248,6 +250,76 @@ async def create_expense(
     await _replace_shares(db, expense, shares)
     await db.commit()
     return ExpenseOut.model_validate(await _load(db, trip.id, expense.id))
+
+
+_BOOKING_CATEGORY = {
+    "accommodation": "accommodation",
+    "campsite": "accommodation",
+    "flight": "transport",
+    "train": "transport",
+    "bus": "transport",
+    "ferry": "transport",
+    "car_rental": "transport",
+    "activity": "activities",
+}
+
+
+def _booking_date(booking: Booking, trip: Trip) -> date:
+    """The booking's local start date (its IANA zone, UTC fallback); without a start the trip's
+    first day, else today (UTC)."""
+    if booking.starts_at is None:
+        return trip.start_date or datetime.now(UTC).date()
+    zone: ZoneInfo | None = None
+    if booking.timezone:
+        try:
+            zone = ZoneInfo(booking.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = None
+    return booking.starts_at.astimezone(zone or UTC).date()
+
+
+async def create_expense_from_booking(
+    db: AsyncSession,
+    access: TripAccess,
+    booking_id: uuid.UUID,
+    source: RateSource | None = None,
+) -> ExpenseOut:
+    """An expense from the booking's price: paid by the caller, dated on the booking's local
+    start date, split equally among the booking's travellers (all members when it has none).
+    422 `booking_no_price` without a price, 409 `booking_expense_exists` while a live expense
+    already links to the booking."""
+    trip = access.trip
+    await lock_trip(db, trip.id)
+    booking = await db.scalar(
+        select(Booking)
+        .where(Booking.id == booking_id, Booking.trip_id == trip.id, Booking.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
+    if booking.price_minor is None or booking.currency is None:
+        raise CodedHTTPException(422, "booking_no_price", "The booking has no price")
+    existing = await db.scalar(
+        select(Expense.id).where(Expense.booking_id == booking.id, Expense.deleted_at.is_(None))
+    )
+    if existing is not None:
+        raise CodedHTTPException(
+            409, "booking_expense_exists", "This booking already has an expense"
+        )
+    travellers = [t.user_id for t in booking.travellers] or sorted(
+        await _member_ids(db, trip.id), key=str
+    )
+    body = ExpenseCreate(
+        booking_id=booking.id,
+        category=_BOOKING_CATEGORY.get(booking.type, "other"),
+        amount_minor=booking.price_minor,
+        currency=booking.currency,
+        spent_on=_booking_date(booking, trip),
+        note=booking.provider,
+        split_method="equal",
+        shares=[ShareIn(user_id=u) for u in travellers],
+    )
+    return await create_expense(db, access, body, source)
 
 
 def _derived_shares(expense: Expense, method: str, current: dict[uuid.UUID, int | None]) -> Any:

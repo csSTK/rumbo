@@ -259,7 +259,7 @@ Untrusted input: extractions are never turned into bookings automatically. The u
 | id | uuid | |
 | trip_id | uuid | |
 | day_id | uuid, nullable | for the daily budget view |
-| booking_id | uuid, nullable | when the expense comes from a booking; must be a live booking of the same trip (422 otherwise) |
+| booking_id | uuid, nullable | when the expense comes from a booking; must be a live booking of the same trip (422 otherwise); `POST /trips/{id}/bookings/{bid}/expense` creates one from the booking's price (payer = caller, local start date, equal split among the booking's travellers or all members; 409 `booking_expense_exists` while a live one exists, 422 `booking_no_price`) |
 | paid_by_user_id | uuid | |
 | category | enum | `accommodation`, `transport`, `fuel`, `food`, `activities`, `tolls`, `other` |
 | amount_minor + currency | int + char(3) | original currency |

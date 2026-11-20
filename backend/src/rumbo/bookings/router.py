@@ -9,10 +9,14 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rumbo.bookings import service
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate
+from rumbo.budget import service as budget_service
+from rumbo.budget.fx import get_rate_source
+from rumbo.budget.schemas import ExpenseOut
 from rumbo.common.db import get_session
 from rumbo.common.storage import FileStorage
 from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
 from rumbo.trips.models import TripMember
 
@@ -67,6 +71,17 @@ async def get_booking(
     trip_id: uuid.UUID, booking_id: uuid.UUID, access: AnyMember, db: Db
 ) -> BookingOut:
     return await service.read_booking(db, access.trip.id, booking_id)
+
+
+@router.post("/{booking_id}/expense", status_code=status.HTTP_201_CREATED)
+async def create_booking_expense(
+    trip_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    access: Editor,
+    db: Db,
+    rates: Annotated[RateSource, Depends(get_rate_source)],
+) -> ExpenseOut:
+    return await budget_service.create_expense_from_booking(db, access, booking_id, rates)
 
 
 @router.patch("/{booking_id}")
