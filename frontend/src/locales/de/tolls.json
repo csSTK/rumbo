@@ -9,6 +9,7 @@
   "days": "Tage {{numbers}}",
   "info": "Info",
   "infoLabel": "Mautinfos für {{name}}",
+  "foreignOnly": "Nur für ausländisch zugelassene Fahrzeuge",
   "badge": {
     "vignette": "Vignette: {{countries}}",
     "tolls": "Maut: {{countries}}"

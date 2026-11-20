@@ -50,6 +50,15 @@ describe('TollCard', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('notes that a foreign-only toll applies to foreign-registered vehicles', () => {
+    const tolls: TollInfo[] = [...TOLLS, { country_code: 'MD', toll_type: 'vignette', info_url: 'https://example.test/md', foreign_only: true }]
+    render(<TollCard days={DAYS} legs={[leg('a', 'b', ['MD', 'AT'])]} tolls={tolls} />)
+    const md = screen.getByRole('listitem', { name: /Moldova/ })
+    expect(within(md).getByText('Only for foreign-registered vehicles')).toBeInTheDocument()
+    const at = screen.getByRole('listitem', { name: /Austria/ })
+    expect(within(at).queryByText('Only for foreign-registered vehicles')).not.toBeInTheDocument()
+  })
+
   it('lists a country without a link when its info_url is null', () => {
     const tolls: TollInfo[] = [{ country_code: 'AT', toll_type: 'vignette', info_url: null }]
     render(<TollCard days={DAYS} legs={LEGS} tolls={tolls} />)

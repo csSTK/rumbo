@@ -41,6 +41,7 @@ export function TollCard({ days, legs, tolls }: Props) {
               <span className="toll-card__main">
                 <span className="toll-card__country">{name}</span>
                 <span className="toll-card__type">{TOLL_TYPE_LABEL[t.toll_type]}</span>
+                {t.foreign_only && <span className="toll-card__note">{tr("foreignOnly")}</span>}
               </span>
               <span className="toll-card__days">
                 {dayNumbers.length === 1

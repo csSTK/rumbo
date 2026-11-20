@@ -89,6 +89,7 @@ class TollCountryOut(BaseModel):
     country_code: str  # ISO 3166-1 alpha-2
     toll_type: TollType
     info_url: str | None  # official page; None when no passenger-car toll
+    foreign_only: bool  # applies only to vehicles not registered in the country (e.g. MD, BY)
 
 
 class HintAnchorOut(BaseModel):

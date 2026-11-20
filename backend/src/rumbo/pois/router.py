@@ -510,6 +510,11 @@ async def list_tolls(
 ) -> list[TollCountryOut]:
     response.headers["Cache-Control"] = _TOLLS_CACHE_CONTROL
     return [
-        TollCountryOut(country_code=code, toll_type=info.toll_type, info_url=info.info_url)
+        TollCountryOut(
+            country_code=code,
+            toll_type=info.toll_type,
+            info_url=info.info_url,
+            foreign_only=info.foreign_only,
+        )
         for code, info in sorted(COUNTRY_TOLLS.items())
     ]

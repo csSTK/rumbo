@@ -35,19 +35,25 @@ test('the trip view lists toll countries with type, days and link; the day shows
   server.addPlace('p2', 'Salzburg', 13.05, 47.8)
   server.addStop('s1', 'd1', 0, 'p1')
   server.addStop('s2', 'd1', 1, 'p2')
-  server.legs[0].toll_countries = ['AT']
+  server.legs[0].toll_countries = ['AT', 'MD']
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', '/api/tolls', {
-    body: [{ country_code: 'AT', toll_type: 'vignette', info_url: 'https://example.test/at' }],
+    body: [
+      { country_code: 'AT', toll_type: 'vignette', info_url: 'https://example.test/at', foreign_only: false },
+      { country_code: 'MD', toll_type: 'vignette', info_url: 'https://example.test/md', foreign_only: true },
+    ],
   })
 
   await page.goto(`/trips/${TRIP_ID}`)
   const card = page.getByRole('region', { name: 'Tolls and vignettes' })
-  await expect(card.getByText('Austria')).toBeVisible()
-  await expect(card.getByText('Vignette required')).toBeVisible()
-  await expect(card.getByText('Day 1')).toBeVisible()
-  await expect(card.getByRole('link', { name: 'Toll info for Austria' })).toHaveAttribute('href', 'https://example.test/at')
+  const austria = card.getByRole('listitem', { name: 'Austria' })
+  await expect(austria.getByText('Vignette required')).toBeVisible()
+  await expect(austria.getByText('Day 1')).toBeVisible()
+  await expect(austria.getByRole('link', { name: 'Toll info for Austria' })).toHaveAttribute('href', 'https://example.test/at')
+  await expect(austria.getByText('Only for foreign-registered vehicles')).toHaveCount(0)
+  const moldova = card.getByRole('listitem', { name: 'Moldova' })
+  await expect(moldova.getByText('Only for foreign-registered vehicles')).toBeVisible()
 
   await page.getByRole('button', { name: 'Day 1' }).click()
   await expect(page.getByText('Vignette: AT')).toBeVisible()

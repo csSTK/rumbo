@@ -9,6 +9,8 @@ export interface TollInfo {
   country_code: string;
   toll_type: TollType;
   info_url: string | null;
+  /** Only for vehicles not registered in the country. Optional: tables cached before the field lack it. */
+  foreign_only?: boolean;
 }
 
 const META_KEY = "tolls";

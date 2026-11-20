@@ -9,6 +9,7 @@
   "days": "Days {{numbers}}",
   "info": "Info",
   "infoLabel": "Toll info for {{name}}",
+  "foreignOnly": "Only for foreign-registered vehicles",
   "badge": {
     "vignette": "Vignette: {{countries}}",
     "tolls": "Tolls: {{countries}}"

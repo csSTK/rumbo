@@ -53,6 +53,7 @@ class TollInfo:
     toll_type: TollType
     info_url: str | None  # official page; required when toll_type is not NONE
     extra_urls: tuple[str, ...] = ()  # further official operators (e.g. both BA entities)
+    foreign_only: bool = False  # applies only to vehicles registered outside the country
 
 
 _NO_TOLLS = (
@@ -67,11 +68,11 @@ COUNTRY_TOLLS: dict[str, TollInfo] = {
     "CH": TollInfo(TollType.VIGNETTE, "https://www.ezv.admin.ch"),
     "CZ": TollInfo(TollType.VIGNETTE, "https://www.edalnice.cz"),
     "HU": TollInfo(TollType.VIGNETTE, "https://www.nemzetiutdij.hu"),
-    "MD": TollInfo(TollType.VIGNETTE, "https://evinieta.gov.md"),
+    "MD": TollInfo(TollType.VIGNETTE, "https://evinieta.gov.md", foreign_only=True),
     "RO": TollInfo(TollType.VIGNETTE, "https://www.roviniete.ro"),
     "SI": TollInfo(TollType.VIGNETTE, "https://www.dars.si"),
     "SK": TollInfo(TollType.VIGNETTE, "https://www.eznamka.sk"),
-    "BY": TollInfo(TollType.VIGNETTE, "https://beltoll.by"),
+    "BY": TollInfo(TollType.VIGNETTE, "https://beltoll.by", foreign_only=True),
     "BA": TollInfo(
         TollType.DISTANCE, "https://www.autoceste.ba", ("https://www.autoputevirs.com",)
     ),

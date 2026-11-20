@@ -26,7 +26,8 @@ async def test_tolls_schema_is_stable(auth_client: AsyncClient, mailer: FakeMail
     await sign_in(auth_client, mailer)
     body = (await auth_client.get("/api/tolls")).json()
     for item in body:
-        assert set(item) == {"country_code", "toll_type", "info_url"}
+        assert set(item) == {"country_code", "toll_type", "info_url", "foreign_only"}
+        assert isinstance(item["foreign_only"], bool)
         assert re.fullmatch(r"[A-Z]{2}", item["country_code"])
         assert item["toll_type"] in {"vignette", "distance", "none"}
         if item["toll_type"] == "none":
@@ -42,8 +43,23 @@ async def test_tolls_values_match_the_table(auth_client: AsyncClient, mailer: Fa
         "country_code": "AT",
         "toll_type": "vignette",
         "info_url": "https://www.asfinag.at",
+        "foreign_only": False,
     }
-    assert body["DE"] == {"country_code": "DE", "toll_type": "none", "info_url": None}
+    assert body["DE"] == {
+        "country_code": "DE",
+        "toll_type": "none",
+        "info_url": None,
+        "foreign_only": False,
+    }
+
+
+async def test_tolls_marks_foreign_only_vignettes(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    body = {item["country_code"]: item for item in (await auth_client.get("/api/tolls")).json()}
+    assert body["MD"]["foreign_only"] is True
+    assert body["BY"]["foreign_only"] is True
 
 
 async def test_tolls_is_cacheable_for_a_long_time(

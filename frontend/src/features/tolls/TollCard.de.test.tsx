@@ -27,6 +27,14 @@ describe('tolls in German', () => {
     expect(within(card).getByText('Streckenmaut')).toBeInTheDocument()
   })
 
+  it('notes foreign-only tolls in German du-form', () => {
+    const tolls: TollInfo[] = [...TOLLS, { country_code: 'MD', toll_type: 'vignette', info_url: null, foreign_only: true }]
+    const mdLeg = { ...LEGS[0], toll_countries: ['MD'] } as Leg
+    renderWithI18n(<TollCard days={DAYS} legs={[mdLeg]} tolls={tolls} />, { language: 'de' })
+    const md = screen.getByRole('listitem', { name: 'Republik Moldau' })
+    expect(within(md).getByText('Nur für ausländisch zugelassene Fahrzeuge')).toBeInTheDocument()
+  })
+
   it('words the day badge in German', () => {
     renderWithI18n(<span />, { language: 'de' })
     expect(tollBadgeText(['AT', 'FR'], TOLLS)).toBe('Vignette: AT · Maut: FR')

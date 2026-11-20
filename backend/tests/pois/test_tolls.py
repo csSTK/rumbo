@@ -96,3 +96,14 @@ def test_extra_urls_are_https_and_only_on_toll_countries() -> None:
             assert urlparse(url).scheme == "https", code
         if info.toll_type is TollType.NONE:
             assert info.extra_urls == (), code
+
+
+def test_moldova_and_belarus_apply_to_foreign_vehicles_only() -> None:
+    assert COUNTRY_TOLLS["MD"].foreign_only is True
+    assert COUNTRY_TOLLS["BY"].foreign_only is True
+
+
+def test_other_tolls_apply_to_all_vehicles() -> None:
+    assert COUNTRY_TOLLS["AT"].foreign_only is False
+    assert COUNTRY_TOLLS["MK"].foreign_only is False
+    assert COUNTRY_TOLLS["DE"].foreign_only is False

@@ -42,6 +42,7 @@
 }
 
 .toll-card__type,
+.toll-card__note,
 .toll-card__days {
   color: var(--color-ink-muted);
   font-size: var(--text-label-size);
