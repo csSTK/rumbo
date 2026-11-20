@@ -1,8 +1,8 @@
 import { db } from "../../shared/offline/db";
 import { heldIds } from "../../shared/offline/held";
 import { useLive } from "../../shared/offline/useLive";
-import type { Day, Leg, Lodging, Stay, Trip } from "./api";
-import { type DayAbsence, readAbsences, readDays, readLegs, readLodgings, readStays, readTrip, readTrips } from "./local";
+import type { Day, Leg, Lodging, OriginLeg, Stay, Trip } from "./api";
+import { type DayAbsence, readAbsences, readDays, readLegs, readLodgings, readOriginLegs, readStays, readTrip, readTrips } from "./local";
 
 /** Trips on this device (what sync has stored plus local edits). */
 export function useTrips(): { data: Trip[] | undefined; isPending: boolean } {
@@ -39,6 +39,11 @@ export function useLodgings(tripId: string): Lodging[] | undefined {
 
 export function useLegs(tripId: string): Leg[] | undefined {
   return useLive(() => readLegs(db, tripId), [tripId]);
+}
+
+/** The legs between the trip origin and its first/last stop (origin legs), live from the local store. */
+export function useOriginLegs(tripId: string): OriginLeg[] | undefined {
+  return useLive(() => readOriginLegs(db, tripId), [tripId]);
 }
 
 /** Number of local changes not yet confirmed by the server. */

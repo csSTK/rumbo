@@ -99,6 +99,30 @@ describe("NewTripSheet", () => {
     expect((await db.outbox.toArray()).filter((e) => e.table === "days")).toHaveLength(1);
   });
 
+  it("saves an optional start and end place with the trip and pins it on the map", async () => {
+    const { user, onCreated } = setup();
+    const dialog = screen.getByRole("dialog", { name: "Where to?" });
+    await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Lis");
+    await user.click(await within(dialog).findByRole("button", { name: /Lisbon/ }));
+    await user.type(within(dialog).getByRole("searchbox", { name: "Start and end" }), "Por");
+    await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+    expect(await screen.findByTestId("map")).toHaveTextContent("Start and end: Porto");
+    expect(markerSpy.mock.calls.at(-1)![0].some((m: { home?: boolean }) => m.home)).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const trips = (await db.outbox.toArray()).filter((e) => e.table === "trips");
+    expect(trips[0].data).toMatchObject({ destination_place_id: "p-lis", origin_place_id: "p-porto" });
+    expect((await readTrip(db, onCreated.mock.calls[0][0])).trip?.origin?.name).toBe("Porto");
+  });
+
+  it("creates without an origin by default", async () => {
+    const { user, onCreated } = setup();
+    await user.click(screen.getByRole("button", { name: "Create trip" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const trips = (await db.outbox.toArray()).filter((e) => e.table === "trips");
+    expect(trips[0].data).not.toHaveProperty("origin_place_id");
+  });
+
   it("without a place the trip is called New trip and has no stop", async () => {
     const { user, onCreated } = setup();
     await user.click(screen.getByRole("button", { name: "Create trip" }));

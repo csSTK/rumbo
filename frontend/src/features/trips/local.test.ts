@@ -11,6 +11,7 @@ import {
   MAX_STAY_NIGHTS,
   readDays,
   readLegs,
+  readOriginLegs,
   readTrip,
   readTrips,
   writeAddStop,
@@ -1053,5 +1054,59 @@ describe('lodgings', () => {
     await db.memberships.put({ trip_id: T, role: 'viewer' })
     await expect(writeAddLodging(db, T, lPlace('p-h', 'H'), ['d3'])).rejects.toBeInstanceOf(ForbiddenError)
     await expect(writeDeleteLodging(db, 'L1')).rejects.toBeInstanceOf(ForbiddenError)
+  })
+})
+
+
+describe('trip origin', () => {
+  const hamburg = {
+    id: 'p-ham', name: 'Hamburg', longitude: 10, latitude: 53.55, address: null,
+    country_code: 'DE', timezone: 'Europe/Berlin', category: 'city',
+  }
+  const lisbon = { ...hamburg, id: 'p-lis', name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT' }
+
+  it('creates a trip with an origin: id queued, place cached not queued, joined on read (offline)', async () => {
+    await writeCreateTripWithDestination(db, { id: 'o1', title: 'Lisbon', travel_style: 'road_trip' }, lisbon, hamburg)
+    const { trip } = await readTrip(db, 'o1')
+    expect(trip).toMatchObject({ origin_place_id: 'p-ham', origin: { id: 'p-ham', name: 'Hamburg' } })
+    const outbox = await db.outbox.toArray()
+    expect(outbox.find((e) => e.table === 'trips')!.data.origin_place_id).toBe('p-ham')
+    expect(outbox.some((e) => e.table === 'places')).toBe(false)
+  })
+
+  it('a trip without an origin reads origin null', async () => {
+    expect((await readTrip(db, T)).trip).toMatchObject({ origin_place_id: null, origin: null })
+  })
+
+  it('creates a multi-city trip with an origin', async () => {
+    await writeCreateTripWithStays(db, { id: 'o2', title: 'X', travel_style: 'city_trip' }, [{ place: lisbon, nights: 2 }], hamburg)
+    expect((await readTrip(db, 'o2')).trip?.origin?.name).toBe('Hamburg')
+  })
+
+  it('changes and clears the origin of an existing trip', async () => {
+    await writePatchTripWithDestination(db, T, { origin_place_id: 'p-ham' }, null, hamburg)
+    expect((await readTrip(db, T)).trip?.origin?.name).toBe('Hamburg')
+    expect((await db.outbox.get(`trips:${T}`))?.data).toMatchObject({ origin_place_id: 'p-ham' })
+    await writePatchTripWithDestination(db, T, { origin_place_id: null }, null)
+    expect((await readTrip(db, T)).trip).toMatchObject({ origin_place_id: null, origin: null })
+    expect((await db.outbox.get(`trips:${T}`))?.data).toMatchObject({ origin_place_id: null })
+  })
+
+  it('refuses a viewer changing the origin', async () => {
+    await db.trips.put(trip('v', { origin_place_id: 'p-ham' }))
+    await db.memberships.put({ trip_id: 'v', role: 'viewer' })
+    await expect(writePatchTrip(db, 'v', { origin_place_id: null })).rejects.toBeInstanceOf(ForbiddenError)
+    expect((await db.trips.get('v'))?.origin_place_id).toBe('p-ham')
+  })
+
+  it('reads origin legs (stop on one side) apart from stop legs, hiding legs of gone stops', async () => {
+    await db.route_legs.bulkPut([
+      { id: 'ol1', version: 1, deleted_at: null, trip_id: T, from_stop_id: null, to_stop_id: 's1', origin_end: 'start', mode: 'driving-car', distance_m: 5, duration_s: 6, geometry: [[1, 2], [3, 4]], toll_countries: [] },
+      { id: 'ol2', version: 1, deleted_at: null, trip_id: T, from_stop_id: 's3', to_stop_id: null, origin_end: 'end', mode: 'driving-car', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [] },
+      { id: 'ol3', version: 1, deleted_at: null, trip_id: T, from_stop_id: 'gone', to_stop_id: null, origin_end: 'end', mode: null, distance_m: null, duration_s: null, geometry: null, toll_countries: [] },
+    ] as never[])
+    const legs = await readOriginLegs(db, T)
+    expect(legs.map((l) => [l.origin_end, l.stop_id])).toEqual([['start', 's1'], ['end', 's3']])
+    expect(await readLegs(db, T)).toEqual([])
   })
 })

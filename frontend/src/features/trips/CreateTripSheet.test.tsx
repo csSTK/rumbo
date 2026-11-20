@@ -206,6 +206,71 @@ describe("CreateTripSheet destination", () => {
   });
 });
 
+describe("CreateTripSheet origin", () => {
+  const hamburgBrief = { id: "p-ham", name: "Hamburg", longitude: 10, latitude: 53.55, country_code: "DE", timezone: null };
+  async function renderOrigin(origin: typeof hamburgBrief | null) {
+    await db.clearAll();
+    await db.trips.put({ id: trip.id, version: 1, title: "Algarve loop", start_date: null, end_date: null, travel_style: "road_trip", deleted_at: null, origin_place_id: origin?.id ?? null });
+    await db.memberships.put({ trip_id: trip.id, role: "owner" });
+    const edit = { ...noBudgetTrip, origin_place_id: origin?.id ?? null, origin } as unknown as Trip;
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve(url.startsWith("/api/places/search") ? Response.json([porto]) : Response.json({}, { status: 404 })),
+      ),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} trip={edit} />
+      </QueryClientProvider>,
+    );
+    return { onClose, user: userEvent.setup() };
+  }
+
+  it("shows the current origin, changes it through place search and caches the place", async () => {
+    const { user, onClose } = await renderOrigin(hamburgBrief);
+    const field = screen.getByRole("searchbox", { name: "Start and end" });
+    expect(field).toHaveValue("Hamburg");
+    await user.clear(field);
+    await user.type(field, "Por");
+    await user.click(await screen.findByRole("button", { name: /Porto/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await db.outbox.get(`trips:${trip.id}`))?.data).toMatchObject({ origin_place_id: "p-porto" });
+    expect(await db.places.get("p-porto")).toBeTruthy();
+  });
+
+  it("clears the origin, also offline", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { user, onClose } = await renderOrigin(hamburgBrief);
+    expect(screen.getByRole("searchbox", { name: "Start and end" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Clear start and end" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await db.outbox.get(`trips:${trip.id}`))?.data).toMatchObject({ origin_place_id: null });
+  });
+
+  it("asks to pick a result when text was typed but no origin chosen", async () => {
+    const { user, onClose } = await renderOrigin(null);
+    await user.type(screen.getByRole("searchbox", { name: "Start and end" }), "Po");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/start and end/i);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves the origin out of the change when only the title changes", async () => {
+    const { user, onClose } = await renderOrigin(null);
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await db.outbox.get(`trips:${trip.id}`))?.data).not.toHaveProperty("origin_place_id");
+  });
+});
+
 describe("CreateTripSheet date hint", () => {
   it("hints when the range is longer than 60 days and not for a short one", async () => {
     renderSheet({ edit: { ...noBudgetTrip, start_date: "2027-01-01", end_date: "2027-06-01" } as unknown as Trip });

@@ -41,6 +41,15 @@
   background: var(--color-ink-muted);
 }
 
+/* The trip origin (home): a square-cornered ink pin with a glass ring, so it reads apart from the round stops. */
+.trip-map__marker[data-home] {
+  width: var(--space-9);
+  height: var(--space-9);
+  border: var(--space-1) solid var(--color-surface-glass);
+  border-radius: var(--radius-chip);
+  background: var(--color-ink);
+}
+
 /* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
 .trip-map__marker[data-proposed] {
   border: thin dashed var(--color-accent);

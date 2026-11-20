@@ -110,6 +110,10 @@
     "discard": "Verwerfen",
     "suggest": "Lösung vorschlagen"
   },
+  "origin": {
+    "start": "Start: {{place}}",
+    "end": "Zurück nach {{place}}"
+  },
   "stay": {
     "nights_one": "{{count}} Nacht",
     "nights_other": "{{count}} Nächte",

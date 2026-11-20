@@ -17,6 +17,7 @@ import {
   type TripPatch,
   type VehicleProfile,
 } from "./api";
+import { OriginField, originUnresolved, type OriginValue } from "./OriginField";
 import { exceedsDayCap, MAX_GENERATED_DAYS, writePatchTripWithDestination } from "./local";
 import "./create-trip-sheet.css";
 
@@ -71,6 +72,11 @@ export function CreateTripSheet({
         : t("form.searchFailed")
       : null;
 
+  const [origin, setOrigin] = useState<OriginValue>({
+    id: trip.origin_place_id,
+    place: null,
+    text: trip.origin?.name ?? "",
+  });
   const [failed, setFailed] = useState(false);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -89,9 +95,11 @@ export function CreateTripSheet({
       minor = toMinor(amount, currency);
     }
     if (destText.trim() && !destPlaceId) return setProblem(t("edit.pickPlace"));
+    if (originUnresolved(origin)) return setProblem(t("origin.pickPlace"));
     setProblem(null);
     const fields = {
       destination_place_id: destPlaceId,
+      origin_place_id: origin.id,
       title: trimmed,
       start_date: start || null,
       end_date: end || null,
@@ -103,10 +111,10 @@ export function CreateTripSheet({
     };
     const changed: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(fields)) {
-      if (value !== trip[key as keyof Trip]) changed[key] = value;
+      if (value !== (trip[key as keyof Trip] ?? null)) changed[key] = value;
     }
     if (Object.keys(changed).length === 0) return onClose();
-    writePatchTripWithDestination(db, trip.id, changed as TripPatch, destPlace).then(
+    writePatchTripWithDestination(db, trip.id, changed as TripPatch, destPlace, origin.place).then(
       onClose, () => setFailed(true));
   }
 
@@ -195,6 +203,8 @@ export function CreateTripSheet({
             ))}
           </ul>
         )}
+
+        <OriginField value={origin} onChange={setOrigin} />
 
         <div className="sheet__row">
           <div className="sheet__field">

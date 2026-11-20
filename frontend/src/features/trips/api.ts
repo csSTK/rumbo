@@ -23,6 +23,10 @@ export interface Trip {
   destination_place_id: string | null;
   /** The destination place joined from the local store; null when none or not synced yet. */
   destination: PlaceBrief | null;
+  /** Where the trip starts and ends (home); null when none. */
+  origin_place_id: string | null;
+  /** The origin place joined from the local store; null when none or not synced yet. */
+  origin: PlaceBrief | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -40,6 +44,7 @@ export interface TripCreate {
   daily_budget_minor?: number | null;
   daily_budget_currency?: string | null;
   destination_place_id?: string | null;
+  origin_place_id?: string | null;
 }
 
 /** Changed trip fields; the server rejects null for title and travel_style. */
@@ -54,6 +59,7 @@ export type TripPatch = Partial<
     | "daily_budget_minor"
     | "daily_budget_currency"
     | "destination_place_id"
+    | "origin_place_id"
   >
 >;
 
@@ -237,6 +243,21 @@ export interface Leg {
   /** [lon, lat] pairs along the road. */
   geometry: [number, number][] | null;
   toll_countries: string[];
+}
+
+/**
+ * A leg between the trip origin and a stop, kept apart from `Leg` (stop to stop): `start` runs from
+ * the origin to `stop_id` (the first stop), `end` from `stop_id` (the last stop) back to the origin.
+ */
+export interface OriginLeg {
+  id?: string;
+  origin_end: "start" | "end";
+  stop_id: string;
+  mode: string | null;
+  distance_m: number | null;
+  duration_s: number | null;
+  /** [lon, lat] pairs along the road. */
+  geometry: [number, number][] | null;
 }
 
 export type IssueCode =

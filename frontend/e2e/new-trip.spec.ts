@@ -170,3 +170,21 @@ test('city trip with several cities: stays in order with nights, matching days, 
     end_date: '2027-06-03',
   })
 })
+
+test('Start and end: picked at creation, pinned as home and pushed with the trip', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Lis')
+  await dialog.getByRole('button', { name: /Lisbon/ }).click()
+  await dialog.getByRole('searchbox', { name: 'Start and end' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await expect(page.getByRole('img', { name: 'Start and end: Porto' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Lisbon' })).toBeVisible()
+  await expect
+    .poll(() => server.pushes.flat().find((c) => c.table === 'trips')?.data?.origin_place_id)
+    .toBe('p-porto')
+})

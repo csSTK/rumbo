@@ -111,5 +111,13 @@
     "makeTickets": "Make tickets available offline",
     "makeFailed": "The tickets could not be made available offline. Try again.",
     "about": "about"
+  },
+  "origin": {
+    "label": "Start and end",
+    "placeholder": "Search a place",
+    "clearLabel": "Clear start and end",
+    "hint": "Home, a hotel or an airport: where the trip begins and ends. Optional.",
+    "pickPlace": "Pick a place from the results, or clear the start and end.",
+    "marker": "Start and end: {{place}}"
   }
 }

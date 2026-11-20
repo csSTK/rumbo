@@ -111,5 +111,13 @@
     "makeTickets": "Tickets offline verfügbar machen",
     "makeFailed": "Die Tickets konnten nicht offline verfügbar gemacht werden. Versuche es erneut.",
     "about": "ca."
+  },
+  "origin": {
+    "label": "Start und Ziel",
+    "placeholder": "Ort suchen",
+    "clearLabel": "Start und Ziel entfernen",
+    "hint": "Zuhause, ein Hotel oder ein Flughafen: wo die Reise beginnt und endet. Optional.",
+    "pickPlace": "Wähle einen Ort aus den Ergebnissen oder entferne Start und Ziel.",
+    "marker": "Start und Ziel: {{place}}"
   }
 }

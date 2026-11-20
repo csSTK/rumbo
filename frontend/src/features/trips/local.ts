@@ -1,7 +1,7 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
-import type { Bbox, Day, Leg, Lodging, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Bbox, Day, Leg, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -65,7 +65,12 @@ export interface TripsState {
   synced: boolean;
 }
 
-function toTrip(row: SyncedRow, role: Trip["role"], destination: PlaceBrief | null = null): Trip {
+function toTrip(
+  row: SyncedRow,
+  role: Trip["role"],
+  destination: PlaceBrief | null = null,
+  origin: PlaceBrief | null = null,
+): Trip {
   const { deleted_at: _tombstone, ...rest } = row;
   const r = rest as unknown as Partial<Trip> & { id: string; version: number };
   return {
@@ -80,10 +85,12 @@ function toTrip(row: SyncedRow, role: Trip["role"], destination: PlaceBrief | nu
     daily_budget_currency: null,
     cover_image_url: null,
     destination_place_id: null,
+    origin_place_id: null,
     created_at: "",
     updated_at: "",
     ...r,
     destination,
+    origin,
     role,
   };
 }
@@ -161,8 +168,12 @@ function byStartThenNewest(a: Trip, b: Trip): number {
   return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
 }
 
-async function destinationsOf(db: RumboDb, rows: SyncedRow[]): Promise<Map<string, PlaceBrief>> {
-  const ids = [...new Set(rows.map((r) => r.destination_place_id as string | null | undefined))].filter(
+async function destinationsOf(
+  db: RumboDb,
+  rows: SyncedRow[],
+  key: "destination_place_id" | "origin_place_id" = "destination_place_id",
+): Promise<Map<string, PlaceBrief>> {
+  const ids = [...new Set(rows.map((r) => r[key] as string | null | undefined))].filter(
     (id): id is string => typeof id === "string",
   );
   const places = (await db.places.bulkGet(ids)).filter((p): p is SyncedRow => p !== undefined && live(p));
@@ -173,8 +184,16 @@ export async function readTrips(db: RumboDb): Promise<TripsState> {
   const rows = (await db.trips.toArray()).filter(live);
   const roles = new Map((await db.memberships.toArray()).map((m) => [m.trip_id, m.role]));
   const destinations = await destinationsOf(db, rows);
+  const origins = await destinationsOf(db, rows, "origin_place_id");
   const trips = rows
-    .map((r) => toTrip(r, roles.get(r.id) ?? "viewer", destinations.get(r.destination_place_id as string) ?? null))
+    .map((r) =>
+      toTrip(
+        r,
+        roles.get(r.id) ?? "viewer",
+        destinations.get(r.destination_place_id as string) ?? null,
+        origins.get(r.origin_place_id as string) ?? null,
+      ),
+    )
     .sort(byStartThenNewest);
   return { trips, synced: (await db.getMeta(CURSOR_KEY)) !== undefined };
 }
@@ -187,7 +206,8 @@ export async function readTrip(
   const synced = (await db.getMeta(CURSOR_KEY)) !== undefined;
   if (!row || !live(row)) return { trip: null, synced };
   const destination = (await destinationsOf(db, [row])).get(row.destination_place_id as string) ?? null;
-  return { trip: toTrip(row, await roleOf(db, id), destination), synced };
+  const origin = (await destinationsOf(db, [row], "origin_place_id")).get(row.origin_place_id as string) ?? null;
+  return { trip: toTrip(row, await roleOf(db, id), destination, origin), synced };
 }
 
 export async function readDays(db: RumboDb, tripId: string): Promise<Day[]> {
@@ -300,6 +320,34 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
     }));
 }
 
+/**
+ * The trip's origin legs (home to the first stop, last stop back home), as synced. A leg carries
+ * `origin_end` and one stop id (the other end is the trip origin); legs whose stop is gone are hidden.
+ */
+export async function readOriginLegs(db: RumboDb, tripId: string): Promise<OriginLeg[]> {
+  const days = await readDays(db, tripId);
+  const stopIds = new Set(days.flatMap((d) => d.stops.map((s) => s.id)));
+  return (await db.route_legs.where("trip_id").equals(tripId).toArray())
+    .filter(live)
+    .flatMap((l): OriginLeg[] => {
+      const end = l.origin_end;
+      if (end !== "start" && end !== "end") return [];
+      const stopId = (end === "start" ? l.to_stop_id : l.from_stop_id) as string | null | undefined;
+      if (!stopId || !stopIds.has(stopId)) return [];
+      return [
+        {
+          id: l.id,
+          origin_end: end,
+          stop_id: stopId,
+          mode: (l.mode as string | null | undefined) ?? null,
+          distance_m: (l.distance_m as number | null | undefined) ?? null,
+          duration_s: (l.duration_s as number | null | undefined) ?? null,
+          geometry: (l.geometry as [number, number][] | null | undefined) ?? null,
+        },
+      ];
+    });
+}
+
 // ---- writes ------------------------------------------------------------------------------
 
 export async function writeCreateTrip(db: RumboDb, body: TripCreate): Promise<void> {
@@ -405,12 +453,18 @@ export async function writeCreateTripWithDestination(
   db: RumboDb,
   body: TripCreate,
   place: PlaceResult | null,
+  origin: PlaceResult | null = null,
 ): Promise<void> {
   // One transaction: a failed write leaves nothing behind, so a retry with the same id is safe.
   // No role check: the trip is new and this device is its owner. The steps are the unguarded ones.
   await guardedTransaction(db, undefined, "owner", async (tx) => {
     if (place) await tx.cachePlace(place);
-    await writeCreateTrip(db, place ? { ...body, destination_place_id: place.id } : body);
+    if (origin) await tx.cachePlace(origin);
+    await writeCreateTrip(db, {
+      ...body,
+      ...(place ? { destination_place_id: place.id } : {}),
+      ...(origin ? { origin_place_id: origin.id } : {}),
+    });
     const count = dayCountFor(body.start_date, body.end_date);
     // A city trip with a destination starts as one stay in that city covering the generated days.
     const stayId = place && body.travel_style === "city_trip" ? crypto.randomUUID() : undefined;
@@ -516,8 +570,11 @@ export async function writePatchTripWithDestination(
   tripId: string,
   patch: TripPatch,
   place: PlaceResult | null,
+  /** The picked origin ("Start and end"), cached the same way; null when unchanged or cleared. */
+  origin: PlaceResult | null = null,
 ): Promise<void> {
   if (place) await cachePlace(db, place);
+  if (origin) await cachePlace(db, origin);
   await writePatchTrip(db, tripId, patch);
 }
 
@@ -592,7 +649,12 @@ export function capNights(cities: NewCity[]): NewCity[] {
  * its stay). With a start date the end date is start + days - 1. Queued as trip, stays, days; the
  * engine pushes stays before the days that reference them.
  */
-export async function writeCreateTripWithStays(db: RumboDb, body: TripCreate, cities: NewCity[]): Promise<void> {
+export async function writeCreateTripWithStays(
+  db: RumboDb,
+  body: TripCreate,
+  cities: NewCity[],
+  origin: PlaceResult | null = null,
+): Promise<void> {
   if (cities.length === 0) throw new RangeError("A multi-city trip needs at least one city.");
   const plan = capNights(cities);
   const total = plan.reduce((sum, c) => sum + c.nights, 0);
@@ -602,7 +664,14 @@ export async function writeCreateTripWithStays(db: RumboDb, body: TripCreate, ci
       : new Date(Date.parse(`${body.start_date}T00:00:00Z`) + (total - 1) * 86_400_000).toISOString().slice(0, 10);
   await db.transaction("rw", [...db.tables], async () => {
     for (const c of plan) await cachePlace(db, c.place);
-    await writeCreateTrip(db, { ...body, travel_style: "city_trip", end_date: end, destination_place_id: plan[0].place.id });
+    if (origin) await cachePlace(db, origin);
+    await writeCreateTrip(db, {
+      ...body,
+      travel_style: "city_trip",
+      end_date: end,
+      destination_place_id: plan[0].place.id,
+      ...(origin ? { origin_place_id: origin.id } : {}),
+    });
     let day = 0;
     for (const [position, c] of plan.entries()) {
       const stayId = crypto.randomUUID();

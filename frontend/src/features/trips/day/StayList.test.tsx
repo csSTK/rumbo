@@ -57,15 +57,15 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip"; origin?: boolean } = {}) {
   const style = opts.style ?? "city_trip";
-  await seedItinerary({ ...trip, travel_style: style }, role, [
+  await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
     day("d2", 1, "A", [stop("s2", 0)]),
     day("d3", 2, "B"),
     day("d4", 3, null),
   ]);
-  await db.places.bulkPut([place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
+  await db.places.bulkPut([...(opts.origin ? [place("p-ham", "Hamburg")] : []), place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
   await db.stays.bulkPut([stayRow("A", "p-lisbon", 0, 2), stayRow("B", "p-porto", 1, 1)] as never[]);
   vi.stubGlobal(
     "fetch",
@@ -264,5 +264,29 @@ describe("stays in the day view", () => {
     expect(add).toBeDisabled();
     expect(screen.getByText("A stay can have at most 365 nights.")).toBeInTheDocument();
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+});
+
+describe("trip origin in the stay list", () => {
+  it("lists Start and Back rows around the stays when an origin is set", async () => {
+    await setup("owner", { origin: true });
+    expect(await screen.findByRole("group", { name: "Start: Hamburg" })).toBeInTheDocument();
+    const rows = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label")).filter((l) => /^(Start:|Back to|Stay )/.test(l ?? ""));
+    expect(rows[0]).toBe("Start: Hamburg");
+    expect(rows.indexOf("Back to Hamburg")).toBeGreaterThan(rows.indexOf("Stay Porto"));
+  });
+
+  it("shows no start or return row without an origin", async () => {
+    await setup("owner");
+    await header("Lisbon");
+    expect(screen.queryByRole("group", { name: /^Start:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /^Back to/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the rows to a viewer without any edit control on them", async () => {
+    await setup("viewer", { origin: true });
+    const start = await screen.findByRole("group", { name: "Start: Hamburg" });
+    expect(within(start).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Back to Hamburg" })).toBeInTheDocument();
   });
 });

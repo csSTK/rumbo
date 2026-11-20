@@ -366,6 +366,7 @@ export function DaySheet({
           stays={stays}
           days={days}
           startDate={tripData?.start_date ?? null}
+          origin={tripData?.origin ?? null}
           canEdit={canEdit}
           edits={edits}
           near={destination ? [destination.longitude, destination.latitude] : null}

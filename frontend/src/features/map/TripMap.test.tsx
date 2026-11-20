@@ -250,4 +250,43 @@ describe('TripMap transport', () => {
       [116.4, 53.63],
     ])
   })
+
+  describe('trip origin', () => {
+    const home: MapMarker = { id: 'home-h', name: 'Start and end: Hamburg', lngLat: [10, 53.5], destination: false, home: true }
+
+    it('draws a home pin that is not a coral destination', () => {
+      render(<TripMap markers={[lisbon, home]} />)
+      const pin = screen.getByRole('img', { name: 'Start and end: Hamburg' })
+      expect(pin).toHaveAttribute('data-home')
+      expect(pin).not.toHaveAttribute('data-destination')
+    })
+
+    it('fits the overview to the stops and the origin', () => {
+      render(<TripMap markers={[lisbon, faro, home]} />)
+      const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+      expect(bounds).toEqual([
+        [-9.14, 37.02],
+        [10, 53.5],
+      ])
+    })
+
+    it('fits a stay-only overview to the stay and the origin, not the origin alone', () => {
+      const stay: MapMarker = { id: 'st', name: 'Lisbon stay', lngLat: [-9.14, 38.72], destination: false, stay: true }
+      render(<TripMap markers={[stay, home]} />)
+      const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+      expect(bounds).toEqual([
+        [-9.14, 38.72],
+        [10, 53.5],
+      ])
+    })
+
+    it('fits to the origin alone when there are no stops', () => {
+      render(<TripMap markers={[home]} />)
+      const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+      expect(bounds).toEqual([
+        [10, 53.5],
+        [10, 53.5],
+      ])
+    })
+  })
 })

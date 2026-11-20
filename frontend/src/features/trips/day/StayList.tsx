@@ -6,7 +6,7 @@ import { i18n } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
-import { type Day, formatDateRange, type Lodging, type TravelStyle, type PlaceResult, placeSearchQuery, type Stay } from "../api";
+import { type Day, formatDateRange, type PlaceBrief, type Lodging, type TravelStyle, type PlaceResult, placeSearchQuery, type Stay } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { isValidStayNights, MAX_STAY_NIGHTS } from "../local";
 import type { TransportRow } from "../../bookings/transport";
@@ -32,6 +32,8 @@ interface Props {
   lodgings?: Lodging[];
   /** Transport rows per day id (see useTransportByDay); days outside a stay that have some are travel days. */
   transport?: Map<string, TransportRow[]>;
+  /** Where the trip starts and ends; shown as a first "Start" and a last "Back" row (none: no rows). */
+  origin?: PlaceBrief | null;
   /** Opens the lodging picker (editors only; viewers get no buttons). */
   onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
 }
@@ -67,7 +69,7 @@ function lodgingNights(lodging: Lodging, stay: Stay): string {
 }
 
 /** Days grouped under their stay (place, nights, dates), with controls for editors. */
-export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay, lodgings = [], transport, onLodging }: Props) {
+export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay, lodgings = [], transport, onLodging, origin = null }: Props) {
   const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
@@ -124,8 +126,16 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
     </button>
   );
 
+  const originRow = (kind: "start" | "end") =>
+    origin && (
+      <section className="stay stay--origin" role="group" aria-label={t(`origin.${kind}`, { place: origin.name })}>
+        <h3 className="stay__name">{t(`origin.${kind}`, { place: origin.name })}</h3>
+      </section>
+    );
+
   return (
     <div className="stay-list">
+      {originRow("start")}
       {stays.map((stay, i) => {
         const range = rangeLabel(stay, days, startDate);
         return (
@@ -238,6 +248,8 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
           </div>
         </section>
       )}
+
+      {originRow("end")}
 
       {canEdit && <AddStay near={near} cityOnly={travelStyle === "city_trip"} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
 

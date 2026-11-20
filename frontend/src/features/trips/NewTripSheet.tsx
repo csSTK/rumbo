@@ -8,6 +8,7 @@ import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
 import type { MapMarker } from "../map/TripMap";
 import LazyTripMap from "../map/LazyTripMap";
+import { OriginField, originUnresolved, type OriginValue } from "./OriginField";
 import { placeSearchQuery, STYLE_LABEL, type PlaceResult, type TravelStyle } from "./api";
 import {
   exceedsDayCap,
@@ -68,6 +69,7 @@ export function NewTripSheet({
   const [adding, setAdding] = useState(false);
   const [addText, setAddText] = useState("");
   const [addQ, setAddQ] = useState("");
+  const [origin, setOrigin] = useState<OriginValue>({ id: null, place: null, text: "" });
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -122,16 +124,23 @@ export function NewTripSheet({
   const results = useQuery({ ...placeSearchQuery(q, null), enabled });
 
   const markers = useMemo<MapMarker[]>(() => {
-    if (!place) return [];
+    const home: MapMarker[] = origin.place
+      ? [{ id: `home-${origin.place.id}`, name: t("origin.marker", { place: origin.place.name }), lngLat: [origin.place.longitude, origin.place.latitude], destination: false, home: true }]
+      : [];
+    if (!place) return home;
     const list = multi ? cities.map((c) => c.place) : [place];
-    return list.map((p, i) => ({ id: p.id, name: p.name, lngLat: [p.longitude, p.latitude], destination: i === 0 }));
-  }, [place, multi, cities]);
+    return [
+      ...list.map((p, i) => ({ id: p.id, name: p.name, lngLat: [p.longitude, p.latitude] as [number, number], destination: i === 0 })),
+      ...home,
+    ];
+  }, [place, multi, cities, origin.place, t]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (start && end && end < start)
       return setProblem(t("form.endBeforeStart"));
     if (saving) return;
+    if (originUnresolved(origin)) return setProblem(t("origin.pickPlace"));
     setProblem(null);
     setFailed(false);
     setSaving(true);
@@ -150,8 +159,8 @@ export function NewTripSheet({
       daily_budget_currency: null,
     };
     (multi
-      ? writeCreateTripWithStays(db, body, cities)
-      : writeCreateTripWithDestination(db, body, place)
+      ? writeCreateTripWithStays(db, body, cities, origin.place)
+      : writeCreateTripWithDestination(db, body, place, origin.place)
     ).then(
       () => onCreated(id),
       () => {
@@ -324,6 +333,8 @@ export function NewTripSheet({
             {multi && <p className="sheet__text">{t("new.totalNights", { count: totalNights })}</p>}
           </div>
         )}
+
+        <OriginField value={origin} onChange={setOrigin} />
 
         <div className="sheet__row">
           <div className="sheet__field">

@@ -21,6 +21,8 @@ export interface MapMarker {
   stay?: boolean
   /** Where the traveller sleeps (a hotel, hostel or campsite), drawn as a sleep marker; does not drive the fit. */
   lodging?: boolean
+  /** The trip origin ("Start and end", home), drawn as a home pin; it always joins the overview fit. */
+  home?: boolean
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }
@@ -93,16 +95,17 @@ const NO_INSET: MapInset = { bottom: 0, left: 0 }
 /** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 function fitMarkers(markers: MapMarker[]): MapMarker[] {
   const placed = markers.filter((m) => !m.poi)
-  const stops = placed.filter((m) => !m.stay && !m.lodging)
-  return stops.length > 0 ? stops : placed
+  const stops = placed.filter((m) => !m.stay && !m.lodging && !m.home)
+  return stops.length > 0 ? stops : placed.filter((m) => !m.home)
 }
 
 /**
  * The points the map fits to: the stops (or the stay places while there are none) and both ends of the shown
- * transport. The trip origin (rumbo-6qv.4) joins here.
+ * transport, plus the trip origin (home pin).
  */
 function fitPoints(markers: MapMarker[], transport: TransportLine[]): [number, number][] {
-  return [...fitMarkers(markers).map((m) => m.lngLat), ...transportBounds(transport)]
+  const home = markers.filter((m) => m.home).map((m) => m.lngLat)
+  return [...fitMarkers(markers).map((m) => m.lngLat), ...transportBounds(transport), ...home]
 }
 
 /** Full-bleed MapLibre map with one marker per stop; fits to the markers, clear of the sheet or panel. */
@@ -209,6 +212,7 @@ export default function TripMap({
       if (m.poi) element.setAttribute('data-poi', '')
       if (m.stay) element.setAttribute('data-stay', '')
       if (m.lodging) element.setAttribute('data-lodging', '')
+      if (m.home) element.setAttribute('data-home', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     return () => placed.forEach((m) => m.remove())
@@ -220,7 +224,7 @@ export default function TripMap({
   markersRef.current = markers
   const transportRefFit = useRef(transport)
   transportRefFit.current = transport
-  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging) || transport.length > 0
+  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging && !m.home) || transport.length > 0
   const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
     fitPoints(markers, transport)
@@ -231,7 +235,7 @@ export default function TripMap({
     const map = mapRef.current
     const stops = fitPoints(markersRef.current, transportRefFit.current)
     const area =
-      fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging) && transportRefFit.current.length === 0
+      fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
         ? fitBbox
         : null
     if (!map || (stops.length === 0 && !area)) return
