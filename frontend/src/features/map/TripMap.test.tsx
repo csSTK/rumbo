@@ -199,3 +199,55 @@ describe('TripMap fitBbox', () => {
     ])
   })
 })
+
+describe('TripMap transport', () => {
+  const flight = {
+    id: 'f', kind: 'flight' as const, number: 'LH720',
+    segments: [[[9.99, 53.63], [60, 60], [116.4, 40.08]]] as [number, number][][],
+    mid: [60, 60] as [number, number], from: [9.99, 53.63] as [number, number], to: [116.4, 40.08] as [number, number],
+  }
+  const train = {
+    id: 't', kind: 'train' as const, number: 'ICE 1',
+    segments: [[[9.99, 53.63], [11.58, 48.14]]] as [number, number][][],
+    mid: [10.8, 50.9] as [number, number], from: [9.99, 53.63] as [number, number], to: [11.58, 48.14] as [number, number],
+  }
+
+  it('draws an arc layer for flights and a dashed line layer for trains, with number labels', () => {
+    render(<TripMap markers={[]} transport={[flight, train]} />)
+    const map = MockMap.instances[0]
+    const features = map.sources.transport.data.features
+    expect(features.filter((f: any) => f.geometry.type === 'MultiLineString')).toHaveLength(2)
+    expect(features.filter((f: any) => f.geometry.type === 'Point').map((f: any) => f.properties.label)).toEqual(['LH720', 'ICE 1'])
+    const arc = map.layers.find((l) => l.id === 'transport-arc')!
+    const line = map.layers.find((l) => l.id === 'transport-line')!
+    expect(arc.filter).toEqual(['==', ['get', 'kind'], 'flight'])
+    expect(arc.paint['line-dasharray']).toBeUndefined()
+    expect(line.paint['line-dasharray']).toBeDefined()
+    expect(map.layers.map((l) => l.id)).toContain('transport-label')
+  })
+
+  it('updates the transport data when the shown transport changes', () => {
+    const { rerender } = render(<TripMap markers={[]} transport={[flight, train]} />)
+    const map = MockMap.instances[0]
+    rerender(<TripMap markers={[]} transport={[train]} />)
+    expect(map.sources.transport.data.features.filter((f: any) => f.geometry.type === 'MultiLineString')).toHaveLength(1)
+  })
+
+  it('includes both endpoints of the transport in the fitted bounds', () => {
+    render(<TripMap markers={[lisbon]} transport={[flight]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [-9.14, 38.72],
+      [116.4, 53.63],
+    ])
+  })
+
+  it('fits transport alone when there are no stops', () => {
+    render(<TripMap markers={[]} transport={[flight]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [9.99, 40.08],
+      [116.4, 53.63],
+    ])
+  })
+})

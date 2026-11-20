@@ -118,6 +118,8 @@ Start page (see Start screen; tagline "Find your course."), new-trip sheet (see 
 
 MapLibre with a custom style built at runtime from the `--color-map-*` tokens (light/dark), on keyless OpenFreeMap vector tiles, so no tile API key reaches the client.
 
+**Transport on the map:** flight bookings with start and end places are drawn as great-circle arcs (computed on the device, split at the antimeridian), train, bus and ferry as straight dashed lines, each with the number as a small bold label at the midpoint. They use `--color-ink` (no new token) at 75% opacity and 2 px, so they read apart from the accent route lines and sit above them. A selected day shows only its transport, the overview shows all, and the overview fit includes the transport endpoints.
+
 ## Not decided yet
 
 - App icon and logo mark.

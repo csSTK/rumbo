@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildMapStyle, readMapColors } from './mapStyle'
+import { buildMapStyle, readMapColors, transportLayers } from './mapStyle'
 
 afterEach(() => {
   document.documentElement.removeAttribute('style')
 })
 
-const light = { land: '#e4eee6', water: '#bfdde6', road: '#ffffff', route: '#0b6e8f', routeEstimate: '#4a6470', label: '#34505c', labelHalo: '#eef4f1' }
-const dark = { land: '#0f1b20', water: '#0b2a35', road: '#1e3440', route: '#5bb8d4', routeEstimate: '#a9bec7', label: '#c3d4da', labelHalo: '#0f1b20' }
+const light = { land: '#e4eee6', water: '#bfdde6', road: '#ffffff', route: '#0b6e8f', routeEstimate: '#4a6470', label: '#34505c', labelHalo: '#eef4f1', transport: '#0f2530' }
+const dark = { land: '#0f1b20', water: '#0b2a35', road: '#1e3440', route: '#5bb8d4', routeEstimate: '#a9bec7', label: '#c3d4da', labelHalo: '#0f1b20', transport: '#e8f1f4' }
 
 function paint(style: ReturnType<typeof buildMapStyle>, id: string) {
   const layer = style.layers.find((l) => l.id === id)
@@ -71,6 +71,7 @@ describe('readMapColors', () => {
     root.style.setProperty('--color-ink-muted', '#555555')
     root.style.setProperty('--color-map-label', '#666666')
     root.style.setProperty('--color-map-label-halo', '#777777')
+    root.style.setProperty('--color-ink', '#888888')
     expect(readMapColors()).toEqual({
       land: '#111111',
       water: '#222222',
@@ -79,6 +80,17 @@ describe('readMapColors', () => {
       routeEstimate: '#555555',
       label: '#666666',
       labelHalo: '#777777',
+      transport: '#888888',
     })
+  })
+})
+
+describe('transportLayers', () => {
+  it('draws flights solid and other transport dashed, all in the transport color, with a label layer', () => {
+    const layers = transportLayers(light)
+    expect(layers.map((l) => l.id)).toEqual(['transport-arc', 'transport-line', 'transport-label'])
+    for (const layer of layers) expect(JSON.stringify(layer.paint)).toContain(light.transport)
+    expect(layers[0].paint).not.toHaveProperty('line-dasharray')
+    expect(layers[1].paint).toHaveProperty('line-dasharray')
   })
 })

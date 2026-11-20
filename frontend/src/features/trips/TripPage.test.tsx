@@ -1279,3 +1279,52 @@ describe('TripPage edit and delete', () => {
     expect(screen.queryByRole('button', { name: 'Move day earlier' })).not.toBeInTheDocument()
   })
 })
+
+describe('TripPage transport on the map', () => {
+  const dated = { start_date: '2027-06-01', end_date: '2027-06-03' }
+  const days = () => [day('d1', 0, []), day('d2', 1, []), day('d3', 2, [])]
+
+  async function seedTransport() {
+    MockMap.instances.length = 0
+    await setup(days(), 'owner', undefined, dated)
+    const place = (id: string, name: string, longitude: number, latitude: number, timezone: string) =>
+      db.places.put({ id, version: 1, deleted_at: null, name, longitude, latitude, country_code: 'XX', timezone } as never)
+    await place('ham', 'Hamburg', 9.99, 53.63, 'Europe/Berlin')
+    await place('pek', 'Beijing', 116.4, 40.08, 'Asia/Shanghai')
+    await place('muc', 'Munich', 11.58, 48.14, 'Europe/Berlin')
+    const booking = (id: string, type: string, from: string, to: string, starts: string, ends: string, details: object) =>
+      db.bookings.put({
+        id, version: 1, deleted_at: null, trip_id: TRIP_ID, type, start_place_id: from, end_place_id: to,
+        starts_at: starts, ends_at: ends, details,
+      } as never)
+    await booking('f', 'flight', 'ham', 'pek', '2027-06-01T10:00:00Z', '2027-06-01T22:00:00Z', { flight_number: 'LH720' })
+    await booking('t', 'train', 'pek', 'muc', '2027-06-03T08:00:00Z', '2027-06-03T20:00:00Z', { train_number: 'T1' })
+  }
+
+  it('draws all transport in the overview and fits Hamburg and Beijing', async () => {
+    await seedTransport()
+    renderPage({ overview: true })
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => {
+      const features = MockMap.instances.at(-1)?.sources.transport?.data.features ?? []
+      expect(features.filter((f: { geometry: { type: string } }) => f.geometry.type === 'MultiLineString')).toHaveLength(2)
+    })
+    const [bounds] = MockMap.instances.at(-1)!.fitBounds.mock.calls.at(-1)!
+    expect(bounds[0][0]).toBeLessThanOrEqual(9.99)
+    expect(bounds[1][0]).toBeGreaterThanOrEqual(116.4)
+    expect(bounds[0][1]).toBeLessThanOrEqual(40.08)
+    expect(bounds[1][1]).toBeGreaterThanOrEqual(53.63)
+  })
+
+  it('shows only the selected day\'s transport', async () => {
+    await seedTransport()
+    renderPage({ overview: true })
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 3' }))
+    await waitFor(() => {
+      const features = MockMap.instances.at(-1)?.sources.transport?.data.features ?? []
+      const lines = features.filter((f: { geometry: { type: string } }) => f.geometry.type === 'MultiLineString')
+      expect(lines.map((f: { properties: { id: string } }) => f.properties.id)).toEqual(['t'])
+    })
+  })
+})
+

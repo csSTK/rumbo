@@ -2,7 +2,8 @@ import { type GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
 import './workerUrl'
-import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers } from './mapStyle'
+import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
+import { transportBounds, type TransportLine } from './transportLines'
 import type { Bbox } from '../trips/api'
 import './map.css'
 
@@ -43,7 +44,25 @@ function routeData(routes: RouteLine[]) {
   }
 }
 
+/** Lines for each booking (flight arcs may be split at the antimeridian) plus one number label at its midpoint. */
+function transportData(lines: TransportLine[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: lines.flatMap((l) => [
+      {
+        type: 'Feature' as const,
+        properties: { id: l.id, kind: l.kind },
+        geometry: { type: 'MultiLineString' as const, coordinates: l.segments },
+      },
+      ...(l.number
+        ? [{ type: 'Feature' as const, properties: { id: l.id, kind: l.kind, label: l.number }, geometry: { type: 'Point' as const, coordinates: l.mid } }]
+        : []),
+    ]),
+  }
+}
+
 const NO_ROUTES: RouteLine[] = []
+const NO_TRANSPORT: TransportLine[] = []
 const FIT_PADDING = { top: 96, bottom: 96, left: 48, right: 48 }
 /** Breathing room between a marker and the edge of the glass sheet / side panel. */
 const SHEET_GAP = 24
@@ -78,15 +97,26 @@ function fitMarkers(markers: MapMarker[]): MapMarker[] {
   return stops.length > 0 ? stops : placed
 }
 
+/**
+ * The points the map fits to: the stops (or the stay places while there are none) and both ends of the shown
+ * transport. The trip origin (rumbo-6qv.4) joins here.
+ */
+function fitPoints(markers: MapMarker[], transport: TransportLine[]): [number, number][] {
+  return [...fitMarkers(markers).map((m) => m.lngLat), ...transportBounds(transport)]
+}
+
 /** Full-bleed MapLibre map with one marker per stop; fits to the markers, clear of the sheet or panel. */
 export default function TripMap({
   markers,
   routes = NO_ROUTES,
+  transport = NO_TRANSPORT,
   inset = NO_INSET,
   fitBbox = null,
 }: {
   markers: MapMarker[]
   routes?: RouteLine[]
+  /** Transport bookings to draw (flight arcs, train/bus/ferry lines); the fit includes their endpoints. */
+  transport?: TransportLine[]
   inset?: MapInset
   /** [min_lon, min_lat, max_lon, max_lat] the map fits to while there are no stops (a city trip's stay or destination). */
   fitBbox?: Bbox | null
@@ -95,6 +125,8 @@ export default function TripMap({
   const mapRef = useRef<MapLibreMap | null>(null)
   const routesRef = useRef(routes)
   routesRef.current = routes
+  const transportRef = useRef(transport)
+  transportRef.current = transport
   const drawRoutes = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -112,13 +144,18 @@ export default function TripMap({
     drawRoutes.current = () => {
       if (!map.isStyleLoaded()) return
       const data = routeData(routesRef.current)
+      const lines = transportData(transportRef.current)
       const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined
       if (source) {
         source.setData(data)
+        ;(map.getSource(TRANSPORT_SOURCE) as GeoJSONSource | undefined)?.setData(lines)
         return
       }
+      const colors = readMapColors()
       map.addSource(ROUTE_SOURCE, { type: 'geojson', data })
-      routeLayers(readMapColors()).forEach((layer) => map.addLayer(layer))
+      routeLayers(colors).forEach((layer) => map.addLayer(layer))
+      map.addSource(TRANSPORT_SOURCE, { type: 'geojson', data: lines })
+      transportLayers(colors).forEach((layer) => map.addLayer(layer))
     }
     // A new style (initial load, theme change) has no route source yet.
     map.on('style.load', () => drawRoutes.current())
@@ -141,7 +178,7 @@ export default function TripMap({
 
   useEffect(() => {
     drawRoutes.current()
-  }, [routes])
+  }, [routes, transport])
 
   useEffect(() => {
     const map = mapRef.current
@@ -181,20 +218,25 @@ export default function TripMap({
   // set of stops changes, so adding search results never moves the view.
   const markersRef = useRef(markers)
   markersRef.current = markers
-  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging)
+  const transportRefFit = useRef(transport)
+  transportRefFit.current = transport
+  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging) || transport.length > 0
   const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
-    fitMarkers(markers)
-      .map((m) => `${m.id}:${m.lngLat[0]},${m.lngLat[1]}`)
+    fitPoints(markers, transport)
+      .map(([lng, lat]) => `${lng},${lat}`)
       .join(';') + (bboxKey ? `|${bboxKey}` : '')
 
   useEffect(() => {
     const map = mapRef.current
-    const stops = fitMarkers(markersRef.current)
-    const area = fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging) ? fitBbox : null
+    const stops = fitPoints(markersRef.current, transportRefFit.current)
+    const area =
+      fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging) && transportRefFit.current.length === 0
+        ? fitBbox
+        : null
     if (!map || (stops.length === 0 && !area)) return
-    const lngs = stops.map((m) => m.lngLat[0])
-    const lats = stops.map((m) => m.lngLat[1])
+    const lngs = stops.map((p) => p[0])
+    const lats = stops.map((p) => p[1])
     map.fitBounds(
       area
         ? [

@@ -11,6 +11,8 @@ export interface MapColors {
   route: string
   /** Straight-line estimate where no route is known. */
   routeEstimate: string
+  /** Transport bookings (flight arcs, train/bus/ferry lines) and their number labels. */
+  transport: string
 }
 
 const SOURCE = 'openfreemap'
@@ -33,6 +35,7 @@ export function readMapColors(): MapColors {
     labelHalo: read('--color-map-label-halo'),
     route: read('--color-accent'),
     routeEstimate: read('--color-ink-muted'),
+    transport: read('--color-ink'),
   }
 }
 
@@ -127,6 +130,43 @@ export function routeLayers(colors: MapColors): LayerSpecification[] {
       filter: ['==', ['get', 'computed'], false],
       layout: { 'line-join': 'round' },
       paint: { 'line-color': colors.routeEstimate, 'line-width': 2.5, 'line-dasharray': [2, 2] },
+    },
+  ]
+}
+
+export const TRANSPORT_SOURCE = 'transport'
+
+/**
+ * Transport above the route lines, in ink so it reads apart from the accent route: flights as a solid thin arc,
+ * train/bus/ferry as a dashed straight line, and the number as a label at the midpoint.
+ */
+export function transportLayers(colors: MapColors): LayerSpecification[] {
+  const layout = { 'line-cap': 'round', 'line-join': 'round' } as const
+  const lines = ['==', ['geometry-type'], 'MultiLineString'] as ExpressionSpecification
+  return [
+    {
+      id: 'transport-arc',
+      type: 'line',
+      source: TRANSPORT_SOURCE,
+      filter: ['==', ['get', 'kind'], 'flight'],
+      layout,
+      paint: { 'line-color': colors.transport, 'line-width': 2, 'line-opacity': 0.75 },
+    },
+    {
+      id: 'transport-line',
+      type: 'line',
+      source: TRANSPORT_SOURCE,
+      filter: ['all', lines, ['!=', ['get', 'kind'], 'flight']],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': colors.transport, 'line-width': 2, 'line-opacity': 0.75, 'line-dasharray': [3, 2] },
+    },
+    {
+      id: 'transport-label',
+      type: 'symbol',
+      source: TRANSPORT_SOURCE,
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12 },
+      paint: { 'text-color': colors.transport, 'text-halo-color': colors.labelHalo, 'text-halo-width': 1.5 },
     },
   ]
 }

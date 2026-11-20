@@ -8,6 +8,7 @@ import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapInset, MapMarker, RouteLine } from "../map/TripMap";
 import LazyTripMap from "../map/LazyTripMap";
+import { useTransportLines } from "../map/useTransportLines";
 import {
   type Day,
   formatDailyBudget,
@@ -114,6 +115,8 @@ export function TripPage({
   }, [tripId, data, dayList, zones, placesSynced, overview, onOpenToday]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
+  // Flights, trains, buses and ferries between known places: the selected day's, or all in the overview.
+  const transport = useTransportLines(tripId, data, selected);
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
@@ -210,7 +213,7 @@ export function TripPage({
 
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
-      <LazyTripMap markers={markers} routes={routes} inset={inset} fitBbox={fitBbox} />
+      <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />
       <div className="trip-page__header">
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">
