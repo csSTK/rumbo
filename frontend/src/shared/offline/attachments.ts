@@ -41,6 +41,10 @@ const isQuotaError = (error: unknown): boolean => {
   )
 }
 
+/** The version of a booking's ticket; rows pulled before `attachment_version` existed fall back to the booking `version`. */
+const attachmentVersion = (b: { version: number; attachment_version?: unknown }): number =>
+  typeof b.attachment_version === 'number' ? b.attachment_version : b.version
+
 let epoch = 0
 /** Tickets the server answered 404 for, by booking id and the version asked: not retried until the version changes. */
 const missing = new Map<string, number>()
@@ -50,8 +54,8 @@ export type ReconcileResult = { failed: number; quotaExceeded?: true }
 
 /**
  * Brings the stored tickets in line with the local rows: tickets of trips that are marked
- * offline and still on the device are downloaded or refreshed when the booking `version`
- * changed; tickets of removed tickets/bookings/trips (and trips that left the device) are
+ * offline and still on the device are downloaded or refreshed when the booking's attachment
+ * version changed (`attachment_version`, so a title edit does not refetch); tickets of removed tickets/bookings/trips (and trips that left the device) are
  * deleted. Runs one at a time. Returns how many downloads failed (they are retried on the next run)
  * and `quotaExceeded` when the device had no room to store a ticket (not counted in `failed`:
  * retrying does not help until space is freed). Every run also sets or clears the storage-full
@@ -77,7 +81,7 @@ async function reconcile(started: number): Promise<ReconcileResult> {
       .where('trip_id')
       .equals(trip)
       .each((b) => {
-        if (!b.deleted_at && b.has_attachment === true) wanted.set(b.id, { trip, version: b.version })
+        if (!b.deleted_at && b.has_attachment === true) wanted.set(b.id, { trip, version: attachmentVersion(b) })
       })
   }
   const stale = (await db.attachments.toCollection().primaryKeys()).filter((id) => !wanted.has(id))
@@ -130,7 +134,7 @@ async function reconcile(started: number): Promise<ReconcileResult> {
   return result()
 }
 
-/** True when the stored ticket is already at this booking version, or the server said it does not exist at it. */
+/** True when the stored ticket is already at this attachment version, or the server said it does not exist at it. */
 async function isCurrent(id: string, version: number): Promise<boolean> {
   return (await db.attachments.get(id))?.version === version || missing.get(id) === version
 }
@@ -179,7 +183,7 @@ export function startAttachmentSync(): void {
     const rows = await db.bookings.where('trip_id').anyOf(marked).toArray()
     return [
       marked.join(),
-      rows.map((b) => `${b.id}:${b.version}:${b.has_attachment}:${b.deleted_at ?? ''}`).join(),
+      rows.map((b) => `${b.id}:${attachmentVersion(b)}:${b.has_attachment}:${b.deleted_at ?? ''}`).join(),
       (await db.trips.bulkGet(marked)).map((t) => t?.deleted_at ?? (t ? '' : 'gone')).join(),
       (await db.memberships.bulkGet(marked)).map((m) => m?.role ?? 'none').join(),
     ].join('|')

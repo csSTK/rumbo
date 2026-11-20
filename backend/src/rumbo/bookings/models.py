@@ -77,6 +77,9 @@ class Booking(SyncMixin, Base):
     # Object-storage key, not a public URL (DATA_MODEL calls it `attachment_url`): tickets and QR
     # codes are private, so the API hands out short-lived signed URLs for this key.
     attachment_key: Mapped[str | None] = mapped_column(Text, default=None)
+    # Bumped whenever the attachment is set, replaced or removed (not on other edits), so offline
+    # clients refetch a ticket only when its bytes changed.
+    attachment_version: Mapped[int] = mapped_column(default=0, server_default="0")
     source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
     # Set when the booking was confirmed from an inbound email; deleting the email row only
     # clears this link.

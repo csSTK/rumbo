@@ -226,6 +226,7 @@ class BookingOut(BaseModel):
     currency: str | None
     details: dict[str, Any]
     has_attachment: bool
+    attachment_version: int
     source: str
     traveller_ids: list[uuid.UUID]
 

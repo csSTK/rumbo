@@ -59,6 +59,19 @@ describe('offline attachments', () => {
     expect(await readAttachment('b1')).toBeUndefined()
   })
 
+  it('does not refetch the ticket when only the booking is edited', async () => {
+    await db.bookings.put(bookingRow('b1', { attachment_version: 1 }))
+    await markTripOffline(TRIP)
+    expect(fetched).toHaveLength(1)
+    await db.bookings.update('b1', { version: 2 })
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(1)
+    await db.bookings.update('b1', { version: 3, attachment_version: 2 })
+    await reconcileAttachments()
+    expect(fetched).toHaveLength(2)
+    expect((await readAttachment('b1'))?.version).toBe(2)
+  })
+
   it('refetches only when the booking version changes', async () => {
     await db.bookings.put(bookingRow('b1'))
     await markTripOffline(TRIP)

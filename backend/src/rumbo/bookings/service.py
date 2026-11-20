@@ -344,6 +344,7 @@ async def set_attachment(
         raise StorageUnavailable() from exc
     old_key = booking.attachment_key
     booking.attachment_key = key
+    booking.attachment_version += 1
     try:
         await db.commit()
     except BaseException:
@@ -365,6 +366,7 @@ async def clear_attachment(
         await db.rollback()
         raise _not_found()
     booking.attachment_key = None
+    booking.attachment_version += 1
     await db.commit()
     await _discard(storage, key)
 

@@ -72,6 +72,8 @@ async def test_attachment_key_is_not_settable_from_sync(make_actor) -> None:  # 
     r = await push(a, change("bookings", b, {"attachment_key": key}, 1))
     assert r.json()["results"][0]["row"]["has_attachment"] is False
     assert r.json()["results"][0]["row"]["version"] == 1
+    r = await push(a, change("bookings", b, {"attachment_version": 9}, 1))
+    assert r.json()["results"][0]["row"]["attachment_version"] == 0
 
 
 async def test_viewer_reads_but_cannot_write(make_actor) -> None:  # type: ignore[no-untyped-def]

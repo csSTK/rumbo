@@ -31,6 +31,8 @@ export interface Booking {
   currency: string | null
   details: Record<string, unknown>
   has_attachment: boolean
+  /** Bumped only when the attachment changes; absent on rows pulled before it existed (the booking version stands in). */
+  attachment_version?: number
   source: string
   /** Members the booking is for, sorted; empty = everyone. Absent on rows pulled before this existed (read as everyone). */
   traveller_ids?: string[]

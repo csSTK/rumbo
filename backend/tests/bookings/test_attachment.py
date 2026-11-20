@@ -268,3 +268,20 @@ async def test_garbage_body_does_not_leak_past_authorization(
         url, content=b"junk", headers={**owner._headers(), "Content-Type": "multipart/form-data"}
     )
     assert r.status_code == 422
+
+
+async def test_attachment_version_changes_only_with_the_attachment(
+    make_actor, storage: FileStorage
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, b = await setup(make_actor, storage)
+    assert b["attachment_version"] == 0
+    up = (await upload(a, t, b["id"], PDF, "application/pdf")).json()
+    assert up["attachment_version"] == 1
+    r = await a.patch(f"/api/trips/{t}/bookings/{b['id']}", {"provider": "New"})
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] > up["version"] and r.json()["attachment_version"] == 1
+    again = (await upload(a, t, b["id"], PNG, "image/png")).json()
+    assert again["attachment_version"] == 2
+    assert (await a.delete(f"/api/trips/{t}/bookings/{b['id']}/attachment")).status_code == 204
+    got = (await a.get(f"/api/trips/{t}/bookings/{b['id']}")).json()
+    assert got["has_attachment"] is False and got["attachment_version"] == 3

@@ -917,7 +917,7 @@ TABLES: dict[str, SyncTable] = {
             _booking_visible,
             _booking_changed,
             # Server-owned: the attachment is only ever set through the upload endpoint.
-            ignored=frozenset({"attachment_key", "has_attachment", "source"}),
+            ignored=frozenset({"attachment_key", "has_attachment", "attachment_version", "source"}),
             same=_booking_same,
             trip_id_of=_trip_id_of_booking,
             create=_create_booking,
