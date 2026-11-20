@@ -139,6 +139,33 @@ async def lodgings_overview(
     ]
 
 
+def _transport_json(t: Any) -> dict[str, Any]:
+    """One transport row of a day: kind, number, from/to names, local times, overnight flag.
+    No booking codes, prices, notes or attachments."""
+    return {
+        "kind": t.kind,
+        "number": t.number,
+        "from": t.from_name,
+        "to": t.to_name,
+        "departs": t.departure.isoformat(timespec="minutes"),
+        "arrives": t.arrival.isoformat(timespec="minutes"),
+        "overnight": t.covers_night,
+    }
+
+
+async def _day_transport(ctx: ToolContext, position: int) -> list[dict[str, Any]]:
+    windows = await planner.day_transport(ctx.db, ctx.trip)
+    return [_transport_json(t) for t in windows.get(position, [])]
+
+
+async def _origin_name(ctx: ToolContext) -> str | None:
+    if ctx.trip.origin_place_id is None:
+        return None
+    return await ctx.db.scalar(
+        select(Place.name).where(Place.id == ctx.trip.origin_place_id, Place.deleted_at.is_(None))
+    )
+
+
 async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
@@ -154,6 +181,7 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "daily_budget_minor": trip.daily_budget_minor,
             "daily_budget_currency": trip.daily_budget_currency,
             "your_role": ctx.role,
+            "origin": await _origin_name(ctx),
             "stays": await stays_overview(ctx.db, trip.id, days),
             "lodgings": await lodgings_overview(ctx.db, trip.id, days),
             "days": [
@@ -189,6 +217,7 @@ async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
                     "overnight_stop_id": d.overnight_stop_id,
                     "lodging_id": d.lodging_id,
                     "stops": [_stop_json(s) for s in d.stops],
+                    "transport": await _day_transport(ctx, d.position),
                 }
             )
     raise ToolError("Day not found in this trip.")

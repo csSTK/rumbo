@@ -251,6 +251,12 @@ async def transport_by_day(
     return tr.transport_windows(bookings, trip.start_date, day_zones)
 
 
+async def day_transport(db: AsyncSession, trip: Trip) -> dict[int, list[tr.DayTransport]]:
+    """Transport windows by day position for a trip (loads its days and stops itself)."""
+    days, rows = await _load(db, trip)
+    return await transport_by_day(db, trip, days, rows)
+
+
 async def _day_data(
     db: AsyncSession,
     trip: Trip,

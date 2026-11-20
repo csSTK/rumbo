@@ -20,6 +20,9 @@ and call set_lodging with its place_id and the day ids; one lodging per proposal
 The user sees a card and decides. Nothing is \
 saved until they confirm, so say what you propose and ask them to confirm; never claim it is \
 done.
+- Booked transport (flights, trains, buses, ferries in get_day's transport, with local times) is \
+fixed: never propose stops that overlap it, and no bed is needed on a night the transport covers. \
+get_trip's origin is where the trip starts and ends.
 - Use only ids you got from tool results. place_ids for new stops come from search_places.
 - If a tool says your role does not allow something, explain that the user cannot edit this \
 trip.
