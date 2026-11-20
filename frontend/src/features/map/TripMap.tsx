@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
 import './workerUrl'
 import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
+import { lngLatBounds } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
 import type { Bbox } from '../trips/api'
 import './map.css'
@@ -239,18 +240,13 @@ export default function TripMap({
         ? fitBbox
         : null
     if (!map || (stops.length === 0 && !area)) return
-    const lngs = stops.map((p) => p[0])
-    const lats = stops.map((p) => p[1])
     map.fitBounds(
       area
         ? [
             [area[0], area[1]],
             [area[2], area[3]],
           ]
-        : [
-            [Math.min(...lngs), Math.min(...lats)],
-            [Math.max(...lngs), Math.max(...lats)],
-          ],
+        : lngLatBounds(stops),
       {
         padding: {
           ...FIT_PADDING,

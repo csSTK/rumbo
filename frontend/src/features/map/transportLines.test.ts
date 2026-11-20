@@ -69,3 +69,26 @@ describe('transportBounds', () => {
     expect(points).toEqual([[9.99, 53.63], [116.4, 40.08]])
   })
 })
+
+describe('transportLines across the antimeridian', () => {
+  const wide = new Map<string, TransportPlaceCoord>([
+    ['tyo', { name: 'Tokyo', longitude: 139.69, latitude: 35.68 }],
+    ['lax', { name: 'Los Angeles', longitude: -118.24, latitude: 34.05 }],
+  ])
+
+  it('splits a straight ferry line at +-180 and puts the label on the short side', () => {
+    const ferry = booking({ id: 'fe', type: 'ferry', start_place_id: 'tyo', end_place_id: 'lax' })
+    const [line] = transportLines([ferry], wide, trip, null)
+    expect(line.segments).toHaveLength(2)
+    expect(line.segments[0].at(-1)![0]).toBe(180)
+    expect(line.segments[1][0][0]).toBe(-180)
+    expect(line.segments[0].at(-1)![1]).toBeCloseTo(line.segments[1][0][1])
+    expect(Math.abs(line.mid[0])).toBeGreaterThan(160)
+    expect(Math.abs(line.mid[0])).toBeLessThanOrEqual(180)
+  })
+
+  it('keeps a line without a crossing as one segment', () => {
+    const [line] = transportLines([train], places, trip, null)
+    expect(line.segments).toHaveLength(1)
+  })
+})

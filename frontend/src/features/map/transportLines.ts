@@ -3,6 +3,19 @@ import type { Booking } from '../bookings/api'
 import type { Day, Trip } from '../trips/api'
 import { geodesicSegments, greatCirclePoint, type LngLat } from './geodesic'
 
+/** A straight line from `a` to `b` the short way round, split where it crosses +-180; the midpoint is on the short side. */
+function straightSegments(a: LngLat, b: LngLat): { segments: LngLat[][]; mid: LngLat } {
+  const dLon = b[0] - a[0]
+  if (Math.abs(dLon) <= 180) return { segments: [[a, b]], mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }
+  const side = a[0] > 0 ? 180 : -180
+  const total = dLon + (side > 0 ? 360 : -360) // longitude step with the wrap undone
+  const lat = a[1] + (b[1] - a[1]) * ((side - a[0]) / total)
+  let midLon = a[0] + total / 2
+  if (midLon > 180) midLon -= 360
+  else if (midLon < -180) midLon += 360
+  return { segments: [[a, [side, lat]], [[-side, lat], b]], mid: [midLon, (a[1] + b[1]) / 2] }
+}
+
 export type TransportKind = 'flight' | 'train' | 'bus' | 'ferry'
 
 /** A place the transport starts or ends at (a synced place row has more). */
@@ -48,12 +61,13 @@ function lineFor(b: Booking, places: ReadonlyMap<string, TransportPlaceCoord>): 
   const from: LngLat = [a.longitude, a.latitude]
   const to: LngLat = [z.longitude, z.latitude]
   const flight = kind === 'flight'
+  const straight = flight ? null : straightSegments(from, to)
   return {
     id: b.id,
     kind,
     number: numberOf(b, kind),
-    segments: flight ? geodesicSegments(from, to) : [[from, to]],
-    mid: flight ? greatCirclePoint(from, to, 0.5) : [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+    segments: straight ? straight.segments : geodesicSegments(from, to),
+    mid: straight ? straight.mid : greatCirclePoint(from, to, 0.5),
     from,
     to,
   }

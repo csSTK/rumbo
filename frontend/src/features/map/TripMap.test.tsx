@@ -290,3 +290,14 @@ describe('TripMap transport', () => {
     })
   })
 })
+
+describe('TripMap antimeridian fit', () => {
+  it('fits Tokyo and Los Angeles the short way across the antimeridian', () => {
+    const tokyo: MapMarker = { id: 'tyo', name: 'Tokyo', lngLat: [139.69, 35.68], destination: true }
+    const la: MapMarker = { id: 'la', name: 'Los Angeles', lngLat: [-118.24, 34.05], destination: true }
+    render(<TripMap markers={[tokyo, la]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds[0][0]).toBeCloseTo(139.69)
+    expect(bounds[1][0]).toBeCloseTo(241.76)
+  })
+})
