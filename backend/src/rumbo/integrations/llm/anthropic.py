@@ -15,6 +15,7 @@ Anthropic-only extras used here, per docs/AI_FLOW.md:
 
 from __future__ import annotations
 
+import base64
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -25,6 +26,7 @@ from rumbo.integrations.llm.base import LlmClient, finalize_response, require_ap
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
+    DocumentPart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -177,6 +179,15 @@ def _message(message: Message) -> dict[str, Any]:
 def _block(part: ContentPart) -> dict[str, Any] | None:
     if isinstance(part, TextPart):
         return {"type": "text", "text": part.text}
+    if isinstance(part, DocumentPart):
+        return {
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": part.media_type,
+                "data": base64.b64encode(part.data).decode("ascii"),
+            },
+        }
     if isinstance(part, ToolUsePart):
         return {"type": "tool_use", "id": part.id, "name": part.name, "input": part.input}
     if isinstance(part, ToolResultPart):

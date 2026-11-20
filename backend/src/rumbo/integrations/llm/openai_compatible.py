@@ -15,6 +15,7 @@ wire format. The user supplies the base URL and the model; there is no default f
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import AsyncIterator
 from typing import Any
@@ -28,6 +29,7 @@ from rumbo.integrations.llm.base import LlmClient, finalize_response, require_ap
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
+    DocumentPart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -199,6 +201,7 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     if isinstance(message.content, str):
         return [{"role": message.role, "content": message.content}]
     text = "".join(p.text for p in message.content if isinstance(p, TextPart))
+    documents = [p for p in message.content if isinstance(p, DocumentPart)]
     out: list[dict[str, Any]] = []
     # Tool results must directly follow the assistant's tool calls: they go first.
     for part in message.content:
@@ -216,6 +219,20 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     ]
     if tool_calls:
         out.append({"role": "assistant", "content": text or None, "tool_calls": tool_calls})
+    elif documents:
+        blocks: list[dict[str, Any]] = [{"type": "text", "text": text}] if text else []
+        blocks += [
+            {
+                "type": "file",
+                "file": {
+                    "filename": d.name,
+                    "file_data": "data:application/pdf;base64,"
+                    + base64.b64encode(d.data).decode("ascii"),
+                },
+            }
+            for d in documents
+        ]
+        out.append({"role": message.role, "content": blocks})
     elif text:
         out.append({"role": message.role, "content": text})
     return out

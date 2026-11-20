@@ -8,7 +8,9 @@ import json
 import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from email import policy
 from email.message import EmailMessage
+from email.parser import BytesParser
 from typing import Any
 
 import pytest
@@ -26,7 +28,12 @@ from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import GeocodedPlace, GeocodingError
-from rumbo.integrations.llm.types import LlmAuthError, LlmConnectionError
+from rumbo.integrations.llm.types import (
+    DocumentPart,
+    LlmAuthError,
+    LlmConnectionError,
+    TextPart,
+)
 from rumbo.jobs.booking_extraction import MAX_ATTEMPTS, extract_pending_emails
 from rumbo.jobs.registry import JOBS
 from rumbo.trips.models import Place, Trip, TripMember
@@ -671,21 +678,71 @@ async def test_prompt_size_is_bounded(
     assert "truncated" in sent.lower()
 
 
-async def test_pdf_attachment_is_named_not_sent_and_a_pdf_only_mail_fails_clearly(
+async def test_pdf_attachments_are_sent_as_documents_and_a_pdf_only_mail_needs_review(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:
     pdf = b"%PDF-1.4 SECRET-PDF-BYTES"
-    llm.script = [answer(hotel())]
+    llm.script = [answer(hotel()), answer(hotel())]
     with_body = await put_mail(maker, storage, user, mail(user, "See ticket", pdf=pdf))
     pdf_only = await put_mail(maker, storage, user, mail(user, "", pdf=pdf))
     await run(maker)
-    sent = llm.requests[0].messages[0].content
-    assert isinstance(sent, str)
-    assert "ticket.pdf" in sent and "SECRET-PDF-BYTES" not in sent
+    for request in llm.requests:
+        content = request.messages[0].content
+        assert isinstance(content, list)
+        docs = [p for p in content if isinstance(p, DocumentPart)]
+        assert [d.data for d in docs] == [pdf]
+        texts = " ".join(p.text for p in content if isinstance(p, TextPart))
+        assert "ticket.pdf" in texts and "SECRET-PDF-BYTES" not in texts
     assert (await get_row(maker, with_body)).status == "needs_review"
-    row = await get_row(maker, pdf_only)
+    assert (await get_row(maker, pdf_only)).status == "needs_review"
+
+
+async def test_pdfs_are_bounded_in_count_and_size_and_must_look_like_pdfs(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(extraction, "MAX_PDF_BYTES", 1_000)
+    llm.script = [answer(hotel())]
+    big = b"%PDF-1.4 " + b"x" * (extraction.MAX_PDF_BYTES + 1)
+    fake = b"MZ not a pdf"
+    parsed = BytesParser(policy=policy.default).parsebytes(mail(user, "Your reservation"))
+    assert isinstance(parsed, EmailMessage)
+    msg = parsed
+    for i in range(extraction.MAX_PDF_DOCUMENTS + 2):
+        msg.add_attachment(
+            f"%PDF-1.4 {i}".encode(), maintype="application", subtype="pdf", filename=f"p{i}.pdf"
+        )
+    msg.add_attachment(big, maintype="application", subtype="pdf", filename="big.pdf")
+    msg.add_attachment(fake, maintype="application", subtype="pdf", filename="fake.pdf")
+    await put_mail(maker, storage, user, msg.as_bytes())
+    await run(maker)
+    content = llm.requests[0].messages[0].content
+    assert isinstance(content, list)
+    docs = [p for p in content if isinstance(p, DocumentPart)]
+    assert len(docs) == extraction.MAX_PDF_DOCUMENTS
+    assert all(d.data.startswith(b"%PDF-") and len(d.data) < 100 for d in docs)
+
+
+async def test_pdf_only_mail_whose_pdfs_are_all_unsendable_fails_clearly(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(extraction, "MAX_PDF_BYTES", 1_000)
+    llm.script = [answer(hotel())]
+    big = b"%PDF-1.4 " + b"x" * (extraction.MAX_PDF_BYTES + 1)
+    mid = await put_mail(maker, storage, user, mail(user, "", pdf=big))
+    await run(maker)
+    row = await get_row(maker, mid)
     assert row.status == "failed" and row.error == "no_readable_content"
-    assert len(llm.requests) == 1
+    assert llm.requests == []
 
 
 async def test_failures_log_no_mail_text_sender_token_or_key(

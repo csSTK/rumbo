@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 
 from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, AnthropicClient
 from rumbo.integrations.llm.types import (
+    DocumentPart,
     LlmConnectionError,
     LlmRequest,
     Message,
@@ -335,3 +337,15 @@ async def test_large_max_tokens_streams_internally_and_returns_a_response() -> N
     assert _body(seen[0])["max_tokens"] == 32_000
     assert response.content == [TextPart(text="Hello")]
     assert response.usage.output_tokens == 2
+
+
+async def test_pdf_document_part_is_sent_as_base64_document_block() -> None:
+    doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
+    messages = [Message(role="user", content=[TextPart(text="read"), doc])]
+    sent = _body(await _capture(_plain(messages=messages)))["messages"][0]["content"]
+    assert sent[1]["type"] == "document"
+    assert sent[1]["source"] == {
+        "type": "base64",
+        "media_type": "application/pdf",
+        "data": base64.b64encode(b"%PDF-1.4 x").decode(),
+    }

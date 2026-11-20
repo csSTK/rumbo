@@ -49,7 +49,17 @@ class OpaquePart(BaseModel):
     data: dict[str, Any]
 
 
-ContentPart = TextPart | ToolUsePart | ToolResultPart | OpaquePart
+class DocumentPart(BaseModel):
+    """A PDF the model reads natively (user turn). The bytes are untrusted input; callers bound
+    their size before building the part."""
+
+    type: Literal["document"] = "document"
+    media_type: Literal["application/pdf"] = "application/pdf"
+    data: bytes
+    name: str = "document.pdf"
+
+
+ContentPart = TextPart | ToolUsePart | ToolResultPart | DocumentPart | OpaquePart
 
 
 class Message(BaseModel):

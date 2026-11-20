@@ -11,6 +11,7 @@ import pytest
 
 from rumbo.integrations.llm.gemini import GeminiClient
 from rumbo.integrations.llm.types import (
+    DocumentPart,
     LlmAuthError,
     LlmConnectionError,
     LlmQuotaError,
@@ -311,3 +312,13 @@ async def test_aclose_closes_the_sdk_sync_client_and_the_async_client() -> None:
     await client.aclose()
     assert sync_http.is_closed
     assert client._http.is_closed  # noqa: SLF001
+
+
+async def test_pdf_document_part_is_sent_as_inline_data() -> None:
+    doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
+    messages = [Message(role="user", content=[TextPart(text="read"), doc])]
+    sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
+    assert sent[1]["inlineData"] == {
+        "mimeType": "application/pdf",
+        "data": base64.b64encode(b"%PDF-1.4 x").decode(),
+    }

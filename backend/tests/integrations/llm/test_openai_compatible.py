@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 
 from rumbo.integrations.llm.openai_compatible import OpenAICompatibleClient
 from rumbo.integrations.llm.types import (
+    DocumentPart,
     LlmConnectionError,
     LlmOutputError,
     LlmQuotaError,
@@ -420,3 +422,15 @@ async def test_each_client_owns_its_http_client_by_default() -> None:
     assert a._http is not b._http  # noqa: SLF001
     await a.aclose()
     await b.aclose()
+
+
+async def test_pdf_document_part_is_sent_as_file_content_part() -> None:
+    doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
+    messages = [Message(role="user", content=[TextPart(text="read"), doc])]
+    sent = _body(await _capture(_plain(messages=messages)))["messages"]
+    user = [m for m in sent if m["role"] == "user"][0]["content"]
+    assert user[0] == {"type": "text", "text": "read"}
+    assert user[1]["type"] == "file"
+    assert user[1]["file"]["filename"] == "t.pdf"
+    expected = "data:application/pdf;base64," + base64.b64encode(b"%PDF-1.4 x").decode()
+    assert user[1]["file"]["file_data"] == expected

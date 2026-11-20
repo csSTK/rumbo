@@ -28,6 +28,7 @@ from rumbo.integrations.llm.base import LlmClient, finalize_response, require_ap
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
+    DocumentPart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -186,6 +187,8 @@ def _content(message: Message, names: dict[str, str]) -> gt.Content:
     for part in message.content:
         if isinstance(part, TextPart):
             parts.append(gt.Part(text=part.text))
+        elif isinstance(part, DocumentPart):
+            parts.append(gt.Part(inline_data=gt.Blob(mime_type=part.media_type, data=part.data)))
         elif isinstance(part, ToolUsePart):
             signature = _decode(signatures.get(part.id))
             parts.append(
