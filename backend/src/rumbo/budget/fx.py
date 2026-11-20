@@ -4,9 +4,12 @@ Rates are units of a currency per 1 EUR; cross rates go through EUR. A date with
 rate (weekend, holiday, offline) uses the latest rate on or before it; a date older than
 everything cached uses the earliest known rate. Rates are fetched lazily: the daily feed when the
 cache holds nothing for `today` yet, the 90-day history when the cache is empty or `on_date` is
-older than its earliest rate. Each kind is tried at most once a day (recorded in `fx_fetches`,
-failures included). A failed fetch never raises; cached rates are used, and only when the cache
-is still empty is `FxRateUnavailableError` (503) raised.
+older than its earliest rate. Each kind is tried at most once per 6-hour slot of the server-local
+day (recorded in `fx_fetches` as `kind:slot` and committed in its own session at once, failures
+included), so the ECB's ~16:00 CET publication is picked up the same day. Claims and stores never
+share the caller's transaction (a caller rollback keeps them; a store error cannot abort it).
+A failed fetch never raises; cached rates are used, and only when the cache is still empty is
+`FxRateUnavailableError` (503) raised.
 
 Rounding: amounts are converted exactly, then rounded half up (0.5 minor units away from zero) to
 the target currency's minor unit. The returned `rate` is the major-unit rate rounded half even to
@@ -14,8 +17,10 @@ the target currency's minor unit. The returned `rate` is the major-unit rate rou
 """
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select
@@ -23,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.budget.models import FxFetch, FxRate
+from rumbo.common.db import get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import DailyRates, EcbClient, RateSource
 
@@ -30,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 BASE_CURRENCY = "EUR"
 _RATE_PLACES = Decimal("1e-8")
+RETRY_HOURS = 6  # a failed or pre-publication fetch is retried after this many hours
 
 # ISO 4217 minor-unit exponents: EUR, every currency the ECB publishes, and a few 3-digit ones.
 # BGN left the active list when Bulgaria adopted the euro (2026-01-01). The entry stays so that
@@ -103,14 +110,34 @@ def get_rate_source() -> RateSource:
     return EcbClient()
 
 
-async def _claim(session: AsyncSession, kind: str, today: date) -> bool:
-    """Record today's attempt of `kind`; False when one was already made (the throttle)."""
-    claimed = await session.scalar(
-        insert(FxFetch)
-        .values(fetch_date=today, kind=kind)
-        .on_conflict_do_nothing()
-        .returning(FxFetch.fetch_date)
-    )
+@asynccontextmanager
+async def _own_session(session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A short session of its own on the caller's engine (a savepoint on the caller's connection
+    when that is a test connection), so claims and stores commit independently of the caller's
+    transaction."""
+    bind = session.bind
+    if bind is None:
+        async with get_sessionmaker()() as own:
+            yield own
+        return
+    async with AsyncSession(
+        bind=bind, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    ) as own:
+        yield own
+
+
+async def _claim(session: AsyncSession, kind: str, now: datetime) -> bool:
+    """Record this retry interval's attempt of `kind`, committed at once; False when one was
+    already made in the interval (the throttle). The kind carries the interval slot."""
+    slot_kind = f"{kind}:{now.hour // RETRY_HOURS}"
+    async with _own_session(session) as own:
+        claimed = await own.scalar(
+            insert(FxFetch)
+            .values(fetch_date=now.date(), kind=slot_kind)
+            .on_conflict_do_nothing()
+            .returning(FxFetch.fetch_date)
+        )
+        await own.commit()
     return claimed is not None
 
 
@@ -126,22 +153,26 @@ async def _store(session: AsyncSession, days: list[DailyRates]) -> None:
         for c, r in d.rates.items()
         if c in MINOR_UNIT_EXPONENTS and c != BASE_CURRENCY
     ]
-    for i in range(0, len(rows), 2000):
-        await session.execute(insert(FxRate).values(rows[i : i + 2000]).on_conflict_do_nothing())
+    async with _own_session(session) as own:
+        for i in range(0, len(rows), 2000):
+            await own.execute(insert(FxRate).values(rows[i : i + 2000]).on_conflict_do_nothing())
+        await own.commit()
 
 
 async def _refresh_if_due(
-    session: AsyncSession, source: RateSource, today: date, on_date: date
+    session: AsyncSession, source: RateSource, now: datetime, on_date: date
 ) -> None:
-    """Lazy fetches, each at most once a day; any failure just leaves the cache as it is."""
+    """Lazy fetches, each at most once per retry interval; the claim, the HTTP call and the store
+    run outside the caller's transaction, and any failure just leaves the cache as it is."""
+    today = now.date()
     earliest = await session.scalar(select(func.min(FxRate.rate_date)))
-    if (earliest is None or on_date < earliest) and await _claim(session, "history", today):
+    if (earliest is None or on_date < earliest) and await _claim(session, "history", now):
         try:
             await _store(session, await source.fetch_history())
         except Exception:  # noqa: BLE001  (any failure falls back to the cached rates)
             logger.warning("ECB history fetch failed; using cached rates", exc_info=True)
     latest = await session.scalar(select(func.max(FxRate.rate_date)))
-    if (latest is None or latest < today) and await _claim(session, "daily", today):
+    if (latest is None or latest < today) and await _claim(session, "daily", now):
         try:
             await _store(session, [await source.fetch_daily()])
         except Exception:  # noqa: BLE001
@@ -177,6 +208,7 @@ async def convert(
     *,
     source: RateSource | None = None,
     today: date | None = None,
+    now: datetime | None = None,
 ) -> Conversion:
     for currency in (from_currency, to_currency):
         if currency not in MINOR_UNIT_EXPONENTS:
@@ -184,7 +216,9 @@ async def convert(
     if from_currency == to_currency:
         return Conversion(amount_minor, Decimal(1), None)
 
-    await _refresh_if_due(session, source or get_rate_source(), today or date.today(), on_date)
+    if now is None:  # a given `today` without a clock pins the first retry interval of that day
+        now = datetime.now() if today is None else datetime.combine(today, time.min)
+    await _refresh_if_due(session, source or get_rate_source(), now, on_date)
     from_rate, from_date = await _rate_per_eur(session, from_currency, on_date)
     to_rate, to_date = await _rate_per_eur(session, to_currency, on_date)
 

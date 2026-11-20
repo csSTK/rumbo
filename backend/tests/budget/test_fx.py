@@ -1,16 +1,18 @@
-from datetime import date
+from collections.abc import AsyncIterator
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from rumbo.budget.fx import (
     FxRateUnavailableError,
     UnknownCurrencyError,
     convert,
 )
-from rumbo.budget.models import FxRate
+from rumbo.budget.models import FxFetch, FxRate
 from rumbo.integrations.fx import DailyRates, FxFetchError
 
 FRI = date(2026, 11, 6)
@@ -232,3 +234,68 @@ async def test_unknown_currency_raises_422(db_session: AsyncSession) -> None:
         assert info.value.code == "UNKNOWN_CURRENCY"
     with pytest.raises(UnknownCurrencyError):  # known code, but the ECB never published it
         await convert(db_session, 100, "EUR", "CAD", FRI, source=_down(), today=FRI)
+
+
+async def test_store_error_does_not_abort_the_callers_transaction(
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session, FRI, USD="1.25")
+    source = FakeSource(_daily(MON, USD="0"))  # rate > 0 check fails on insert
+    result = await convert(db_session, 12500, "USD", "EUR", MON, source=source, today=MON)
+    assert (result.amount_minor, result.rate_date) == (10000, FRI)
+    assert source.calls == 1
+    # the caller's session is still usable and kept its own uncommitted work
+    assert len((await db_session.scalars(select(FxRate))).all()) == 1
+
+
+async def test_fetch_retries_after_the_interval_when_ecb_has_not_published_yet(
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session, FRI, USD="1.25")
+    source = FakeSource(_daily(FRI, USD="1.25"))  # Monday morning: still Friday's rate
+    kwargs = {"source": source}
+    morning = datetime(2026, 11, 9, 10, 0)
+    await convert(db_session, 100, "USD", "EUR", MON, now=morning, **kwargs)
+    await convert(db_session, 100, "USD", "EUR", MON, now=datetime(2026, 11, 9, 11, 30), **kwargs)
+    assert source.calls == 1  # same interval: throttled
+    source.result = _daily(MON, USD="2.5")  # published at ~16:00 CET
+    result = await convert(
+        db_session, 12500, "USD", "EUR", MON, now=datetime(2026, 11, 9, 16, 30), **kwargs
+    )
+    assert source.calls == 2
+    assert (result.amount_minor, result.rate_date) == (5000, MON)
+    await convert(db_session, 100, "USD", "EUR", MON, now=datetime(2026, 11, 9, 20, 0), **kwargs)
+    assert source.calls == 2  # today's rate is cached now
+
+
+@pytest.fixture
+async def committed_engine(database_url: str) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    yield engine
+    async with engine.begin() as conn:
+        await conn.execute(delete(FxFetch))
+        await conn.execute(delete(FxRate))
+    await engine.dispose()
+
+
+async def test_claim_is_committed_even_when_the_caller_rolls_back(
+    committed_engine: AsyncEngine,
+) -> None:
+    source = _down()
+    async with AsyncSession(committed_engine, expire_on_commit=False) as caller:
+        with pytest.raises(FxRateUnavailableError):
+            await convert(caller, 100, "USD", "EUR", MON, source=source, today=MON)
+        await caller.rollback()  # the endpoint failed: its transaction is thrown away
+    async with AsyncSession(committed_engine, expire_on_commit=False) as other:
+        with pytest.raises(FxRateUnavailableError):
+            await convert(other, 100, "USD", "EUR", MON, source=source, today=MON)
+    assert source.calls == 1
+
+
+async def test_fetched_rates_survive_a_caller_rollback(committed_engine: AsyncEngine) -> None:
+    source = FakeSource(_daily(MON, USD="1.25"))
+    async with AsyncSession(committed_engine, expire_on_commit=False) as caller:
+        await convert(caller, 100, "USD", "EUR", MON, source=source, today=MON)
+        await caller.rollback()
+    async with AsyncSession(committed_engine) as check:
+        assert len((await check.scalars(select(FxRate))).all()) == 1
