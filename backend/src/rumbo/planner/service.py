@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.bookings.models import Booking
 from rumbo.integrations.weather import (
     DailyForecast,
     WeatherError,
@@ -19,6 +20,7 @@ from rumbo.integrations.weather import (
 )
 from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
+from rumbo.planner import transport as tr
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
 from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stop, Trip
 
@@ -169,10 +171,7 @@ async def check_trip(
             daily_budget_minor=trip.daily_budget_minor,
             daily_budget_currency=trip.daily_budget_currency,
         ),
-        [
-            f.DayData(d.id, d.position, d.overnight_stop_id, d.lodging_id in lodging_ids)
-            for d in days
-        ],
+        await _day_data(db, trip, days, rows, lodging_ids),
         [_stop_data(s, p) for s, p in rows],
         [
             f.LegData(lg.from_stop_id, lg.to_stop_id, lg.mode, lg.distance_m, lg.duration_s)
@@ -184,6 +183,87 @@ async def check_trip(
         },
     )
     return [IssueOut(**vars(i)) for i in issues]
+
+
+async def transport_by_day(
+    db: AsyncSession,
+    trip: Trip,
+    days: Sequence[Day],
+    rows: Sequence[tuple[Stop, Place | None]],
+) -> dict[int, list[tr.DayTransport]]:
+    """Transport windows by day position from the trip's live flight/train/bus/ferry bookings."""
+    if trip.start_date is None:
+        return {}
+    found = (
+        (
+            await db.execute(
+                select(Booking).where(
+                    Booking.trip_id == trip.id,
+                    Booking.deleted_at.is_(None),
+                    Booking.type.in_(tr.TRANSPORT_TYPES),
+                    Booking.starts_at.is_not(None),
+                    Booking.ends_at.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not found:
+        return {}
+    place_ids = {p for b in found for p in (b.start_place_id, b.end_place_id) if p}
+    places = (
+        {p.id: p for p in (await db.scalars(select(Place).where(Place.id.in_(place_ids)))).all()}
+        if place_ids
+        else {}
+    )
+    position = {d.id: d.position for d in days}
+    day_zones: dict[int, str] = {}
+    for stop, place in rows:  # rows are ordered by day, stop position: first stop wins
+        if place is not None and stop.day_id in position:
+            day_zones.setdefault(position[stop.day_id], place.timezone)
+    bookings = []
+    for b in found:
+        start = places.get(b.start_place_id) if b.start_place_id else None
+        end = places.get(b.end_place_id) if b.end_place_id else None
+        details = b.details or {}
+        number = details.get("flight_number") or details.get("train_number") or details.get("line")
+        bookings.append(
+            tr.TransportBooking(
+                id=str(b.id),
+                kind=b.type,
+                starts_at=b.starts_at,
+                ends_at=b.ends_at,
+                number=str(number) if number else None,
+                from_name=start.name if start else None,
+                to_name=end.name if end else None,
+                from_zone=start.timezone if start else None,
+                to_zone=end.timezone if end else None,
+            )
+        )
+    return tr.transport_windows(bookings, trip.start_date, day_zones)
+
+
+async def _day_data(
+    db: AsyncSession,
+    trip: Trip,
+    days: Sequence[Day],
+    rows: Sequence[tuple[Stop, Place | None]],
+    lodging_ids: set[uuid.UUID],
+) -> list[f.DayData]:
+    windows = await transport_by_day(db, trip, days, rows)
+    overnight = tr.overnight_positions(windows)
+    return [
+        f.DayData(
+            d.id,
+            d.position,
+            d.overnight_stop_id,
+            d.lodging_id in lodging_ids,
+            d.position in overnight,
+            tuple(windows.get(d.position, ())),
+        )
+        for d in days
+    ]
 
 
 def _stop_data(stop: Stop, place: Place | None) -> f.StopData:

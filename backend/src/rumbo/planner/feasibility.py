@@ -35,6 +35,7 @@ from opening_hours import OpeningHours, ParserError  # type: ignore[attr-defined
 
 from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
+from rumbo.planner.transport import DayTransport
 
 Severity = Literal["error", "warning"]
 # Structured values behind an issue's English message, so a client can word it in its own language.
@@ -89,6 +90,9 @@ class DayData:
     position: int
     overnight_stop_id: uuid.UUID | None = None
     has_lodging: bool = False  # days.lodging_id points at a live lodging
+    # The night is spent in a flight/train/bus/ferry (see planner/transport.py); like a lodging.
+    has_overnight_transport: bool = False
+    transport: tuple[DayTransport, ...] = ()  # this day's transport windows, local time
 
 
 @dataclass(frozen=True)
@@ -253,6 +257,7 @@ def check_no_overnight(days: Sequence[DayData], stops: Sequence[StopData]) -> li
         if day.position != last
         and day.overnight_stop_id is None
         and not day.has_lodging
+        and not day.has_overnight_transport
         and day.id not in sleeping
     ]
 

@@ -149,3 +149,44 @@ async def test_lodging_covers_no_overnight_unless_deleted(make_actor, db_session
     lodging.deleted_at = datetime.now(UTC)
     await db_session.flush()
     assert await warned() == {d0["id"], d1["id"]}
+
+
+async def test_feasibility_ignores_no_overnight_for_overnight_flight(  # type: ignore[no-untyped-def]
+    make_actor, db_session: AsyncSession
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2026-11-09")
+    d0 = await _day(a, t)
+    await _day(a, t)
+    ham = Place(
+        name="Hamburg",
+        location=(10.0, 53.5),
+        country_code="DE",
+        timezone="Europe/Berlin",
+        external_ref="t:ham",
+    )
+    pek = Place(
+        name="Beijing",
+        location=(116.4, 39.9),
+        country_code="CN",
+        timezone="Asia/Shanghai",
+        external_ref="t:pek",
+    )
+    db_session.add_all([ham, pek])
+    await db_session.commit()
+    flight = {
+        "type": "flight",
+        "starts_at": "2026-11-09T17:40:00Z",
+        "ends_at": "2026-11-10T02:55:00Z",
+        "start_place_id": str(ham.id),
+        "end_place_id": str(pek.id),
+        "details": {"flight_number": "LH720"},
+    }
+    r = await a.post(f"/api/trips/{t}/bookings", flight)
+    assert r.status_code == 201, r.text
+    issues = (await a.get(f"/api/trips/{t}/feasibility")).json()
+    assert [i for i in issues if i["code"] == "no_overnight"] == []
+    # a deleted booking no longer covers the night
+    assert (await a.delete(f"/api/trips/{t}/bookings/{r.json()['id']}")).status_code in (200, 204)
+    issues = (await a.get(f"/api/trips/{t}/feasibility")).json()
+    assert [i["day_id"] for i in issues if i["code"] == "no_overnight"] == [d0["id"]]
