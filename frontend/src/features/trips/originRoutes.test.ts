@@ -25,12 +25,12 @@ describe("origin on the map", () => {
 
   it("draws nothing without an origin", () => {
     expect(originRoutes(days, null, legs, null)).toEqual([]);
-    expect(homeMarkers(null, days, null, legs)).toEqual([]);
+    expect(homeMarkers(null, null, legs)).toEqual([]);
   });
 
   it("shows the home pin in the overview and on days at the trip ends, not on a middle day", () => {
-    expect(homeMarkers(origin, days, null, [])[0]).toMatchObject({ home: true, lngLat: [10, 53.5] });
-    expect(homeMarkers(origin, days, days[0], legs)).toHaveLength(1);
-    expect(homeMarkers(origin, [...days, day("d3", [stop("s3", -7)])], day("d3", [stop("s3", -7)]), legs)).toEqual([]);
+    expect(homeMarkers(origin, null, [])[0]).toMatchObject({ home: true, lngLat: [10, 53.5] });
+    expect(homeMarkers(origin, days[0], legs)).toHaveLength(1);
+    expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), legs)).toEqual([]);
   });
 });

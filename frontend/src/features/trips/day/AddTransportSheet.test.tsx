@@ -73,7 +73,7 @@ describe("AddTransportSheet", () => {
     fill("Arrival date", "2027-06-02");
     fill("Arrival time", "10:55");
     await submit();
-    await waitFor(() => expect(onClose).toHaveBeenCalled(), LOCAL_WRITE_TIMEOUT);
+    await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: LOCAL_WRITE_TIMEOUT });
     const [entry] = await outbox();
     expect(entry.data).toMatchObject({
       trip_id: T,
@@ -94,7 +94,7 @@ describe("AddTransportSheet", () => {
     fill("Departure time", "08:00");
     fill("Arrival time", "20:00");
     await submit();
-    await waitFor(async () => expect(await outbox()).toHaveLength(1), LOCAL_WRITE_TIMEOUT);
+    await waitFor(async () => expect(await outbox()).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT });
     expect((await outbox())[0].data).toMatchObject({ type: "ferry", details: { route_number: "R7" } });
   });
 
@@ -134,7 +134,7 @@ describe("AddTransportSheet", () => {
     fill("Arrival date", "2027-06-02");
     fill("Arrival time", "09:00");
     await submit();
-    await waitFor(async () => expect(await outbox()).toHaveLength(1), LOCAL_WRITE_TIMEOUT);
+    await waitFor(async () => expect(await outbox()).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT });
     expect((await outbox())[0].data).toMatchObject({ start_place_id: "p-fra" });
     expect(await db.places.get("p-fra")).toMatchObject({ name: "Frankfurt Airport", timezone: "Europe/Berlin" });
   });

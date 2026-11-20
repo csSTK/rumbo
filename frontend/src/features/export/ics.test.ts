@@ -16,7 +16,7 @@ const day = (over: Partial<Day> = {}): Day => ({
 const trip = (over: Partial<Trip> = {}): Trip => ({
   id: 't1', title: 'Spain', start_date: '2027-05-01', end_date: '2027-05-03', travel_style: 'road_trip',
   vehicle_profile: null, max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
-  daily_budget_currency: null, cover_image_url: null, destination_place_id: null, destination: null,
+  daily_budget_currency: null, cover_image_url: null, destination_place_id: null, destination: null, origin_place_id: null, origin: null,
   version: 1, created_at: '', updated_at: '', role: 'owner', ...over,
 })
 const booking = (over: Partial<Booking> = {}): Booking => ({

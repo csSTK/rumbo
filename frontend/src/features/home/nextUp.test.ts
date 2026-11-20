@@ -18,6 +18,8 @@ function trip(id: string, start: string | null, end: string | null): Trip {
     cover_image_url: null,
     destination_place_id: null,
     destination: null,
+    origin_place_id: null,
+    origin: null,
     version: 1,
     created_at: '',
     updated_at: '',

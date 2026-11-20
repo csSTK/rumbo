@@ -1,17 +1,18 @@
 import { Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { TransportRow } from "../../bookings/transport";
 import { PlusIcon } from "./icons";
 
 /** "Departs 18:40" / "Arrives 10:55 +1": the role with the local time and the day shift of an arrival. */
-export function rowLabel(t: (key: string, o?: Record<string, unknown>) => string, row: TransportRow): string {
+export function rowLabel(t: TFunction<"day">, row: TransportRow): string {
   if (row.role === "overnight") return overnightLabel(t, row);
   const time = row.role === "arrives" && row.dayOffset > 0 ? `${row.localTime} ${t("transport.nextDay", { count: row.dayOffset })}` : row.localTime;
   return t(row.role === "arrives" ? "transport.arrives" : "transport.departs", { time });
 }
 
 /** "Overnight flight LH 720". */
-export function overnightLabel(t: (key: string, o?: Record<string, unknown>) => string, row: TransportRow): string {
+export function overnightLabel(t: TFunction<"day">, row: TransportRow): string {
   const label = t(`transport.overnight.${row.booking.type}`);
   return row.number ? `${label} ${row.number}` : label;
 }
