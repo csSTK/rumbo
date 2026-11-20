@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TransportRow } from "../../bookings/transport";
+import { PlusIcon } from "./icons";
 
 /** "Departs 18:40" / "Arrives 10:55 +1": the role with the local time and the day shift of an arrival. */
 export function rowLabel(t: (key: string, o?: Record<string, unknown>) => string, row: TransportRow): string {
@@ -21,9 +22,20 @@ export function TravelDayBadge() {
 }
 
 /** Flights, trains, buses and ferries of one day; each row opens its booking. */
-export function DayTransport({ tripId, rows, travelDay }: { tripId: string; rows: TransportRow[]; travelDay: boolean }) {
+export function DayTransport({
+  tripId,
+  rows,
+  travelDay,
+  onAdd,
+}: {
+  tripId: string;
+  rows: TransportRow[];
+  travelDay: boolean;
+  /** Opens Add transport; only passed for editors, so viewers get no entry point. */
+  onAdd?: () => void;
+}) {
   const { t } = useTranslation("day");
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !onAdd) return null;
   return (
     <section className="transport" aria-label={t("transport.title")}>
       <div className="transport__head">
@@ -47,6 +59,12 @@ export function DayTransport({ tripId, rows, travelDay }: { tripId: string; rows
           </li>
         ))}
       </ul>
+      {onAdd && (
+        <button type="button" className="lodging-list__add" onClick={onAdd}>
+          <PlusIcon />
+          {t("addTransport.entry")}
+        </button>
+      )}
     </section>
   );
 }

@@ -81,7 +81,7 @@ describe("day view transport", () => {
   it("shows the departure in the start place's zone, links to the booking and labels a travel day", async () => {
     await setup("d1");
     const section = await screen.findByRole("region", { name: "Transport" });
-    const link = within(section).getByRole("link", { name: /Departs 18:40 Hamburg/ });
+    const link = await within(section).findByRole("link", { name: /Departs 18:40 Hamburg/ });
     expect(link).toHaveAttribute("href", `/trips/${T}/bookings/b1`);
     expect(within(section).getByText("LH 720")).toBeInTheDocument();
     expect(within(section).getByText("Travel day")).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe("day view transport", () => {
   it("keeps the lodging prompt on a day without overnight transport", async () => {
     await setup("d3");
     expect(await screen.findByRole("button", { name: "Add hotel" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Transport" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Departs|Arrives|Overnight/ })).not.toBeInTheDocument();
   });
 
   it("lists travel days before the stay in the overview", async () => {

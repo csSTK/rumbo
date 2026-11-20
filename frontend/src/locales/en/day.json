@@ -237,5 +237,47 @@
       "bus": "Overnight bus",
       "ferry": "Overnight ferry"
     }
+  },
+  "addTransport": {
+    "entry": "Add transport",
+    "entryBetween": "Add transport from {{from}} to {{to}}",
+    "title": "Add transport",
+    "type": "Type",
+    "types": {
+      "flight": "Flight",
+      "train": "Train",
+      "bus": "Bus",
+      "ferry": "Ferry"
+    },
+    "number": {
+      "flight": "Flight number",
+      "train": "Train number",
+      "bus": "Line",
+      "ferry": "Route number"
+    },
+    "from": "From",
+    "to": "To",
+    "change": "Change {{field}}",
+    "changeAction": "Change",
+    "placePlaceholder": "Search airport, station or port",
+    "needsConnection": "Searching for a place needs a connection.",
+    "searchFailed": "Search failed. Try again.",
+    "noPlaces": "No places found.",
+    "departureDate": "Departure date",
+    "departureTime": "Departure time",
+    "arrivalDate": "Arrival date",
+    "arrivalTime": "Arrival time",
+    "zone": "Local time in {{place}} ({{zone}})",
+    "zoneDevice": "Local time (this device's time zone)",
+    "everyone": "For everyone on the trip. You can change the travellers in the booking.",
+    "errors": {
+      "places": "Choose where it starts and where it ends.",
+      "number": "Enter the flight number.",
+      "times": "Enter the date and time of departure and arrival.",
+      "order": "The arrival must be after the departure.",
+      "save": "Could not save the transport. Try again."
+    },
+    "cancel": "Cancel",
+    "save": "Add transport"
   }
 }

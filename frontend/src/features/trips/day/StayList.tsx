@@ -13,6 +13,8 @@ import type { TransportRow } from "../../bookings/transport";
 import { rowLabel } from "./DayTransport";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "./icons";
 import type { LodgingPickerMode } from "./LodgingPicker";
+import type { TransportDefaults } from "./transportDefaults";
+import { gapDefaults } from "./transportDefaults";
 import type { useDayEdits } from "./useDayEdits";
 import "../create-trip-sheet.css";
 
@@ -34,6 +36,8 @@ interface Props {
   transport?: Map<string, TransportRow[]>;
   /** Where the trip starts and ends; shown as a first "Start" and a last "Back" row (none: no rows). */
   origin?: PlaceBrief | null;
+  /** Opens Add transport with these defaults (editors only; viewers get no buttons). */
+  onAddTransport?: (defaults: TransportDefaults) => void;
   /** Opens the lodging picker (editors only; viewers get no buttons). */
   onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
 }
@@ -69,7 +73,7 @@ function lodgingNights(lodging: Lodging, stay: Stay): string {
 }
 
 /** Days grouped under their stay (place, nights, dates), with controls for editors. */
-export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay, lodgings = [], transport, onLodging, origin = null }: Props) {
+export function StayList({ stays, days, startDate, canEdit, edits, near, travelStyle, onSelectDay, lodgings = [], transport, onLodging, onAddTransport, origin = null }: Props) {
   const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
@@ -126,10 +130,28 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
     </button>
   );
 
+  // Add transport for the gap before `next` (null: after the last stay), from the previous stay or the origin.
+  const addTransport = (next: Stay | null) => {
+    if (!canEdit || !onAddTransport) return null;
+    const d = gapDefaults(stays, next, origin, startDate);
+    return (
+      <button
+        type="button"
+        className="lodging-list__add stay__add-transport"
+        aria-label={d.from && d.to ? t("addTransport.entryBetween", { from: d.from.name, to: d.to.name }) : t("addTransport.entry")}
+        onClick={() => onAddTransport(d)}
+      >
+        <PlusIcon />
+        {t("addTransport.entry")}
+      </button>
+    );
+  };
+
   const originRow = (kind: "start" | "end") =>
     origin && (
       <section className="stay stay--origin" role="group" aria-label={t(`origin.${kind}`, { place: origin.name })}>
         <h3 className="stay__name">{t(`origin.${kind}`, { place: origin.name })}</h3>
+        {addTransport(kind === "start" ? (stays.find((s) => s.days.length > 0) ?? null) : null)}
       </section>
     );
 
@@ -140,6 +162,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
         const range = rangeLabel(stay, days, startDate);
         return (
           <Fragment key={stay.id}>
+            {i > 0 && stay.days.length > 0 && addTransport(stay)}
             {travelSection(stay)}
             <section className="stay" role="group" aria-label={t("stay.group", { place: stay.place.name })}>
               <div className="stay__head">

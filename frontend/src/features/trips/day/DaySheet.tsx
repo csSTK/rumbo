@@ -35,6 +35,8 @@ import { legsForDay, summarize } from "./stats";
 import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { StayList } from "./StayList";
+import { AddTransportSheet } from "./AddTransportSheet";
+import { dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
@@ -147,6 +149,7 @@ export function DaySheet({
   const bookings = useBookings(tripId);
   const transport = useTransportByDay(tripId, tripData, days);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
+  const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
   const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
@@ -251,6 +254,7 @@ export function DaySheet({
           tripId={tripId}
           rows={transport.get(selected.id) ?? []}
           travelDay={isTravelDay(selected, transport.get(selected.id) ?? [])}
+          onAdd={canEdit ? () => setAddingTransport(dayDefaults(stays ?? [], selected, tripData?.origin ?? null, tripData?.start_date ?? null)) : undefined}
         />
       )}
 
@@ -375,6 +379,7 @@ export function DaySheet({
           lodgings={lodgings}
           transport={transport}
           onLodging={(request) => setPicker(request)}
+          onAddTransport={canEdit ? setAddingTransport : undefined}
         />
       )}
 
@@ -490,6 +495,8 @@ export function DaySheet({
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
+      {addingTransport && canEdit && <AddTransportSheet tripId={tripId} defaults={addingTransport} onClose={() => setAddingTransport(null)} />}
+
       {picker && canEdit && (() => {
         const pickerStay = picker.stay ?? stays?.find((s) => s.id === picker.day?.stay_id) ?? picker.lodging?.days.map((d) => stays?.find((s) => s.id === d.stay_id)).find(Boolean);
         const free = pickerStay?.days.filter((d) => !d.lodging_id) ?? [];

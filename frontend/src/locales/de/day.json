@@ -237,5 +237,47 @@
       "bus": "Nachtbus",
       "ferry": "Nachtfähre"
     }
+  },
+  "addTransport": {
+    "entry": "Transport hinzufügen",
+    "entryBetween": "Transport von {{from}} nach {{to}} hinzufügen",
+    "title": "Transport hinzufügen",
+    "type": "Art",
+    "types": {
+      "flight": "Flug",
+      "train": "Zug",
+      "bus": "Bus",
+      "ferry": "Fähre"
+    },
+    "number": {
+      "flight": "Flugnummer",
+      "train": "Zugnummer",
+      "bus": "Linie",
+      "ferry": "Routennummer"
+    },
+    "from": "Von",
+    "to": "Nach",
+    "change": "{{field}} ändern",
+    "changeAction": "Ändern",
+    "placePlaceholder": "Flughafen, Bahnhof oder Hafen suchen",
+    "needsConnection": "Die Ortssuche braucht eine Verbindung.",
+    "searchFailed": "Die Suche ist fehlgeschlagen. Versuch es nochmal.",
+    "noPlaces": "Keine Orte gefunden.",
+    "departureDate": "Abfahrtsdatum",
+    "departureTime": "Abfahrtszeit",
+    "arrivalDate": "Ankunftsdatum",
+    "arrivalTime": "Ankunftszeit",
+    "zone": "Ortszeit in {{place}} ({{zone}})",
+    "zoneDevice": "Ortszeit (Zeitzone dieses Geräts)",
+    "everyone": "Für alle auf der Reise. Die Reisenden kannst du in der Buchung ändern.",
+    "errors": {
+      "places": "Wähle Start und Ziel.",
+      "number": "Gib die Flugnummer ein.",
+      "times": "Gib Datum und Uhrzeit von Abfahrt und Ankunft ein.",
+      "order": "Die Ankunft muss nach der Abfahrt liegen.",
+      "save": "Der Transport konnte nicht gespeichert werden. Versuch es nochmal."
+    },
+    "cancel": "Abbrechen",
+    "save": "Transport hinzufügen"
   }
 }

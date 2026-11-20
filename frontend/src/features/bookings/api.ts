@@ -47,7 +47,13 @@ export type BookingInput = Pick<
   | 'price_minor'
   | 'currency'
   | 'details'
-> & { type: BookingType; traveller_ids?: string[] }
+> & {
+  type: BookingType
+  traveller_ids?: string[]
+  /** Where a transport booking starts and ends (places on the server already). */
+  start_place_id?: string | null
+  end_place_id?: string | null
+}
 
 export interface DetailField {
   /** Also the key of the label in the `bookings` catalog (`field.<key>`). */
