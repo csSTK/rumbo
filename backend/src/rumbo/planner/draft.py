@@ -572,8 +572,9 @@ async def _geocode(
 async def _find_lodging(
     db: AsyncSession, job: DraftJob, budget: Budget, hint: str, stay: Resolved
 ) -> AccommodationOut | None:
-    """The first lodging search hit for a hint near the stay's place, or None (nothing found,
-    cap reached, provider busy or down). A provider failure stops further searches."""
+    """The first real lodging hit (never a plain address) for a hint near the stay's place, or
+    None (nothing found, cap reached, provider busy or down). A provider failure stops further
+    searches."""
     key = (hint.casefold(), stay.location)
     if key in budget.lodgings:
         return budget.lodgings[key]
@@ -589,7 +590,7 @@ async def _find_lodging(
     except AccommodationUnavailableError:  # includes a provider rate limit
         budget.lodging_down = True
         return None
-    found = hits[0] if hits else None
+    found = next((h for h in hits if h.kind != "address"), None)
     budget.lodgings[key] = found
     return found
 
@@ -621,7 +622,7 @@ async def _resolve_lodgings(
                 continue
             kept.append(
                 DraftLodging(
-                    name=lodging.name,
+                    name=hit.name,  # what apply saves, not the model's hint name
                     place_id=hit.id,
                     longitude=hit.longitude,
                     latitude=hit.latitude,

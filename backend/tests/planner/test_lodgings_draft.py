@@ -130,7 +130,7 @@ async def test_lodging_hints_are_resolved_biased_to_the_stay(make_actor, db_sess
     lisbon, porto = DraftProposal.model_validate(run.proposal).stays
     assert [(x.name, x.first_night, x.last_night) for x in lisbon.lodgings] == [
         ("Hotel Rossio", 0, 1),
-        ("Hostel Alfama", 2, 2),
+        ("Hotel Alfama", 2, 2),  # the resolved place's name
     ]
     assert all(x.place_id and x.longitude is not None for x in lisbon.lodgings)
     assert porto.lodgings == []
@@ -340,3 +340,50 @@ async def test_created_draft_job_carries_the_lodging_search(make_actor, llm) -> 
     a, t, job, rid = await _start(make_actor)
     assert job.lodging_search is not None
     assert hasattr(a.app.state, "accommodation_cache")  # shared with the places router
+
+
+# --- resolved lodging: address hits and the shown name ---------------------------------------
+
+
+class _KindSearch(FakeLodgingSearch):
+    """Like the fake search, but `kinds` maps a hint text to the kind of the hit; a hint in
+    `extra_address` also gets an address hit after the lodging hit."""
+
+    def __init__(self, kinds: dict[str, str]) -> None:
+        super().__init__()
+        self.kinds = kinds
+
+    async def __call__(self, db, *, query, near, bbox, lang):  # type: ignore[no-untyped-def]
+        hits = await super().__call__(db, query=query, near=near, bbox=bbox, lang=lang)
+        for text, kind in self.kinds.items():
+            if text in query:
+                return [h.model_copy(update={"kind": kind}) for h in hits]
+        return hits
+
+
+async def test_lodging_with_only_address_hits_is_dropped_with_an_assumption(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, job, rid = await _start(make_actor)
+    llm.script = [reply(draft())]
+    run = await _run(db_session, job, rid, _KindSearch({"Alfama": "address"}))
+    p = DraftProposal.model_validate(run.proposal)
+    assert [x.name for x in p.stays[0].lodgings] == ["Hotel Rossio"]
+    assert any("Hostel Alfama" in note for note in p.assumptions)
+
+
+async def test_lodging_shows_the_name_of_the_resolved_place(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, t, job, rid = await _start(make_actor)
+    stay = {
+        "name": "Lisbon",
+        "location_hint": "Lisbon",
+        "nights": 2,
+        "lodgings": [
+            {"name": "Rossio Inn", "location_hint": "Rossio", "first_night": 0, "last_night": 1}
+        ],
+    }
+    llm.script = [reply(stay_draft(stays=[stay], days=2))]
+    run = await _run(db_session, job, rid, FakeLodgingSearch())
+    p = DraftProposal.model_validate(run.proposal)
+    # the fake search names its hit "Hotel <hint>", not what the model called it
+    assert [x.name for x in p.stays[0].lodgings] == ["Hotel Rossio"]
