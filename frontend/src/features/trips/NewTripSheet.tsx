@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
+import { meQuery } from "../auth/api";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
@@ -93,6 +94,7 @@ export function NewTripSheet({
   );
   const totalNights = cities.reduce((sum, c) => sum + c.nights, 0);
   const atCap = totalNights >= MAX_GENERATED_DAYS;
+  const home = useQuery(meQuery).data?.home_currency;
   const addEnabled = online && adding && addQ.length >= 2;
   const addResults = useQuery({ ...placeSearchQuery(addQ, null), enabled: addEnabled });
 
@@ -157,6 +159,7 @@ export function NewTripSheet({
       vehicle_profile: null,
       daily_budget_minor: null,
       daily_budget_currency: null,
+      ...(home ? { currency: home } : {}),
     };
     (multi
       ? writeCreateTripWithStays(db, body, cities, origin.place)

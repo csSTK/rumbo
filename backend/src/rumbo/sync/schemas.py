@@ -52,6 +52,7 @@ class TripRow(SyncRow):
     ev_range_km: int | None
     daily_budget_minor: int | None
     daily_budget_currency: str | None
+    currency: str
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
     origin_place_id: uuid.UUID | None

@@ -93,6 +93,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | max_drive_minutes_per_day | int, nullable | feasibility check threshold |
 | ev_range_km | int, nullable | for charging-stop planning |
 | daily_budget_minor + currency | int + char(3), nullable | budget tracker baseline |
+| currency | char(3) | the trip currency: what `amount_trip_minor`, shares, balances and settlements are held in; set at creation (default: the owner's `home_currency`), changing it is a 409 once the trip has expenses or settlements (soft-deleted included); synced |
 | cover_image_url | text, nullable | |
 | destination_place_id | uuid, nullable | the place picked in 'Where to?' (all travel styles); FK to places `ON DELETE SET NULL`, indexed |
 | origin_place_id | uuid, nullable | where the journey starts (home, departure airport); FK to places `ON DELETE SET NULL`, indexed; kept by `place_cleanup` |

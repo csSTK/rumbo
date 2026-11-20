@@ -15,9 +15,12 @@ export function useSettlements(tripId: string, tripCurrency: string): Settlement
   return useLive(() => readSettlements(db, tripId, tripCurrency), [tripId, tripCurrency])
 }
 
-/** The trip currency as the server derives it: the daily budget's, else the owner's home currency. */
+/**
+ * The trip's own (synced) currency. A row without it (pulled before the column existed) falls back
+ * to what the server backfills: the daily budget currency, else the home currency, else EUR.
+ */
 export function useTripCurrency(tripId: string): string {
   const trip = useTrip(tripId)
   const home = useQuery(meQuery).data?.home_currency
-  return trip.data?.daily_budget_currency ?? home ?? 'EUR'
+  return trip.data?.currency || trip.data?.daily_budget_currency || home || 'EUR'
 }

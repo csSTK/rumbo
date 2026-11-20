@@ -248,6 +248,7 @@ async def copy_trip(
         vehicle_profile=source.vehicle_profile,
         max_drive_minutes_per_day=source.max_drive_minutes_per_day,
         ev_range_km=source.ev_range_km,
+        currency=user.home_currency,
     )
     try:
         source_destination = (

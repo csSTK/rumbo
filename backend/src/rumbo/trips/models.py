@@ -140,6 +140,9 @@ class Trip(SyncMixin, Base):
     ev_range_km: Mapped[int | None] = mapped_column(default=None)
     daily_budget_minor: Mapped[int | None] = mapped_column(default=None)
     daily_budget_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # The currency expenses, shares, balances and settlements are held in. Set at creation (the
+    # owner's home currency); locked once the trip has expenses or settlements.
+    currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
     cover_image_url: Mapped[str | None] = mapped_column(Text, default=None)
     # The place the trip is about (all travel styles). Deleting the place clears it.
     destination_place_id: Mapped[uuid.UUID | None] = mapped_column(

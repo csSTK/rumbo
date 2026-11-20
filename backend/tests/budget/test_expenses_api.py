@@ -105,7 +105,7 @@ async def test_exact_must_sum_to_total(make_actor, db_session) -> None:  # type:
 
 async def test_foreign_currency_converted_and_shares_sum(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     await _seed_rates(db_session)
-    a, _, _, _, ids, t = await _setup(make_actor, db_session, daily_budget_currency="USD")
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, currency="USD")
     body = _body(
         ids["a"],
         amount_minor=1000,
@@ -125,11 +125,13 @@ async def test_foreign_currency_converted_and_shares_sum(make_actor, db_session)
     assert sum(s["share_minor"] for s in e["shares"]) == 1100
 
 
-async def test_trip_currency_falls_back_to_owner_home_currency(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_trip_currency_is_stored_and_ignores_later_home_currency_change(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
     await _seed_rates(db_session)
-    a, _, _, _, ids, t = await _setup(make_actor, db_session)
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, currency="GBP")
     await db_session.execute(
-        text("UPDATE users SET home_currency = 'GBP' WHERE email = 'a@example.com'")
+        text("UPDATE users SET home_currency = 'USD' WHERE email = 'a@example.com'")
     )
     e = (await a.post(f"/api/trips/{t}/expenses", _body(amount_minor=1000))).json()
     assert e["amount_trip_minor"] == 850
@@ -343,7 +345,7 @@ async def test_random_inputs_always_sum_to_converted_total(make_actor, db_sessio
     import random
 
     await _seed_rates(db_session)
-    a, _, _, _, ids, t = await _setup(make_actor, db_session, daily_budget_currency="GBP")
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, currency="GBP")
     rng = random.Random(7)  # noqa: S311
     users = list(ids.values())
     for _ in range(25):

@@ -15,6 +15,7 @@
     "INBOX_NOT_CONFIGURED": "{{message}}",
     "storage_unavailable": "{{message}}",
     "member_has_budget_entries": "Settle or reassign this member's expenses first.",
+    "trip_currency_locked": "The trip currency cannot change once the trip has expenses or settlements.",
     "rate_limited": "{{message}}",
     "internal_error": "{{message}}",
     "unknown_error": "{{message}}",

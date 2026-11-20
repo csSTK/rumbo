@@ -83,6 +83,7 @@ function toTrip(
     ev_range_km: null,
     daily_budget_minor: null,
     daily_budget_currency: null,
+    currency: "", // unknown until the row is pulled again
     cover_image_url: null,
     destination_place_id: null,
     origin_place_id: null,

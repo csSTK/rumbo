@@ -65,6 +65,32 @@ describe('TodaySpending', () => {
     expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
   })
 
+  it('uses the synced trip currency, not the daily budget or the home currency', async () => {
+    await setup('owner', [expense('e1')], null)
+    await db.trips.update(TRIP, { currency: 'USD' } as never)
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === '/api/auth/me') return Promise.resolve(Response.json({ ...ME, home_currency: 'GBP' }))
+      if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    }))
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/\$\s*42/)).toBeInTheDocument()
+  })
+
+  it('falls back to the daily budget currency, then home, for a trip row without a currency', async () => {
+    await setup('owner', [expense('e1')], 6000)
+    await db.trips.update(TRIP, { currency: '', daily_budget_currency: 'USD' } as never)
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === '/api/auth/me') return Promise.resolve(Response.json({ ...ME, home_currency: 'EUR' }))
+      if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    }))
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/\$\s*42/)).toBeInTheDocument()
+  })
+
   it('shows the same spent/budget text as the budget screen for that day', async () => {
     await setup('owner', [expense('e1'), expense('e2', { amount_minor: 1000, amount_trip_minor: 1000 })])
     renderIt()

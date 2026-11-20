@@ -18,6 +18,8 @@ export interface Trip {
   ev_range_km: number | null;
   daily_budget_minor: number | null;
   daily_budget_currency: string | null;
+  /** What expenses, shares, balances and settlements are held in; fixed once the trip has any. */
+  currency: string;
   cover_image_url: string | null;
   /** The trip's headline place (city trips: the city); null when none was chosen. */
   destination_place_id: string | null;
@@ -43,6 +45,8 @@ export interface TripCreate {
   vehicle_profile?: VehicleProfile | null;
   daily_budget_minor?: number | null;
   daily_budget_currency?: string | null;
+  /** Defaults to the creator's home currency on the server. */
+  currency?: string;
   destination_place_id?: string | null;
   origin_place_id?: string | null;
 }

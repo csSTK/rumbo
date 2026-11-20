@@ -1,9 +1,9 @@
 """Expenses of a trip, converted to the trip currency and split among members.
 
-Trip currency: `Trip.daily_budget_currency` when set, else the owner's `home_currency`. (There is
-no dedicated trip currency column yet.) Every amount-bearing field of an expense stored
-in the trip currency (`amount_trip_minor`, the shares) is derived from `amount_minor` at the FX
-rate of `spent_on`; the rate used is stored in `fx_rate`.
+Trip currency: `Trip.currency`, set at creation (the owner's home currency) and locked once the
+trip has expenses or settlements, so balances never mix currencies. Every amount-bearing field
+of an expense stored in the trip currency (`amount_trip_minor`, the shares) is derived from
+`amount_minor` at the FX rate of `spent_on`; the rate used is stored in `fx_rate`.
 
 Shares are written replace-all. Because share rows carry no version, every write that touches
 them also touches the expense row, so its `version` (and `updated_at`) bumps and sync clients
@@ -19,7 +19,6 @@ from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
 from rumbo.budget.balances import ExpenseFlow, Transfer, compute_balances, suggest_transfers
 from rumbo.budget.fx import convert
@@ -57,16 +56,22 @@ def _not_found() -> HTTPException:
 
 
 async def trip_currency(db: AsyncSession, trip: Trip) -> str:
-    if trip.daily_budget_currency:
-        return trip.daily_budget_currency
-    home = await db.scalar(
-        select(User.home_currency)
-        .join(TripMember, TripMember.user_id == User.id)
-        .where(TripMember.trip_id == trip.id, TripMember.role == "owner")
-        .order_by(User.id)
-        .limit(1)
+    return trip.currency
+
+
+async def trip_has_entries(db: AsyncSession, trip_id: uuid.UUID) -> bool:
+    """Any expense or settlement of the trip, soft-deleted rows included: they keep amounts in
+    the old currency, so the trip currency stays locked."""
+    return bool(
+        await db.scalar(
+            select(
+                or_(
+                    exists().where(Expense.trip_id == trip_id),
+                    exists().where(Settlement.trip_id == trip_id),
+                )
+            )
+        )
     )
-    return home or "EUR"
 
 
 async def _member_ids(db: AsyncSession, trip_id: uuid.UUID) -> set[uuid.UUID]:

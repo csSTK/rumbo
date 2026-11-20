@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.bookings.service import clear_travellers
-from rumbo.budget.service import member_has_entries
+from rumbo.budget.service import member_has_entries, trip_has_entries
 from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
@@ -65,6 +65,15 @@ class _MemberHasBudgetEntries(CodedHTTPException):
         )
 
 
+class _CurrencyLocked(CodedHTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status.HTTP_409_CONFLICT,
+            "trip_currency_locked",
+            "The trip currency cannot change once the trip has expenses or settlements.",
+        )
+
+
 async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
     rows = await db.execute(
         select(Trip, TripMember.role)
@@ -89,6 +98,7 @@ async def _check_origin(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUI
 
 async def create_trip(db: AsyncSession, user: User, body: TripCreate) -> TripOut:
     values = body.model_dump(exclude_none=True)
+    values.setdefault("currency", user.home_currency)
     if body.destination_place_id is not None:
         # A new trip has no stops yet, so only shared-cache places pass.
         await _check_destination(db, body.id or uuid.uuid4(), body.destination_place_id)
@@ -125,6 +135,10 @@ async def update_trip(
         and trip.end_date is not None
     ):
         changes["end_date"] = trip.end_date + (changes["start_date"] - trip.start_date)
+    if "currency" in changes and changes["currency"] != trip.currency:
+        await lock_trip(db, trip.id)
+        if await trip_has_entries(db, trip.id):
+            raise _CurrencyLocked
     new_destination = changes.get("destination_place_id")
     if new_destination is not None and new_destination != trip.destination_place_id:
         await _check_destination(db, trip.id, changes["destination_place_id"])

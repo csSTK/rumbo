@@ -46,6 +46,8 @@ class TripCreate(BaseModel):
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
+    # Defaults to the creator's home currency.
+    currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
     destination_place_id: uuid.UUID | None = None
     origin_place_id: uuid.UUID | None = None
@@ -70,6 +72,8 @@ class TripUpdate(BaseModel):
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = None
     daily_budget_currency: CurrencyCode | None = None
+    # Rejected with 409 once the trip has expenses or settlements.
+    currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
     destination_place_id: uuid.UUID | None = None
     origin_place_id: uuid.UUID | None = None
@@ -77,7 +81,7 @@ class TripUpdate(BaseModel):
     _check_url = field_validator("cover_image_url")(_http_url)
 
     def model_post_init(self, __context: object) -> None:
-        for field in ("title", "travel_style"):
+        for field in ("title", "travel_style", "currency"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} must not be null")
         _check_dates(self.start_date, self.end_date)
@@ -106,6 +110,7 @@ class TripOut(BaseModel):
     ev_range_km: int | None
     daily_budget_minor: int | None
     daily_budget_currency: str | None
+    currency: str
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
     origin_place_id: uuid.UUID | None

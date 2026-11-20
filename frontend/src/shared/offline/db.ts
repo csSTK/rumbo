@@ -162,6 +162,10 @@ export class RumboDb extends Dexie {
     this.version(13)
       .stores({ lodgings: 'id, trip_id' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // `trips.currency` is new and the backfill leaves updated_at alone: same, so old trips are pulled again.
+    this.version(14)
+      .stores({})
+      .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {
