@@ -357,11 +357,15 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
     destination = select(Trip.destination_place_id).where(
         Trip.id.in_(_member_trips(uid)), Trip.destination_place_id.is_not(None)
     )
+    origin = select(Trip.origin_place_id).where(
+        Trip.id.in_(_member_trips(uid)), Trip.origin_place_id.is_not(None)
+    )
     in_stays = select(Stay.place_id).where(Stay.trip_id.in_(_member_trips(uid)))
     in_lodgings = select(Lodging.place_id).where(Lodging.trip_id.in_(_member_trips(uid)))
     return or_(
         Place.id.in_(used),
         Place.id.in_(destination),
+        Place.id.in_(origin),
         Place.id.in_(in_stays),
         Place.id.in_(in_lodgings),
     )
@@ -379,6 +383,10 @@ def _place_changed(
         or_(Trip.updated_at > lo if lo is not None else true(), Trip.id.in_(full)),
         Trip.destination_place_id.is_not(None),
     )
+    newly_origin = select(Trip.origin_place_id).where(
+        or_(Trip.updated_at > lo if lo is not None else true(), Trip.id.in_(full)),
+        Trip.origin_place_id.is_not(None),
+    )
     newly_stayed = select(Stay.place_id).where(
         or_(Stay.updated_at > lo if lo is not None else true(), Stay.trip_id.in_(full))
     )
@@ -393,6 +401,7 @@ def _place_changed(
             or_(
                 Place.id.in_(newly_used),
                 Place.id.in_(newly_destined),
+                Place.id.in_(newly_origin),
                 Place.id.in_(newly_stayed),
                 Place.id.in_(newly_lodged),
             ),

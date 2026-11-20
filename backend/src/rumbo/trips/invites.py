@@ -157,7 +157,7 @@ async def accept(db: AsyncSession, user: User, invite_id: uuid.UUID) -> TripOut:
     if member is None:  # accepted earlier, then removed from the trip
         raise conflict("You are no longer a member of this trip")
     await db.refresh(member)
-    return _out(trip, member.role)
+    return await _out(db, trip, member.role)
 
 
 async def decline(db: AsyncSession, user: User, invite_id: uuid.UUID) -> None:

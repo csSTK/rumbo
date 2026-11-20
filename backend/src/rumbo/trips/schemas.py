@@ -48,6 +48,7 @@ class TripCreate(BaseModel):
     daily_budget_currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
     destination_place_id: uuid.UUID | None = None
+    origin_place_id: uuid.UUID | None = None
 
     _check_url = field_validator("cover_image_url")(_http_url)
 
@@ -71,6 +72,7 @@ class TripUpdate(BaseModel):
     daily_budget_currency: CurrencyCode | None = None
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
     destination_place_id: uuid.UUID | None = None
+    origin_place_id: uuid.UUID | None = None
 
     _check_url = field_validator("cover_image_url")(_http_url)
 
@@ -79,6 +81,16 @@ class TripUpdate(BaseModel):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} must not be null")
         _check_dates(self.start_date, self.end_date)
+
+
+class OriginOut(BaseModel):
+    """The trip origin's place, embedded so clients can draw it without a second request."""
+
+    id: uuid.UUID
+    name: str
+    lat: float
+    lon: float
+    timezone: str
 
 
 class TripOut(BaseModel):
@@ -96,6 +108,8 @@ class TripOut(BaseModel):
     daily_budget_currency: str | None
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
+    origin_place_id: uuid.UUID | None
+    origin: OriginOut | None = None
     version: int
     created_at: datetime
     updated_at: datetime

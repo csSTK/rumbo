@@ -286,3 +286,10 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     todo = [p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p)]
     await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
     return await list_legs(db, trip)
+
+
+async def on_origin_changed(db: AsyncSession, trip: Trip) -> None:
+    """Hook called when a trip's origin was set, changed or cleared (before the commit).
+
+    No-op until the origin-leg bead (rumbo-6qv.3) recomputes the legs from/to the origin here.
+    """

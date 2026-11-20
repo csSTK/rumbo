@@ -44,8 +44,8 @@ async def create_trip(
 
 
 @router.get("/{trip_id}")
-async def get_trip(trip_id: uuid.UUID, access: AnyMember) -> TripOut:
-    return service.get_trip(access)
+async def get_trip(trip_id: uuid.UUID, access: AnyMember, db: Db) -> TripOut:
+    return await service.get_trip(db, access)
 
 
 @router.patch("/{trip_id}")

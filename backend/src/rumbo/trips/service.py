@@ -17,14 +17,39 @@ from rumbo.notes.service import delete_member_notes
 from rumbo.trips import absences, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Trip, TripMember
+from rumbo.trips.models import Place, Trip, TripMember
 from rumbo.trips.places import usable_in_trip
-from rumbo.trips.schemas import MemberOut, TripCreate, TripOut, TripUpdate
+from rumbo.trips.schemas import MemberOut, OriginOut, TripCreate, TripOut, TripUpdate
 
 
-def _out(trip: Trip, role: str) -> TripOut:
-    data = {name: getattr(trip, name) for name in TripOut.model_fields if name != "role"}
-    return TripOut(**data, role=role)
+def _origin_out(place: Place | None) -> OriginOut | None:
+    if place is None or place.deleted_at is not None:
+        return None
+    return OriginOut(
+        id=place.id,
+        name=place.name,
+        lat=place.location[1],
+        lon=place.location[0],
+        timezone=place.timezone,
+    )
+
+
+async def _origins(db: AsyncSession, trips: list[Trip]) -> dict[uuid.UUID, Place]:
+    ids = {t.origin_place_id for t in trips if t.origin_place_id is not None}
+    if not ids:
+        return {}
+    return {p.id: p for p in await db.scalars(select(Place).where(Place.id.in_(ids)))}
+
+
+def _build(trip: Trip, role: str, origin: Place | None) -> TripOut:
+    skip = {"role", "origin"}
+    data = {name: getattr(trip, name) for name in TripOut.model_fields if name not in skip}
+    return TripOut(**data, origin=_origin_out(origin), role=role)
+
+
+async def _out(db: AsyncSession, trip: Trip, role: str) -> TripOut:
+    origin = await db.get(Place, trip.origin_place_id) if trip.origin_place_id else None
+    return _build(trip, role, origin)
 
 
 def conflict(message: str) -> HTTPException:
@@ -47,7 +72,9 @@ async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
         .where(TripMember.user_id == user.id, Trip.deleted_at.is_(None))
         .order_by(Trip.start_date.asc().nulls_last(), Trip.created_at.desc())
     )
-    return [_out(trip, role) for trip, role in rows.all()]
+    pairs = rows.all()
+    origins = await _origins(db, [t for t, _ in pairs])
+    return [_build(trip, role, origins.get(trip.origin_place_id)) for trip, role in pairs]  # type: ignore[arg-type]
 
 
 async def _check_destination(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
@@ -55,11 +82,18 @@ async def _check_destination(db: AsyncSession, trip_id: uuid.UUID, place_id: uui
         raise HTTPException(422, "destination_place_id: unknown or unusable place")
 
 
+async def _check_origin(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
+    if not await usable_in_trip(db, trip_id, place_id):
+        raise HTTPException(422, "origin_place_id: unknown or unusable place")
+
+
 async def create_trip(db: AsyncSession, user: User, body: TripCreate) -> TripOut:
     values = body.model_dump(exclude_none=True)
     if body.destination_place_id is not None:
         # A new trip has no stops yet, so only shared-cache places pass.
         await _check_destination(db, body.id or uuid.uuid4(), body.destination_place_id)
+    if body.origin_place_id is not None:
+        await _check_origin(db, body.id or uuid.uuid4(), body.origin_place_id)
     trip = Trip(**values)
     db.add(trip)
     try:
@@ -69,11 +103,11 @@ async def create_trip(db: AsyncSession, user: User, body: TripCreate) -> TripOut
         raise conflict("A trip with this id already exists") from None
     db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
     await db.commit()
-    return _out(trip, "owner")
+    return await _out(db, trip, "owner")
 
 
-def get_trip(access: TripAccess) -> TripOut:
-    return _out(access.trip, access.role)
+async def get_trip(db: AsyncSession, access: TripAccess) -> TripOut:
+    return await _out(db, access.trip, access.role)
 
 
 async def update_trip(
@@ -94,6 +128,12 @@ async def update_trip(
     new_destination = changes.get("destination_place_id")
     if new_destination is not None and new_destination != trip.destination_place_id:
         await _check_destination(db, trip.id, changes["destination_place_id"])
+    new_origin = changes.get("origin_place_id")
+    if new_origin is not None and new_origin != trip.origin_place_id:
+        await _check_origin(db, trip.id, new_origin)
+    origin_changed = "origin_place_id" in changes and changes["origin_place_id"] != (
+        trip.origin_place_id
+    )
     start = changes.get("start_date", trip.start_date)
     end = changes.get("end_date", trip.end_date)
     if start is not None and end is not None and end < start:
@@ -107,6 +147,8 @@ async def update_trip(
     )
     for field, value in changes.items():
         setattr(trip, field, value)
+    if origin_changed:
+        await legs.on_origin_changed(db, trip)
     # Legs of the old profile are wrong (or not applicable): drop them all in this transaction.
     # Without a router (sync push) they stay uncomputed until POST /legs/recompute.
     pairs = await legs.invalidate_all(db, trip.id) if profile_changed else []
@@ -114,7 +156,7 @@ async def update_trip(
     if pairs and router is not None:
         await legs.compute(db, trip, router, pairs)
     await db.refresh(trip)
-    return _out(trip, access.role)
+    return await _out(db, trip, access.role)
 
 
 async def delete_trip(db: AsyncSession, access: TripAccess) -> None:

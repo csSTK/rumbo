@@ -255,6 +255,15 @@ async def copy_trip(
             # Shared with the stops below, so a stop and the destination use one clone.
             place_map[source_destination.id] = await _place_for_copy(db, source_destination)
             trip.destination_place_id = place_map[source_destination.id]
+        source_origin = (
+            await db.get(Place, source.origin_place_id)
+            if source.origin_place_id is not None
+            else None
+        )
+        if source_origin is not None and source_origin.deleted_at is None:
+            if source_origin.id not in place_map:
+                place_map[source_origin.id] = await _place_for_copy(db, source_origin)
+            trip.origin_place_id = place_map[source_origin.id]
         db.add(trip)
         await db.flush()
         db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
@@ -355,4 +364,4 @@ async def copy_trip(
         await legs.compute(db, trip, routing, pairs)
     except Exception as exc:  # derived data; the copy is already saved
         logger.warning("Leg routing after trip copy failed: %s", type(exc).__name__)
-    return _out(trip, "owner")
+    return await _out(db, trip, "owner")
