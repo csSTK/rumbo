@@ -33,4 +33,4 @@ Record: after each run, `node .claude/wavework/dashboard/record.mjs tests --scop
 
 ## Report
 
-For each command: the command, pass or fail, and the test counts. On failure, give the first relevant error lines, not the whole log, and keep the last ~40 lines of the failing output so a BLOCKED report can quote it. Implementers count failed runs for the retry cap in `next-task-implement`.
+For each command: the command, pass or fail, and the test counts. On failure, give the first relevant error lines, not the whole log, and keep the last ~40 lines of the failing output so a BLOCKED report can quote it. Implementers count failed runs for the retry cap in `next-task-implement` and read the root-cause line for each retry from these error lines.

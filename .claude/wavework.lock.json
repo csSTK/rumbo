@@ -1,6 +1,6 @@
 {
   "lockVersion": 1,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "files": {
     "agents/implementer-haiku.md": "b179c921d6ae6b044adca3741712f890448957d2e54b245c6d3c796c2d5a93f8",
     "agents/implementer-sonnet.md": "7fc04cef6923a8718a47549aead0929b9b5868d24bc5b51e3de0177e95a8249c",
@@ -13,30 +13,31 @@
     "skills/next-task-deps/SKILL.md": "005d5b32416781ef367691d153f6a04fd0894cc6b7a5237f0b2e54ef7ad4c960",
     "skills/next-task-e2e/SKILL.md": "8346a6baee2cc79fcc94d6d090a950095c8b8b4c45e4182dfb72f6114fab038b",
     "skills/next-task-findings/SKILL.md": "9ca20243bf89d45f7922c553d54d99f6189e3d912ef19a2ef9fd8ea325d80070",
-    "skills/next-task-finish/SKILL.md": "02fd0e2ff176af262f9585dfc29063583abebb136fbb92b2255f437e0dace705",
-    "skills/next-task-implement/SKILL.md": "c7a9377ecfb9079b64a33dc800a1c96b9b97b03f37f928b1911a15a14d401a86",
+    "skills/next-task-finish/SKILL.md": "5674b2994281071348b575a35a2a611bc78eb8e26c4d3fbbc5d1305447ff1bb7",
+    "skills/next-task-implement/SKILL.md": "14937508bfe73f0a6703bf0f74897a04cfd8d588d3e69ac90bc8a14af77dfbb4",
     "skills/next-task-plan/SKILL.md": "34ce3c839f41c05f093948878244282cacf0c8a9d65c27c7b1c32a0e447034e4",
-    "skills/next-task-review/SKILL.md": "916e2765cb976d559a3a1fb91d1b1c8328237ca666a84386a0981b9d7c5e1b49",
-    "skills/next-task-test/SKILL.md": "0ac8198802d6eacae2a45876f81f36b114529a0532944e9d8a89398d2b91e7c5",
+    "skills/next-task-review/SKILL.md": "e5c589bd8f6350bddbad574ddc739762bc0bb4debf64aa5528d680c975722af2",
+    "skills/next-task-test/SKILL.md": "5d9b230be1e99d6eccaa28a559ca7d1fec25d1e6abeebc9157f4a05a008dfa17",
     "skills/next-task-write-tests/SKILL.md": "89f28e6b309d28296c2e5fb1591d9241c2f2f603f487c9b84b28537775fd5ab3",
     "skills/next-task/SKILL.md": "94ab5969c4b9301b271e27a8e5b8c508d37648ab378e8234bf83ce81b2655c77",
     "skills/text-to-task/SKILL.md": "fd662ce76156a543953cd943f6baab9bfbb5a4a7898fffa61f8f0c192c9afde8",
     "skills/watch-ci/SKILL.md": "10a05fe25882d1ef2b270832297371fbfff78c650014de9eee3198df92729834",
-    "wavework/dashboard/README.md": "9d9609a9ebbeb26da3883ff519b161c80ae1582ce2d88cb2b6d149a572f9f92e",
+    "wavework/dashboard/README.md": "bfe6df7fd1333432c277d132681fd37f846299f1262a36ab45a9fbb341fb83ff",
     "wavework/dashboard/config.json": "6567107edc5263cdc85c3a2c2835cb422c9b054b2201d1ac3acb69805d3b1e6c",
+    "wavework/dashboard/hooks/agent-step.mjs": "239a24cd9b966bf4352ac2e283d225dfb72b8e21bcbc8782b7a250bde649a52a",
     "wavework/dashboard/hooks/session-start.mjs": "99e3c2baa7a515c769fe0a0f3384bf3ad66794d052079776c1e70ecc8dad17c0",
-    "wavework/dashboard/hooks/subagent-stop.mjs": "8400cb20af108a7beefa5a2c2bee449cef97ada7f05c867d03777e41e07a2a48",
+    "wavework/dashboard/hooks/subagent-stop.mjs": "0aa45316d90236e0ee585963b80118233dc15ca14b983baf805cb1dba950d0f3",
     "wavework/dashboard/lib/ci.mjs": "70566fa9c296f1f76f08859af43a1e4b42e4a8036a0cc92c483aacced48fd8e2",
-    "wavework/dashboard/lib/derive.mjs": "7cc6be2494334f72c2f16e58b98ee767d79f10d572bf69cf9711f79562c7b972",
+    "wavework/dashboard/lib/derive.mjs": "9efbb2aed079868f57dce9cbe378561f9e2b2f2e37ac2072522138437f0f531d",
     "wavework/dashboard/lib/settings.mjs": "24306c1393fe544c2ee1f82ef0ac0814b1e7e485a05af12afcf72988d6307172",
     "wavework/dashboard/lib/tokens.mjs": "b99b99608924055c8778ef9644a56c5668d71566185bf1e21ab361fe9155cf04",
     "wavework/dashboard/pricing.json": "9535737a8d186efc13dbb53fd65a4b1d80a9c7cedc462d864f88ad07d3c91e8d",
-    "wavework/dashboard/public/app.css": "023bd682c1a4171dfda7c6960010caa80910e9090d0d9d8009b4b8b7e16ae370",
-    "wavework/dashboard/public/app.js": "35a76057330e9f294440db30074f8e69ff00b6734927a95f1756d8601bd6eb8a",
+    "wavework/dashboard/public/app.css": "fb36637e3b27f2082a4226f7f24361a02233dc59392c518a4b98b00a58290f0e",
+    "wavework/dashboard/public/app.js": "b46cdaea019075db88ae8141c11481436365a2a1cd42b7e10469c6d434f11279",
     "wavework/dashboard/public/default-theme.css": "62491dc9c452add70eea454f497b6f89f4a2744db9f85faec0749698dcb5efad",
-    "wavework/dashboard/public/format.mjs": "bdbe5ed7d63dc9334a4574719b364f197fc19898bb7ff67197fb52ed119fc19d",
+    "wavework/dashboard/public/format.mjs": "3c6e1025a3dbe2def868425dca3af639b3cbad556e5c0259051dbca3770e2fa2",
     "wavework/dashboard/public/index.html": "0499d36b6a522c05f5dd445425653d2ebf9f4f97461892074a14cb5d494535cb",
-    "wavework/dashboard/record.mjs": "9004ba6468b988ecda2024782dcac40b08f8045d86d852ded680e3064ab12d63",
+    "wavework/dashboard/record.mjs": "fd3aa6807bbd65c2da4a6eb743a3eb4cc54cabcc4fb3cb69738f988c43a5cb7c",
     "wavework/dashboard/server.mjs": "10247d5e997810e9291e6f01009d2ac82033482b3e667dc9c6597728cd9785c0"
   },
   "hooks": [
@@ -60,6 +61,19 @@
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/subagent-stop.mjs\"",
             "timeout": 10
+          }
+        ]
+      }
+    },
+    {
+      "event": "PreToolUse",
+      "entry": {
+        "matcher": "Read|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/wavework/dashboard/hooks/agent-step.mjs\"",
+            "timeout": 5
           }
         ]
       }
