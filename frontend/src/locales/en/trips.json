@@ -110,6 +110,9 @@
     "removeTickets": "Remove offline tickets",
     "makeTickets": "Make tickets available offline",
     "makeFailed": "The tickets could not be made available offline. Try again.",
+    "keepTickets": "Keep tickets offline",
+    "keepTicketsHint": "Stores this trip’s booking tickets on this device, without the map.",
+    "keepTicketsWithMap": "The offline map keeps the tickets too.",
     "about": "about"
   },
   "origin": {

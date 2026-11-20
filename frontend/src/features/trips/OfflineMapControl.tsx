@@ -6,6 +6,9 @@ import type { ReconcileResult } from '../../shared/offline/attachments'
 import {
   attachmentBytes,
   attachmentCount,
+  keepTicketsFlag,
+  keepTicketsOffline,
+  stopKeepingTickets,
   markTripOffline,
   TICKETS_WARN_BYTES,
   ticketsQuotaFlag,
@@ -71,6 +74,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       trip: await readTripTiles(tripId),
       ticketBytes: await attachmentBytes(tripId),
       tickets: await attachmentCount(tripId),
+      keep: await keepTicketsFlag(tripId),
       marked: (await db.offline_trips.get(tripId)) !== undefined,
       ticketsQuota: await ticketsQuotaFlag(tripId),
     }),
@@ -80,6 +84,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const removeRun = useRef(false)
+  const keepRun = useRef(false)
   const plan = useMemo(() => planCorridor(routes.map((r) => r.coordinates), points), [routes, points])
   const info = stored?.trip
   // Local data only: the corridor of the current stops/routes against the one that was downloaded.
@@ -148,6 +153,20 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
     }
   }
 
+  // Local toggle, so viewers can use it too. While the map is stored or downloading it keeps the tickets itself.
+  const mapActive = info !== undefined || phase.kind === 'downloading'
+  const toggleKeep = async () => {
+    if (keepRun.current) return
+    keepRun.current = true
+    try {
+      if (stored.marked) await stopKeepingTickets(tripId, mapActive)
+      else setPhase(ticketPhase(await keepTicketsOffline(tripId)))
+    } catch {
+      setPhase({ kind: 'ticketsFailed' })
+    } finally {
+      keepRun.current = false
+    }
+  }
   const downloading = phase.kind === 'downloading'
   const removing = phase.kind === 'removing'
   const ready = info?.complete === true
@@ -251,6 +270,19 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           </button>
         )}
       </div>
+      <label className="offline-map__switch-row">
+        <span>{t('offline.keepTickets')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-describedby="offline-keep-hint"
+          className="offline-map__switch"
+          checked={stored.marked}
+          disabled={mapActive || removing || (!online && !stored.marked)}
+          onChange={() => void toggleKeep()}
+        />
+      </label>
+      <p id="offline-keep-hint" className="offline-map__hint">{mapActive ? t('offline.keepTicketsWithMap') : t('offline.keepTicketsHint')}</p>
       {device && (
         <p className="offline-map__hint">
           {t('offline.storage', { used: formatBytes(device.usage), quota: formatBytes(device.quota) })}

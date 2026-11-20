@@ -110,6 +110,9 @@
     "removeTickets": "Offline-Tickets entfernen",
     "makeTickets": "Tickets offline verfügbar machen",
     "makeFailed": "Die Tickets konnten nicht offline verfügbar gemacht werden. Versuche es erneut.",
+    "keepTickets": "Tickets offline behalten",
+    "keepTicketsHint": "Speichert die Tickets dieser Reise auf diesem Gerät, ohne die Karte.",
+    "keepTicketsWithMap": "Die Offline-Karte behält die Tickets ebenfalls.",
     "about": "ca."
   },
   "origin": {

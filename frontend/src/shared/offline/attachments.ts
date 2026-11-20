@@ -73,7 +73,10 @@ async function reconcile(started: number): Promise<ReconcileResult> {
   const marked = (await db.offline_trips.toArray()).map((m) => m.trip_id)
   const [trips, members] = await Promise.all([db.trips.bulkGet(marked), db.memberships.bulkGet(marked)])
   const kept = marked.filter((_, i) => trips[i] && !trips[i].deleted_at && members[i])
-  await db.offline_trips.bulkDelete(marked.filter((id) => !kept.includes(id)))
+  const dropped = marked.filter((id) => !kept.includes(id))
+  await db.offline_trips.bulkDelete(dropped)
+  // A toggle must not outlive its mark: if the trip comes back, a map Remove has to release its tickets again.
+  await db.meta.bulkDelete(dropped.map(keepTicketsKey))
 
   const wanted = new Map<string, { trip: string; version: number }>()
   for (const trip of kept) {
@@ -165,8 +168,28 @@ export async function markTripOffline(tripId: string): Promise<ReconcileResult> 
   return reconcileAttachments()
 }
 
-/** Forgets the mark and deletes the trip's tickets. */
+const keepTicketsKey = (tripId: string) => `keepTickets:${tripId}`
+
+/** Whether the "keep tickets offline" toggle of this trip is on (a per-device choice, independent of the offline map). */
+export async function keepTicketsFlag(tripId: string): Promise<boolean> {
+  return (await db.getMeta<boolean>(keepTicketsKey(tripId))) === true
+}
+
+/** Turns the "keep tickets offline" toggle on: remembers it, marks the trip and downloads its tickets (no map tiles). */
+export async function keepTicketsOffline(tripId: string): Promise<ReconcileResult> {
+  await db.setMeta(keepTicketsKey(tripId), true)
+  return markTripOffline(tripId)
+}
+
+/** Turns the toggle off. The tickets are deleted too unless the offline map is active, which keeps them. */
+export async function stopKeepingTickets(tripId: string, mapActive: boolean): Promise<void> {
+  await db.meta.delete(keepTicketsKey(tripId))
+  if (!mapActive) await unmarkTripOffline(tripId)
+}
+
+/** Releases the mark (the offline map is removed) and deletes the trip's tickets, unless the "keep tickets" toggle is on. */
 export async function unmarkTripOffline(tripId: string): Promise<void> {
+  if (await keepTicketsFlag(tripId)) return
   await db.offline_trips.delete(tripId)
   await db.meta.delete(ticketsQuotaKey(tripId))
   await reconcileAttachments()

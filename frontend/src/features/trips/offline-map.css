@@ -93,3 +93,68 @@
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+.offline-map__switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--size-touch);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.offline-map__switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: var(--size-touch);
+  height: var(--space-10);
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  cursor: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.offline-map__switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: calc(var(--space-10) - var(--space-1) * 2);
+  height: calc(var(--space-10) - var(--space-1) * 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-on-accent);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.offline-map__switch:checked {
+  background: var(--color-accent);
+}
+
+.offline-map__switch:checked::after {
+  transform: translateX(calc(var(--size-touch) - var(--space-10)));
+}
+
+.offline-map__switch:disabled,
+.offline-map__switch:checked:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.offline-map__switch:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offline-map__switch,
+  .offline-map__switch::after {
+    transition: none;
+  }
+}

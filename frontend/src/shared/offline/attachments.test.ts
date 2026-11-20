@@ -3,6 +3,9 @@ import { db } from './db'
 import {
   ATTACHMENT_FETCH_TIMEOUT_MS,
   attachmentBytes,
+  keepTicketsFlag,
+  keepTicketsOffline,
+  stopKeepingTickets,
   markTripOffline,
   readAttachment,
   reconcileAttachments,
@@ -274,5 +277,48 @@ describe('offline attachments failure modes', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('keep tickets offline (without the map)', () => {
+  it('marks the trip, downloads its tickets and remembers the toggle', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    expect(await keepTicketsOffline(TRIP)).toEqual({ failed: 0 })
+    expect(await keepTicketsFlag(TRIP)).toBe(true)
+    expect(await db.offline_trips.get(TRIP)).toBeDefined()
+    expect(await readAttachment('b1')).toBeDefined()
+  })
+
+  it('turning it off deletes the tickets when no map download is active', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await keepTicketsOffline(TRIP)
+    await stopKeepingTickets(TRIP, false)
+    expect(await keepTicketsFlag(TRIP)).toBe(false)
+    expect(await db.offline_trips.get(TRIP)).toBeUndefined()
+    expect(await readAttachment('b1')).toBeUndefined()
+  })
+
+  it('turning it off keeps the tickets while the map download is active', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await keepTicketsOffline(TRIP)
+    await stopKeepingTickets(TRIP, true)
+    expect(await keepTicketsFlag(TRIP)).toBe(false)
+    expect(await db.offline_trips.get(TRIP)).toBeDefined()
+    expect(await readAttachment('b1')).toBeDefined()
+  })
+
+  it('releasing the map keeps the tickets of a trip whose toggle is on', async () => {
+    await db.bookings.put(bookingRow('b1'))
+    await keepTicketsOffline(TRIP)
+    await unmarkTripOffline(TRIP)
+    expect(await db.offline_trips.get(TRIP)).toBeDefined()
+    expect(await readAttachment('b1')).toBeDefined()
+  })
+
+  it('forgets the toggle of a trip that left the device', async () => {
+    await keepTicketsOffline(TRIP)
+    await db.trips.delete(TRIP)
+    await reconcileAttachments()
+    expect(await keepTicketsFlag(TRIP)).toBe(false)
   })
 })

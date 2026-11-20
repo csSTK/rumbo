@@ -554,3 +554,69 @@ describe('OfflineMapControl', () => {
     expect(await screen.findByRole('button', { name: 'Make available offline' })).toBeDisabled()
   })
 })
+
+describe('OfflineMapControl keep tickets toggle', () => {
+  const booking = { id: 'b1', version: 1, deleted_at: null, trip_id: 't1', has_attachment: true }
+  const ticketFetch = () =>
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/attachment')) return new Response(new Uint8Array(8), { headers: { 'Content-Type': 'image/png' } })
+      if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      return new Response(new Uint8Array(1024))
+    })
+
+  beforeEach(async () => {
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null })
+    await db.memberships.put({ trip_id: 't1', role: 'viewer' })
+    await db.bookings.put(booking)
+  })
+
+  it('keeps the tickets without downloading map tiles, also for viewers', async () => {
+    const fetchMock = ticketFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    const toggle = await screen.findByRole('switch', { name: 'Keep tickets offline' })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
+    expect(toggle).toBeChecked()
+    expect(fetchMock.mock.calls.every(([u]) => String(u).endsWith('/attachment'))).toBe(true)
+    expect(await db.offline_trips.get('t1')).toBeDefined()
+  })
+
+  it('removes the tickets when switched off and no map is downloaded', async () => {
+    vi.stubGlobal('fetch', ticketFetch())
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    const toggle = await screen.findByRole('switch', { name: 'Keep tickets offline' })
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toBeChecked(), SLOW)
+    await user.click(toggle)
+    await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined(), SLOW)
+    expect(toggle).not.toBeChecked()
+  })
+
+  it('shows the toggle on and locked while the map keeps the tickets', async () => {
+    vi.stubGlobal('fetch', ticketFetch())
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, SLOW))
+    await screen.findByRole('button', { name: 'Remove offline map' }, SLOW)
+    const toggle = screen.getByRole('switch', { name: 'Keep tickets offline' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toBeDisabled()
+  })
+
+  it('keeps the tickets when only the map is removed after the toggle was on', async () => {
+    vi.stubGlobal('fetch', ticketFetch())
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('switch', { name: 'Keep tickets offline' }))
+    await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }))
+    await user.click(await screen.findByRole('button', { name: 'Remove offline map' }, SLOW))
+    await screen.findByRole('button', { name: 'Make available offline' }, SLOW)
+    expect(await readAttachment('b1')).toBeDefined()
+    expect(screen.getByRole('switch', { name: 'Keep tickets offline' })).toBeChecked()
+  })
+})

@@ -30,6 +30,11 @@ describe('OfflineMapControl (de)', () => {
     expect(await screen.findByText(/Füge einen Stopp hinzu/)).toBeInTheDocument()
   })
 
+  it('labels the keep-tickets switch in German', async () => {
+    renderWithI18n(<OfflineMapControl tripId="t1" routes={[route]} points={points} ready />, { language: 'de' })
+    expect(await screen.findByRole('switch', { name: 'Tickets offline behalten' })).toBeInTheDocument()
+  })
+
   it('formats sizes with the active language', () => {
     renderWithI18n(<span />, { language: 'de' })
     expect(formatBytes(1_572_864)).toBe('1,5 MB')
