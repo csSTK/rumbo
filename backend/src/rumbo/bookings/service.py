@@ -284,7 +284,7 @@ async def update_booking(
 
 
 async def delete_booking(db: AsyncSession, access: TripAccess, booking_id: uuid.UUID) -> None:
-    """Soft delete (sync clients need the tombstone). The attachment file stays until purged."""
+    """Soft delete (sync clients need the tombstone); booking_attachment_purge removes the file."""
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     booking.deleted_at = datetime.now(UTC)
     await db.commit()
