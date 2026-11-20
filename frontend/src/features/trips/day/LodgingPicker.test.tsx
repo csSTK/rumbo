@@ -6,7 +6,9 @@ import { db } from "../../../shared/offline/db";
 import type { Issue } from "../api";
 import { readDays, readLodgings } from "../local";
 import { seedItinerary, type SeedDay } from "../testSeed";
+import { renderWithI18n } from "../../../test/renderWithI18n";
 import { DaySheet } from "./DaySheet";
+import { LodgingPicker } from "./LodgingPicker";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -358,12 +360,28 @@ describe("lodging picker booking select", () => {
     await vi.waitFor(async () => expect((await readLodgings(db, T))[0].booking_id).toBeNull());
   });
 
-  it("shows No booking and keeps the link when the linked booking is gone", async () => {
+  it("shows No booking and clears the dead link on save when the linked booking is gone", async () => {
     await setup({ bookings: BOOKINGS, lodged: true, linked: "b-deleted" });
     await userEvent.click(await within(await stay()).findByRole("button", { name: "Change nights of Old Hotel" }));
     const dialog = await screen.findByRole("dialog", { name: "Nights" });
     expect(within(dialog).getByRole("combobox", { name: "Booking" })).toHaveValue("");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].booking_id).toBe("b-deleted"));
+    await vi.waitFor(async () => expect((await readLodgings(db, T))[0].booking_id).toBeNull());
+  });
+});
+
+describe("lodging picker while bookings are not loaded", () => {
+  it("sends no booking change for a valid link on save", async () => {
+    const days = ["d1", "d2"].map((id, i) => day(id, i, "A", "L1")) as never[];
+    const lodging = { id: "L1", trip_id: T, place_id: "p-old", booking_id: "b-hotel", notes: null, version: 1, place: { id: "p-old", name: "Old Hotel" }, days: [{ id: "d1" }, { id: "d2" }] } as never;
+    const onUpdate = vi.fn();
+    const client = new QueryClient();
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <LodgingPicker mode="nights" days={days} lodgings={[lodging]} lodging={lodging} defaults={{ first: "d1", last: "d2" }} near={null} bbox={null} bookings={undefined} onAdd={vi.fn()} onUpdate={onUpdate} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect(onUpdate).toHaveBeenCalledWith("L1", { dayIds: ["d1", "d2"] });
   });
 });

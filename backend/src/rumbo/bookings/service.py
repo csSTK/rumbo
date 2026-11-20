@@ -23,6 +23,7 @@ from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
+from rumbo.trips.lodgings_service import LODGING_BOOKING_TYPES, unlink_booking
 from rumbo.trips.models import Day, Place, Stop, TripMember
 from rumbo.trips.places import usable_in_trip
 
@@ -274,6 +275,8 @@ async def update_booking(
     )
     for name, value in changes.items():
         setattr(booking, name, value)
+    if "type" in changes and new_type not in LODGING_BOOKING_TYPES:
+        await unlink_booking(db, access.trip.id, booking.id)
     if new_travellers is not None and set(new_travellers) != set(booking.traveller_ids):
         # Touch the row so the version bumps even when only the travellers changed.
         booking.updated_at = func.now()
@@ -285,8 +288,11 @@ async def update_booking(
 
 async def delete_booking(db: AsyncSession, access: TripAccess, booking_id: uuid.UUID) -> None:
     """Soft delete (sync clients need the tombstone); booking_attachment_purge removes the file."""
+    # Trip lock first: this also writes lodging rows, and lodging writers lock the trip first.
+    await lock_trip(db, access.trip.id)
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     booking.deleted_at = datetime.now(UTC)
+    await unlink_booking(db, access.trip.id, booking.id)
     await db.commit()
 
 

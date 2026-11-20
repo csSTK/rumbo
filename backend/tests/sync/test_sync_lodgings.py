@@ -290,3 +290,19 @@ async def test_incremental_pull_returns_an_old_place_once_a_lodging_uses_it(  # 
     r = await push(a, _lodging(_id(), t, old))
     assert r.json()["results"][0]["status"] == "applied", r.text
     assert old in ids((await pull(a, since=first["cursor"]))["places"])
+
+
+async def test_sync_soft_delete_of_a_linked_booking_clears_the_lodging_link(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t, place, days = await _trip_with_days(a, db_session)
+    b, lod = _id(), _id()
+    r = await push(a, change("bookings", b, {"trip_id": t, "type": "accommodation"}, None))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    r = await push(a, _lodging(lod, t, place, booking_id=b))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    r = await push(a, change("bookings", b, {}, 1, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    got = [x for x in (await pull(a))["lodgings"] if x["id"] == lod]
+    assert got[0]["booking_id"] is None and got[0]["version"] == 2

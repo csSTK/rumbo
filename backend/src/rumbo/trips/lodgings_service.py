@@ -109,6 +109,17 @@ async def drop_if_empty(
     await db.flush()
 
 
+async def unlink_booking(db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID) -> None:
+    """Clear `booking_id` on the trip's lodgings that point at a booking that was soft-deleted or
+    changed to a type no lodging may link to. Bumps their versions so the change syncs."""
+    rows = await db.scalars(
+        select(Lodging).where(Lodging.trip_id == trip_id, Lodging.booking_id == booking_id)
+    )
+    for lodging in rows:
+        lodging.booking_id = None
+    await db.flush()
+
+
 async def _outs(db: AsyncSession, lodgings: list[Lodging]) -> list[LodgingOut]:
     if not lodgings:
         return []

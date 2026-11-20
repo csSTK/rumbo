@@ -41,15 +41,21 @@ interface Props {
 const KINDS = ["hotel", "hostel", "guest_house", "camp_site", "caravan_site", "motel", "apartment", "chalet", "address"];
 
 /** The two-step picker: find the place by name, then choose the consecutive nights it covers. */
-export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, bookings = [], onAdd, onUpdate, onClose }: Props) {
+export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, bookings, onAdd, onUpdate, onClose }: Props) {
   const { t } = useTranslation("day");
   const [picked, setPicked] = useState<AccommodationResult | null>(null);
   const [first, setFirst] = useState(lodging && mode === "nights" ? lodging.days[0].id : defaults.first);
   const [last, setLast] = useState(lodging && mode === "nights" ? lodging.days[lodging.days.length - 1].id : defaults.last);
   const [asking, setAsking] = useState(false);
-  const lodgingBookings = bookings.filter(isLodgingBooking);
+  const loaded = bookings !== undefined;
+  const lodgingBookings = (bookings ?? []).filter(isLodgingBooking);
   const startBooking = (mode === "nights" && lodging?.booking_id && lodgingBookings.some((b) => b.id === lodging.booking_id) ? lodging.booking_id : "");
-  const [bookingId, setBookingId] = useState(startBooking);
+  // null until the user touches the select, so a list that loads late never reads as "No booking".
+  const [chosen, setChosen] = useState<string | null>(null);
+  const bookingId = chosen ?? startBooking;
+  // Only a loaded list lacking the linked booking proves the link is dead (then save clears it).
+  const deadLink = loaded && mode === "nights" && !!lodging?.booking_id && !startBooking;
+  const bookingChange = chosen !== null ? (chosen !== (lodging?.booking_id ?? "") ? { bookingId: chosen || null } : {}) : deadLink ? { bookingId: null } : {};
   const searching = mode !== "nights" && picked === null;
   const index = (id: string) => days.findIndex((d) => d.id === id);
   const range = days.slice(index(first), index(last) + 1);
@@ -62,7 +68,7 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
   function save() {
     const dayIds = range.map((d) => d.id);
     if (mode === "add" && picked) onAdd(picked, dayIds, bookingId || null);
-    else if (lodging) onUpdate(lodging.id, { dayIds, ...(bookingId !== startBooking ? { bookingId: bookingId || null } : {}) });
+    else if (lodging) onUpdate(lodging.id, { dayIds, ...bookingChange });
     onClose();
   }
 
@@ -117,7 +123,7 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
             {lodgingBookings.length > 0 && (
               <label className="lodging-picker__field">
                 <span className="add-stop__label">{t("lodging.booking")}</span>
-                <select className="add-stop__input" value={bookingId} onChange={(e) => setBookingId(e.target.value)}>
+                <select className="add-stop__input" value={bookingId} onChange={(e) => setChosen(e.target.value)}>
                   <option value="">{t("lodging.noBooking")}</option>
                   {lodgingBookings.map((b) => (
                     <option key={b.id} value={b.id}>

@@ -164,7 +164,7 @@ A run of nights at one place, for any travel style (existing city trips got one 
 | id | uuid | |
 | trip_id | uuid | cascade on trip delete, indexed |
 | place_id | uuid | FK to places (restricted, like `stays.place_id`: a lodging's place is kept by the orphan purge), indexed |
-| booking_id | uuid, nullable | the accommodation booking this lodging comes from or is linked to; FK to bookings `ON DELETE SET NULL`, indexed |
+| booking_id | uuid, nullable | the accommodation booking this lodging comes from or is linked to; FK to bookings `ON DELETE SET NULL`, indexed; deleting its booking keeps the lodging (link cleared, version bump); a retype away from accommodation/campsite clears it too |
 | notes | text, nullable | |
 
 Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip, for all travel styles. A lodging is for the whole group (no travellers). Days point at their lodging through `days.lodging_id`, so a night has at most one lodging and a stay can have several lodgings (switching hotels mid-stay); the days of a lodging are consecutive by position: the lodgings REST API and the day PATCH (`lodging_id`, `position`) reject a change that would split them with 422; sync writes of days do not check it. Deleting a lodging sets its days' `lodging_id` to null (the days stay). Deleting its booking keeps the lodging. Sync columns (`version`, `deleted_at`) as usual.

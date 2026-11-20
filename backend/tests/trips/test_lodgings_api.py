@@ -352,3 +352,35 @@ async def test_deleting_a_middle_day_keeps_the_lodging_consecutive(  # type: ign
     lod = await _lodging(a, t, place, days[:3])
     assert (await a.delete(f"/api/trips/{t}/days/{days[1]}")).status_code == 204
     assert await _day_lodging(a, t) == [lod["id"], lod["id"], None]
+
+
+async def test_soft_deleting_a_linked_booking_clears_the_lodging_link(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    b = await _booking(a, t)
+    lod = await _lodging(a, t, place, days[:1], booking_id=b)
+    other = await _lodging(a, t, place, days[1:2])
+    assert (await a.delete(f"/api/trips/{t}/bookings/{b}")).status_code == 204
+    row = await _row(db_session, lod["id"])
+    assert row.booking_id is None and row.version == lod["version"] + 1
+    assert (await _row(db_session, other["id"])).version == other["version"]
+    got = (await a.get(f"/api/trips/{t}/lodgings")).json()
+    assert [x["booking_id"] for x in got if x["id"] == lod["id"]] == [None]
+
+
+async def test_retyping_a_linked_booking_clears_the_lodging_link(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    b = await _booking(a, t)
+    keep = await _booking(a, t, "campsite")
+    lod = await _lodging(a, t, place, days[:1], booking_id=b)
+    kept = await _lodging(a, t, place, days[1:2], booking_id=keep)
+    r = await a.patch(f"/api/trips/{t}/bookings/{keep}", {"type": "accommodation"})
+    assert r.status_code == 200, r.text
+    assert (await _row(db_session, kept["id"])).booking_id == uuid.UUID(keep)
+    r = await a.patch(f"/api/trips/{t}/bookings/{b}", {"type": "train"})
+    assert r.status_code == 200, r.text
+    row = await _row(db_session, lod["id"])
+    assert row.booking_id is None and row.version == lod["version"] + 1
