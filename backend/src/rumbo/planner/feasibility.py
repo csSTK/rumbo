@@ -24,7 +24,7 @@ Choices where the data model leaves room:
 - Transfers between stays on a city trip have no leg (see trips/legs.py), and only `drive` legs
   count as travel time, so they never count as walking time.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
-  `extra_costs_minor` per day, which bookings/expenses will feed later.
+  `extra_costs_minor` per day, fed by `service.planned_costs_by_day` (bookings and expenses).
 """
 
 import uuid

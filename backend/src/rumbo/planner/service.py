@@ -6,11 +6,14 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
+from rumbo.budget import fx
+from rumbo.budget.models import Expense
 from rumbo.integrations.weather import (
     DailyForecast,
     WeatherError,
@@ -195,12 +198,78 @@ async def check_trip(
             )
             for lg in legs
         ],
+        extra_costs_minor=await planned_costs_by_day(db, trip, days),
         forecasts={
             day_id: w.forecast
             for day_id, w in (await _weather_for_days(trip, days, rows, weather)).items()
         },
     )
     return [IssueOut(**vars(i)) for i in issues]
+
+
+def _booking_date(b: Booking) -> date | None:
+    """The calendar date a booking starts on, in its own zone (UTC when it has none)."""
+    if b.starts_at is None:
+        return None
+    try:
+        return b.starts_at.astimezone(ZoneInfo(b.timezone) if b.timezone else UTC).date()
+    except ZoneInfoNotFoundError:
+        return b.starts_at.astimezone(UTC).date()
+
+
+async def planned_costs_by_day(
+    db: AsyncSession, trip: Trip, days: Sequence[Day]
+) -> dict[uuid.UUID, int]:
+    """Per-day planned costs in the daily budget currency (minor units) for the budget check.
+
+    Counted: a priced booking on its start day (a multi-day booking counts once, on that day;
+    needs the trip's start date and a booking start time), and an expense on its day (`day_id`,
+    else `spent_on`). A booking that has a live expense linked to it is skipped, since the
+    expense is the real cost. Expenses convert from the trip currency, bookings from their own.
+    A cost whose currency has no usable rate is skipped: the check never fails over FX.
+    """
+    target = trip.daily_budget_currency
+    if trip.daily_budget_minor is None or target is None or not days:
+        return {}
+    by_date = (
+        {trip.start_date + timedelta(days=d.position): d.id for d in days}
+        if trip.start_date
+        else {}
+    )
+    expenses = (
+        await db.scalars(
+            select(Expense).where(Expense.trip_id == trip.id, Expense.deleted_at.is_(None))
+        )
+    ).all()
+    bookings = (
+        await db.scalars(
+            select(Booking).where(
+                Booking.trip_id == trip.id,
+                Booking.deleted_at.is_(None),
+                Booking.price_minor.is_not(None),
+                Booking.currency.is_not(None),
+            )
+        )
+    ).all()
+    day_ids = {d.id for d in days}
+    paid_bookings = {e.booking_id for e in expenses if e.booking_id}
+    costs: list[tuple[uuid.UUID, int, str, date]] = []
+    for e in expenses:
+        day_id = e.day_id if e.day_id in day_ids else by_date.get(e.spent_on)
+        if day_id:
+            costs.append((day_id, e.amount_trip_minor, trip.currency, e.spent_on))
+    for b in bookings:
+        when = _booking_date(b)
+        day_id = by_date.get(when) if when else None
+        if day_id and b.id not in paid_bookings and b.price_minor is not None and b.currency:
+            costs.append((day_id, b.price_minor, b.currency, when))  # type: ignore[arg-type]
+    out: dict[uuid.UUID, int] = defaultdict(int)
+    for day_id, amount, currency, on in costs:
+        try:
+            out[day_id] += (await fx.convert(db, amount, currency, target, on)).amount_minor
+        except fx.FxError:
+            logger.warning("budget check: no usable %s to %s rate, cost skipped", currency, target)
+    return dict(out)
 
 
 async def transport_by_day(

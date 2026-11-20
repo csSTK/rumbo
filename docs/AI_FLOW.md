@@ -119,7 +119,7 @@ Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after
 | `closed` | place closed on that date/time | `Place.opening_hours` |
 | `no_overnight` | day has no sleep stop | Day / Stop |
 | `ev_range` | leg longer than `ev_range_km` without a charging stop | RouteLeg + Trip |
-| `budget` | planned costs for a day exceed `daily_budget` | price hints + Bookings |
+| `budget` | planned costs for a day exceed `daily_budget` | price hints (same currency only) + Bookings + Expenses, converted via `budget/fx` into `daily_budget_currency`. A priced booking counts once, on its start day (own time zone); an expense on its `day_id`, else `spent_on`; a booking with a linked expense is skipped (no double count); a cost without a usable rate is skipped |
 | `unresolved_place` | stop could not be matched to a real place | resolve step |
 | `weather` | forecast for the day at its overnight (else last) stop: rain >= 20 mm, or >= 80 % chance with >= 10 mm, gusts >= 75 km/h, max temp >= 38 C | Open-Meteo (`integrations/weather`) |
 
