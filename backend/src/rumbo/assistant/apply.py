@@ -274,7 +274,7 @@ async def confirm(
         await service.resolve_proposal(db, message, "confirmed")  # pending -> confirmed, once
         await _apply_ops(db, access, ops)
         # Only the pairs this confirm created; stale legs were cleaned up in the transaction.
-        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except service.ProposalNotPending:
         await db.rollback()

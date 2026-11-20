@@ -210,7 +210,7 @@ async def apply_run(
         run.applied_days = applied
         if len(applied) == len(proposal.days):
             run.status = "applied"
-        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:
         await db.rollback()  # undoes every day and stop written so far
@@ -313,7 +313,7 @@ async def _apply_reflow(
                 )
         run.applied_days = [0]
         run.status = "applied"
-        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:
         await db.rollback()
@@ -385,7 +385,7 @@ async def _apply_feasibility(
                 )
         run.applied_days = [0]
         run.status = "applied"
-        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:
         await db.rollback()

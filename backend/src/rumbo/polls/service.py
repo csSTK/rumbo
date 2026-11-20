@@ -306,7 +306,7 @@ async def close_poll(
         )
         poll.status = "closed"
         await _notify_closed(db, access)
-        new_pairs = [p for p in await legs.consecutive_pairs(db, trip_id) if p.key not in before]
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:
         await db.rollback()

@@ -222,6 +222,24 @@ async def prepare(
     return todo
 
 
+async def new_pairs_to_route(
+    db: AsyncSession, trip_id: uuid.UUID, before: set[PairKey]
+) -> list[Pair]:
+    """Pairs a bulk write (planner apply, poll close, chat confirm) should route after its commit.
+
+    The new consecutive pairs plus the origin legs still missing; call it after the write was
+    flushed (`prepare` already retired stale legs) and before the commit. `compute` keeps its
+    per-call cap, the rest is filled by the recompute endpoint.
+    """
+    await db.flush()
+    pairs = [p for p in await consecutive_pairs(db, trip_id) if p.key not in before]
+    trip = await db.get(Trip, trip_id)
+    if trip is not None:
+        live = await _live_legs(db, trip_id)
+        pairs += [p for p in await origin_pairs(db, trip) if p.key not in live]
+    return pairs
+
+
 async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     """Soft-delete every live leg (the routing profile changed) and return all pairs to route.
 
