@@ -24,6 +24,7 @@
     "platform": "Platform",
     "line": "Line",
     "vessel": "Vessel",
+    "route_number": "Route number",
     "cabin": "Cabin",
     "vehicle_plate": "Vehicle plate",
     "pickup_location": "Pickup location",

@@ -73,3 +73,16 @@ def test_max_lengths_and_types() -> None:
 
 def test_excludes_unset_fields_from_output() -> None:
     assert validate_details("train", {"seat": "61"}) == {"seat": "61"}
+
+
+def test_ferry_route_number_round_trips() -> None:
+    result = validate_details("ferry", {"route_number": "Route 7"})
+    assert result == {"route_number": "Route 7"}
+
+
+def test_ferry_route_number_is_short_text() -> None:
+    assert validate_details("ferry", {"route_number": "x" * 100}) == {"route_number": "x" * 100}
+    with pytest.raises(ValidationError):
+        validate_details("ferry", {"route_number": "x" * 101})
+    with pytest.raises(ValidationError):
+        validate_details("ferry", {"route_number": 7})

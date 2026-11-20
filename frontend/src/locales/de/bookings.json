@@ -24,6 +24,7 @@
     "platform": "Gleis",
     "line": "Linie",
     "vessel": "Schiff",
+    "route_number": "Routennummer",
     "cabin": "Kabine",
     "vehicle_plate": "Kennzeichen",
     "pickup_location": "Abholort",

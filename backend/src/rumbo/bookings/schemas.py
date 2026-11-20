@@ -78,6 +78,7 @@ class BusDetails(_Details):
 
 class FerryDetails(_Details):
     vessel: str | None = Short
+    route_number: str | None = Short
     cabin: str | None = Short
     vehicle_plate: str | None = Field(default=None, max_length=20)
 

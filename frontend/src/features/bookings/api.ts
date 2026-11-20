@@ -75,7 +75,7 @@ export const DETAIL_FIELDS: Record<BookingType, DetailField[]> = {
   ],
   train: [text('train_number'), text('carriage'), text('seat'), text('platform')],
   bus: [text('line'), text('seat'), text('platform')],
-  ferry: [text('vessel'), text('cabin'), text('vehicle_plate', 20)],
+  ferry: [text('vessel'), text('route_number'), text('cabin'), text('vehicle_plate', 20)],
   car_rental: [
     text('pickup_location', 300),
     text('return_location', 300),
