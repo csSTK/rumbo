@@ -373,9 +373,9 @@ One line per file or folder: `path: what it is`.
 - .gitignore: ignores beads/Dolt files, `.env`, `.venv/`, `node_modules/`, `dist/`
 - README.md: product tagline, dev setup steps matching CLAUDE.md commands, links to HANDOFF and docs
 - backend/.gitignore: ignores venv and tool caches
-- .github/workflows/ci.yml: CI on push/PR to dev; paths-filter (backend, frontend) calls tests.yml with the diff base, no e2e/visual
+- .github/workflows/ci.yml: CI on push/PR to dev; paths-filter (backend, frontend, docker) calls tests.yml with the diff base, no e2e/visual; docker filter (Dockerfiles, .dockerignore, nginx, docker-compose.prod.yml) runs `docker` (both images built, not pushed, buildx gha cache) and `compose` (`docker compose -f docker-compose.prod.yml config` with dummy env)
 - .github/workflows/tests.yml: reusable test jobs `backend` (ruff, mypy src scripts, pytest on the targets of backend/scripts/affected_tests.py), `frontend` (lint, tsc, `vitest --changed BASE` plus fsTests.mjs), `e2e`, `visual`; empty or zero base or failed diff runs the full area
-- .github/workflows/release.yml: on push to prd, calls tests.yml with everything (full backend and frontend, Playwright e2e, visual)
+- .github/workflows/release.yml: on push to prd, calls tests.yml with everything (full backend and frontend, Playwright e2e, visual); then `publish` (needs tests, only job with packages: write) pushes ghcr.io/csstk/rumbo-backend and rumbo-web as latest + short sha with OCI labels, linux/amd64
 - .claude/skills/: project agent skills (apple-design, next-task-* pipeline)
 - .claude/wavework.json: wavework config (base branch, checks, models) that renders the next-task pipeline
 - .claude/wavework.lock.json: hashes of the files wavework rendered
