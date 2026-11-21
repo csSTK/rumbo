@@ -26,7 +26,7 @@ For each area that exists, with the project's own package manager:
 ## Verify and commit
 
 - If anything changed, run the full checks once:
-  - `backend`: `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest`
+  - `backend`: `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run python scripts/run_tests.py`
   - `frontend`: `pnpm lint && pnpm test && pnpm build`
 - If they pass, commit only the dependency files (manifests and lockfiles) as `Update dependencies (patch/minor)`.
 - If they fail, revert the updates (`git checkout -- <files>`), keep the plain install, and mention it in the report.

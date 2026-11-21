@@ -79,7 +79,8 @@ Backend, from `backend/`:
 ```bash
 uv sync                                   # Install dependencies
 uv run fastapi dev src/rumbo/main.py      # Run dev server
-uv run pytest                             # Run tests (Docker must be running for Testcontainers)
+uv run pytest                             # Run all tests (Docker must be running for Testcontainers)
+uv run python scripts/run_tests.py        # Only tests affected by the branch changes (like CI); --direct: changed packages only; --all: full suite; args after -- go to pytest
 uv run ruff check . && uv run mypy src    # Lint and type-check
 uv run alembic upgrade head               # Apply migrations (DB write, ask first)
 ```
@@ -106,7 +107,7 @@ The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.
 - **Frontend** (test next to the code as `<name>.test.ts(x)`): Vitest with Testing Library. Mock the network at the `apiFetch` boundary; don't mock React Query.
 - **Security cases** to cover where relevant: access to another user's trips, bookings or documents; untrusted input (inbound emails and LLM output validated against a schema); missing or invalid session; upload paths and file types.
 - **Naming:** test names state the behavior, e.g. `test_rejects_access_to_foreign_trip` or `shows error when start fails`.
-- **Focused backend run** collects the touched feature packages (`uv run pytest tests/trips tests/bookings`). Run the full backend suite instead if `pyproject.toml`, `uv.lock`, `src/rumbo/config.py`, `src/rumbo/common/`, `migrations/` or `tests/conftest.py` (or other test config) changed.
+- **Focused backend run** is `uv run python scripts/run_tests.py --direct`: it runs `tests/<pkg>` of the directly changed feature packages (branch diff vs `origin/dev` plus uncommitted and untracked files; `--base REF` overrides). The gate (`uv run python scripts/run_tests.py`) runs the affected import closure like CI and skips pytest when no backend test is affected; `--all` always runs the full suite. A failed git diff or a change to `pyproject.toml`, `uv.lock`, `src/rumbo/config.py`, `src/rumbo/common/`, `migrations/` or `tests/conftest.py` (or other test config) runs the full suite in every mode.
 - **Focused frontend run** passes the changed dirs (`pnpm vitest run src/features/trips src/shared/api`). Run `pnpm test` instead if `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `src/app/` or `src/test/` changed.
 
 ### CI

@@ -11,8 +11,8 @@
       "whenPaths": [
         "backend/"
       ],
-      "focused": "uv run pytest tests/<pkg> && uv run ruff check . && uv run ruff format --check . && uv run mypy src",
-      "full": "uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest",
+      "focused": "uv run python scripts/run_tests.py --direct && uv run ruff check . && uv run ruff format --check . && uv run mypy src",
+      "full": "uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run python scripts/run_tests.py",
       "lint": "uv run ruff check . && uv run ruff format --check . && uv run mypy src"
     },
     {

@@ -9,8 +9,8 @@ Work out the changed area with `git status --porcelain` plus `git diff --name-on
 
 ## backend: files under `backend/`
 
-- **Focused:** `uv run pytest tests/<pkg> && uv run ruff check . && uv run ruff format --check . && uv run mypy src`
-- **Full:** `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest`
+- **Focused:** `uv run python scripts/run_tests.py --direct && uv run ruff check . && uv run ruff format --check . && uv run mypy src`
+- **Full:** `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run python scripts/run_tests.py`
 - **Lint:** `uv run ruff check . && uv run ruff format --check . && uv run mypy src`
 
 ## frontend: files under `frontend/`
