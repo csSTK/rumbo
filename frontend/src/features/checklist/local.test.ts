@@ -13,6 +13,7 @@ import {
   writeMoveItem,
   writeQuantityItem,
   writeRenameItem,
+  writeSetPrivate,
 } from './local'
 
 const TRIP = 't1'
@@ -234,5 +235,95 @@ describe('copying items from another trip', () => {
       expect(await writeAddItems(db, TRIP, [])).toBe(0)
       expect(await db.outbox.count()).toBe(0)
     })
+  })
+})
+
+describe('private items', () => {
+  const ME = 'u1'
+
+  it('adds an item assigned to me, sending the assignee', async () => {
+    const id = await writeAddItem(db, TRIP, { title: 'Tent', assignToMe: true }, ME)
+    expect((await readChecklist(db, TRIP))[0]).toMatchObject({ assignee_user_id: ME, private_user_id: null })
+    expect((await db.outbox.get(`checklist_items:${id}`))?.data).toMatchObject({ assignee_user_id: ME })
+    expect((await db.outbox.get(`checklist_items:${id}`))?.data).not.toHaveProperty('private')
+  })
+
+  it('adds a private item: local owner and assignee are me, only private: true is sent', async () => {
+    const id = await writeAddItem(db, TRIP, { title: 'Meds', private: true }, ME)
+    expect((await readChecklist(db, TRIP))[0]).toMatchObject({ assignee_user_id: ME, private_user_id: ME })
+    const data = (await db.outbox.get(`checklist_items:${id}`))?.data
+    expect(data).toMatchObject({ private: true })
+    expect(data).not.toHaveProperty('assignee_user_id')
+    expect(data).not.toHaveProperty('private_user_id')
+  })
+
+  it('refuses a private item without a known user', async () => {
+    expect(await writeAddItem(db, TRIP, { title: 'Meds', private: true }, null)).toBeNull()
+    expect(await db.checklist_items.count()).toBe(0)
+  })
+
+  it('toggles private on and off; sharing again keeps the assignee', async () => {
+    await db.checklist_items.put(row('a', 0) as never)
+    await writeSetPrivate(db, 'a', true, ME)
+    expect((await readChecklist(db, TRIP))[0]).toMatchObject({ private_user_id: ME, assignee_user_id: ME })
+    expect((await db.outbox.get('checklist_items:a'))?.data).toEqual({ private: true })
+    await writeSetPrivate(db, 'a', false, ME)
+    expect((await readChecklist(db, TRIP))[0]).toMatchObject({ private_user_id: null, assignee_user_id: ME })
+    expect((await db.outbox.get('checklist_items:a'))?.data).toEqual({ private: false })
+  })
+
+  it('does not let anyone but the owner share a private item', async () => {
+    await db.checklist_items.put(row('a', 0, { private_user_id: 'u2', assignee_user_id: 'u2' }) as never)
+    await writeSetPrivate(db, 'a', false, ME)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps a private item assigned to its owner (assign is a no-op)', async () => {
+    await db.checklist_items.put(row('a', 0, { private_user_id: ME, assignee_user_id: ME }) as never)
+    await writeAssignItem(db, 'a', null)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('lets a viewer add, check and delete their own private item locally', async () => {
+    const id = (await writeAddItem(db, TRIP, { title: 'Pills', private: true }, ME)) as string
+    await writeCheckItem(db, id, true, ME)
+    expect((await readChecklist(db, TRIP))[0].checked_at).toBeTruthy()
+    await writeDeleteItem(db, id)
+    expect(await readChecklist(db, TRIP)).toEqual([])
+  })
+
+  it('copies my own private items as private and shared ones as shared', async () => {
+    const put = (id: string, position: number, over: Record<string, unknown>) =>
+      db.checklist_items.put(row(id, position, { trip_id: 'other', ...over }) as never)
+    await db.trips.put({ id: 'other', version: 1, deleted_at: null, title: 'O' })
+    await put('a', 0, { title: 'Shared tent' })
+    await put('b', 1, { title: 'My pills', private_user_id: ME, assignee_user_id: ME })
+    expect(await writeCopyItems(db, 'other', TRIP, ME)).toBe(2)
+    const items = await readChecklist(db, TRIP)
+    expect(items.find((i) => i.title === 'Shared tent')).toMatchObject({ private_user_id: null, assignee_user_id: null })
+    expect(items.find((i) => i.title === 'My pills')).toMatchObject({ private_user_id: ME, assignee_user_id: ME })
+    const queued = await db.outbox.toArray()
+    expect(queued.find((e) => e.data.title === 'My pills')?.data).toMatchObject({ private: true })
+    expect(queued.find((e) => e.data.title === 'Shared tent')?.data).not.toHaveProperty('private')
+  })
+
+  it('hides a blank tombstone (even for an id never seen) and orders across position gaps', async () => {
+    await db.checklist_items.bulkPut([
+      row('a', 0),
+      row('gone', 1, { deleted_at: '2026-11-01T00:00:00Z', title: '' }),
+      row('b', 5),
+    ] as never)
+    expect(await ids()).toEqual(['a', 'b'])
+    const id = await writeAddItem(db, TRIP, { title: 'c' })
+    expect((await db.checklist_items.get(id as string))?.position).toBe(6)
+  })
+
+  it('moves across position gaps using the real position values', async () => {
+    await db.checklist_items.bulkPut([row('a', 0), row('b', 3), row('c', 7)] as never)
+    await writeMoveItem(db, 'c', 0)
+    expect(await ids()).toEqual(['c', 'a', 'b'])
+    expect((await db.outbox.get('checklist_items:c'))?.data).toEqual({ position: 0 })
+    expect((await db.checklist_items.get('a'))?.position).toBe(3)
+    expect((await db.checklist_items.get('b'))?.position).toBe(7)
   })
 })

@@ -120,13 +120,23 @@ export class FakeSyncServer {
       bookings: this.bookings,
       expenses: this.expenses,
       settlements: this.settlements,
-      checklist_items: this.checklist_items,
+      checklist_items: this.checklist_items.map((r) => this.visibleChecklist(r)),
       journal_entries: this.journal_entries,
       private_notes: this.private_notes,
       day_absences: this.day_absences,
       route_legs: this.legs,
       transport_status: this.transportStatus,
     }
+  }
+
+  /** Another member's private item reaches the caller (u1) only as a blank tombstone. */
+  private visibleChecklist(r: Row): Row {
+    if (r.private_user_id == null || r.private_user_id === 'u1') return r
+    return {
+      id: r.id, version: r.version, trip_id: r.trip_id, created_at: r.created_at, updated_at: r.updated_at,
+      deleted_at: NOW, title: '', category: null, quantity: null, assignee_user_id: null, private_user_id: null,
+      private: false, checked_at: null, checked_by_user_id: null, position: r.position,
+    } as Row
   }
 
   push(changes: Change[]) {
@@ -148,6 +158,8 @@ export class FakeSyncServer {
   private apply(c: Change): Row | null {
     const rows = this[c.table]
     let row = rows.find((r) => r.id === c.id)
+    // Another member's private item does not exist for the caller (404).
+    if (c.table === 'checklist_items' && row && row.private_user_id != null && row.private_user_id !== 'u1') return null
     if (c.deleted) {
       if (!row) return null
       row.deleted_at = NOW
@@ -193,6 +205,11 @@ export class FakeSyncServer {
         // Appends; the server stamps the checker of a checked item.
         row.position = this.checklist_items.filter((r) => !r.deleted_at).length
         row.checked_by_user_id = row.checked_at ? 'u1' : null
+        // `private: true` makes it private to the caller, who is also its assignee.
+        const priv = row.private === true
+        row.private_user_id = priv ? 'u1' : null
+        if (priv) row.assignee_user_id = 'u1'
+        row.private = priv
       }
       if (c.table === 'day_absences' || c.table === 'lodgings') delete row.position
       if (c.table === 'journal_entries') {
@@ -231,6 +248,12 @@ export class FakeSyncServer {
     const { position, ...fields } = c.data
     Object.assign(row, fields)
     if (c.table === 'checklist_items' && 'checked_at' in fields) row.checked_by_user_id = fields.checked_at ? 'u1' : null
+    if (c.table === 'checklist_items' && 'private' in fields) {
+      // Private: the caller owns and is assigned it; shared again keeps the assignee.
+      row.private_user_id = fields.private ? 'u1' : null
+      if (fields.private) row.assignee_user_id = 'u1'
+    }
+    if (c.table === 'checklist_items') row.private = row.private_user_id != null
     if (position !== undefined && c.table === 'stops') {
       const order = this.liveStops(row.day_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)

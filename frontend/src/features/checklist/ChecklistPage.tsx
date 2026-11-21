@@ -74,7 +74,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
 
   async function copyFrom(sourceId: string) {
     setCopying(false)
-    setCopied(await writeCopyItems(db, sourceId, tripId))
+    setCopied(await writeCopyItems(db, sourceId, tripId, me?.id ?? null))
   }
 
   async function addSuggested(chosen: SuggestedItem[]) {

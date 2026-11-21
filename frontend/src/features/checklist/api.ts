@@ -10,6 +10,8 @@ export interface ChecklistItem {
   /** 1..999, null = no quantity. */
   quantity: number | null
   assignee_user_id: string | null
+  /** Set = a private item of that member (only they see it; always assigned to them). Null = shared. */
+  private_user_id: string | null
   /** Set = checked. The server stamps the time and the checker. */
   checked_at: string | null
   /** Null after the checker left the trip, or before the server has stamped a local check. */

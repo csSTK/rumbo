@@ -16,6 +16,7 @@ function toItem(row: SyncedRow): ChecklistItem {
     category: null,
     quantity: null,
     assignee_user_id: null,
+    private_user_id: null,
     checked_at: null,
     checked_by_user_id: null,
     position: 0,
@@ -37,12 +38,30 @@ export async function readChecklist(db: RumboDb, tripId: string): Promise<Checkl
     .sort((a, b) => a.position - b.position)
 }
 
-/** Queues a new item at the end of the list (the server appends too); null for an empty title. */
+export interface NewItem {
+  title: string
+  category?: string | null
+  quantity?: number | null
+  /** Assigned to me (needs `userId`). */
+  assignToMe?: boolean
+  /** Private to me, which also assigns it to me (needs `userId`). */
+  private?: boolean
+}
+
+/**
+ * Queues a new item at the end of the list (the server appends too); null for an empty title.
+ * `userId` is me: a private or assigned-to-me item sets the local assignee (and private owner)
+ * to it, while the server derives both from the caller (it only gets `private: true`).
+ */
 export async function writeAddItem(
   db: RumboDb,
   tripId: string,
-  input: { title: string; category?: string | null; quantity?: number | null },
+  input: NewItem,
+  userId: string | null = null,
 ): Promise<string | null> {
+  const isPrivate = !!input.private && userId !== null
+  const mine = isPrivate || (!!input.assignToMe && userId !== null)
+  if (input.private && userId === null) return null
   const title = input.title.trim().slice(0, TITLE_MAX)
   if (!title) return null
   const category = input.category?.trim().slice(0, CATEGORY_MAX) || null
@@ -54,10 +73,14 @@ export async function writeAddItem(
     category,
     // Only sent when set, like the server's create default.
     ...(quantity !== null ? { quantity } : {}),
+    ...(isPrivate ? { private: true } : mine ? { assignee_user_id: userId } : {}),
   })
   // Only for the local order; the position is never sent, the server appends.
   const last = (await readChecklist(db, tripId)).filter((i) => i.id !== id).at(-1)
-  await db.checklist_items.update(id, { position: last ? last.position + 1 : 0 })
+  await db.checklist_items.update(id, {
+    position: last ? last.position + 1 : 0,
+    ...(isPrivate ? { private_user_id: userId, assignee_user_id: userId } : {}),
+  })
   return id
 }
 
@@ -90,7 +113,8 @@ export function normalizeTitle(title: string): string {
 export async function writeAddItems(
   db: RumboDb,
   tripId: string,
-  items: { title: string; category?: string | null; quantity?: number | null }[],
+  items: NewItem[],
+  userId: string | null = null,
 ): Promise<number> {
   const seen = new Set((await readChecklist(db, tripId)).map((i) => normalizeTitle(i.title)))
   let added = 0
@@ -98,7 +122,7 @@ export async function writeAddItems(
     const key = normalizeTitle(source.title)
     if (!key || seen.has(key)) continue
     seen.add(key)
-    const id = await writeAddItem(db, tripId, source)
+    const id = await writeAddItem(db, tripId, source, userId)
     if (!id) continue
     // Send the local position: the outbox has no order of its own (random ids) and the server
     // appends creates in arrival order, so without it a batch would end up shuffled.
@@ -111,12 +135,41 @@ export async function writeAddItems(
 
 /**
  * Copies another trip's items (title, category, quantity) onto the end of this list as new
- * unchecked, unassigned items, skipping titles already present (case-insensitive). Returns how
- * many were added.
+ * unchecked, unassigned items, skipping titles already present (case-insensitive). My own private
+ * items of the source (the only private ones in the store) are copied as private for me; shared
+ * ones as shared. Returns how many were added.
  */
-export async function writeCopyItems(db: RumboDb, fromTripId: string, toTripId: string): Promise<number> {
+export async function writeCopyItems(
+  db: RumboDb,
+  fromTripId: string,
+  toTripId: string,
+  userId: string | null = null,
+): Promise<number> {
   if (fromTripId === toTripId) return 0
-  return writeAddItems(db, toTripId, await readChecklist(db, fromTripId))
+  const source = (await readChecklist(db, fromTripId)).map((i) => ({
+    title: i.title,
+    category: i.category,
+    quantity: i.quantity,
+    private: userId !== null && i.private_user_id === userId,
+  }))
+  return writeAddItems(db, toTripId, source, userId)
+}
+
+/**
+ * Makes an item private to me or shared again. Private needs me as the assignee (the server
+ * sets it); only the owner can share a private item back (the assignee stays).
+ */
+export async function writeSetPrivate(db: RumboDb, id: string, makePrivate: boolean, userId: string | null): Promise<void> {
+  const row = await db.checklist_items.get(id)
+  if (!row || userId === null) return
+  const owner = (row as { private_user_id?: string | null }).private_user_id ?? null
+  if (!makePrivate && owner !== userId) return
+  if (makePrivate && owner !== null) return
+  await enqueueChange(db, 'checklist_items', id, { private: makePrivate })
+  await db.checklist_items.update(
+    id,
+    makePrivate ? { private_user_id: userId, assignee_user_id: userId } : { private_user_id: null },
+  )
 }
 
 export async function writeCheckItem(db: RumboDb, id: string, checked: boolean, userId: string | null): Promise<void> {
@@ -127,7 +180,9 @@ export async function writeCheckItem(db: RumboDb, id: string, checked: boolean, 
 }
 
 export async function writeAssignItem(db: RumboDb, id: string, userId: string | null): Promise<void> {
-  if (!(await db.checklist_items.get(id))) return
+  const row = await db.checklist_items.get(id)
+  // A private item stays assigned to its owner (the server refuses anything else).
+  if (!row || (row as { private_user_id?: string | null }).private_user_id) return
   await enqueueChange(db, 'checklist_items', id, { assignee_user_id: userId })
 }
 
@@ -151,15 +206,21 @@ export async function writeRenameItem(db: RumboDb, id: string, title: string): P
 export async function writeMoveItem(db: RumboDb, id: string, index: number): Promise<void> {
   const row = await db.checklist_items.get(id)
   if (!row) return
-  const order = (await readChecklist(db, row.trip_id as string)).filter((i) => i.id !== id)
-  const target = Math.max(0, Math.min(index, order.length))
-  order.splice(target, 0, toItem(row))
+  const old = await readChecklist(db, row.trip_id as string)
+  const from = old.findIndex((i) => i.id === id)
+  if (from < 0) return
+  // The server's positions are one sequence per trip including other members' private items, so
+  // the visible ones can have gaps: reuse their position values and send the one at the target.
+  const slots = old.map((i) => i.position)
+  const target = Math.max(0, Math.min(index, old.length - 1))
+  const order = old.filter((i) => i.id !== id)
+  order.splice(target, 0, old[from])
   await db.transaction('rw', db.checklist_items, async () => {
-    for (const [position, item] of order.entries()) {
-      if (item.id !== id && item.position !== position) await db.checklist_items.update(item.id, { position })
+    for (const [i, item] of order.entries()) {
+      if (item.position !== slots[i]) await db.checklist_items.update(item.id, { position: slots[i] })
     }
   })
-  await enqueueChange(db, 'checklist_items', id, { position: target })
+  await enqueueChange(db, 'checklist_items', id, { position: slots[target] })
 }
 
 export async function writeDeleteItem(db: RumboDb, id: string): Promise<void> {
