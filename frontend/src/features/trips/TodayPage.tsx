@@ -17,6 +17,7 @@ import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday } from "./t
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
+import { useDesktopLayout } from "../../shared/styles/layout";
 import "./today/today.css";
 
 /** The computed ETA when the server's schedule is cached; else the stop's own planned times (local store). */
@@ -95,6 +96,8 @@ function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; wal
 /** Today on the trip: the day's stops with ETAs and the next leg. Reads the local store only; computed ETAs are a bonus when cached. */
 export function TodayPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation("today");
+  const desktop = useDesktopLayout();
+  const layout = desktop ? "desktop" : "phone";
   const { data: trip, isPending, missing } = useTrip(tripId);
   const days = useDays(tripId);
   const syncedLegs = useLegs(tripId);
@@ -139,7 +142,8 @@ export function TodayPage({ tripId }: { tripId: string }) {
     [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   );
 
-  const back = (
+  // The desktop rail's Plan link replaces the back link.
+  const back = desktop ? null : (
     <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__back">
       {t("back")}
     </Link>
@@ -147,7 +151,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   if (missing) {
     return (
-      <section className="today">
+      <section className="today" data-layout={layout}>
         {back}
         <p role="alert" className="trips__notice">{t("loadFailed")}</p>
       </section>
@@ -155,7 +159,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
   }
   if (isPending || !trip || !pick) {
     return (
-      <section className="today">
+      <section className="today" data-layout={layout}>
         {back}
         <div aria-busy="true" />
       </section>
@@ -218,7 +222,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
   }
 
   return (
-    <section className="today">
+    <section className="today" data-layout={layout}>
       {back}
       <h1 className="today__title">{trip.title}</h1>
       {stayLine && <p className="today__stay">{stayLine}</p>}

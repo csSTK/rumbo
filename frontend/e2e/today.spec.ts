@@ -41,6 +41,8 @@ function backend(api: ApiMock, withStay = false, withLodging = false) {
   }
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  // The plan view recomputes missing legs when it mounts; whether that fires before the test ends is a race.
+  api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/ai-settings', {
@@ -71,10 +73,17 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   await expect(spending).toBeVisible()
   await expect(spending.getByRole('button', { name: 'Add expense' })).toBeVisible()
 
-  // Back to the overview: no redirect loop.
-  await page.getByRole('link', { name: 'Trip overview' }).click()
+  // Desktop: Today sits in the panel, scrolls there without horizontal overflow, and has no back link (the rail replaces it).
+  const panel = page.locator('.trip-shell__panel')
+  await expect(panel.locator('.today')).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Portugal', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Trip overview' })).toHaveCount(0)
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+  // Back to the overview through the rail: no redirect loop.
+  await page.locator('.trip-rail').getByRole('link', { name: 'Plan' }).click()
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}\\?overview=true$`))
-  await expect(page.getByRole('heading', { name: 'Portugal', level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
   await expect(page).not.toHaveURL(/today/)
 })
 

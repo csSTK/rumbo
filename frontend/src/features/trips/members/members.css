@@ -195,3 +195,13 @@
   color: var(--color-accent);
   font-weight: var(--text-label-weight);
 }
+
+/* Desktop: the routed screen sits in the shell's 400 px panel (scrolls there), not in a centered page column. */
+.members[data-layout='desktop'] {
+  max-width: none;
+  margin: 0;
+  padding: var(--space-7);
+  gap: var(--space-6);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

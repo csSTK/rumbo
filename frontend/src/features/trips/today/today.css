@@ -394,3 +394,12 @@ a.today__lodging-link:focus-visible {
     transform: none;
   }
 }
+
+/* Desktop: the routed screen sits in the shell's 400 px panel (scrolls there), not in a centered page column. */
+.today[data-layout='desktop'] {
+  max-width: none;
+  margin: 0;
+  padding: var(--space-7);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

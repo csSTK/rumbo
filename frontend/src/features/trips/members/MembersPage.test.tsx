@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../../app/router";
 import { db } from "../../../shared/offline/db";
 
+vi.mock('../../map/LazyTripMap', () => ({ default: () => null }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -340,5 +342,30 @@ describe("members screen offline", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /only be managed online/i,
     );
+  });
+});
+
+describe("members screen on desktop", () => {
+  it("renders in the panel without a back link", async () => {
+    await stubApi("owner");
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    renderMembers();
+    await screen.findByRole("listitem", { name: /Bob/ });
+    const page = document.querySelector(".members");
+    expect(page).toHaveAttribute("data-layout", "desktop");
+    expect(document.querySelector(".members__back")).toBeNull();
+    expect(document.querySelector(".trip-shell__panel .members")).not.toBeNull();
+  });
+
+  it("keeps the back link on phones", async () => {
+    await stubApi("owner");
+    renderMembers();
+    await screen.findByRole("listitem", { name: /Bob/ });
+    expect(document.querySelector(".members")).toHaveAttribute("data-layout", "phone");
+    expect(document.querySelector(".members__back")).not.toBeNull();
   });
 });

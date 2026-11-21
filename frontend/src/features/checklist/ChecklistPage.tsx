@@ -122,10 +122,12 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   }
 
   return (
-    <section className="checklist" data-bar={desktop ? undefined : 'true'}>
+    <section className="checklist" data-bar={desktop ? undefined : 'true'} data-layout={desktop ? 'desktop' : 'phone'}>
+      {!desktop && (
       <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="checklist__back">
         {t('back')}
       </Link>
+      )}
       <h1 className="checklist__title">{t('title')}</h1>
       {trip.missing && (
         <p role="alert" className="checklist__notice">

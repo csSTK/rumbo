@@ -49,6 +49,11 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
   await page.locator('.trip-rail').getByRole('link', { name: 'Packing' }).click()
   await expect(page.getByRole('heading', { name: 'Packing list' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  // Desktop: the list lives in the panel without a back link or horizontal overflow.
+  const panel = page.locator('.trip-shell__panel')
+  await expect(panel.locator('.checklist')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to trip' })).toHaveCount(0)
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 
   offline = true
   await context.setOffline(true)
@@ -179,6 +184,32 @@ test('suggests items with AI, adds only the ticked ones and syncs them', async (
   await dialog.getByRole('button', { name: 'Add selected (2)' }).click()
   await expect(page.getByText('2 items added')).toBeVisible()
   await expect.poll(() => server.checklist_items.map((i) => i.title).sort()).toEqual(['Power bank', 'Rain jacket', 'Tent'])
+})
+
+test('the Suggest items sheet covers the viewport from inside the desktop panel', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid' }] },
+  })
+  api.mock('POST', `/api/trips/${TRIP_ID}/checklist/suggestions`, {
+    body: { items: [{ title: 'Rain jacket', category: 'Clothing', quantity: 1 }] },
+  })
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await page.getByRole('button', { name: 'Suggest items' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Suggest items' })
+  await expect(dialog.getByRole('heading', { name: 'Clothing' })).toBeVisible()
+  const vp = page.viewportSize()!
+  const backdrop = await page.locator('.sheet-backdrop').boundingBox()
+  expect(backdrop).toMatchObject({ x: 0, y: 0, width: vp.width, height: vp.height })
+  // Poll: the sheet slides in, so its box settles after the open animation.
+  await expect
+    .poll(async () => {
+      const box = (await dialog.boundingBox())!
+      return box.x >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height + 1
+    })
+    .toBe(true)
 })
 
 test('disables suggestions without an AI key', async ({ page, api }) => {

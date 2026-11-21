@@ -322,3 +322,23 @@ describe('TodayPage', () => {
     expect(screen.getByText("You're not joining today.")).toBeInTheDocument()
   })
 })
+
+describe('TodayPage on desktop', () => {
+  it('drops the back link and marks the desktop layout', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(document.querySelector('.today')).toHaveAttribute('data-layout', 'desktop')
+    expect(document.querySelector('.today__back')).toBeNull()
+  })
+
+  it('uses the phone layout below the desktop breakpoint', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(document.querySelector('.today')).toHaveAttribute('data-layout', 'phone')
+  })
+})

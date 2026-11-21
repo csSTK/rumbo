@@ -23,17 +23,32 @@
   flex-direction: column;
   width: var(--size-panel);
   overflow-y: auto;
+  border-radius: var(--radius-sheet);
+  color: var(--color-ink);
+}
+
+/* The glass sits on a layer behind the content, not on the panel: backdrop-filter on the panel would make it the
+   containing block of `position: fixed` descendants and clip every sheet (Suggest items, invites) to the slot. */
+.trip-shell__panel::before {
+  content: '';
+  position: fixed;
+  top: var(--space-7);
+  bottom: var(--space-7);
+  left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
+  width: var(--size-panel);
   border: thin solid var(--color-glass-border);
   border-radius: var(--radius-sheet);
   background: var(--color-surface-glass);
   -webkit-backdrop-filter: var(--blur-glass);
   backdrop-filter: var(--blur-glass);
   box-shadow: var(--shadow-float);
-  color: var(--color-ink);
+  pointer-events: none;
 }
 
 /* The routed screen fills the slot instead of centering itself in a page column. */
 .trip-shell__panel > * {
+  /* Positioned and later in the DOM than ::before, so it paints above the glass layer without a z-index. */
+  position: relative;
   width: 100%;
   max-width: none;
   margin: 0;

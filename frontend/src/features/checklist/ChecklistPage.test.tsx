@@ -48,6 +48,8 @@ function renderPage() {
   )
 }
 
+vi.mock('../map/LazyTripMap', () => ({ default: () => null }))
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -460,5 +462,25 @@ describe('checklist page', () => {
       await screen.findByText('Nothing on the list yet.')
       expect(screen.queryByRole('button', { name: 'Suggest items' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('checklist page on desktop', () => {
+  it('shows no back link in the panel and marks the desktop layout', async () => {
+    await setup('owner', [item('Tent', 0)])
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderPage()
+    await screen.findByText('Tent')
+    expect(document.querySelector('.checklist')).toHaveAttribute('data-layout', 'desktop')
+    expect(document.querySelector('.checklist__back')).toBeNull()
+    expect(document.querySelector('.trip-shell__panel .checklist')).not.toBeNull()
+  })
+
+  it('keeps the back link on phones', async () => {
+    await setup('owner', [item('Tent', 0)])
+    renderPage()
+    await screen.findByText('Tent')
+    expect(document.querySelector('.checklist')).toHaveAttribute('data-layout', 'phone')
+    expect(document.querySelector('.checklist__back')).not.toBeNull()
   })
 })

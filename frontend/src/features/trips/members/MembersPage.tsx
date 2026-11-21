@@ -20,6 +20,7 @@ import {
   type Role,
   type TripInvite,
 } from "./api";
+import { useDesktopLayout } from "../../../shared/styles/layout";
 import "./members.css";
 
 function errorText(error: unknown): string {
@@ -38,6 +39,7 @@ function RoleOptions() {
 /** Members of a trip: owners manage them, everyone else sees a read-only list and can leave. */
 export function MembersPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation("members");
+  const desktop = useDesktopLayout();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const trip = useTrip(tripId);
@@ -189,10 +191,12 @@ export function MembersPage({ tripId }: { tripId: string }) {
   }
 
   return (
-    <section className="members">
-      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
-        {t("back")}
-      </Link>
+    <section className="members" data-layout={desktop ? "desktop" : "phone"}>
+      {!desktop && (
+        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
+          {t("back")}
+        </Link>
+      )}
       <h1 className="members__title">{t("title")}</h1>
       {!online && (
         <p role="status" className="members__notice">
