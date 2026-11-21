@@ -112,3 +112,51 @@ def test_checklist_quantity_migration_adds_and_drops_column(database_url: str) -
     assert "quantity" not in asyncio.run(columns())
     command.upgrade(config, "head")
     assert "quantity" in asyncio.run(columns())
+
+
+def test_checklist_private_migration_adds_and_drops_column(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+
+    async def state() -> tuple[set[str], set[str], set[str]]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+                cols = await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'checklist_items'"
+                    )
+                )
+                cons = await conn.execute(
+                    text(
+                        "SELECT conname FROM pg_constraint "
+                        "WHERE conrelid = 'checklist_items'::regclass"
+                    )
+                )
+                idx = await conn.execute(
+                    text("SELECT indexname FROM pg_indexes WHERE tablename = 'checklist_items'")
+                )
+                return (
+                    {str(r[0]) for r in cols},
+                    {str(r[0]) for r in cons},
+                    {str(r[0]) for r in idx},
+                )
+        finally:
+            await engine.dispose()
+
+    command.upgrade(config, "head")
+    cols, cons, idx = asyncio.run(state())
+    assert "private_user_id" in cols
+    assert "ck_checklist_items_private_is_assigned" in cons
+    assert "fk_checklist_items_trip_id_private_user_id_trip_members" in cons
+    assert "ix_checklist_items_trip_id_private_user_id" in idx
+
+    command.downgrade(config, "0046")
+    cols, cons, idx = asyncio.run(state())
+    assert "private_user_id" not in cols
+    assert "ck_checklist_items_private_is_assigned" not in cons
+    assert "ix_checklist_items_trip_id_private_user_id" not in idx
+
+    command.upgrade(config, "head")
+    assert "private_user_id" in asyncio.run(state())[0]

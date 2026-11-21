@@ -12,6 +12,10 @@ cascades.
 removing the member who checked an item leaves it checked with no checker. Checker membership is
 validated by the service.
 
+`private_user_id` marks a private personal item: composite FK `(trip_id, private_user_id) ->
+trip_members` (same NO ACTION behaviour as the assignee) and CHECK `private_is_assigned`
+(a private item must have an assignee equal to its owner). NULL means shared.
+
 Sync: ChecklistItem is a synced row (SyncMixin).
 """
 
@@ -42,6 +46,20 @@ class ChecklistItem(SyncMixin, Base):
             "checked_by_user_id IS NULL OR checked_at IS NOT NULL",
             name="checked_by_needs_checked_at",
         ),
+        # A private item is always assigned to its owner.
+        CheckConstraint(
+            "private_user_id IS NULL OR "
+            "(assignee_user_id IS NOT NULL AND assignee_user_id = private_user_id)",
+            name="private_is_assigned",
+        ),
+        ForeignKeyConstraint(
+            ["trip_id", "private_user_id"],
+            ["trip_members.trip_id", "trip_members.user_id"],
+            name="fk_checklist_items_trip_id_private_user_id_trip_members",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        Index("ix_checklist_items_trip_id_private_user_id", "trip_id", "private_user_id"),
         ForeignKeyConstraint(
             ["trip_id", "assignee_user_id"],
             ["trip_members.trip_id", "trip_members.user_id"],
@@ -65,6 +83,8 @@ class ChecklistItem(SyncMixin, Base):
     title: Mapped[str] = mapped_column(String(200))
     category: Mapped[str | None] = mapped_column(String(50), default=None)
     assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Set: a private item of this member (always assigned to them); NULL: shared with the trip.
+    private_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     checked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None

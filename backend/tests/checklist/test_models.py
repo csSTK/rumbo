@@ -196,3 +196,42 @@ async def test_item_quantity_is_nullable_and_bounded(db_session: AsyncSession) -
             db_session.add(_item(trip, position=position, quantity=bad))
             with pytest.raises(IntegrityError):
                 await db_session.flush()
+
+
+async def test_private_item_roundtrip_for_its_owner(db_session: AsyncSession) -> None:
+    a, _, trip = await _setup(db_session)
+    item = _item(trip, assignee_user_id=a.id, private_user_id=a.id)
+    db_session.add(item)
+    await db_session.flush()
+    assert item.private_user_id == a.id
+
+
+async def test_shared_item_has_no_private_owner(db_session: AsyncSession) -> None:
+    a, _, trip = await _setup(db_session)
+    item = _item(trip, assignee_user_id=a.id)
+    db_session.add(item)
+    await db_session.flush()
+    assert item.private_user_id is None
+
+
+async def test_private_item_must_be_assigned_to_its_owner(db_session: AsyncSession) -> None:
+    a, b, trip = await _setup(db_session)
+    db_session.add(_item(trip, position=0, assignee_user_id=b.id, private_user_id=a.id))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_private_item_without_assignee_is_rejected(db_session: AsyncSession) -> None:
+    a, _, trip = await _setup(db_session)
+    db_session.add(_item(trip, private_user_id=a.id))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_private_owner_must_be_a_member_of_the_trip(db_session: AsyncSession) -> None:
+    _, _, trip = await _setup(db_session)
+    outsider = await _user(db_session, "x@example.com")
+    # The assignee FK would also fail; both point at a non-member.
+    db_session.add(_item(trip, assignee_user_id=outsider.id, private_user_id=outsider.id))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
