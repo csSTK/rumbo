@@ -5,8 +5,10 @@ One line per file or folder: `path: what it is`.
 ## Backend (`backend/`)
 
 - backend/pyproject.toml: uv project, dependencies (capped below next major), ruff, mypy strict and pytest config
-- backend/.python-version: pins Python 3.13 for uv
+- backend/.python-version: pins Python 3.15 for uv
 - backend/uv.lock: uv lockfile
+- backend/Dockerfile: production image (multi-stage uv build on python:3.15-slim, `uv sync --locked --no-dev --no-editable`, non-root user uid 10001, `RUMBO_STORAGE_DIR=/var/lib/rumbo/storage` writable, Python HEALTHCHECK on `/api/health`); default CMD runs `uvicorn rumbo.main:app` on 0.0.0.0:8000 with `--no-proxy-headers` (client-IP trust only via `RUMBO_TRUSTED_PROXIES`); the same image runs the worker (`python -m rumbo.worker`) and migrations (`alembic upgrade head`) by command override
+- backend/.dockerignore: keeps .env, .venv, storage, tests, scripts and caches out of the build context
 - backend/src/rumbo/main.py: `create_app()` app factory, `/api` router with `GET /api/health` (database ok, or 503 degraded), module-level `app`; mounts the auth routers (`/api/auth/*`, `/api/me`); also includes the trip POI router (`/api/trips/{id}/pois`) and the tolls router (`/api/tolls`); also includes the polls router (`/api/trips/{id}/polls`), the documents router and the inbox router (`/api/inbox`)
 - backend/src/rumbo/config.py: pydantic-settings `Settings` (DATABASE_URL, optional RUMBO_SECRET_KEY read via `require_secret_key()` which raises RuntimeError when unset, so health and alembic need only DB settings; SMTP_*, MAPTILER_KEY, ORS_KEY, AI settings, `RUMBO_DEV_LOGIN` refused together with secure cookies) read from repo-root .env then optional backend/.env, cwd-independent and cached `get_settings()`; `RUMBO_AI_LIMIT_REFLOW` (default 50); `RUMBO_DRAFT_TIMEOUT` (draft/reflow pipeline limit, default 300 s); `IMAP_ADDRESS` (forwarding mailbox, unset = none); `RUMBO_TRUSTED_PROXIES` (validated IP/CIDR list, default empty); `RUMBO_STORAGE_DIR` (vault files, default backend/storage) and `RUMBO_DOCUMENT_MAX_BYTES` (default 10 MB); `RUMBO_GPX_MAX_BYTES` (journal GPX upload, default 2 MB)
 - backend/src/rumbo/worker.py: background worker process (`python -m rumbo.worker`): `register_jobs` schedules the registry's jobs on an APScheduler asyncio scheduler (thin, tested with a fake scheduler), SIGINT/SIGTERM shutdown
