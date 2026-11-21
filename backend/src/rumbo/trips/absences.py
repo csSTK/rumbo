@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
+from sqlalchemy.sql.elements import ColumnElement
 
 from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
@@ -65,7 +66,7 @@ async def delete_absence(db: AsyncSession, access: TripAccess, absence_id: uuid.
         await db.commit()
 
 
-async def _soft_delete(db: AsyncSession, *where) -> None:  # type: ignore[no-untyped-def]
+async def _soft_delete(db: AsyncSession, *where: ColumnElement[bool]) -> None:
     await db.execute(
         update(DayAbsence)
         .where(DayAbsence.deleted_at.is_(None), *where)
