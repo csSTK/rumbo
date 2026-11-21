@@ -225,7 +225,8 @@
   position: fixed;
   top: var(--space-7);
   bottom: var(--space-7);
-  left: var(--space-7);
+  /* After the icon rail (TripShell) and its gap. */
+  left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
   justify-content: flex-start;
   width: var(--size-panel);
   min-height: 0;

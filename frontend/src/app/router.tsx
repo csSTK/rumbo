@@ -28,6 +28,7 @@ import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
 import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
+import { TripShell } from '../features/trips/TripShell'
 import { BackLink, SettingsLink } from './RouteLinks'
 import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
@@ -65,17 +66,27 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: TripListRoute,
   })
 
+  // Layout of every trip screen: on desktop the one map, the icon rail and the panel slot (TripShell).
   const tripRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/trips/$tripId',
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: function TripLayout() {
+      const { tripId } = tripRoute.useParams()
+      return <TripShell tripId={tripId} />
+    },
+  })
+
+  const tripIndexRoute = createRoute({
+    getParentRoute: () => tripRoute,
+    path: '/',
     validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map' } => ({
       ...(search.overview === true || search.overview === 'true' ? { overview: true } : {}),
       ...(search.view === 'map' ? { view: 'map' as const } : {}),
     }),
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
     component: function Trip() {
-      const { tripId } = tripRoute.useParams()
-      const { overview, view } = tripRoute.useSearch()
+      const { tripId } = tripIndexRoute.useParams()
+      const { overview, view } = tripIndexRoute.useSearch()
       const navigate = useNavigate()
       return (
         <TripPage
@@ -90,9 +101,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const todayRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/today',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'today',
     component: function Today() {
       const { tripId } = todayRoute.useParams()
       return <TodayPage tripId={tripId} />
@@ -100,9 +110,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const membersRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/members',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'members',
     component: function Members() {
       const { tripId } = membersRoute.useParams()
       return <MembersPage tripId={tripId} />
@@ -110,9 +119,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const bookingsRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/bookings',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'bookings',
     component: function Bookings() {
       const { tripId } = bookingsRoute.useParams()
       return <BookingsPage tripId={tripId} />
@@ -127,9 +135,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const budgetRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/budget',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'budget',
     component: function Budget() {
       const { tripId } = budgetRoute.useParams()
       return <BudgetPage tripId={tripId} />
@@ -137,9 +144,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const checklistRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/checklist',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'checklist',
     component: function Checklist() {
       const { tripId } = checklistRoute.useParams()
       return <ChecklistPage tripId={tripId} />
@@ -147,9 +153,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const storyRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/story',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'story',
     component: function Story() {
       const { tripId } = storyRoute.useParams()
       return <StoryPage tripId={tripId} />
@@ -157,9 +162,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const newBookingRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/bookings/new',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'bookings/new',
     component: function NewBooking() {
       const { tripId } = newBookingRoute.useParams()
       return <NewBookingPage tripId={tripId} />
@@ -167,9 +171,8 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   const bookingRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/trips/$tripId/bookings/$bookingId',
-    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    getParentRoute: () => tripRoute,
+    path: 'bookings/$bookingId',
     component: function BookingDetail() {
       const { tripId, bookingId } = bookingRoute.useParams()
       return <BookingDetailPage tripId={tripId} bookingId={bookingId} />
@@ -248,7 +251,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute, todayRoute, membersRoute, bookingsRoute, inboxRoute, budgetRoute, checklistRoute, storyRoute, newBookingRoute, bookingRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

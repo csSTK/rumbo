@@ -1,0 +1,45 @@
+/* Desktop trip layout (docs/DESIGN.md, "Desktop layout"): rail and panel slot beside the one map.
+   Rail and panel share the --space-7 inset from the top, bottom and left edges. */
+.trip-shell__rail {
+  position: fixed;
+  top: var(--space-7);
+  bottom: var(--space-7);
+  left: var(--space-7);
+  z-index: var(--z-raised-high);
+  width: calc(var(--size-rail) + var(--space-3));
+  /* The gap to the panel belongs to this box, so its right edge is where the panel starts. */
+  padding-right: var(--space-3);
+}
+
+/* The rail's float shadow must not paint over the panel: the panel (later in the DOM, same layer)
+   sits above the rail's right edge. */
+.trip-shell__panel {
+  position: fixed;
+  top: var(--space-7);
+  bottom: var(--space-7);
+  left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
+  z-index: var(--z-raised-high);
+  display: flex;
+  flex-direction: column;
+  width: var(--size-panel);
+  overflow-y: auto;
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+}
+
+/* The routed screen fills the slot instead of centering itself in a page column. */
+.trip-shell__panel > * {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+/* Story: full-width page beside the rail, no map and no panel. */
+.trip-shell[data-section='story'] {
+  padding-left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
+}

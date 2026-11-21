@@ -169,7 +169,15 @@ describe('trip routes', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 
-  it.each(['/trips/abc/bookings', '/trips/abc/bookings/new', '/trips/abc/bookings/b1'])(
+  it.each([
+    '/trips/abc/today',
+    '/trips/abc/budget',
+    '/trips/abc/checklist',
+    '/trips/abc/story',
+    '/trips/abc/bookings',
+    '/trips/abc/bookings/new',
+    '/trips/abc/bookings/b1',
+  ])(
     'guards %s like the other pages',
     async (path) => {
       mockMe(unauthorized())

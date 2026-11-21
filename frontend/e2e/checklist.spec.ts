@@ -46,7 +46,7 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
 
   await page.goto('/')
   await page.getByRole('link', { name: /Portugal/ }).click()
-  await page.getByRole('link', { name: 'Packing list' }).click()
+  await page.locator('.trip-rail').getByRole('link', { name: 'Packing' }).click()
   await expect(page.getByRole('heading', { name: 'Packing list' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
 

@@ -78,6 +78,20 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   await expect(page).not.toHaveURL(/today/)
 })
 
+test('on desktop the rail Plan link opens Plan during the trip dates instead of bouncing back to Today', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-13T08:00:00Z')
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
+  const rail = page.locator('.trip-rail')
+  await rail.getByRole('link', { name: 'Plan' }).click()
+  await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
+  await expect(page).not.toHaveURL(/today/)
+  await expect(rail.getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page')
+})
+
 test('outside the trip dates the trip opens on the overview and Today shows an empty state', async ({ page, api }) => {
   api.signedIn()
   backend(api)
@@ -86,7 +100,7 @@ test('outside the trip dates the trip opens on the overview and Today shows an e
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('heading', { name: 'Portugal', level: 1 })).toBeVisible()
   await expect(page).not.toHaveURL(/today/)
-  await page.getByRole('link', { name: 'Today' }).click()
+  await page.locator('.trip-rail').getByRole('link', { name: 'Today' }).click()
   await expect(page.getByText(/starts in 41 days/)).toBeVisible()
 })
 

@@ -65,7 +65,7 @@ test('the trip opens and can be edited offline; the edit is sent when back onlin
   await card.click()
   await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible() // the lazy map chunk has loaded
-  await page.getByRole('link', { name: 'All trips' }).click()
+  await page.locator('.trip-rail').getByRole('link', { name: 'All trips' }).click()
   await expect(card).toBeVisible()
 
   offline = true

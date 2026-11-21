@@ -91,7 +91,7 @@ test('desktop has no tab bar and keeps Budget and Bookings in the header', async
   backend(api)
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Trip' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Trip', exact: true })).toHaveCount(0)
   await expect(page.locator('.trip-page__nav').getByRole('link', { name: 'Budget' })).toBeVisible()
   await expect(page.locator('.trip-page__nav').getByRole('link', { name: 'Bookings' })).toBeVisible()
 })

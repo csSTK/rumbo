@@ -68,13 +68,13 @@ test('German UI: create a trip, then the day sheet, budget and bookings', async 
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'Tagesplan' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Budget' }).click()
+  await page.locator('.trip-rail').getByRole('link', { name: 'Budget' }).click()
   await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
   await expect(page.getByText('Noch keine Ausgaben.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ausgabe hinzufügen' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Zurück zur Reise' }).click()
-  await page.getByRole('link', { name: 'Buchungen' }).click()
+  await page.locator('.trip-rail').getByRole('link', { name: 'Buchungen' }).click()
   await expect(page.getByRole('heading', { name: 'Buchungen' })).toBeVisible()
   await expect(page.getByText('Noch keine Buchungen.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Buchung hinzufügen' })).toBeVisible()

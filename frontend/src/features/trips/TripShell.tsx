@@ -1,0 +1,81 @@
+import { Outlet, useRouterState } from '@tanstack/react-router'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDesktopLayout } from '../../shared/styles/layout'
+import LazyTripMap from '../map/LazyTripMap'
+import { TripRail } from './TripRail'
+import { TripMapProvider, type TripMapData } from './TripMapContext'
+import { useOverviewMap } from './useOverviewMap'
+import './trip-shell.css'
+
+/**
+ * Layout of every trip route. Phone: just the routed screen. Desktop (docs/DESIGN.md, "Desktop layout"): the one
+ * map (stays mounted across sections), the icon rail and, for every section but Plan and Story, the 400 px panel
+ * slot (`data-layout='desktop'`, `.trip-shell__panel`) around the routed screen. Plan is its own panel (TripPage)
+ * and hands its markers, routes and inset to the map through TripMapContext; the other sections show the
+ * whole-trip overview. Story is full width beside the rail, without map and panel.
+ */
+export function TripShell({ tripId }: { tripId: string }) {
+  const desktop = useDesktopLayout()
+  if (!desktop) return <Outlet />
+  return <DesktopShell tripId={tripId} />
+}
+
+type Section = 'plan' | 'story' | 'panel'
+
+function DesktopShell({ tripId }: { tripId: string }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const rest = pathname.replace(/\/+$/, '')
+  const base = `/trips/${tripId}`
+  const section: Section = rest === base ? 'plan' : rest === `${base}/story` ? 'story' : 'panel'
+
+  const [plan, setPlan] = useState<TripMapData | null>(null)
+  const owner = useMemo(() => ({ publish: setPlan }), [])
+  const overview = useOverviewMap(tripId)
+
+  // The map is covered on the left by the rail and the panel: measure where the covered area ends.
+  const dock = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [covered, setCovered] = useState(0)
+  const measure = useCallback(() => {
+    const edge = Math.max(dock.current?.getBoundingClientRect().right ?? 0, panel.current?.getBoundingClientRect().right ?? 0)
+    setCovered(Math.round(edge))
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [measure, section])
+
+  const shown = section === 'plan' && plan ? plan : overview
+  // Plan reports its own panel width; the rail (and gaps) sit before it. Others cover rail + panel.
+  const inset = useMemo(() => {
+    if (section === 'plan' && plan) return { bottom: 0, left: covered + plan.inset.left }
+    return { bottom: 0, left: covered }
+  }, [section, plan, covered])
+
+  return (
+    <TripMapProvider value={owner}>
+      <div className="trip-shell" data-layout="desktop" data-section={section}>
+        {section !== 'story' && (
+          <LazyTripMap
+            markers={shown.markers}
+            routes={shown.routes}
+            transport={shown.transport}
+            inset={inset}
+            fitBbox={shown.fitBbox}
+          />
+        )}
+        <div className="trip-shell__rail" ref={dock}>
+          <TripRail tripId={tripId} />
+        </div>
+        {section === 'panel' ? (
+          <div className="trip-shell__panel" ref={panel}>
+            <Outlet />
+          </div>
+        ) : (
+          <Outlet />
+        )}
+      </div>
+    </TripMapProvider>
+  )
+}

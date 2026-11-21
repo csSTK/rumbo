@@ -150,7 +150,7 @@ test('at desktop width the trip header and day sheet form a left side panel', as
   const header = await page.locator('.trip-page__header').boundingBox()
   const vw = 1280
   expect(box!.x).toBeLessThan(vw / 2)
-  expect(box!.x + box!.width).toBeLessThanOrEqual(420)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(520)
   expect(box!.width).toBeGreaterThan(300)
   expect(header!.x).toBeLessThan(vw / 2)
   expect(header!.y + header!.height).toBeLessThanOrEqual(box!.y + 1)

@@ -41,11 +41,19 @@ export function TripRail({ tripId }: { tripId: string }) {
 
   return (
     <nav className="trip-rail" aria-label={t('rail.label')}>
-      <Link to="/" className="trip-rail__item">
+      <Link to="/" className="trip-rail__item" activeOptions={{ exact: true }}>
         {item(t('rail.allTrips'), glyph(LayoutGrid))}
       </Link>
       <hr className="trip-rail__divider" />
-      <Link to="/trips/$tripId" params={{ tripId }} className="trip-rail__item" aria-current={current('plan')}>
+      <Link
+        to="/trips/$tripId"
+        params={{ tripId }}
+        className="trip-rail__item"
+        // Like the phone tab bar: Plan must not re-trigger the Today auto-open during the trip dates.
+        search={{ overview: true }}
+        activeOptions={{ exact: true, includeSearch: false }}
+        aria-current={current('plan')}
+      >
         {item(t('rail.plan'), glyph(Route))}
       </Link>
       <Link to="/trips/$tripId/today" params={{ tripId }} className="trip-rail__item" aria-current={current('today')}>
