@@ -28,9 +28,10 @@ services:
 
   # Optional self-hosted Photon (OSM geocoder) for hotel name search. Opt in with:
   #   docker compose -f docker-compose.dev.yml --profile photon up -d
-  # PHOTON_COUNTRY is a country code (de, dk, ch, ...) or a region name; it is read by compose
-  # from .env. The first start downloads the prebuilt index for that region (GBs, can take
-  # hours); the planet index is ~60 GB compressed, so keep it to one country. Set PHOTON_URL
+  # PHOTON_COUNTRY is a region with a prebuilt db index (e.g. de, dk, at; the list is "Available
+  # Regions" in the rtuszik/photon-docker README for the pinned tag, DB column; ch is not on it).
+  # It is read by compose from .env. The first start downloads the prebuilt index for that region
+  # (GBs, can take hours); the planet index is ~61 GB compressed, so keep it to one country. Set PHOTON_URL
   # in .env (e.g. http://localhost:2322) to make the backend use it; unset falls back to Overpass.
   photon:
     profiles: ["photon"]
