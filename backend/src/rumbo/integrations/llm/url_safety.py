@@ -180,7 +180,8 @@ async def resolve_safe_ip(
         allow_private and all(_is_blocked(a) and not _is_http_forbidden(a) for a in addresses)
     ):
         raise UnsafeUrlError(
-            "http is only allowed for private or loopback targets (not link-local)."
+            "http is only allowed for private or loopback targets "
+            "(not link-local or cloud metadata)."
         )
     return str(addresses[0])
 

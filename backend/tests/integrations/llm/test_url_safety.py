@@ -85,6 +85,10 @@ async def test_non_https_or_malformed_urls_are_rejected(url: str) -> None:
         "[::a00:1]",
         "[::ffff:0:7f00:1]",
         "[fec0::1]",
+        "[::a9fe:a9fe]",  # IPv4-compatible form of 169.254.169.254
+        "[::ffff:0:a9fe:a9fe]",  # SIIT form of 169.254.169.254
+        "[::169.254.169.254]",
+        "[::ffff:0:169.254.169.254]",
         "2130706433",  # decimal 127.0.0.1
         "0x7f000001",  # hex
         "0177.0.0.1",  # octal
@@ -154,6 +158,11 @@ LINK_LOCAL_HTTP = [
     "http://[::ffff:169.254.169.254]/",
     "http://[64:ff9b::a9fe:a9fe]/",
     "http://meta.example/",
+    # deprecated IPv4-compatible ::/96 and SIIT ::ffff:0:0:0/96 forms of 169.254/16
+    "http://[::a9fe:a9fe]/",
+    "http://[::ffff:0:a9fe:a9fe]/",
+    "http://[::169.254.169.254]/",
+    "http://[::ffff:0:169.254.169.254]/",
 ]
 LINK_LOCAL_RESOLVER = resolver_for({"meta.example": ["169.254.169.254"]})
 
@@ -162,6 +171,15 @@ LINK_LOCAL_RESOLVER = resolver_for({"meta.example": ["169.254.169.254"]})
 async def test_http_to_link_local_is_rejected_even_with_flag(url: str) -> None:
     with pytest.raises(UnsafeUrlError):
         await validate_base_url(url, allow_private=True, resolver=LINK_LOCAL_RESOLVER)
+
+
+async def test_http_link_local_error_names_link_local_and_cloud_metadata() -> None:
+    with pytest.raises(UnsafeUrlError, match="link-local or cloud metadata"):
+        await validate_base_url(
+            "http://169.254.169.254/latest/meta-data",
+            allow_private=True,
+            resolver=resolver_for({}),
+        )
 
 
 @pytest.mark.parametrize("url", LINK_LOCAL_HTTP)
@@ -320,11 +338,6 @@ METADATA_HTTP = [
     "http://[::ffff:0:100.100.100.200]/",
     "http://[64:ff9b::6464:64c8]/",  # NAT64 form of 100.100.100.200
     "http://metadata.example/",
-    # deprecated IPv4-compatible ::/96 and SIIT ::ffff:0:0:0/96 forms of 169.254/16
-    "http://[::a9fe:a9fe]/",
-    "http://[::ffff:0:a9fe:a9fe]/",
-    "http://[::ffff:0:169.254.169.254]/",
-    "http://[::169.254.169.254]/",
 ]
 METADATA_RESOLVER = resolver_for(
     {
@@ -366,9 +379,3 @@ async def test_http_to_cgnat_tailscale_address_is_accepted_with_flag() -> None:
 async def test_https_to_cgnat_is_still_rejected_without_flag() -> None:
     with pytest.raises(UnsafeUrlError):
         await validate_base_url("https://100.64.0.7", allow_private=False, resolver=PUBLIC)
-
-
-@pytest.mark.parametrize("url", ["https://[::a9fe:a9fe]/v1", "https://[::ffff:0:a9fe:a9fe]/v1"])
-async def test_legacy_ipv6_link_local_forms_are_rejected_without_flag(url: str) -> None:
-    with pytest.raises(UnsafeUrlError):
-        await validate_base_url(url, allow_private=False, resolver=resolver_for({}))
