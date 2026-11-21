@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
-import { useId, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
@@ -16,6 +16,7 @@ import { aiSettingsQuery } from '../settings/ai/api'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
+import { categoryLabel, compareCategories, isPreset, PRESET_CATEGORIES } from './categories'
 import { useChecklist } from './hooks'
 import { SuggestSheet } from './SuggestSheet'
 import {
@@ -41,7 +42,13 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const me = useQuery(meQuery).data
   const members = useQuery(membersQuery(tripId)).data
   const [title, setTitle] = useState('')
+  // '' = no category; a preset key or custom text otherwise. Kept after an add: the last used one is preselected.
   const [category, setCategory] = useState('')
+  const [customMode, setCustomMode] = useState(false)
+  // A custom category used for an add: stays a chip until the item shows up in the list.
+  const [lastCustom, setLastCustom] = useState('')
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const pickerName = useId()
   const [mine, setMine] = useState(false)
   const [copying, setCopying] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
@@ -61,15 +68,29 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const all = items ?? []
   const shown = mine && me ? all.filter((i) => i.assignee_user_id === me.id) : all
   const groups = groupByCategory(shown)
-  const categories = [...new Set(all.map((i) => i.category).filter((c): c is string => c !== null))]
+  // The trip's custom categories (and the one just added) as pickable chips.
+  const customCategories = [
+    ...new Set([...all.map((i) => i.category), lastCustom].filter((c): c is string => !!c && !isPreset(c))),
+  ].sort(compareCategories)
   // Reordering means moving within the whole list, which a filtered view would hide.
   const canReorder = canEdit && !mine
+
+  // Keep the selected chip visible in the scrolling row (also the preselected last-used one on mount).
+  useEffect(() => {
+    chipsRef.current
+      ?.querySelector('input:checked + .checklist__option-chip')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [category, customMode, canEdit])
 
   function add(event: FormEvent) {
     event.preventDefault()
     if (!title.trim()) return
-    void writeAddItem(db, tripId, { title, category })
+    const chosen = category.trim()
+    void writeAddItem(db, tripId, { title, category: chosen || null })
     setTitle('')
+    if (customMode && chosen && !isPreset(chosen)) setLastCustom(chosen)
+    setCustomMode(false)
+    setCategory(chosen)
   }
 
   async function copyFrom(sourceId: string) {
@@ -145,21 +166,53 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
-          <label className="checklist__field">
-            <span className="checklist__label">{t('category')}</span>
-            <input
-              className="checklist__input"
-              value={category}
-              maxLength={CATEGORY_MAX}
-              list={`checklist-categories-${tripId}`}
-              onChange={(e) => setCategory(e.target.value)}
-            />
-            <datalist id={`checklist-categories-${tripId}`}>
-              {categories.map((c) => (
-                <option key={c} value={c} />
+          <fieldset className="checklist__field checklist__field--full checklist__picker">
+            <legend className="checklist__label">{t('category')}</legend>
+            <div ref={chipsRef} className="checklist__chips" role="radiogroup" aria-label={t('category')}>
+              {[
+                { value: '', label: t('categoryNone') },
+                ...PRESET_CATEGORIES.map((key) => ({ value: key, label: t(`categories.${key}`) })),
+                ...customCategories.map((c) => ({ value: c, label: c })),
+              ].map((option) => (
+                <label key={option.value} className="checklist__option">
+                  <input
+                    type="radio"
+                    name={pickerName}
+                    className="checklist__option-input"
+                    checked={!customMode && category === option.value}
+                    onChange={() => {
+                      setCustomMode(false)
+                      setCategory(option.value)
+                    }}
+                  />
+                  <span className="checklist__option-chip">{option.label}</span>
+                </label>
               ))}
-            </datalist>
-          </label>
+              <label className="checklist__option">
+                <input
+                  type="radio"
+                  name={pickerName}
+                  className="checklist__option-input"
+                  checked={customMode}
+                  onChange={() => {
+                    setCustomMode(true)
+                    setCategory('')
+                  }}
+                />
+                <span className="checklist__option-chip">{t('categoryCustom')}</span>
+              </label>
+            </div>
+            {customMode && (
+              <input
+                className="checklist__input"
+                aria-label={t('categoryCustomLabel')}
+                value={category}
+                maxLength={CATEGORY_MAX}
+                autoFocus
+                onChange={(e) => setCategory(e.target.value)}
+              />
+            )}
+          </fieldset>
           <button type="submit" className="checklist__button" disabled={!title.trim()}>
             {t('add')}
           </button>
@@ -238,7 +291,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       {items?.length === 0 && <p className="checklist__empty">{t('empty')}</p>}
       {items !== undefined && items.length > 0 && shown.length === 0 && <p className="checklist__empty">{t('emptyMine')}</p>}
       {groups.map((g, n) => {
-        const heading = g.category ?? t('other')
+        const heading = g.category === null ? t('other') : categoryLabel(t, g.category)
         // Not the category text: it may contain spaces, which break aria-labelledby.
         const headingId = `${groupPrefix}-group-${n}`
         return (

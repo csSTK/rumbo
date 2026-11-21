@@ -36,5 +36,21 @@
   "suggestAdd": "Auswahl hinzufügen ({{count}})",
   "suggestOffline": "Benötigt eine Verbindung.",
   "suggestNoKey": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um Vorschläge zu erhalten.",
-  "suggestSetup": "KI-Einstellungen öffnen"
+  "suggestSetup": "KI-Einstellungen öffnen",
+  "categoryNone": "Keine Kategorie",
+  "categoryCustom": "Eigene…",
+  "categoryCustomLabel": "Eigene Kategorie",
+  "categories": {
+    "clothes": "Kleidung",
+    "toiletries": "Kulturbeutel",
+    "health": "Gesundheit",
+    "documents": "Dokumente",
+    "electronics": "Elektronik",
+    "going_out": "Ausgehen",
+    "outdoor": "Draußen",
+    "camping": "Camping",
+    "kitchen": "Küche",
+    "kids": "Kinder",
+    "misc": "Diverses"
+  }
 }

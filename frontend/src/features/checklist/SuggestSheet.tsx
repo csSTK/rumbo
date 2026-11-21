@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { Sheet } from '../../shared/ui/Sheet'
 import '../trips/create-trip-sheet.css'
+import { categoryLabel, compareNullableCategories } from './categories'
 import { fetchSuggestions, type SuggestedItem } from './api'
 import './checklist.css'
 
@@ -41,7 +42,7 @@ export function SuggestSheet({
     if (!group) groups.push((group = { category: item.category, entries: [] }))
     group.entries.push({ item, index })
   })
-  groups.sort((a, b) => Number(a.category === null) - Number(b.category === null))
+  groups.sort((a, b) => compareNullableCategories(a.category, b.category))
   const chosen = items.filter((_, i) => !off.has(i))
 
   function toggle(index: number) {
@@ -80,7 +81,7 @@ export function SuggestSheet({
         return (
           <section key={g.category ?? ''} className="checklist__group" aria-labelledby={id}>
             <h3 id={id} className="checklist__group-title">
-              {g.category ?? t('other')}
+              {g.category === null ? t('other') : categoryLabel(t, g.category)}
             </h3>
             <ul className="checklist__list">
               {g.entries.map(({ item, index }) => (

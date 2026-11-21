@@ -58,7 +58,8 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
   offline = true
   await context.setOffline(true)
   await page.getByLabel('New item').fill('Torch')
-  await page.getByLabel('Category').fill('Gear')
+  await page.getByRole('radio', { name: 'Custom…' }).check({ force: true })
+  await page.getByLabel('Custom category').fill('Gear')
   await page.getByRole('button', { name: 'Add item' }).click()
   await page.getByRole('checkbox', { name: 'Torch' }).click()
   await expect(page.getByRole('checkbox', { name: 'Torch' })).toBeChecked()
@@ -82,6 +83,23 @@ test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
   await page.getByRole('button', { name: 'Delete Tent' }).click()
   await expect.poll(() => server.checklist_items[0].deleted_at).toBeTruthy()
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toHaveCount(0)
+})
+
+test('adds an item with a preset category and sees it grouped under its label', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByLabel('New item').fill('Rain jacket')
+  await page.getByRole('radio', { name: 'Clothes' }).check({ force: true })
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Rain jacket')?.category).toBe('clothes')
+  const clothes = page.getByRole('region', { name: 'Clothes' })
+  await expect(clothes.getByRole('checkbox', { name: 'Rain jacket' })).toBeVisible()
+  // Presets come before the custom 'Gear' group.
+  const headings = await page.locator('.checklist__group-title').allTextContents()
+  expect(headings).toEqual(['Clothes', 'Gear'])
+  // The last used category stays selected for the next item.
+  await expect(page.getByRole('radio', { name: 'Clothes' })).toBeChecked()
 })
 
 test('sets and clears a quantity with the stepper', async ({ page, api }) => {

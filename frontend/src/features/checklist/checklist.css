@@ -53,6 +53,76 @@
   min-width: 60%;
 }
 
+.checklist__field--full {
+  flex-basis: 100%;
+}
+
+.checklist__picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checklist__chips {
+  display: flex;
+  gap: var(--space-3);
+  /* One scrolling row instead of many wrapped ones; the page itself never scrolls sideways. */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  /* Room for the focus ring, which overflow would clip. */
+  padding: var(--space-2);
+}
+
+.checklist__chips::-webkit-scrollbar {
+  display: none;
+}
+
+.checklist__option {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  scroll-snap-align: start;
+}
+
+/* The native radio stays for keyboard and screen readers; the chip is what is seen. */
+.checklist__option-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.checklist__option-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.checklist__option-input:checked + .checklist__option-chip {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.checklist__option-input:focus-visible + .checklist__option-chip {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.checklist__option-input:active + .checklist__option-chip {
+  transform: scale(var(--press-scale));
+}
+
 .checklist__label {
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
@@ -344,6 +414,7 @@
 @media (prefers-reduced-motion: reduce) {
   .checklist__button,
   .checklist__chip--toggle,
+  .checklist__option-chip,
   .checklist__icon,
   .checklist__source,
   .checklist__card {
@@ -352,6 +423,7 @@
 
   .checklist__button:active:not(:disabled),
   .checklist__chip--toggle:active:not(:disabled),
+  .checklist__option-input:active + .checklist__option-chip,
   .checklist__icon:active,
   .checklist__source:active,
   .checklist__card[data-dragging='true'] {

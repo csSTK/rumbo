@@ -1,4 +1,5 @@
 import { apiFetch } from '../../shared/api/apiFetch'
+import { compareNullableCategories } from './categories'
 
 /** A packing-list item as the UI sees it (a row of the synced `checklist_items` table). */
 export interface ChecklistItem {
@@ -29,7 +30,7 @@ export interface ChecklistGroup {
   items: ChecklistItem[]
 }
 
-/** Groups in the order of their first item; items keep the list order; no category goes last. */
+/** Groups: preset categories in their fixed order, then custom ones alphabetically, no category last; items keep the list order. */
 export function groupByCategory(items: ChecklistItem[]): ChecklistGroup[] {
   const groups: ChecklistGroup[] = []
   for (const item of items) {
@@ -37,7 +38,7 @@ export function groupByCategory(items: ChecklistItem[]): ChecklistGroup[] {
     if (!group) groups.push((group = { category: item.category, items: [] }))
     group.items.push(item)
   }
-  return [...groups.filter((g) => g.category !== null), ...groups.filter((g) => g.category === null)]
+  return groups.sort((a, b) => compareNullableCategories(a.category, b.category))
 }
 
 export interface SuggestedItem {

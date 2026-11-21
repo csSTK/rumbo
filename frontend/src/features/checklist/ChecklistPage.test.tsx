@@ -87,7 +87,8 @@ describe('checklist page', () => {
     await setup('editor')
     renderPage()
     await userEvent.type(await screen.findByLabelText('New item'), 'Torch')
-    await userEvent.type(screen.getByLabelText('Category'), 'Gear')
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom…' }))
+    await userEvent.type(screen.getByLabelText('Custom category'), 'Gear')
     await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
     expect(await screen.findByRole('checkbox', { name: 'Torch' })).toBeInTheDocument()
     expect(screen.getByLabelText('New item')).toHaveValue('')
@@ -95,6 +96,95 @@ describe('checklist page', () => {
       const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
       expect(queued?.data).toMatchObject({ title: 'Torch', category: 'Gear' })
     })
+  })
+
+  it('stores the key of a picked preset category and groups under its label', async () => {
+    await setup('editor')
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Jacket')
+    await userEvent.click(screen.getByRole('radio', { name: 'Clothes' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(await screen.findByRole('heading', { name: 'Clothes' })).toBeInTheDocument()
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Jacket', category: 'clothes' })
+    })
+  })
+
+  it('shows the German label for a stored preset key and picks it in German', async () => {
+    await setup('editor', [item('Jacke', 0, { category: 'clothes' })])
+    await i18n.changeLanguage('de')
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Kleidung' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Neuer Eintrag'), 'Zahnbürste')
+    await userEvent.click(screen.getByRole('radio', { name: 'Kulturbeutel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Eintrag hinzufügen' }))
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Zahnbürste', category: 'toiletries' })
+    })
+    await i18n.changeLanguage('en')
+  })
+
+  it('offers the trip custom categories and preselects the last used one', async () => {
+    await setup('editor', [item('Tent', 0, { category: 'Gear' })])
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Torch')
+    await userEvent.click(screen.getByRole('radio', { name: 'Gear' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    await userEvent.type(screen.getByLabelText('New item'), 'Rope')
+    expect(screen.getByRole('radio', { name: 'Gear' })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+      expect(queued.map((e) => [e.data.title, e.data.category]).sort()).toEqual([
+        ['Rope', 'Gear'],
+        ['Torch', 'Gear'],
+      ])
+    })
+  })
+
+  it('does not add a chip per keystroke while typing a custom category', async () => {
+    await setup('editor')
+    renderPage()
+    await screen.findByLabelText('New item')
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom…' }))
+    const before = screen.getAllByRole('radio').length
+    await userEvent.type(screen.getByLabelText('Custom category'), 'Gear')
+    expect(screen.getAllByRole('radio')).toHaveLength(before)
+  })
+
+  it('limits the custom category to 50 characters', async () => {
+    await setup('editor')
+    renderPage()
+    await screen.findByLabelText('New item')
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom…' }))
+    expect(screen.getByLabelText('Custom category')).toHaveAttribute('maxLength', '50')
+    await userEvent.type(screen.getByLabelText('Custom category'), 'x'.repeat(60))
+    expect((screen.getByLabelText('Custom category') as HTMLInputElement).value).toHaveLength(50)
+  })
+
+  it('adds without a category when none is picked', async () => {
+    await setup('editor')
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Torch')
+    expect(screen.getByRole('radio', { name: 'No category' })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Torch', category: null })
+    })
+  })
+
+  it('orders groups presets, then custom alphabetically, then no category', async () => {
+    await setup('owner', [
+      item('a', 0), item('b', 1, { category: 'Zeta' }), item('c', 2, { category: 'misc' }),
+      item('d', 3, { category: 'Alpha' }), item('e', 4, { category: 'clothes' }),
+    ])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Clothes' })
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(headings).toEqual(['Clothes', 'Misc', 'Alpha', 'Zeta', 'Other'])
   })
 
   it('checks an item and shows who checked it', async () => {
@@ -157,7 +247,7 @@ describe('checklist page', () => {
     await userEvent.keyboard('{ArrowUp}')
     await new Promise((r) => setTimeout(r, 50))
     expect(await db.outbox.get('checklist_items:Passport')).toBeUndefined()
-    expect(screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent?.[0])).toEqual(['T', 'P'])
+    expect(screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent?.[0])).toEqual(['P', 'T'])
   })
 
   it('swaps with the next row of its own category across another category', async () => {
@@ -377,6 +467,22 @@ describe('checklist page', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
       const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
       expect(await within(dialog).findByRole('region', { name: 'Rain gear' })).toBeInTheDocument()
+    })
+
+    it('shows the translated label for a preset key and orders presets before custom groups', async () => {
+      await setup('owner')
+      stubAi(KEY_OK, () => Response.json({
+        items: [
+          { title: 'Poncho', category: 'Rain gear', quantity: null },
+          { title: 'Plasters', category: 'health', quantity: null },
+          { title: 'Shirt', category: 'clothes', quantity: 2 },
+        ],
+      }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      await within(dialog).findByRole('heading', { name: 'Clothes' })
+      expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Clothes', 'Health', 'Rain gear'])
     })
 
     it('adds nothing when closed without confirming', async () => {

@@ -36,5 +36,21 @@
   "suggestAdd": "Add selected ({{count}})",
   "suggestOffline": "Needs a connection.",
   "suggestNoKey": "Add your API key in the AI settings to get suggestions.",
-  "suggestSetup": "Open AI settings"
+  "suggestSetup": "Open AI settings",
+  "categoryNone": "No category",
+  "categoryCustom": "Custom…",
+  "categoryCustomLabel": "Custom category",
+  "categories": {
+    "clothes": "Clothes",
+    "toiletries": "Toiletries",
+    "health": "Health",
+    "documents": "Documents",
+    "electronics": "Electronics",
+    "going_out": "Going out",
+    "outdoor": "Outdoor",
+    "camping": "Camping",
+    "kitchen": "Kitchen",
+    "kids": "Kids",
+    "misc": "Misc"
+  }
 }
