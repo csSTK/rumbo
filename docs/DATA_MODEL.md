@@ -1,6 +1,6 @@
 # Rumbo data model (MVP draft)
 
-_Status: approved, 2026-11-08._
+_Status: approved 2026-11-08; updated 2026-11-21 to match the migrations and models (polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
 
 PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineString, 4326)`.
 
@@ -26,6 +26,9 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         ├─< ChecklistItem >── (optional) User (assignee, checker)
                         ├─< JournalEntry, JournalPhoto, TripTrack (per day, cascade with the day)
                         ├─< DayAbsence >── Day, User (member who skips a day)
+                        ├─< Poll >── (optional) Day, User (creator)
+                        │      ├─< PollOption >── Place
+                        │      └─< PollVote >── User, PollOption
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription, PushMute
@@ -104,7 +107,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | trip_id, user_id | uuid | composite PK |
 | role | enum | `owner`, `editor`, `viewer` |
 
-MVP: one owner and optional editors/viewers. Voting and per-person date ranges come later (group travel).
+MVP: one owner and optional editors/viewers. Per-person date ranges come later (group travel).
 
 ### TripInvite
 Pending invitation to a trip; becomes a TripMember only when the invitee accepts. Matched by email, so it works before the invitee has an account.
@@ -508,13 +511,50 @@ Not synced (online-only).
 
 AI output is a **proposal**: it only becomes Days/Stops when the user applies it. A feasibility issue in `proposal` looks like `{severity, day_id, stop_id, code: "drive_time_exceeded" | "closed" | "weather" | "budget", message}`.
 
+### Poll
+Group vote on candidate stops for a trip, optionally for one day. Online only (not in the sync registry); the status is `open` or `closed` (CHECK).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, ON DELETE CASCADE; indexed |
+| day_id | uuid, nullable | FK days, ON DELETE SET NULL; the poll is kept without a day when its day is deleted |
+| created_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL; the poll is kept when its creator is removed |
+| question | text | |
+| status | text | `open` or `closed`, default `open` (CHECK) |
+| created_at, updated_at | timestamptz | |
+
+### PollOption
+A candidate place of a poll. Deleted with its poll.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| poll_id | uuid | FK polls, ON DELETE CASCADE; indexed; unique with `id` (target of the vote's composite FK) |
+| place_id | uuid | FK places; indexed |
+| position | integer | 0-based order the options were entered in, default 0; options created together share `created_at`. Migration 0023 added it and backfilled it per poll by `(created_at, id)`. Options are returned in this order |
+| created_at, updated_at | timestamptz | |
+
+### PollVote
+One user's vote in a poll. Voting again replaces the vote.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| poll_id | uuid | FK polls, ON DELETE CASCADE |
+| user_id | uuid | FK users, ON DELETE CASCADE |
+| option_id | uuid | composite FK `(option_id, poll_id)` to `poll_options (id, poll_id)`, ON DELETE CASCADE: a vote can only name an option of its own poll |
+| created_at, updated_at | timestamptz | |
+
+Unique `(poll_id, user_id)`: one vote per user per poll. Closing a poll can add the winning option's place as a stop on a day (see `polls/service.py`).
+
 ## Offline and sync
 
 - The client keeps the user's trips (Trip, Day, Stop, Place, RouteLeg, Booking, Expense) in Dexie, using the same shapes.
 - Pull: `GET /sync?since=<cursor>` returns all rows changed since the cursor, deleted ones included.
 - Push: the client sends its changed rows with the `version` it last saw. The server rejects stale versions (409) and the client re-pulls. Conflicts are resolved per row, last writer wins after the user is warned.
 - ExpenseShare and Settlement sync like Expense.
-- Not synced: InboundEmail, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
+- Not synced: InboundEmail, Poll, PollOption, PollVote, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
 - Notification and PushSubscription are online only (never in the sync registry).
@@ -522,7 +562,7 @@ AI output is a **proposal**: it only becomes Days/Stops when the user applies it
 
 ## Not in the MVP
 
-Document vault, voting, trip journal/photos, GPS tracks, templates/marketplace, live transport status for flights and for countries outside DE/CH.
+Templates and marketplace (shareable or copyable itinerary templates), live transport status for flights and for countries outside DE/CH (no free API for flights; DE/CH train status is built, see Decisions).
 
 ## Open questions
 
