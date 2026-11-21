@@ -1,0 +1,9 @@
+node_modules
+dist
+*.tsbuildinfo
+test-results
+playwright-report
+e2e
+.git
+Dockerfile
+.dockerignore

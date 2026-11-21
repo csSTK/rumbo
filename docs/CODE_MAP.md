@@ -206,6 +206,9 @@ One line per file or folder: `path: what it is`.
 - frontend/package.json: pnpm scripts (dev, build, lint, test, e2e, e2e:ui, e2e:visual, e2e:visual:update), pinned packageManager and dependencies
 - frontend/.gitignore: ignores node_modules, dist, tsbuildinfo, Playwright output
 - frontend/pnpm-lock.yaml: pnpm lockfile
+- frontend/Dockerfile: web image, multi-stage (node build with pnpm install --frozen-lockfile + pnpm build, then nginxinc/nginx-unprivileged serving dist on HTTP 8080, non-root); build context is frontend/
+- frontend/.dockerignore: keeps node_modules, dist, e2e and test output out of the web image build context
+- frontend/nginx/default.conf: nginx server for the web image: SPA fallback, immutable /assets, no-cache for index.html/sw.js/manifest, /api proxied to http://api:8000 unbuffered (SSE, 330 s timeouts, 20 MB bodies, forwarded Host/X-Forwarded-*); frontend/nginx/security-headers.conf: nosniff and Referrer-Policy snippet included per location
 - frontend/vite.config.ts: Vite + React plugin, VitePWA (strategy injectManifest with src/sw.ts, prompt updates, precache config), /api dev proxy to backend :8000, Vitest config (jsdom)
 - frontend/scripts/fsTests.mjs: lists test files that read sources via fs (directly or through a helper) so CI runs them next to `vitest --changed`; frontend/scripts/fsTests.test.ts: its test
 - frontend/tsconfig*.json: strict TypeScript project references (app, sw with the WebWorker lib for src/sw.ts + sw-push.ts, test with Node types, node)
