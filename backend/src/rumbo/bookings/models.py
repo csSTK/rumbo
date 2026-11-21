@@ -77,8 +77,9 @@ class Booking(SyncMixin, Base):
     details: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
-    # Object-storage key, not a public URL (DATA_MODEL calls it `attachment_url`): tickets and QR
-    # codes are private, so the API hands out short-lived signed URLs for this key.
+    # Object-storage key, not a public URL: the file is only served to trip members through the
+    # authenticated attachment endpoint; the key never leaves the server (clients see
+    # has_attachment).
     attachment_key: Mapped[str | None] = mapped_column(Text, default=None)
     # Bumped whenever the attachment is set, replaced or removed (not on other edits), so offline
     # clients refetch a ticket only when its bytes changed.

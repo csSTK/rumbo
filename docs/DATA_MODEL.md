@@ -230,7 +230,7 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | start_place_id / end_place_id | uuid, nullable | |
 | price_minor + currency | int + char(3), nullable | |
 | details | jsonb | type-specific fields (seat, platform, room), validated by a Pydantic schema per type |
-| attachment_url | text, nullable | ticket PDF / QR, cached offline |
+| attachment_key | text, nullable | storage key of the encrypted ticket file (PDF, PNG or JPEG; the type is sniffed from the bytes on upload, not stored), in `RUMBO_STORAGE_DIR`, encrypted like other private files; not a public URL: the file is only served to trip members through the authenticated attachment endpoint (decrypted bytes, not cacheable by shared caches); the key never leaves the server (clients see `has_attachment`); server-owned, set and cleared only by the attachment endpoints; cached offline |
 | timezone | text, nullable | IANA zone the booking's times are local to (validated); defaulted on create from the start place, else the stop's place, else the end place; clients group and show times in it, falling back to the viewer's zone when null |
 | attachment_version | int, default 0 | bumped when the attachment is set, replaced or removed; offline clients refetch the ticket only on this |
 | source | enum | `manual`, `email` |
