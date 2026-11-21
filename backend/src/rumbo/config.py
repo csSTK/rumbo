@@ -1,4 +1,5 @@
 import ipaddress
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -212,3 +213,20 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+_logger = logging.getLogger(__name__)
+
+
+def log_missing_secret_key(settings: Settings) -> bool:
+    """Log one ERROR at startup when RUMBO_SECRET_KEY is unset or empty; never refuses to start.
+
+    Returns True when the key is missing. The key value is never logged.
+    """
+    if settings.secret_key and settings.secret_key.get_secret_value():
+        return False
+    _logger.error(
+        "RUMBO_SECRET_KEY is not set or empty: login sessions, CSRF and AI key encryption "
+        "will fail until it is configured"
+    )
+    return True

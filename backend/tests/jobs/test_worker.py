@@ -1,8 +1,10 @@
+import logging
 from typing import Any
 
 import pytest
 
 from rumbo import worker
+from rumbo.config import get_settings
 from rumbo.jobs.registry import JOBS
 from rumbo.jobs.runner import Job, run_job
 from rumbo.worker import register_jobs
@@ -101,3 +103,31 @@ async def test_main_disposes_db_engine_even_if_scheduler_shutdown_fails(
         await worker.main()
 
     assert disposed == [True]
+
+
+@pytest.mark.asyncio
+async def test_main_logs_error_when_secret_key_is_missing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler = FakeScheduler()
+
+    async def fake_dispose() -> None:
+        return None
+
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "")
+    get_settings.cache_clear()
+    monkeypatch.setattr(worker, "AsyncIOScheduler", lambda: scheduler)
+    monkeypatch.setattr(worker, "get_sessionmaker", lambda: object())
+    monkeypatch.setattr(worker, "dispose_engine", fake_dispose, raising=False)
+    monkeypatch.setattr(worker.asyncio, "Event", ReadyEvent)
+
+    try:
+        with caplog.at_level(logging.INFO):
+            await worker.main()
+    finally:
+        get_settings.cache_clear()
+
+    assert scheduler.shut_down is True
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "RUMBO_SECRET_KEY is not set" in errors[0].getMessage()
