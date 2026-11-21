@@ -279,3 +279,212 @@ async def test_update_without_quantity_keeps_stored_quantity(make_actor, db_sess
     ][0]
     assert res["status"] == "applied"
     assert res["row"]["title"] == "Wool socks" and res["row"]["quantity"] == 4
+
+
+# --- private items ---
+
+
+async def _private(actor, trip, **data):  # type: ignore[no-untyped-def]
+    return await _create(actor, trip, private=True, **data)
+
+
+def _upd(row, trip, **data):  # type: ignore[no-untyped-def]
+    return change("checklist_items", row["id"], {"trip_id": trip, **data}, row["version"])
+
+
+async def test_private_item_is_pulled_only_by_its_owner(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    viewer = await make_actor("c@example.com")
+    shared = await _create(a, t, title="Shared")
+    mine = await _private(b, t, title="Secret")
+    assert mine["private"] is True and mine["private_user_id"] == uid["b"]
+    assert mine["assignee_user_id"] == uid["b"]
+    assert row_ids((await pull(b))["checklist_items"]) == {shared["id"], mine["id"]}
+    for actor in (a, viewer):
+        assert row_ids((await pull(actor))["checklist_items"]) == {shared["id"]}
+        assert row_ids((await pull(actor, full_trips=t))["checklist_items"]) == {shared["id"]}
+
+
+async def test_client_private_user_id_is_ignored(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    row = await _create(b, t, private_user_id=uid["a"])
+    assert row["private_user_id"] is None
+    row = await _private(b, t, title="Own", private_user_id=uid["a"])
+    assert row["private_user_id"] == uid["b"]
+    res = (await push(b, _upd(row, t, private_user_id=None))).json()["results"][0]
+    assert res["status"] == "applied" and res["row"]["private_user_id"] == uid["b"]
+
+
+async def test_private_create_cannot_assign_someone_else(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    _, b, t, uid = await _two_user_trip(make_actor, db_session)
+    res = (await push(b, item_change(_id(), t, private=True, assignee_user_id=uid["a"]))).json()[
+        "results"
+    ][0]
+    assert res["status"] == "rejected" and res["code"] == "invalid", res
+    ok = await _private(b, t, assignee_user_id=uid["b"])
+    assert ok["assignee_user_id"] == uid["b"]
+
+
+async def test_private_item_cannot_be_reassigned(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    _, b, t, uid = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t)
+    for assignee in (uid["a"], None):
+        res = (await push(b, _upd(row, t, assignee_user_id=assignee))).json()["results"][0]
+        assert res["status"] == "rejected" and res["code"] == "invalid", res
+
+
+async def test_shared_to_private_sends_a_blank_tombstone_to_others(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    row = await _create(b, t, title="Diary", assignee_user_id=uid["a"])
+    since = (await pull(a))["cursor"]
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    res = (await push(b, _upd(row, t, private=True))).json()["results"][0]
+    assert res["status"] == "applied" and res["row"]["private"] is True, res
+    assert res["row"]["assignee_user_id"] == uid["b"]
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    theirs = (await pull(a, since))["checklist_items"]
+    assert [r["id"] for r in theirs] == [row["id"]]
+    assert theirs[0]["deleted_at"] is not None
+    assert theirs[0]["title"] == "" and theirs[0]["private"] is False
+    assert theirs[0]["assignee_user_id"] is None
+    assert [r["title"] for r in (await pull(b, since))["checklist_items"]] == ["Diary"]
+
+
+async def test_private_to_shared_appears_for_others(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t, title="Sunscreen")
+    since = (await pull(a))["cursor"]
+    res = (await push(b, _upd(row, t, private=False))).json()["results"][0]
+    assert res["status"] == "applied", res
+    assert res["row"]["private"] is False and res["row"]["assignee_user_id"] == uid["b"]
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    rows = (await pull(a, since))["checklist_items"]
+    assert [(r["title"], r["deleted_at"]) for r in rows] == [("Sunscreen", None)]
+
+
+async def test_viewer_manages_own_private_items_but_not_shared_ones(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    viewer = await make_actor("c@example.com")
+    shared = await _create(a, t)
+    mine = await _private(viewer, t, title="Meds")
+    assert mine["private_user_id"] == uid["c"]
+    res = await push(viewer, _upd(mine, t, title="Meds 2", checked_at="2024-01-01T00:00:00Z"))
+    row = res.json()["results"][0]
+    assert row["status"] == "applied" and row["row"]["checked_at"] is not None, row
+    # shared items and sharing an own item stay editor-only
+    for ch in (
+        item_change(_id(), t),
+        _upd(shared, t, title="X"),
+        change("checklist_items", shared["id"], {}, shared["version"], deleted=True),
+        _upd(row["row"], t, private=False),
+    ):
+        res = (await push(viewer, ch)).json()["results"][0]
+        assert res["status"] == "rejected" and res["code"] == "forbidden", res
+    res = (await push(viewer, _upd(shared, t, private=True))).json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "forbidden", res
+    after = {r["id"]: r for r in (await pull(a))["checklist_items"]}
+    assert after[shared["id"]]["private"] is False
+    assert after[shared["id"]]["version"] == shared["version"]
+    gone = change("checklist_items", mine["id"], {}, row["row"]["version"], deleted=True)
+    res = (await push(viewer, gone)).json()["results"][0]
+    assert res["status"] == "applied" and res["row"]["deleted_at"] is not None, res
+
+
+async def test_foreign_private_item_is_not_found_for_update_and_delete(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t)
+    ghost = {"id": _id(), "version": 1}
+    results = []
+    for ch in (
+        _upd(row, t, title="Hacked"),
+        change("checklist_items", row["id"], {}, row["version"], deleted=True),
+        _upd(ghost, t, title="Hacked"),
+        change("checklist_items", ghost["id"], {}, 1, deleted=True),
+    ):
+        results.append((await push(a, ch)).json()["results"][0])
+    assert [(r["status"], r["code"]) for r in results] == [("rejected", "not_found")] * 4
+    assert results[0]["message"].replace(row["id"], "") == results[2]["message"]
+    after = (await pull(b))["checklist_items"][0]
+    assert after["title"] == "Passport" and after["deleted_at"] is None
+
+
+async def test_create_with_a_foreign_private_id_does_not_reveal_it(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t)
+    res = (await push(a, item_change(row["id"], t))).json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "invalid" and res.get("row") is None
+
+
+async def test_removal_blanks_and_deletes_the_members_private_items(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    shared = await _create(a, t, title="Shared", position=0)
+    live = await _private(b, t, title="Secret")
+    old = await _private(b, t, title="Old")
+    await push(b, change("checklist_items", old["id"], {}, old["version"], deleted=True))
+    r = await a.delete(f"/api/trips/{t}/members/{uid['b']}")
+    assert r.status_code == 204, r.text
+    db_session.expire_all()
+    rows = {str(i.id): i for i in (await db_session.scalars(select(ChecklistItem))).all()}
+    for key in (live["id"], old["id"]):
+        i = rows[key]
+        assert i.deleted_at is not None and i.private_user_id is None and i.assignee_user_id is None
+        assert i.title == ""
+    assert rows[shared["id"]].deleted_at is None and rows[shared["id"]].position == 0
+
+
+async def test_leaving_deletes_the_members_private_items(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    mine = await _private(b, t, title="Secret")
+    r = await b.delete(f"/api/trips/{t}/members/{uid['b']}")
+    assert r.status_code == 204, r.text
+    rows = (await pull(a))["checklist_items"]
+    assert rows == [] or all(r["title"] == "" and r["deleted_at"] for r in rows)
+    db_session.expire_all()
+    item = await db_session.get(ChecklistItem, __import__("uuid").UUID(mine["id"]))
+    assert item is not None and item.deleted_at is not None and item.title == ""
+
+
+async def test_private_item_created_after_the_cursor_sends_no_tombstone(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    since = (await pull(a))["cursor"]
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    row = await _private(b, t, title="Never shared")
+    await db_session.execute(
+        text(  # the shared test transaction freezes now(); a real create commits after the cursor
+            "UPDATE checklist_items SET created_at = clock_timestamp(),"
+            " updated_at = clock_timestamp() WHERE trip_id = :t"
+        ),
+        {"t": t},
+    )
+    await db_session.commit()
+    assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
+
+
+async def test_item_pulled_within_the_overlap_then_made_private_is_tombstoned(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _create(b, t, title="Diary")
+    since = (await pull(a))["cursor"]  # right after the create: inside the 2 s overlap
+    res = (await push(b, _upd(row, t, private=True))).json()["results"][0]
+    assert res["status"] == "applied", res
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    theirs = (await pull(a, since))["checklist_items"]
+    assert [(r["id"], r["title"]) for r in theirs] == [(row["id"], "")]
+    assert theirs[0]["deleted_at"] is not None

@@ -223,3 +223,49 @@ async def test_no_weather_outside_the_forecast_window(make_actor, db_session, ll
     llm.script = [_ok([{"title": "Hat"}])]
     assert (await a.post(URL.format(t), {})).status_code == 200
     assert weather.calls == [] and "weather" not in llm.requests[0].messages[0].content
+
+
+async def test_other_members_private_titles_never_reach_the_model(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    import uuid
+
+    from sqlalchemy import select
+
+    from rumbo.auth.models import User
+    from rumbo.trips.models import TripMember
+
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    await save_key(a)
+    await save_key(b)
+    t = await _trip(a)
+    ids = {
+        k: (
+            await db_session.execute(select(User.id).where(User.email == f"{k}@example.com"))
+        ).scalar_one()
+        for k in "ab"
+    }
+    db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=ids["b"], role="editor"))
+    await db_session.flush()
+    for pos, (title, owner) in enumerate(
+        [("Shared tent", None), ("A secret", "a"), ("B secret", "b")]
+    ):
+        uid = ids[owner] if owner else None
+        db_session.add(
+            ChecklistItem(
+                trip_id=uuid.UUID(t),
+                title=title,
+                position=pos,
+                private_user_id=uid,
+                assignee_user_id=uid,
+            )
+        )
+    await db_session.flush()
+    llm.script = [_ok([{"title": "A secret"}, {"title": "B secret"}, {"title": "Socks"}])]
+    r = await a.post(URL.format(t), {})
+    assert r.status_code == 200, r.text
+    sent = llm.requests[0].messages[0].content
+    assert "Shared tent" in sent and "A secret" in sent and "B secret" not in sent
+    # the caller's own private title is a duplicate; another member's is not
+    assert [i["title"] for i in r.json()["items"]] == ["B secret", "Socks"]

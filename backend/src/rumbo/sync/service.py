@@ -38,7 +38,7 @@ import logging
 import time
 import uuid
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
@@ -59,12 +59,12 @@ from rumbo.sync.schemas import (
     SyncPush,
     SyncPushResponse,
 )
-from rumbo.sync.tables import TABLES, Ctx, SyncRejected, SyncTable
+from rumbo.sync.tables import PULL_OVERLAP, TABLES, Ctx, SyncRejected, SyncTable
 from rumbo.trips.access import ROLE_RANK, get_trip_access
 from rumbo.trips.models import Trip, TripMember
 
 logger = logging.getLogger(__name__)
-OVERLAP = timedelta(seconds=2)
+OVERLAP = PULL_OVERLAP
 _next_foreign_role_check = 0.0
 FOREIGN_ROLE_CHECK_INTERVAL = 600.0
 DEFAULT_PAGE_SIZE = 500
@@ -180,7 +180,10 @@ async def pull(
     has_more = len(candidates) > limit
     tables: dict[str, list[Any]] = {name: [] for name in TABLES}
     for _, _, name, row in page:
-        tables[name].append(TABLES[name].to_row(row))
+        table = TABLES[name]
+        tables[name].append(
+            table.to_row(row) if table.render is None else table.render(row, user_id)
+        )
     next_page = _format_page(page[-1][0], page[-1][1]) if has_more else None
     return SyncPullResponse(
         cursor=_format_cursor(now),

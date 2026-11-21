@@ -215,7 +215,9 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                     db, access, ExpenseCreate.model_validate(op.model_dump(exclude={"op"}))
                 )
             case AddChecklistItems():
-                fresh = dedupe_items(op.items, await live_titles(db, access.trip.id))
+                fresh = dedupe_items(
+                    op.items, await live_titles(db, access.trip.id, access.user.id)
+                )
                 for item in fresh:
                     await checklist_service.create_item(
                         db,

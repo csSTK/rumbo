@@ -29,5 +29,5 @@ async def suggest_items(
     """Packing items the AI proposes for this trip, minus the titles already on the list.
     Nothing is saved. Editor or owner plus the caller's own key (403 AI_KEY_REQUIRED); 429 at
     the daily limit, 502 when the AI gave nothing valid."""
-    items = await suggestions.suggest(db, access.trip, ai, settings, weather, user.locale)
+    items = await suggestions.suggest(db, access.trip, ai, settings, weather, user.locale, user.id)
     return suggestions.SuggestionsOut(items=items)

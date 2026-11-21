@@ -11,7 +11,7 @@ import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -135,7 +135,13 @@ class SyncTable:
     # Does a client's `data` equal the stored row? Default: every sent key equals the row's JSON.
     # A table overrides it when `data` is not shaped like the row (expenses: shares).
     same: Callable[[Any, dict[str, Any], Data], bool] | None = None
+    # Pull only: the row as this user receives it (default: `to_row`). Checklist items send other
+    # members' private rows as blank tombstones, so a shared item turned private disappears.
+    render: Callable[[Any, uuid.UUID], AnyRow] | None = None
 
+
+# A pull reads rows changed since `cursor - PULL_OVERLAP` (jitter margin).
+PULL_OVERLAP = timedelta(seconds=2)
 
 _UUID = TypeAdapter(uuid.UUID)
 _MISSING = object()
@@ -662,13 +668,44 @@ async def _delete_settlement(ctx: Ctx, row: Settlement, access: TripAccess) -> N
 
 
 def _checklist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
-    return ChecklistItem.trip_id.in_(_member_trips(uid))
+    return and_(ChecklistItem.trip_id.in_(_member_trips(uid)), checklist.visible_to(uid))
 
 
 def _checklist_changed(
     uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
 ) -> ColumnElement[bool]:
-    return and_(_checklist_visible(uid), _fresh(ChecklistItem, lo, ChecklistItem.trip_id.in_(full)))
+    """Visible rows plus, on a delta pull, other members' private rows changed since `lo`:
+    `_checklist_render` blanks them, which tombstones an item that just turned private."""
+    mine = and_(_checklist_visible(uid), _fresh(ChecklistItem, lo, ChecklistItem.trip_id.in_(full)))
+    if lo is None:
+        return mine
+    foreign = and_(
+        ChecklistItem.trip_id.in_(_member_trips(uid)),
+        ChecklistItem.private_user_id.is_not(None),
+        ChecklistItem.private_user_id != uid,
+        ChecklistItem.updated_at > lo,
+        # only an item that existed at the last pull (the raw cursor) could have been seen shared
+        ChecklistItem.created_at <= lo + PULL_OVERLAP,
+    )
+    return or_(mine, foreign)
+
+
+def _checklist_render(row: ChecklistItem, uid: uuid.UUID) -> AnyRow:
+    out = ChecklistItemRow.model_validate(row)
+    if row.private_user_id is None or row.private_user_id == uid:
+        return out
+    return out.model_copy(
+        update={
+            "title": "",
+            "category": None,
+            "quantity": None,
+            "assignee_user_id": None,
+            "checked_at": None,
+            "checked_by_user_id": None,
+            "private_user_id": None,
+            "deleted_at": row.deleted_at or row.updated_at,
+        }
+    )
 
 
 async def _trip_id_of_checklist(ctx: Ctx, row: ChecklistItem) -> uuid.UUID:
@@ -677,7 +714,8 @@ async def _trip_id_of_checklist(ctx: Ctx, row: ChecklistItem) -> uuid.UUID:
 
 async def _create_checklist(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
-    access = await _access(ctx, trip_id, "editor")
+    # Viewers may create their own private items; the service rejects shared ones for them.
+    access = await _access(ctx, trip_id, "viewer")
     await checklist.create_item(ctx.db, access, ChecklistItemCreate(id=id, **data))
 
 
@@ -962,8 +1000,11 @@ TABLES: dict[str, SyncTable] = {
             ChecklistItemRow.model_validate,
             _checklist_visible,
             _checklist_changed,
-            ignored=frozenset({"checked_by_user_id"}),
+            ignored=frozenset({"checked_by_user_id", "private_user_id"}),
             same=_checklist_same,
+            render=_checklist_render,
+            update_role="viewer",
+            delete_role="viewer",
             trip_id_of=_trip_id_of_checklist,
             create=_create_checklist,
             update=_update_checklist,

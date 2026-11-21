@@ -170,3 +170,55 @@ def test_system_prompt_mentions_the_packing_list_tool() -> None:
     from rumbo.assistant.prompts import SYSTEM_PROMPT
 
     assert "propose_checklist_items" in SYSTEM_PROMPT
+
+
+async def _add_private(db, tid, owner_email, title, position):  # type: ignore[no-untyped-def]
+    uid = (await db.execute(select(User.id).where(User.email == owner_email))).scalar_one()
+    db.add(
+        ChecklistItem(
+            trip_id=uuid.UUID(tid),
+            title=title,
+            position=position,
+            private_user_id=uid,
+            assignee_user_id=uid,
+        )
+    )
+    await db.commit()
+
+
+async def _add_member(make_actor, db, tid, email):  # type: ignore[no-untyped-def]
+    await make_actor(email)
+    uid = (await db.execute(select(User.id).where(User.email == email))).scalar_one()
+    db.add(TripMember(trip_id=uuid.UUID(tid), user_id=uid, role="editor"))
+    await db.commit()
+
+
+async def test_other_members_private_items_do_not_dedupe_proposals(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add_member(make_actor, db_session, tid, "b@example.com")
+    await _add_private(db_session, tid, "b@example.com", "Secret diary", 0)
+    card = await _propose(a, llm, sid, [{"title": "secret diary"}, {"title": "Towel"}])
+    assert card is not None
+    msg = await db_session.get(ChatMessage, uuid.UUID(card["message_id"]))
+    assert msg is not None and msg.proposal is not None
+    assert len(msg.proposal["ops"][0]["items"]) == 2
+    # the model never saw the other member's private title
+    assert "Secret diary" not in json.dumps(
+        [m.model_dump() for r in llm.requests for m in r.messages]
+    )
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    rows = (
+        await db_session.scalars(select(ChecklistItem).where(ChecklistItem.title == "secret diary"))
+    ).all()
+    assert len(rows) == 1 and rows[0].private_user_id is None  # proposals add shared items
+
+
+async def test_own_private_items_dedupe_proposals(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add_private(db_session, tid, "a@example.com", "My meds", 0)
+    assert await _propose(a, llm, sid, [{"title": "my meds"}]) is None
+    assert "All of these items are already on the packing list." in _tool_result(llm)

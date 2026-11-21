@@ -7,13 +7,13 @@ Positions are contiguous 0..n-1 per trip among live items; rows that move are pa
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.schemas import ChecklistItemCreate, ChecklistItemUpdate
-from rumbo.trips.access import TripAccess
+from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.itinerary_service import PARK, _conflict, _insert_at, _invalid
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import TripMember
@@ -54,9 +54,36 @@ async def _require_member(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UU
         raise _invalid("assignee_user_id must be a trip member")
 
 
-async def _get_item(db: AsyncSession, trip_id: uuid.UUID, item_id: uuid.UUID) -> ChecklistItem:
+def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Shared items plus the user's own private ones."""
+    return or_(ChecklistItem.private_user_id.is_(None), ChecklistItem.private_user_id == user_id)
+
+
+def _hidden(item: ChecklistItem | None, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Unknown, of another trip or another member's private item: all look the same (404)."""
+    return (
+        item is None
+        or item.trip_id != trip_id
+        or (item.private_user_id is not None and item.private_user_id != user_id)
+    )
+
+
+def _require_role(access: TripAccess, private: bool) -> None:
+    """Shared items are editor-only; every member (viewers too) manages their own private ones."""
+    if not private and ROLE_RANK[access.role] < ROLE_RANK["editor"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed for your role")
+
+
+def _owner_assignee(assignee: uuid.UUID | None, owner: uuid.UUID) -> None:
+    if assignee is not None and assignee != owner:
+        raise _invalid("A private item stays assigned to its owner")
+
+
+async def _get_item(
+    db: AsyncSession, trip_id: uuid.UUID, item_id: uuid.UUID, user_id: uuid.UUID
+) -> ChecklistItem:
     item = await db.get(ChecklistItem, item_id)
-    if item is None or item.trip_id != trip_id or item.deleted_at is not None:
+    if _hidden(item, trip_id, user_id) or item is None or item.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Checklist item not found")
     return item
 
@@ -75,9 +102,14 @@ async def create_item(
     db: AsyncSession, access: TripAccess, body: ChecklistItemCreate, *, commit: bool = True
 ) -> ChecklistItem:
     trip_id = access.trip.id
+    _require_role(access, body.private)
     await lock_trip(db, trip_id)
-    if body.assignee_user_id is not None:
-        await _require_member(db, trip_id, body.assignee_user_id)
+    assignee = body.assignee_user_id
+    if body.private:
+        _owner_assignee(assignee, access.user.id)
+        assignee = access.user.id
+    elif assignee is not None:
+        await _require_member(db, trip_id, assignee)
     if body.id is not None and await db.get(ChecklistItem, body.id) is not None:
         raise _conflict("A checklist item with this id already exists")
     item = ChecklistItem(
@@ -85,7 +117,8 @@ async def create_item(
         title=body.title,
         category=body.category,
         quantity=body.quantity,
-        assignee_user_id=body.assignee_user_id,
+        assignee_user_id=assignee,
+        private_user_id=access.user.id if body.private else None,
         position=0,
     )
     if body.id is not None:
@@ -110,15 +143,31 @@ async def update_item(
 ) -> ChecklistItem:
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
-    item = await _get_item(db, trip_id, item_id)
+    item = await _get_item(db, trip_id, item_id, access.user.id)
     changes = body.model_dump(exclude_unset=True)
     position = changes.pop("position", None)
+    was_private = item.private_user_id is not None
+    private = changes.pop("private", was_private)
+    # Shared items (before or after the change) need an editor; own private ones any member.
+    _require_role(access, was_private and private)
     if "checked_at" in changes:
         _set_checked(item, changes.pop("checked_at") is not None, access.user.id)
-    if changes.get("assignee_user_id") is not None:
-        await _require_member(db, trip_id, changes["assignee_user_id"])
+    if private:
+        if "assignee_user_id" in changes:
+            _owner_assignee(changes["assignee_user_id"], access.user.id)
+            if changes["assignee_user_id"] is None:
+                raise _invalid("A private item stays assigned to its owner")
+        changes["assignee_user_id"] = access.user.id
+        if not was_private:
+            item.private_user_id = access.user.id
+    else:
+        if was_private:
+            item.private_user_id = None  # shared again; the assignee stays unless changed
+        if changes.get("assignee_user_id") is not None:
+            await _require_member(db, trip_id, changes["assignee_user_id"])
     for field, value in changes.items():
-        setattr(item, field, value)
+        if getattr(item, field) != value:  # an untouched attribute must not bump the version
+            setattr(item, field, value)
     await db.flush()
     if position is not None:
         order = [i for i in await _live_items(db, trip_id) if i.id != item.id]
@@ -134,8 +183,9 @@ async def delete_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) 
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     item = await db.get(ChecklistItem, item_id, populate_existing=True)
-    if item is None or item.trip_id != trip_id:
+    if item is None or _hidden(item, trip_id, access.user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Checklist item not found")
+    _require_role(access, item.private_user_id is not None)
     if item.deleted_at is not None:
         return
     item.deleted_at = func.now()
@@ -145,8 +195,28 @@ async def delete_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) 
 
 
 async def clear_assignments(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    """Unassign a member from every item of the trip, soft-deleted ones included (they still hold
-    the composite FK). Bumps `version` so clients pull the change. Does not commit."""
+    """A member left or was removed. Their private items become blank tombstones (deleted, no
+    content, no longer private: the owner's devices pull the deletion, nobody else ever saw the
+    content); every other item they are assigned to is unassigned. Soft-deleted items are
+    included (they still hold the composite FKs). Bumps `version` so clients pull the change.
+    Does not commit; the caller holds the trip lock."""
+    await db.execute(
+        update(ChecklistItem)
+        .where(ChecklistItem.trip_id == trip_id, ChecklistItem.private_user_id == user_id)
+        .values(
+            title="",
+            category=None,
+            quantity=None,
+            checked_at=None,
+            checked_by_user_id=None,
+            private_user_id=None,
+            assignee_user_id=None,
+            deleted_at=func.coalesce(ChecklistItem.deleted_at, func.now()),
+            version=ChecklistItem.version + 1,
+            updated_at=func.now(),
+        )
+        .execution_options(synchronize_session=False)
+    )
     await db.execute(
         update(ChecklistItem)
         .where(ChecklistItem.trip_id == trip_id, ChecklistItem.assignee_user_id == user_id)
@@ -157,3 +227,4 @@ async def clear_assignments(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.
         )
         .execution_options(synchronize_session=False)
     )
+    await _resequence(db, await _live_items(db, trip_id))  # close the gaps of removed items

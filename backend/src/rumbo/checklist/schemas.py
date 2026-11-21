@@ -22,6 +22,8 @@ class ChecklistItemCreate(BaseModel):
     assignee_user_id: uuid.UUID | None = None
     checked_at: datetime | None = None
     position: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    # A private item belongs to the caller (the server sets `private_user_id` and the assignee).
+    private: bool = False
 
 
 class ChecklistItemUpdate(BaseModel):
@@ -36,8 +38,9 @@ class ChecklistItemUpdate(BaseModel):
     assignee_user_id: uuid.UUID | None = None
     checked_at: datetime | None = None
     position: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    private: bool | None = None
 
     def model_post_init(self, __context: object) -> None:
-        for field in ("title", "position"):
+        for field in ("title", "position", "private"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} must not be null")

@@ -17,7 +17,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.budget import member_names
@@ -439,17 +439,20 @@ def dedupe_items(items: Iterable[SuggestionItem], existing: Iterable[str]) -> li
     return out
 
 
-async def live_titles(db: Any, trip_id: uuid.UUID) -> list[str]:
+async def live_titles(db: Any, trip_id: uuid.UUID, user_id: uuid.UUID) -> list[str]:
+    """Shared titles plus the caller's own private ones (never other members' private items)."""
     rows = await db.scalars(
         select(ChecklistItem.title).where(
-            ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None)
+            ChecklistItem.trip_id == trip_id,
+            ChecklistItem.deleted_at.is_(None),
+            or_(ChecklistItem.private_user_id.is_(None), ChecklistItem.private_user_id == user_id),
         )
     )
     return list(rows)
 
 
 async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsArgs) -> Output:
-    items = dedupe_items(args.items, await live_titles(ctx.db, ctx.trip.id))
+    items = dedupe_items(args.items, await live_titles(ctx.db, ctx.trip.id, ctx.access.user.id))
     if not items:
         raise ToolError("All of these items are already on the packing list.")
     op = AddChecklistItems(op="add_checklist_items", items=items)

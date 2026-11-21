@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import BookingOut
@@ -181,6 +181,13 @@ class ChecklistItemRow(SyncRow):
     checked_at: datetime | None
     checked_by_user_id: uuid.UUID | None
     position: int
+    # Set: a private item of this member (only they pull it); `private` mirrors it for clients.
+    private_user_id: uuid.UUID | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def private(self) -> bool:
+        return self.private_user_id is not None
 
 
 class JournalEntryRow(SyncRow):

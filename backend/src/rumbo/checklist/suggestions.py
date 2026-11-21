@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.deps import AiAccess
@@ -79,10 +79,17 @@ def _bad_gateway() -> HTTPException:
     return HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI could not suggest items. Try again.")
 
 
-async def _existing_titles(db: AsyncSession, trip_id: uuid.UUID) -> list[str]:
+async def _existing_titles(
+    db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID | None
+) -> list[str]:
+    """Shared titles plus the caller's own private ones; other members' private items never
+    reach the model."""
+    visible: ColumnElement[bool] = ChecklistItem.private_user_id.is_(None)
+    if user_id is not None:
+        visible = or_(visible, ChecklistItem.private_user_id == user_id)
     rows = await db.scalars(
         select(ChecklistItem.title).where(
-            ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None)
+            ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None), visible
         )
     )
     return list(rows)
@@ -167,10 +174,11 @@ async def suggest(
     settings: Settings,
     weather: WeatherSource | None = None,
     locale: str = "en",
+    user_id: uuid.UUID | None = None,
 ) -> list[SuggestionItem]:
     """Suggestions for the trip's packing list, without the titles it already has. The daily
     limit raises 429 before any call; AI or output problems are a 502 (nothing partial)."""
-    existing = await _existing_titles(db, trip.id)
+    existing = await _existing_titles(db, trip.id, user_id)
     places, stays = await _places(db, trip)
     context: dict[str, Any] = {"travel_style": trip.travel_style}
     if trip.start_date:
