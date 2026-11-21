@@ -1,11 +1,13 @@
-from typing import Annotated
+from typing import Annotated, get_args
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.deps import AiAccess, require_ai
 from rumbo.auth.models import User
 from rumbo.checklist import suggestions
+from rumbo.checklist.categories import PresetCategory
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
@@ -15,6 +17,18 @@ from rumbo.trips.access import TripAccess, require_trip_role
 router = APIRouter(prefix="/trips/{trip_id}/checklist", tags=["checklist"])
 
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
+
+Viewer = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
+
+
+class CategoriesOut(BaseModel):
+    keys: list[PresetCategory]
+
+
+@router.get("/categories")
+async def preset_categories(access: Viewer) -> CategoriesOut:
+    """The preset category keys in display order (the UI translates them)."""
+    return CategoriesOut(keys=list(get_args(PresetCategory)))
 
 
 @router.post("/suggestions")

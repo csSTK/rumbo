@@ -488,3 +488,13 @@ async def test_item_pulled_within_the_overlap_then_made_private_is_tombstoned(  
     theirs = (await pull(a, since))["checklist_items"]
     assert [(r["id"], r["title"]) for r in theirs] == [(row["id"], "")]
     assert theirs[0]["deleted_at"] is not None
+
+
+async def test_known_category_labels_are_stored_as_keys(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _create(a, t, category="Kleidung")
+    assert row["category"] == "clothes"
+    custom = await _create(a, t, title="Fins", category="Surf gear")
+    assert custom["category"] == "Surf gear"
+    res = (await push(a, item_change(row["id"], t, row["version"], category="Toiletries"))).json()
+    assert res["results"][0]["row"]["category"] == "toiletries"

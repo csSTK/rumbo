@@ -78,7 +78,7 @@ async def test_proposal_saves_nothing_until_confirm_then_appends_unchecked(  # t
     assert r.status_code == 200, r.text
     items = await _items(db_session, tid)
     assert [i["title"] for i in items] == ["Passport", "Sunscreen", "Towel"]
-    assert items[1]["quantity"] == 2 and items[1]["category"] == "Health"
+    assert items[1]["quantity"] == 2 and items[1]["category"] == "health"
     assert all(i["checked_at"] is None and i["assignee_user_id"] is None for i in items[1:])
 
 

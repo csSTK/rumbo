@@ -160,3 +160,47 @@ def test_checklist_private_migration_adds_and_drops_column(database_url: str) ->
 
     command.upgrade(config, "head")
     assert "private_user_id" in asyncio.run(state())[0]
+
+
+# ruff: noqa: S608  (seed SQL built from uuids generated in the test)
+def test_category_key_migration_maps_labels_and_keeps_custom_text(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+    command.upgrade(config, "0047")
+    uid, tid = uuid.uuid4(), uuid.uuid4()
+    cats = {"a": "Kleidung", "b": "  Clothes ", "c": "Surf gear", "d": "documents", "e": None}
+
+    async def seed_and_read(sql: list[str] | None, read: str) -> list[str]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.begin() as conn:
+                for stmt in sql or []:
+                    await conn.execute(text(stmt))
+                rows = await conn.execute(text(read))
+                return [f"{r[0]}={r[1]}" for r in rows]
+        finally:
+            await engine.dispose()
+
+    inserts = [
+        f"INSERT INTO users (id, email, inbox_token) VALUES ('{uid}', 'p@example.com', 'tok')",
+        f"INSERT INTO trips (id, title, travel_style) VALUES ('{tid}', 'T', 'road_trip')",
+    ]
+    for n, (tag, cat) in enumerate(cats.items()):
+        value = "NULL" if cat is None else f"'{cat}'"
+        inserts.append(
+            "INSERT INTO checklist_items (id, trip_id, title, category, position) "
+            f"VALUES ('{uuid.uuid4()}', '{tid}', '{tag}', {value}, {n})"
+        )
+    read = "SELECT title, coalesce(category, 'NULL') FROM checklist_items ORDER BY title"
+    asyncio.run(seed_and_read(inserts, read))
+
+    command.upgrade(config, "0048")
+    got = asyncio.run(seed_and_read(None, read))
+    assert got == ["a=clothes", "b=clothes", "c=Surf gear", "d=documents", "e=NULL"]
+    versions = asyncio.run(
+        seed_and_read(None, "SELECT title, version FROM checklist_items ORDER BY title")
+    )
+    assert versions == ["a=2", "b=2", "c=1", "d=1", "e=1"]
+
+    command.downgrade(config, "0047")  # no-op
+    assert asyncio.run(seed_and_read(None, read)) == got

@@ -2,10 +2,17 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+from rumbo.checklist.categories import normalize_category
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+# Known en/de labels are stored as the preset key ('Kleidung' -> 'clothes'); custom text is kept.
+Category = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=50),
+    AfterValidator(lambda v: normalize_category(v) or v),
+]
 Quantity = Annotated[int, Field(strict=True, ge=1, le=999)]
 
 

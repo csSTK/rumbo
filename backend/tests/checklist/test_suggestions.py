@@ -40,7 +40,7 @@ async def test_returns_validated_suggestions_and_saves_nothing(make_actor, db_se
     r = await a.post(URL.format(t), {})
     assert r.status_code == 200, r.text
     assert r.json()["items"] == [
-        {"title": "Rain jacket", "category": "Clothes", "quantity": 1},
+        {"title": "Rain jacket", "category": "clothes", "quantity": 1},
         {"title": "Socks", "category": None, "quantity": 5},
         {"title": "Sunscreen", "category": None, "quantity": None},
     ]
