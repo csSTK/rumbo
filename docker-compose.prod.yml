@@ -1,0 +1,95 @@
+# Production stack: db, migrate (one-shot), api, worker and web (nginx: PWA + /api proxy).
+# Start with: docker compose -f docker-compose.prod.yml up -d
+# Reads the root .env (see the "Production" section of .env.example). Only `web` is published,
+# on 127.0.0.1:8080 by default; put your own TLS reverse proxy in front of it.
+# Images: ghcr.io/csstk/rumbo-backend and ghcr.io/csstk/rumbo-web, tag RUMBO_VERSION.
+
+x-backend: &backend
+  image: ghcr.io/csstk/rumbo-backend:${RUMBO_VERSION:-latest}
+  env_file:
+    - path: ${RUMBO_ENV_FILE:-.env}
+      required: false
+  environment: &backend-env
+    # Inside compose the database is `db` on its internal port; an empty DATABASE_URL (even
+    # from .env) means "build it from DB_*".
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_USER: ${DB_USER:-rumbo}
+    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    DB_NAME: ${DB_NAME:-rumbo}
+    DATABASE_URL: ""
+    RUMBO_SECRET_KEY: ${RUMBO_SECRET_KEY:?set RUMBO_SECRET_KEY in .env}
+    RUMBO_STORAGE_DIR: /var/lib/rumbo/storage
+    # The API's peer is always the web container, so trust the compose subnet by default. Read
+    # from the project .env by interpolation (like RUMBO_SUBNET), not from a custom RUMBO_ENV_FILE.
+    # Add the IP of an outer proxy on another machine to it if needed.
+    RUMBO_TRUSTED_PROXIES: ${RUMBO_TRUSTED_PROXIES:-${RUMBO_SUBNET:-172.30.80.0/24}}
+  networks: [internal]
+
+services:
+  db:
+    image: ${DB_IMAGE:-postgis/postgis:16-3.5}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-rumbo}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-rumbo}
+    volumes:
+      - rumbo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    volumes:
+      - rumbo-storage:/var/lib/rumbo/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "rumbo.worker"]
+    restart: unless-stopped
+    # The image's HEALTHCHECK probes the API port, which the worker does not serve.
+    healthcheck:
+      disable: true
+    volumes:
+      - rumbo-storage:/var/lib/rumbo/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ghcr.io/csstk/rumbo-web:${RUMBO_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "${RUMBO_HTTP_BIND:-127.0.0.1}:${RUMBO_HTTP_PORT:-8080}:8080"
+    depends_on:
+      - api
+    networks: [internal]
+
+networks:
+  # Fixed subnet so RUMBO_TRUSTED_PROXIES can name it: the API's peer is the web container, and
+  # a host-local outer proxy reaches web from this network's gateway (not from 127.0.0.1).
+  internal:
+    ipam:
+      config:
+        - subnet: ${RUMBO_SUBNET:-172.30.80.0/24}
+
+volumes:
+  rumbo-pgdata:
+  rumbo-storage:
