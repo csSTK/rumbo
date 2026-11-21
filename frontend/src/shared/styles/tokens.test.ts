@@ -34,7 +34,7 @@ describe('design tokens', () => {
   })
 
   it('defines type, space, radius, duration and easing tokens', () => {
-    for (const name of ['--font-sans', '--text-display-size', '--color-surface-glass', '--shadow-float', '--space-7', '--radius-sheet', '--duration-base', '--ease-out', '--press-scale']) {
+    for (const name of ['--font-sans', '--text-display-size', '--color-surface-glass', '--shadow-float', '--space-7', '--radius-sheet', '--duration-base', '--ease-out', '--press-scale', '--size-rail']) {
       expect(tokens).toContain(`${name}:`)
     }
   })

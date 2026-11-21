@@ -1,0 +1,73 @@
+/* Desktop trip icon rail (docs/DESIGN.md, "Desktop layout"): rendered by TripRail. */
+.trip-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: var(--size-rail);
+  height: 100%;
+  padding: var(--space-3) var(--space-2);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.trip-rail__divider {
+  width: 100%;
+  margin: var(--space-2) 0;
+  border: 0;
+  border-top: thin solid var(--color-glass-border);
+}
+
+.trip-rail__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.trip-rail__item:hover {
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.trip-rail__item[aria-current='page'] {
+  background: var(--color-ink);
+  color: var(--color-bg);
+}
+
+.trip-rail__item:active {
+  transform: scale(var(--press-scale));
+}
+
+.trip-rail__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-rail__item {
+    transition: none;
+  }
+}

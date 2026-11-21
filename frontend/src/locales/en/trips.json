@@ -6,6 +6,16 @@
     "budget": "Budget",
     "bookings": "Bookings"
   },
+  "rail": {
+    "label": "Trip sections",
+    "allTrips": "All trips",
+    "plan": "Plan",
+    "today": "Today",
+    "bookings": "Bookings",
+    "budget": "Budget",
+    "packing": "Packing",
+    "story": "Story"
+  },
   "confirm": {
     "cancel": "Cancel"
   },

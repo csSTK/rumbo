@@ -6,6 +6,16 @@
     "budget": "Budget",
     "bookings": "Buchungen"
   },
+  "rail": {
+    "label": "Reisebereiche",
+    "allTrips": "Alle Reisen",
+    "plan": "Plan",
+    "today": "Heute",
+    "bookings": "Buchungen",
+    "budget": "Budget",
+    "packing": "Packliste",
+    "story": "Story"
+  },
   "confirm": {
     "cancel": "Abbrechen"
   },
