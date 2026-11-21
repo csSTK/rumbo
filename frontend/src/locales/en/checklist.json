@@ -7,7 +7,7 @@
   "add": "Add item",
   "mine": "Mine",
   "empty": "Nothing on the list yet.",
-  "emptyMine": "Nothing assigned to you.",
+  "emptyMine": "Nothing assigned to you. Add items for yourself above.",
   "other": "Other",
   "checkedBy": "Checked by {{name}}",
   "assignTo": "Assigned to, {{title}}",
@@ -52,5 +52,10 @@
     "kitchen": "Kitchen",
     "kids": "Kids",
     "misc": "Misc"
-  }
+  },
+  "private": "Private",
+  "privateHint": "Only you can see this",
+  "privateItem": "Private item: {{title}}",
+  "shareItem": "Share with the trip, {{title}}",
+  "makePrivate": "Make private, {{title}}"
 }

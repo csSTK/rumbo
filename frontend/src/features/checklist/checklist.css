@@ -440,3 +440,29 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* The Private switch of the quick add: a lock, a label, the native checkbox kept for a11y. */
+.checklist__private {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+}
+
+.checklist__private-box {
+  accent-color: var(--color-accent);
+}
+
+.checklist__private-hint {
+  flex: 1 1 100%;
+  order: initial;
+}
+
+.checklist__lock {
+  flex: none;
+  color: var(--color-ink-muted);
+}

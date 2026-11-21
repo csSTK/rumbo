@@ -7,7 +7,7 @@
   "add": "Eintrag hinzufügen",
   "mine": "Nur meine",
   "empty": "Noch nichts auf der Liste.",
-  "emptyMine": "Dir ist nichts zugewiesen.",
+  "emptyMine": "Dir ist nichts zugewiesen. Füge oben Einträge für dich hinzu.",
   "other": "Sonstiges",
   "checkedBy": "Abgehakt von {{name}}",
   "assignTo": "Zugewiesen an, {{title}}",
@@ -52,5 +52,10 @@
     "kitchen": "Küche",
     "kids": "Kinder",
     "misc": "Diverses"
-  }
+  },
+  "private": "Privat",
+  "privateHint": "Nur du siehst das",
+  "privateItem": "Privater Eintrag: {{title}}",
+  "shareItem": "Mit der Reise teilen, {{title}}",
+  "makePrivate": "Privat machen, {{title}}"
 }

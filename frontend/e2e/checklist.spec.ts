@@ -238,3 +238,34 @@ test('disables suggestions without an AI key', async ({ page, api }) => {
   await expect(page.getByRole('button', { name: 'Suggest items' })).toBeDisabled()
   await expect(page.getByText(/Add your API key in the AI settings/)).toBeVisible()
 })
+
+test('adds a private item offline in Mine, syncs it and never shows another member\'s private item', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  // Another member's private item reaches this member only as a blank tombstone.
+  server.checklist_items.push({
+    id: 'c-secret', version: 1, trip_id: TRIP_ID, title: 'Surprise gift', category: null, assignee_user_id: 'u2',
+    private_user_id: 'u2', checked_at: null, checked_by_user_id: null, position: 1, created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await expect(page.getByText('Surprise gift')).toHaveCount(0)
+
+  offline = true
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Mine' }).click()
+  await expect(page.getByRole('switch', { name: 'Private' })).toBeChecked()
+  await expect(page.getByText('Only you can see this')).toBeVisible()
+  await page.getByLabel('New item').fill('Sunscreen')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Sunscreen' })).toBeVisible()
+  await expect(page.getByLabel('Private item: Sunscreen')).toBeVisible()
+
+  offline = false
+  await context.setOffline(false)
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Sunscreen')?.private_user_id).toBe('u1')
+  expect(server.checklist_items.find((i) => i.title === 'Sunscreen')?.assignee_user_id).toBe('u1')
+  await expect(page.getByText('Surprise gift')).toHaveCount(0)
+})

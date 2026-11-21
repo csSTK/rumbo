@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { GripVertical, Minus, Plus, Trash2 } from 'lucide-react'
+import { GripVertical, Lock, LockOpen, Minus, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
@@ -29,6 +29,7 @@ import {
   writeDeleteItem,
   writeMoveItem,
   writeQuantityItem,
+  writeSetPrivate,
 } from './local'
 import './checklist.css'
 
@@ -49,7 +50,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const [lastCustom, setLastCustom] = useState('')
   const chipsRef = useRef<HTMLDivElement>(null)
   const pickerName = useId()
+  const hintId = useId()
   const [mine, setMine] = useState(false)
+  // The Private switch of the quick add; null = its default (on in Mine, off in Everyone).
+  const [privateChoice, setPrivateChoice] = useState<boolean | null>(null)
   const [copying, setCopying] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [copied, setCopied] = useState<number | null>(null)
@@ -74,19 +78,33 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   ].sort(compareCategories)
   // Reordering means moving within the whole list, which a filtered view would hide.
   const canReorder = canEdit && !mine
+  // Viewers only manage their own private items; the Mine view is where they add them.
+  const canAdd = canEdit || (mine && me !== undefined)
+  const addPrivate = !canEdit || (privateChoice ?? mine)
+  const mayEdit = (item: ChecklistItem) => canEdit || (me !== undefined && item.private_user_id === me.id)
 
   // Keep the selected chip visible in the scrolling row (also the preselected last-used one on mount).
   useEffect(() => {
-    chipsRef.current
-      ?.querySelector('input:checked + .checklist__option-chip')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [category, customMode, canEdit])
+    // Scroll the row itself, never the page: scrollIntoView can nudge the window vertically.
+    const row = chipsRef.current
+    const chip = row?.querySelector('input:checked + .checklist__option-chip')
+    if (!row || !chip) return
+    const rowBox = row.getBoundingClientRect()
+    const chipBox = chip.getBoundingClientRect()
+    if (chipBox.left < rowBox.left) row.scrollLeft += chipBox.left - rowBox.left
+    else if (chipBox.right > rowBox.right) row.scrollLeft += chipBox.right - rowBox.right
+  }, [category, customMode, canAdd])
 
   function add(event: FormEvent) {
     event.preventDefault()
     if (!title.trim()) return
     const chosen = category.trim()
-    void writeAddItem(db, tripId, { title, category: chosen || null })
+    void writeAddItem(
+      db,
+      tripId,
+      { title, category: chosen || null, private: addPrivate, assignToMe: mine },
+      me?.id ?? null,
+    )
     setTitle('')
     if (customMode && chosen && !isPreset(chosen)) setLastCustom(chosen)
     setCustomMode(false)
@@ -100,7 +118,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
 
   async function addSuggested(chosen: SuggestedItem[]) {
     setSuggesting(false)
-    setCopied(await writeAddItems(db, tripId, chosen))
+    setCopied(await writeAddItems(db, tripId, chosen, me?.id ?? null))
   }
 
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
@@ -155,7 +173,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           {t('tripLoadError')}
         </p>
       )}
-      {canEdit && (
+      {canAdd && (
         <form className="checklist__add" onSubmit={add}>
           <label className="checklist__field checklist__field--grow">
             <span className="checklist__label">{t('newItem')}</span>
@@ -213,6 +231,21 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
               />
             )}
           </fieldset>
+          {canEdit ? (
+            <label className="checklist__private">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-describedby={hintId}
+                className="checklist__private-box"
+                checked={addPrivate}
+                onChange={(e) => setPrivateChoice(e.target.checked)}
+              />
+              <Lock size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('private')}</span>
+            </label>
+          ) : null}
+          {addPrivate && <p id={hintId} className="checklist__meta checklist__private-hint">{t('privateHint')}</p>}
           <button type="submit" className="checklist__button" disabled={!title.trim()}>
             {t('add')}
           </button>
@@ -277,19 +310,22 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           </button>
         </Sheet>
       )}
-      {me && all.length > 0 && (
+      {me && (
         <button
           type="button"
           className="checklist__chip checklist__chip--toggle"
           aria-pressed={mine}
-          onClick={() => setMine(!mine)}
+          onClick={() => {
+            setMine(!mine)
+            setPrivateChoice(null)
+          }}
         >
           {t('mine')}
         </button>
       )}
       {items === undefined && !trip.missing && <div aria-busy="true" />}
-      {items?.length === 0 && <p className="checklist__empty">{t('empty')}</p>}
-      {items !== undefined && items.length > 0 && shown.length === 0 && <p className="checklist__empty">{t('emptyMine')}</p>}
+      {items?.length === 0 && !mine && <p className="checklist__empty">{t('empty')}</p>}
+      {items !== undefined && shown.length === 0 && mine && <p className="checklist__empty">{t('emptyMine')}</p>}
       {groups.map((g, n) => {
         const heading = g.category === null ? t('other') : categoryLabel(t, g.category)
         // Not the category text: it may contain spaces, which break aria-labelledby.
@@ -316,16 +352,25 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                         type="checkbox"
                         className="checklist__box"
                         checked={item.checked_at !== null}
-                        disabled={!canEdit}
+                        disabled={!mayEdit(item)}
                         onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
                       />
                       {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
                       <span className="checklist__name">{item.title}</span>
                     </label>
+                    {item.private_user_id !== null && (
+                      <Lock
+                        className="checklist__lock"
+                        size={14}
+                        strokeWidth={2}
+                        role="img"
+                        aria-label={t('privateItem', { title: item.title })}
+                      />
+                    )}
                     {item.checked_at !== null && checker && (
                       <span className="checklist__meta">{t('checkedBy', { name: checker })}</span>
                     )}
-                    {canEdit ? (
+                    {item.private_user_id !== null ? null : canEdit ? (
                       <select
                         className="checklist__select"
                         aria-label={t('assignTo', { title: item.title })}
@@ -342,7 +387,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                     ) : (
                       assignee && <span className="checklist__chip">{assignee}</span>
                     )}
-                    {canEdit && (
+                    {mayEdit(item) && (
                       <div className="checklist__actions">
                         <div className="checklist__stepper" role="group" aria-label={t('quantityGroup', { title: item.title })}>
                           <button
@@ -367,6 +412,24 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                             <Plus size={16} strokeWidth={2} />
                           </button>
                         </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="checklist__icon"
+                            aria-label={
+                              item.private_user_id !== null
+                                ? t('shareItem', { title: item.title })
+                                : t('makePrivate', { title: item.title })
+                            }
+                            onClick={() => void writeSetPrivate(db, item.id, item.private_user_id === null, me?.id ?? null)}
+                          >
+                            {item.private_user_id !== null ? (
+                              <LockOpen size={20} strokeWidth={2} />
+                            ) : (
+                              <Lock size={20} strokeWidth={2} />
+                            )}
+                          </button>
+                        )}
                         {canReorder && (
                           <button
                             type="button"

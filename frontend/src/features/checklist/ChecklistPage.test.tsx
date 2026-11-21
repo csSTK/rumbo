@@ -301,12 +301,123 @@ describe('checklist page', () => {
     expect(screen.queryByLabelText('Assigned to, Tent')).not.toBeInTheDocument()
   })
 
+  describe('private and personal items', () => {
+    const lastQueued = async () => (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+
+    it('adds a private item assigned to me by default in the Mine view', async () => {
+      await setup('editor', [item('Tent', 0, { assignee_user_id: 'u2' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      expect(screen.getByRole('switch', { name: 'Private' })).toBeChecked()
+      expect(screen.getByRole('switch', { name: 'Private' })).toHaveAccessibleDescription('Only you can see this')
+      expect(screen.getByText('Only you can see this')).toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText('New item'), 'Sunscreen')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      expect(await screen.findByRole('checkbox', { name: 'Sunscreen' })).toBeInTheDocument()
+      await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Sunscreen', private: true }))
+      expect(screen.getByLabelText('Private item: Sunscreen')).toBeInTheDocument()
+    })
+
+    it('adds a shared item assigned to me when the switch is off in Mine', async () => {
+      await setup('editor')
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      await userEvent.click(screen.getByRole('switch', { name: 'Private' }))
+      await userEvent.type(screen.getByLabelText('New item'), 'Camera')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Camera', assignee_user_id: 'u1' }))
+      expect((await lastQueued())?.data.private).toBeUndefined()
+    })
+
+    it('defaults the switch to off in the Everyone view', async () => {
+      await setup('editor')
+      renderPage()
+      expect(await screen.findByRole('switch', { name: 'Private' })).not.toBeChecked()
+      await userEvent.type(screen.getByLabelText('New item'), 'Rope')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Rope' }))
+      expect((await lastQueued())?.data.private).toBeUndefined()
+    })
+
+    it('lets a viewer add only private items, in the Mine view', async () => {
+      await setup('viewer')
+      renderPage()
+      expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      expect(screen.queryByRole('switch', { name: 'Private' })).not.toBeInTheDocument()
+      expect(screen.getByText('Only you can see this')).toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText('New item'), 'Book')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Book', private: true }))
+    })
+
+    it('lets a viewer check, change quantity and delete their own private item but not a shared one', async () => {
+      await setup('viewer', [
+        item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }),
+        item('Tent', 1, { assignee_user_id: 'u1' }),
+      ])
+      renderPage()
+      expect(await screen.findByRole('checkbox', { name: 'Book' })).toBeEnabled()
+      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Increase quantity, Book' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Increase quantity, Tent' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete Tent' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Make .* private|Share/ })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Book' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.data.checked_at).toBeTruthy())
+      await userEvent.click(screen.getByRole('button', { name: 'Delete Book' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.deleted).toBe(true))
+    })
+
+    it('does not offer reassigning a private item', async () => {
+      await setup('editor', [item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }), item('Tent', 1)])
+      renderPage()
+      await screen.findByRole('checkbox', { name: 'Book' })
+      expect(screen.queryByLabelText('Assigned to, Book')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Assigned to, Tent')).toBeInTheDocument()
+    })
+
+    it('shares a private item and makes a shared one private', async () => {
+      await setup('owner', [item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }), item('Tent', 1)])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Share with the trip, Book' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.data).toEqual({ private: false }))
+      await waitFor(() => expect(screen.queryByLabelText('Private item: Book')).not.toBeInTheDocument())
+      await userEvent.click(screen.getByRole('button', { name: 'Make private, Tent' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toEqual({ private: true }))
+    })
+
+    it('explains how to add items for yourself in an empty Mine view', async () => {
+      await setup('editor', [item('Tent', 0, { assignee_user_id: 'u2' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      expect(screen.getByText('Nothing assigned to you. Add items for yourself above.')).toBeInTheDocument()
+    })
+
+    it('keeps reordering off in the Mine view', async () => {
+      await setup('owner', [item('A', 0, { assignee_user_id: 'u1' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      expect(screen.queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument()
+    })
+  })
+
+  it('does not scroll the window when selecting the chip', async () => {
+    await setup('editor')
+    const spy = vi.fn()
+    Element.prototype.scrollIntoView = spy
+    renderPage()
+    await screen.findByLabelText('New item')
+    expect(spy).not.toHaveBeenCalled()
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
   it('speaks German', async () => {
     await setup('owner', [item('Zelt', 0, { category: 'Ausrüstung' })])
     await i18n.changeLanguage('de')
     renderPage()
     expect(await screen.findByRole('button', { name: 'Nur meine' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Zelt löschen' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Zelt löschen' })).toBeInTheDocument()
   })
 
   it('shows the quantity before the title', async () => {
