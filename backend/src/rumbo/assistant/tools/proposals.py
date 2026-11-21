@@ -27,7 +27,7 @@ from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
-from rumbo.checklist.suggestions import SuggestionItem, normalize
+from rumbo.checklist.suggestions import SuggestionItem, automatic_context, main_place, normalize
 from rumbo.trips import itinerary_service, lodgings_service, stays_service
 from rumbo.trips.itinerary_schemas import (
     DayTitle,
@@ -466,6 +466,9 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
             "message": "The proposal is shown to the user as a card. Nothing is added until "
             "the user confirms; tell them what you propose and ask them to confirm.",
             "items": len(items),
+            "trip_context": await automatic_context(
+                ctx.db, ctx.trip, await main_place(ctx.db, ctx.trip)
+            ),
         },
         {"summary": args.summary, "ops": [item], "display": [shown]},
     )

@@ -222,3 +222,23 @@ async def test_own_private_items_dedupe_proposals(make_actor, db_session, llm) -
     await _add_private(db_session, tid, "a@example.com", "My meds", 0)
     assert await _propose(a, llm, sid, [{"title": "my meds"}]) is None
     assert "All of these items are already on the packing list." in _tool_result(llm)
+
+
+async def test_tool_result_has_the_season_of_the_trips_main_place(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    from datetime import date
+
+    from rumbo.trips.models import Trip
+
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    trip = await db_session.get(Trip, uuid.UUID(tid))
+    assert trip is not None
+    trip.start_date, trip.end_date = date(2027, 12, 28), date(2028, 1, 2)
+    await db_session.commit()
+    assert await _propose(a, llm, sid, [{"title": "Scarf"}]) is not None
+    raw = llm.requests[-1].messages[-1].content[0].content
+    context = json.loads(raw.removeprefix("<tool_data>").removesuffix("</tool_data>"))[
+        "trip_context"
+    ]
+    assert context["seasons"] == ["winter"] and context["months"] == ["December", "January"]

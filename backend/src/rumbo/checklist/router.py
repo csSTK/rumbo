@@ -39,9 +39,13 @@ async def suggest_items(
     settings: Annotated[Settings, Depends(get_settings)],
     weather: Annotated[WeatherSource, Depends(get_weather_source)],
     user: Annotated[User, Depends(current_user)],
+    body: suggestions.SuggestionsIn | None = None,
 ) -> suggestions.SuggestionsOut:
     """Packing items the AI proposes for this trip, minus the titles already on the list.
+    Optional body: party, occasion (untrusted, 300 chars), for_me.
     Nothing is saved. Editor or owner plus the caller's own key (403 AI_KEY_REQUIRED); 429 at
     the daily limit, 502 when the AI gave nothing valid."""
-    items = await suggestions.suggest(db, access.trip, ai, settings, weather, user.locale, user.id)
+    items = await suggestions.suggest(
+        db, access.trip, ai, settings, weather, user.locale, user.id, body
+    )
     return suggestions.SuggestionsOut(items=items)

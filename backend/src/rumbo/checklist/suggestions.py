@@ -9,15 +9,16 @@ import logging
 import unicodedata
 import uuid
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, or_, select
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.ai_settings.metered import metered_client
+from rumbo.checklist.categories import PRESET_CATEGORIES, normalize_category
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS, SYSTEM_PROMPT, user_turn
 from rumbo.checklist.schemas import Category, Quantity, Title
@@ -26,7 +27,7 @@ from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, M
 from rumbo.integrations.weather import DailyForecast, WeatherError, WeatherSource
 from rumbo.planner.prompts import with_language
 from rumbo.planner.wording import ask
-from rumbo.trips.models import Day, Place, Stay, Stop, Trip
+from rumbo.trips.models import Day, Place, Stay, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +47,42 @@ class SuggestionItem(BaseModel):
     quantity: Quantity | None = None
 
 
+class LlmItem(BaseModel):
+    """An item as the model returns it. A category outside the presets is dropped (null), never a
+    reason to reject the answer."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: Title
+    category: str | None = None
+    quantity: Quantity | None = None
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _preset_or_none(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        key = normalize_category(value[:200])
+        return key if key in PRESET_CATEGORIES else None
+
+
 class LlmSuggestions(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    items: Annotated[list[SuggestionItem], Field(max_length=200)]
+    items: Annotated[list[LlmItem], Field(max_length=200)]
+
+
+Party = Literal["solo", "couple", "friends", "family"]
+
+
+class SuggestionsIn(BaseModel):
+    """What the caller adds to the automatic trip context. The occasion is untrusted text."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    party: Party | None = None
+    occasion: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    for_me: bool = False
 
 
 class SuggestionsOut(BaseModel):
@@ -69,7 +102,7 @@ def clean(parsed: LlmSuggestions, existing: list[str]) -> list[SuggestionItem]:
         if key in seen:
             continue
         seen.add(key)
-        out.append(item)
+        out.append(SuggestionItem(title=item.title, category=item.category, quantity=item.quantity))
         if len(out) == MAX_SUGGESTIONS:
             break
     return out
@@ -129,6 +162,12 @@ async def _places(db: AsyncSession, trip: Trip) -> tuple[list[Place], list[tuple
     return ordered, [(names.get(pid, ""), n) for pid, n in stays]
 
 
+async def main_place(db: AsyncSession, trip: Trip) -> Place | None:
+    """The trip's main place: destination first, else the first stay, else the first stop."""
+    places, _ = await _places(db, trip)
+    return places[0] if places else None
+
+
 async def _weather(
     trip: Trip, place: Place | None, source: WeatherSource | None, today: date | None = None
 ) -> dict[str, Any] | None:
@@ -167,6 +206,44 @@ async def _weather(
     return out
 
 
+def _season(month: int, latitude: float) -> str:
+    names = ("winter", "spring", "summer", "autumn")
+    index = (month % 12) // 3  # Dec-Feb 0, Mar-May 1, Jun-Aug 2, Sep-Nov 3
+    return names[(index + (2 if latitude < 0 else 0)) % 4]
+
+
+async def automatic_context(
+    db: AsyncSession, trip: Trip, place: Place | None = None
+) -> dict[str, Any]:
+    """Trusted facts derived from the trip: month names of its dates, the season(s) by the
+    hemisphere of the main place (not for the tropics), trip length and number of travellers.
+    Shared by the suggestions endpoint and the chat assistant."""
+    out: dict[str, Any] = {}
+    if trip.start_date:
+        end = max(trip.end_date or trip.start_date, trip.start_date)
+        days = min((end - trip.start_date).days + 1, 366)
+        months: list[date] = []  # first day seen of each distinct (year, month)
+        for k in range(days):
+            d = trip.start_date + timedelta(days=k)
+            if not months or (months[-1].year, months[-1].month) != (d.year, d.month):
+                months.append(d)
+        out["months"] = [d.strftime("%B") for d in months]
+        out["trip_days"] = days
+        if place is not None and abs(place.location[1]) >= 15:
+            seasons: list[str] = []
+            for d in months:
+                name = _season(d.month, place.location[1])
+                if name not in seasons:
+                    seasons.append(name)
+            out["seasons"] = seasons
+    count = await db.scalar(
+        select(func.count()).select_from(TripMember).where(TripMember.trip_id == trip.id)
+    )
+    if count:
+        out["travellers"] = count
+    return out
+
+
 async def suggest(
     db: AsyncSession,
     trip: Trip,
@@ -175,12 +252,19 @@ async def suggest(
     weather: WeatherSource | None = None,
     locale: str = "en",
     user_id: uuid.UUID | None = None,
+    options: SuggestionsIn | None = None,
 ) -> list[SuggestionItem]:
     """Suggestions for the trip's packing list, without the titles it already has. The daily
     limit raises 429 before any call; AI or output problems are a 502 (nothing partial)."""
     existing = await _existing_titles(db, trip.id, user_id)
     places, stays = await _places(db, trip)
+    options = options or SuggestionsIn()
     context: dict[str, Any] = {"travel_style": trip.travel_style}
+    context.update(await automatic_context(db, trip, places[0] if places else None))
+    if options.party:
+        context["party"] = options.party
+    if options.for_me:
+        context["for_me"] = True
     if trip.start_date:
         context["start_date"] = trip.start_date.isoformat()
     if trip.end_date:
@@ -194,7 +278,11 @@ async def suggest(
         context["weather"] = forecast
     request = LlmRequest(
         system=with_language(SYSTEM_PROMPT, locale),
-        messages=[Message(role="user", content=user_turn(context, existing[:MAX_EXISTING]))],
+        messages=[
+            Message(
+                role="user", content=user_turn(context, existing[:MAX_EXISTING], options.occasion)
+            )
+        ],
         response_schema=LlmSuggestions,
         max_tokens=MAX_TOKENS,
         effort="low",
