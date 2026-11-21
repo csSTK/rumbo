@@ -77,6 +77,8 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   await page.getByRole('link', { name: /Portugal/ }).click()
 
   // Download while online: an estimate first, then progress, then the stored size.
+  // On desktop the offline control lives in the header overflow menu.
+  await page.getByRole('button', { name: 'More' }).click()
   await expect(page.getByText(/\d+ tiles, about/)).toBeVisible()
   await page.getByRole('button', { name: 'Make available offline' }).click()
   // The corridor download (~116 tiles) can run long under CI load: wait explicitly for it.
@@ -97,6 +99,7 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   })
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await page.getByRole('button', { name: 'More' }).click()
   await expect.poll(() => served.filter((r) => r.ok()).length, { timeout: 15_000 }).toBeGreaterThan(0)
   expect(served.every((r) => r.fromServiceWorker())).toBe(true)
   expect(host.requests.length).toBe(networkBefore) // nothing reached the tile host
