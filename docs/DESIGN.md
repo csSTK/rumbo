@@ -22,7 +22,8 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 | --- | --- | --- |
 | `--color-ink` | `#0F2530` | text, dark pills, tab bar |
 | `--color-ink-muted` | `#4A6470` | secondary text (≥ 4.5:1 on glass) |
-| `--color-ink-inverse-muted` | `#A9BEC7` | inactive tab labels on the dark bar |
+| `--color-ink-inverse-muted` | `#A9BEC7` (dark `#9DB3BC`) | inactive tab labels on the dark bar |
+| `--color-ink-inverse` | `#FFFFFF` (dark `#E8F1F4`) | active tab label on the dark bar, text on ink surfaces (selected day pill) |
 | `--color-accent` | `#0B6E8F` | route line, primary buttons, selection |
 | `--color-pop` | `#FF6B4A` | destination marker, single highlight |
 | `--color-surface-glass` | `rgba(255,255,255,0.86)` + `blur(24px)` | sheets, cards over the map |
@@ -42,6 +43,13 @@ Defined in `frontend/src/shared/styles/tokens.css`; feature CSS uses `var(--toke
 ### Color, dark ("Glass Coast at night")
 
 Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, accent `#4FB3D4`, pop `#FF8466`, glass `rgba(16,30,38,0.82)`, tint `#16303B`, map land `#0F1B20`, water `#0B2A35`, roads `#1E3440`, scrim `rgba(0,0,0,0.45)` (a dark backdrop; the light scrim would wash out at night). Follows `prefers-color-scheme`, with a manual override in settings.
+
+### Size (phone tab bar)
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--size-bar` | `4rem` (64 px) | tab bar height |
+| `--size-bar-clearance` | `--size-bar` + 2 × `--space-5` (12 px) + `env(safe-area-inset-bottom)` | space content above the tab bar must leave free: the bar, both 12 px gaps and the home-indicator inset (bottom offset of floating sheets and the update prompt) |
 
 ### Type
 
