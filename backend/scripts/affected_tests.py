@@ -46,7 +46,7 @@ def rumbo_imports(file: Path) -> set[str]:
     """Top-level rumbo packages (or modules) imported by a Python file."""
     try:
         tree = ast.parse(file.read_text(encoding="utf-8"))
-    except (SyntaxError, UnicodeDecodeError):
+    except SyntaxError, UnicodeDecodeError:
         return set()
     found: set[str] = set()
     for node in ast.walk(tree):

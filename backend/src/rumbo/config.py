@@ -186,14 +186,14 @@ class Settings(BaseSettings):
         return url.rstrip("/")
 
     @model_validator(mode="after")
-    def _validate_trusted_proxies(self) -> "Settings":
+    def _validate_trusted_proxies(self) -> Settings:
         for part in self.trusted_proxies.split(","):
             if part.strip():
                 ipaddress.ip_network(part.strip(), strict=False)  # ValueError names the bad entry
         return self
 
     @model_validator(mode="after")
-    def _refuse_dev_login_on_secure_host(self) -> "Settings":
+    def _refuse_dev_login_on_secure_host(self) -> Settings:
         if self.dev_login and self.cookie_secure:
             raise ValueError(
                 "RUMBO_DEV_LOGIN=true is refused while RUMBO_COOKIE_SECURE=true "
@@ -202,7 +202,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _derive_database_url(self) -> "Settings":
+    def _derive_database_url(self) -> Settings:
         if not self.database_url:
             user = quote(self.db_user, safe="")
             password = quote(self.db_password, safe="")

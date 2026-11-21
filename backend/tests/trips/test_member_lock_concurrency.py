@@ -66,7 +66,7 @@ async def _access(s: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> Tr
     return TripAccess(trip=trip, user=user, role=member.role)
 
 
-async def _wait_until_blocked(sa: AsyncSession, writer: "asyncio.Task[Any]") -> None:
+async def _wait_until_blocked(sa: AsyncSession, writer: asyncio.Task[Any]) -> None:
     """Poll pg_stat_activity until a backend waits on a lock (the writer), bounded."""
     try:
         async with asyncio.timeout(10):

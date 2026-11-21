@@ -59,7 +59,7 @@ async def sweep_storage_orphans(_session: AsyncSession, now: datetime) -> int:
                 continue
             try:
                 await storage.delete(key)
-            except (OSError, InvalidStorageKey):
+            except OSError, InvalidStorageKey:
                 logger.warning("orphan blob could not be deleted")
                 continue
             removed += 1

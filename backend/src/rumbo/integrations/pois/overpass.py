@@ -194,7 +194,7 @@ class OverpassClient:
             if not isinstance(elements, list):
                 raise TypeError
             remark = str(body.get("remark") or "")
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except ValueError, KeyError, TypeError, AttributeError:
             raise PoiError("POI provider returned an invalid response") from None
         if "runtime error" in remark.lower() or "timed out" in remark.lower():
             # HTTP 200 with partial elements: never hand truncated results to callers.
@@ -254,7 +254,7 @@ def _parse_lodging(element: Any) -> LodgingResult | None:
             tourism=tourism,
             country_code=normalize_country(tags.get("addr:country")),
         )
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except KeyError, TypeError, ValueError, AttributeError:
         return None
 
 
@@ -352,7 +352,7 @@ def _parse_element(element: Any) -> PoiResult | None:
             country_code=normalize_country(tags.get("addr:country")),
             details=details,
         )
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except KeyError, TypeError, ValueError, AttributeError:
         return None
 
 

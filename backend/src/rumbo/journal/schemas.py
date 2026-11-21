@@ -45,7 +45,7 @@ class TrackOut(BaseModel):
     geometry: dict[str, object]
 
     @classmethod
-    def from_track(cls, track: TripTrack) -> "TrackOut":
+    def from_track(cls, track: TripTrack) -> TrackOut:
         return cls(
             id=track.id,
             day_id=track.day_id,

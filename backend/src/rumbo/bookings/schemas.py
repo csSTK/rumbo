@@ -151,7 +151,7 @@ def _iana(value: str | None) -> str | None:
         return None
     try:
         ZoneInfo(value)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
+    except ZoneInfoNotFoundError, ValueError, OSError:
         raise ValueError("must be an IANA time zone such as Europe/Lisbon") from None
     return value
 
@@ -248,7 +248,7 @@ class BookingOut(BaseModel):
     traveller_ids: list[uuid.UUID]
 
     @classmethod
-    def from_model(cls, booking: "Booking") -> "BookingOut":
+    def from_model(cls, booking: Booking) -> BookingOut:
         fields = {n: getattr(booking, n) for n in cls.model_fields if n != "has_attachment"}
         return cls(has_attachment=booking.attachment_key is not None, **fields)
 

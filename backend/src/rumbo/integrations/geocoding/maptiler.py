@@ -86,7 +86,7 @@ class MapTilerGeocoder:
             features = body["features"]
             if not isinstance(features, list):
                 raise TypeError
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             raise GeocodingError("Geocoding provider returned an invalid response") from None
         places = (_parse_feature(f) for f in features)
         return [p for p in places if p is not None]
@@ -119,7 +119,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             external_ref=f"maptiler:{ref}"[:100],
             bbox=valid_bbox(feature.get("bbox"), allow_crossing=True),
         )
-    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+    except KeyError, IndexError, TypeError, ValueError, AttributeError:
         return None
 
 

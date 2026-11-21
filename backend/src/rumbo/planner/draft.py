@@ -259,7 +259,7 @@ class DraftJob:
     first_turn: str | None = None  # replaces the draft user turn
     locale: str = "en"  # the requesting user's language for the model's replies
     # stop index of the current day -> its existing place (a stop's `keep` in the model output)
-    pinned: Mapping[int, "Resolved"] = field(default_factory=dict)
+    pinned: Mapping[int, Resolved] = field(default_factory=dict)
     # fields merged into the stored proposal (reflow: day id and versions)
     proposal_extra: Mapping[str, Any] = field(default_factory=dict)
     # Version (`verified_at`, set on every save) of the key config at request time, copied
@@ -907,7 +907,7 @@ async def _pipeline(
         ]
         try:
             fixed, fixed_model = await _ask(db, client, job, messages)
-        except (LlmAuthError, DraftFailed):
+        except LlmAuthError, DraftFailed:
             raise
         except LlmError:
             break  # keep the first draft with its issues

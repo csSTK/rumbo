@@ -67,7 +67,7 @@ def _zone(name: str | None) -> ZoneInfo | None:
         return None
     try:
         return ZoneInfo(name)
-    except (ValueError, KeyError, OSError):  # ZoneInfoNotFoundError is a KeyError
+    except ValueError, KeyError, OSError:  # ZoneInfoNotFoundError is a KeyError
         return None
 
 

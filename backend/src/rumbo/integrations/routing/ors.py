@@ -135,7 +135,7 @@ class OrsRouter:
 def _error_code(response: httpx.Response) -> int | None:
     try:
         code = response.json()["error"]["code"]
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return None
     return code if isinstance(code, int) else None
 
@@ -152,7 +152,7 @@ def _parse(response: httpx.Response, *, with_countries: bool = True) -> RoutedLe
         if len(line) < 2 or distance_m < 0 or duration_s < 0:
             raise ValueError
         countries = _countries(feature) if with_countries else ()
-    except (ValueError, KeyError, IndexError, TypeError):
+    except ValueError, KeyError, IndexError, TypeError:
         raise RoutingError("Routing provider returned an invalid response") from None
     return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M), countries)
 

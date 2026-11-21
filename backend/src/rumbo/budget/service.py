@@ -273,7 +273,7 @@ def _booking_date(booking: Booking, trip: Trip) -> date:
     if booking.timezone:
         try:
             zone = ZoneInfo(booking.timezone)
-        except (ZoneInfoNotFoundError, ValueError):
+        except ZoneInfoNotFoundError, ValueError:
             zone = None
     return booking.starts_at.astimezone(zone or UTC).date()
 

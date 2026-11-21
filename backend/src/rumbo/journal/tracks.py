@@ -50,7 +50,7 @@ def parse_gpx(data: bytes) -> list[LonLat]:
     elements), has fewer than two points, more than 50,000, or a point out of range."""
     try:
         root = fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
-    except (DefusedXmlException, ParseError, ValueError, UnicodeError):
+    except DefusedXmlException, ParseError, ValueError, UnicodeError:
         raise _bad("Not a valid GPX file") from None
     if _local(root.tag) != "gpx":
         raise _bad("Not a GPX file")
@@ -63,7 +63,7 @@ def parse_gpx(data: bytes) -> list[LonLat]:
             continue
         try:
             lat, lon = float(el.attrib["lat"]), float(el.attrib["lon"])
-        except (KeyError, ValueError):
+        except KeyError, ValueError:
             raise _bad("GPX point without valid lat/lon") from None
         if not (
             math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180

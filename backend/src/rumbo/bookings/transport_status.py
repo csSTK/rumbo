@@ -182,7 +182,7 @@ def _due(cand: _Candidate, now: datetime) -> bool:
 def _tz(place: Place) -> ZoneInfo:
     try:
         return ZoneInfo(place.timezone)
-    except (ZoneInfoNotFoundError, ValueError):
+    except ZoneInfoNotFoundError, ValueError:
         return ZoneInfo("UTC")
 
 

@@ -102,7 +102,7 @@ async def _lodging(
             found = [g for r in raw if (g := _from_lodging(r)) is not None]
     except PoiRateLimitedError as exc:
         return _Outcome([], failed=True, rate_limited=True, retry_after=exc.retry_after)
-    except (PoiError, GeocodingError):
+    except PoiError, GeocodingError:
         return _Outcome([], failed=True)
     return _Outcome([(g, _kind(g)) for g in found if _inside(bbox, g.longitude, g.latitude)])
 

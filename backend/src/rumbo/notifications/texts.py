@@ -117,7 +117,7 @@ def render_push(kind: str, payload: dict[str, Any], locale: str, tag: str) -> di
     # "{trip}" with no trip name reads best as "your trip"; the others as a plain dash.
     try:
         body = body.format_map(params)
-    except (KeyError, ValueError, IndexError):
+    except KeyError, ValueError, IndexError:
         body = _FALLBACK[lang][1]
     return {
         "kind": kind,

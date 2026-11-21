@@ -91,7 +91,7 @@ def parse_xml(provider: Provider, data: bytes) -> ET.Element:
     """Parse untrusted XML: DTDs and entities are refused (defusedxml)."""
     try:
         return SafeET.fromstring(data, forbid_dtd=True)
-    except (ET.ParseError, DefusedXmlException, ValueError):
+    except ET.ParseError, DefusedXmlException, ValueError:
         raise StopFetch(TransportFailure(provider, "malformed_response")) from None
 
 

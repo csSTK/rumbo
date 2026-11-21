@@ -26,7 +26,7 @@ class FakeMailbox:
         self.fail_fetch: set[str] = set()
         self.size_override: dict[str, int] = {}
 
-    async def __aenter__(self) -> "FakeMailbox":
+    async def __aenter__(self) -> FakeMailbox:
         return self
 
     async def __aexit__(self, *exc: object) -> None:

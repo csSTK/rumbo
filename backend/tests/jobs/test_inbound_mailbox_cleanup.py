@@ -17,7 +17,7 @@ class FakeMailbox:
         self.deleted: list[list[str]] = []
         self.fail = False
 
-    async def __aenter__(self) -> "FakeMailbox":
+    async def __aenter__(self) -> FakeMailbox:
         return self
 
     async def __aexit__(self, *exc: object) -> None:

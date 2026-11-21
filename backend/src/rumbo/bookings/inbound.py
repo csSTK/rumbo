@@ -70,7 +70,7 @@ def recipient_token(msg: Message, imap_address: str) -> str | None:
 def _received_at(msg: Message, now: datetime) -> datetime:
     try:
         parsed = parsedate_to_datetime(str(msg.get("Date", "")))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return now
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)

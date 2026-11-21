@@ -67,7 +67,7 @@ async def purge_booking_attachments(_session: AsyncSession, now: datetime) -> in
                 await db.commit()
             try:
                 await storage.delete(key)
-            except (OSError, InvalidStorageKey):
+            except OSError, InvalidStorageKey:
                 logger.warning("booking attachment blob could not be deleted")
             purged += 1
     return purged

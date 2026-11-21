@@ -372,7 +372,7 @@ def _price_minor(
         )
         if minor > 2_000_000_000:
             raise ValueError
-    except (ValidationError, InvalidOperation, ValueError):
+    except ValidationError, InvalidOperation, ValueError:
         notes.append("price or currency was not understood and was left empty")
         return None, None
     return minor, code
@@ -606,7 +606,7 @@ async def _read_mail(storage: FileStorage, snap: _Snapshot, settings: Settings) 
     try:
         blob = await storage.get(snap.raw_object_key)
         raw = get_cipher().decrypt_bytes(blob, mail_context(snap.id, snap.raw_object_key))
-    except (OSError, SecretDecryptionError, ValueError):
+    except OSError, SecretDecryptionError, ValueError:
         raise _Fail("mail_unreadable") from None
     if len(raw) > settings.imap_max_bytes:
         raise _Fail("mail_too_large")
@@ -649,7 +649,7 @@ async def _extract(
         raise _Fail("ai_key_invalid") from None
     except LlmRefusalError:
         raise _Fail("extraction_refused") from None
-    except (LlmOutputError, LlmTruncatedError):
+    except LlmOutputError, LlmTruncatedError:
         raise _Retry("extraction_invalid_output") from None
     except LlmError:
         raise _Retry("ai_provider_error") from None

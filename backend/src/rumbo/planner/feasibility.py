@@ -309,7 +309,7 @@ def check_stop_outside_presence(
 def _is_open(expression: str, moment: datetime) -> bool | None:
     try:
         return bool(OpeningHours(expression).is_open(moment))
-    except (ParserError, ValueError, OverflowError):
+    except ParserError, ValueError, OverflowError:
         return None  # unsupported or invalid expression: treat as unknown
 
 

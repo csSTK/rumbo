@@ -144,7 +144,7 @@ _MISSING = object()
 def _uuid(data: Data, key: str) -> uuid.UUID:
     try:
         return _UUID.validate_python(data.pop(key))
-    except (KeyError, ValidationError):
+    except KeyError, ValidationError:
         raise SyncRejected(422, "invalid", f"{key} must be a UUID") from None
 
 
@@ -592,7 +592,7 @@ def _shares_match(row: Expense, sent: Any, method: Any = None) -> bool:
                 },
                 row.paid_by_user_id,
             )
-        except (SplitError, ValueError, TypeError):
+        except SplitError, ValueError, TypeError:
             return False
         return all(expected[s.user_id] == s.share_minor for s in row.shares)
     return all(

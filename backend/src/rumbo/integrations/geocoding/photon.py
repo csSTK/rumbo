@@ -79,7 +79,7 @@ class PhotonAccommodationSearch:
             features = response.json()["features"]
             if not isinstance(features, list):
                 raise TypeError
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             raise GeocodingError("Lodging search returned an invalid response") from None
         places = (_parse_feature(f) for f in features)
         return [p for p in places if p is not None][:wanted]
@@ -113,7 +113,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             category=str(props["osm_value"]),
             external_ref=f"osm:{osm_type}/{osm_id}",
         )
-    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+    except KeyError, IndexError, TypeError, ValueError, AttributeError:
         return None
 
 

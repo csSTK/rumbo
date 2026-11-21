@@ -80,7 +80,7 @@ class ImapMailbox:
         self._factory = client_factory
         self._client: _Client | None = None
 
-    async def __aenter__(self) -> "ImapMailbox":
+    async def __aenter__(self) -> ImapMailbox:
         try:
             await asyncio.to_thread(self._open)
         except ImapError:

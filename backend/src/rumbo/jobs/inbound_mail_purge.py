@@ -42,7 +42,7 @@ def get_storage(settings: Settings) -> FileStorage:
 async def _delete(storage: FileStorage, key: str) -> bool:
     try:
         await storage.delete(key)
-    except (OSError, InvalidStorageKey):
+    except OSError, InvalidStorageKey:
         logger.warning("inbound mail blob could not be deleted")
         return False
     return True

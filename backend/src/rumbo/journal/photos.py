@@ -74,7 +74,7 @@ def _taken_at(img: Image.Image) -> datetime | None:
             delta = timedelta(hours=int(offset[1:3]), minutes=int(offset[4:6]))
             return taken.replace(tzinfo=timezone(sign * delta))
         return taken.replace(tzinfo=UTC)  # camera local time without a zone: read as UTC
-    except (ValueError, TypeError, OSError, SyntaxError):
+    except ValueError, TypeError, OSError, SyntaxError:
         return None
 
 
@@ -109,7 +109,7 @@ def process_image(data: bytes, declared_type: str) -> Processed:
         raise
     except Image.DecompressionBombError:
         raise _too_large() from None
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, EOFError):
+    except UnidentifiedImageError, OSError, ValueError, SyntaxError, EOFError:
         raise _unsupported() from None
     if img.mode not in ("RGB", "RGBA", "L", "LA"):
         img = img.convert("RGBA" if "A" in img.getbands() or "transparency" in img.info else "RGB")
@@ -288,7 +288,7 @@ async def read_photo(
     key = photo.thumb_key if thumb else photo.storage_key
     try:
         blob = await storage.get(key)
-    except (FileNotFoundError, InvalidStorageKey):
+    except FileNotFoundError, InvalidStorageKey:
         raise _not_found() from None
     except OSError as exc:
         # Only the errno text is logged: the OSError can name the blob path.

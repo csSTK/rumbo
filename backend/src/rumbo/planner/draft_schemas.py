@@ -62,7 +62,7 @@ class LlmDraftLodging(BaseModel):
     last_night: Annotated[int, Field(ge=0, le=MAX_STAY_NIGHTS - 1)]
 
     @model_validator(mode="after")
-    def _ordered(self) -> "LlmDraftLodging":
+    def _ordered(self) -> LlmDraftLodging:
         if self.last_night < self.first_night:
             raise ValueError("last_night must not be before first_night")
         return self
@@ -91,7 +91,7 @@ class LlmDraftStay(BaseModel):
     lodgings: Annotated[list[LlmDraftLodging], Field(max_length=MAX_STAY_NIGHTS)] = []
 
     @model_validator(mode="after")
-    def _lodgings_inside_the_stay(self) -> "LlmDraftStay":
+    def _lodgings_inside_the_stay(self) -> LlmDraftStay:
         check_lodging_nights(self.nights, self.lodgings)
         return self
 
@@ -103,7 +103,7 @@ class LlmStayDraft(LlmDraft):
     stays: Annotated[list[LlmDraftStay], Field(max_length=60)] = []
 
     @model_validator(mode="after")
-    def _nights_cover_the_days(self) -> "LlmStayDraft":
+    def _nights_cover_the_days(self) -> LlmStayDraft:
         if self.stays and sum(s.nights for s in self.stays) != len(self.days):
             raise ValueError("the nights of all stays must add up to the number of days")
         return self

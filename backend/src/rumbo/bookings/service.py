@@ -406,7 +406,7 @@ async def read_attachment(
         raise _not_found()
     try:
         blob = await storage.get(key)
-    except (FileNotFoundError, InvalidStorageKey):
+    except FileNotFoundError, InvalidStorageKey:
         raise _not_found() from None
     except OSError as exc:
         # Only the errno text is logged: the OSError can name the blob path.

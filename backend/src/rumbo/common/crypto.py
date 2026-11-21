@@ -50,14 +50,14 @@ class SecretCipher:
             raise SecretDecryptionError("unsupported or malformed secret")
         try:
             blob = base64.urlsafe_b64decode(body.encode())
-        except (binascii.Error, ValueError):
+        except binascii.Error, ValueError:
             raise SecretDecryptionError("unsupported or malformed secret") from None
         if len(blob) < _NONCE_BYTES + _TAG_BYTES:
             raise SecretDecryptionError("unsupported or malformed secret")
         try:
             plain = self._aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], None)
             return plain.decode()
-        except (InvalidTag, UnicodeDecodeError):
+        except InvalidTag, UnicodeDecodeError:
             raise SecretDecryptionError("secret could not be decrypted") from None
 
     def encrypt_bytes(self, data: bytes, context: bytes) -> bytes:

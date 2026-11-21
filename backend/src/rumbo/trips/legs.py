@@ -72,11 +72,11 @@ def _now() -> float:
     return time.monotonic()
 
 
-def _cooldown_key(pair: "Pair") -> tuple[PairKey, LonLat, LonLat]:
+def _cooldown_key(pair: Pair) -> tuple[PairKey, LonLat, LonLat]:
     return (pair.key, pair.origin, pair.destination)
 
 
-def _remember_unroutable(pair: "Pair") -> None:
+def _remember_unroutable(pair: Pair) -> None:
     now = _now()
     if len(_unroutable_until) >= _MAX_COOLDOWN_ENTRIES:
         for key in [k for k, until in _unroutable_until.items() if until <= now]:
@@ -86,7 +86,7 @@ def _remember_unroutable(pair: "Pair") -> None:
     _unroutable_until[_cooldown_key(pair)] = now + UNROUTABLE_COOLDOWN_S
 
 
-def _cooling_down(pair: "Pair") -> bool:
+def _cooling_down(pair: Pair) -> bool:
     until = _unroutable_until.get(_cooldown_key(pair))
     return until is not None and until > _now()
 

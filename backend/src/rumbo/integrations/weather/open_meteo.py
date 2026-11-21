@@ -98,7 +98,7 @@ class OpenMeteoClient:
             times = daily["time"]
             if not isinstance(times, list):
                 raise TypeError
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except ValueError, KeyError, TypeError, AttributeError:
             raise WeatherError("Weather provider returned an invalid response") from None
         out = (_parse_day(daily, i, t) for i, t in enumerate(times))
         return [d for d in out if d is not None]
@@ -130,7 +130,7 @@ def _num(daily: dict[str, Any], key: str, i: int) -> float | None:
 def _parse_day(daily: dict[str, Any], i: int, raw_date: Any) -> DailyForecast | None:
     try:
         day = date.fromisoformat(raw_date)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     code = _num(daily, "weather_code", i)
     prob = _num(daily, "precipitation_probability_max", i)

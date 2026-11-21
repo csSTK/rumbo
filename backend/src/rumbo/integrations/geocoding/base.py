@@ -32,7 +32,7 @@ def valid_bbox(value: object, *, allow_crossing: bool = False) -> BBox | None:
         return None
     try:
         min_lon, min_lat, max_lon, max_lat = (float(v) for v in value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     if not all(math.isfinite(v) for v in (min_lon, min_lat, max_lon, max_lat)):
         return None

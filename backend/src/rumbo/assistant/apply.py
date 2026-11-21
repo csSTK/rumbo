@@ -283,7 +283,7 @@ async def confirm(
         )
         known = place_ids_in_tool_results(await service.list_messages(db, session))
         await _validate(db, trip_id, ops, known, user.id)
-    except (StaleProposal, ValidationError):
+    except StaleProposal, ValidationError:
         raise await _reject_stale(db, message) from None
 
     message_pk = message.id

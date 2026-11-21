@@ -77,7 +77,7 @@ class DraftStop(BaseModel):
     kept_stop_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
-    def _resolved_xor_flagged(self) -> "DraftStop":
+    def _resolved_xor_flagged(self) -> DraftStop:
         if (self.place_id is None) != self.unresolved:
             raise ValueError("unresolved must be true exactly when place_id is missing")
         return self
@@ -106,7 +106,7 @@ class DraftLodging(BaseModel):
     last_night: Annotated[int, Field(ge=0, le=59)]
 
     @model_validator(mode="after")
-    def _ordered(self) -> "DraftLodging":
+    def _ordered(self) -> DraftLodging:
         if self.last_night < self.first_night:
             raise ValueError("last_night must not be before first_night")
         return self
@@ -128,7 +128,7 @@ class DraftStay(BaseModel):
     lodgings: Annotated[list[DraftLodging], Field(max_length=60)] = []
 
     @model_validator(mode="after")
-    def _resolved_xor_flagged(self) -> "DraftStay":
+    def _resolved_xor_flagged(self) -> DraftStay:
         if (self.place_id is None) != self.unresolved:
             raise ValueError("unresolved must be true exactly when place_id is missing")
         check_lodging_nights(self.nights, self.lodgings)
@@ -161,7 +161,7 @@ class DraftProposal(BaseModel):
     issues: Annotated[list[DraftIssue], Field(max_length=200)] = []
 
     @model_validator(mode="after")
-    def _nights_cover_the_days(self) -> "DraftProposal":
+    def _nights_cover_the_days(self) -> DraftProposal:
         if self.stays and sum(s.nights for s in self.stays) != len(self.days):
             raise ValueError("the nights of all stays must add up to the number of days")
         return self
@@ -184,7 +184,7 @@ class ReflowProposal(DraftProposal):
     base_stops: Annotated[list[ReflowStopVersion], Field(max_length=200)] = []
 
     @model_validator(mode="after")
-    def _one_day(self) -> "ReflowProposal":
+    def _one_day(self) -> ReflowProposal:
         if len(self.days) != 1:
             raise ValueError("a reflow proposal has exactly one day")
         return self
@@ -208,7 +208,7 @@ class FixOp(BaseModel):
     position: Annotated[int, Field(ge=0, le=1_000)] | None = None
 
     @model_validator(mode="after")
-    def _shape(self) -> "FixOp":
+    def _shape(self) -> FixOp:
         if self.op == "move" and self.day_id is None:
             raise ValueError("a move needs a target day")
         if self.op == "remove" and (self.day_id is not None or self.position is not None):
@@ -230,7 +230,7 @@ class FeasibilityProposal(BaseModel):
     base_stops: Annotated[list[ReflowStopVersion], Field(max_length=1_000)] = []
 
     @model_validator(mode="after")
-    def _unique_stops(self) -> "FeasibilityProposal":
+    def _unique_stops(self) -> FeasibilityProposal:
         if len({o.stop_id for o in self.ops}) != len(self.ops):
             raise ValueError("a stop may appear in one op only")
         return self
@@ -257,7 +257,7 @@ class PlannerRunCreate(BaseModel):
     day_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
-    def _kind_fields(self) -> "PlannerRunCreate":
+    def _kind_fields(self) -> PlannerRunCreate:
         if self.kind not in ("draft", "reflow"):
             raise ValueError(f"no pipeline runs kind {self.kind!r}")
         if self.kind == "reflow":

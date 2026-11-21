@@ -101,7 +101,7 @@ class SetLodging(_Op):
     remove: bool = False
 
     @model_validator(mode="after")
-    def _shape(self) -> "SetLodging":
+    def _shape(self) -> SetLodging:
         if self.remove:
             if self.lodging_id is None or self.place_id is not None or self.day_ids is not None:
                 raise ValueError("remove needs only lodging_id")

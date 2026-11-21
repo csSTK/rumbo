@@ -91,7 +91,7 @@ class Booking(SyncMixin, Base):
         ForeignKey("inbound_emails.id", ondelete="SET NULL"), default=None, index=True
     )
     # Read-only view of the traveller rows; writes go through explicit statements in the service.
-    travellers: Mapped[list["BookingTraveller"]] = relationship(
+    travellers: Mapped[list[BookingTraveller]] = relationship(
         "BookingTraveller",
         primaryjoin="Booking.id == foreign(BookingTraveller.booking_id)",
         order_by="BookingTraveller.user_id",

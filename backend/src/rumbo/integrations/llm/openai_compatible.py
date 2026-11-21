@@ -242,7 +242,7 @@ def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
     try:
         args = json.loads(arguments or "{}")
         return ToolUsePart(id=call_id, name=name, input=args)
-    except (ValueError, ValidationError):
+    except ValueError, ValidationError:
         # Never include the arguments: they are model output and may echo user data.
         raise LlmOutputError("The model returned invalid tool arguments.") from None
 
