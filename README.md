@@ -78,6 +78,7 @@ the new PNGs. The map canvas is hidden, dates and animations are fixed.
 - `frontend/`: React + Vite + TypeScript PWA, feature folders under `frontend/src/features/`
 - `docs/`: data model, AI flow and code map
 - `docker-compose.dev.yml`: local PostgreSQL 16 + PostGIS database
+- `docker-compose.prod.yml`: self-hosted production stack on the published images, see [Production deployment](#production-deployment)
 
 ## Secrets
 
@@ -85,7 +86,9 @@ Never commit `.env`; it is git-ignored. Users' AI API keys , document vault file
 
 ## Behind a reverse proxy
 
-Per-IP rate limits (magic-link requests, public share links) use the direct peer address. If Rumbo runs behind a reverse proxy, set `RUMBO_TRUSTED_PROXIES` to the proxy's IPs or CIDRs (comma-separated, e.g. `127.0.0.1,172.18.0.0/16`); `X-Forwarded-For` is then read only from those peers (rightmost untrusted hop). Leave it empty otherwise, or clients could forge their IP. Your proxy must set or append `X-Forwarded-For`. uvicorn and `fastapi run` also apply `--proxy-headers` with `--forwarded-allow-ips` (default `127.0.0.1` / `$FORWARDED_ALLOW_IPS`) and rewrite the peer address themselves: configure trust in one place only, either there or in `RUMBO_TRUSTED_PROXIES`, and never use `*` for `--forwarded-allow-ips`.
+Per-IP rate limits (magic-link requests, public share links) use the direct peer address. If Rumbo runs behind a reverse proxy, set `RUMBO_TRUSTED_PROXIES` to the proxy's IPs or CIDRs (comma-separated, e.g. `127.0.0.1,172.18.0.0/16`); `X-Forwarded-For` is then read only from those peers (rightmost untrusted hop). Leave it empty otherwise, or clients could forge their IP. Your proxy must set or append `X-Forwarded-For`.
+
+The production image runs uvicorn with `--no-proxy-headers`, so in a container the client-IP trust comes only from `RUMBO_TRUSTED_PROXIES`. The production compose file already sets it for its own two-hop chain (outer proxy, then the `web` container), see [Production deployment](#production-deployment). Outside the image (`fastapi dev` or `fastapi run` on the host), uvicorn's own `--proxy-headers` applies with `--forwarded-allow-ips` (default `127.0.0.1` / `$FORWARDED_ALLOW_IPS`) and rewrites the peer address itself. There configure trust in one place only, either there or in `RUMBO_TRUSTED_PROXIES`, and never use `*` for `--forwarded-allow-ips`.
 
 The public share page `/shared/<token>` is served by whatever serves the frontend, so your proxy's access logs must redact or drop the `/shared/<token>` and `/api/shared/<token>` path segments (the app already redacts its own uvicorn access log). Send `Referrer-Policy: no-referrer` on the frontend responses so the token does not leak in the `Referer` header to third-party assets or links (the app sets it on API responses).
 
@@ -114,10 +117,197 @@ docker compose -f docker-compose.dev.yml --profile photon up -d
 
 The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-compose.dev.yml`, and it imports a prebuilt index for one region (`PHOTON_COUNTRY`: a country code such as `de`, `dk` or `ch`). The first start downloads and unpacks that index, which can take hours and needs free disk space; the image documents the size of each region, and the full planet index is about 60 GB compressed, so keep it to the countries you travel in. The index lives in the `rumbo-photon-data` volume. To update it, stop the container and recreate the volume or rebuild the index as described in the image's documentation, then start it again; `PHOTON_TIMEOUT` (default 5 s) caps each search request. Photon stays off unless `PHOTON_URL` is set and the profile is started, so `docker compose up -d` is unchanged.
 
+## Production deployment
+
+Self-hosting runs the published images with `docker-compose.prod.yml`: `db` (PostGIS), `migrate` (a one-shot `alembic upgrade head`), `api`, `worker` and `web` (nginx: the PWA plus the `/api` proxy). Rumbo does not bundle a TLS proxy. You put your own in front of the `web` container.
+
+You need a Linux server with Docker and the compose plugin, a domain name with HTTPS through your proxy, and an SMTP account for the magic-link emails. The server only pulls images; nothing is built on it.
+
+### 1. Images
+
+`.github/workflows/release.yml` builds and publishes the images only on a push to `prd`, and only after the full test suite passed (dev pushes publish nothing). Both are linux/amd64:
+
+- `ghcr.io/csstk/rumbo-backend`: api, worker and migrate (one image, the command differs)
+- `ghcr.io/csstk/rumbo-web`: the PWA and nginx
+
+Each release gets two tags: `latest`, which moves with every release, and the 7-character commit sha, which never changes. `RUMBO_VERSION` (default `latest`) selects the tag. For production pin it to a sha, so an update is a deliberate change:
+
+```bash
+# in .env
+RUMBO_VERSION=3f9c2ab
+```
+
+If the packages are private, log in once first with a GitHub token that can read packages: `docker login ghcr.io -u <github-user>`.
+
+### 2. Configure `.env`
+
+```bash
+cp .env.example .env
+```
+
+Copying the example keeps the development values active. Before going live, edit these in the root `.env`:
+
+| Variable | Dev value from the example | Set to |
+| --- | --- | --- |
+| `RUMBO_COOKIE_SECURE` | `false` | `true` (sign-in needs HTTPS) |
+| `PUBLIC_APP_URL` | `http://localhost:5173` | `https://<your domain>` (magic links point here) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | `localhost`, `1025` (Mailpit) | your mail server (`SMTP_TLS`: `none`, `starttls` or `tls`) |
+| `DB_PASSWORD` | `rumbo` | a strong secret; compose refuses to start without it |
+| `RUMBO_SECRET_KEY` | empty | `openssl rand -hex 32`; required |
+| `RUMBO_DEV_LOGIN` | `false` | keep `false` (never enable it on a real host) |
+| `RUMBO_VAPID_*` | empty | only if you want Web Push: generate the key pair as described in `.env.example`, and keep it stable |
+
+Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys) and the IMAP settings if you want booking import. The compose file sets the database host, port and connection string itself (`DB_HOST=db`), so the `DB_HOST=localhost` of the example has no effect on the containers.
+
+`DB_PASSWORD` is applied when the database is first created. Changing it later in `.env` does not change the password of the existing database; change the role's password inside PostgreSQL too, or keep the first value.
+
+### 3. Start
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
+curl -s http://127.0.0.1:8080/api/health
+```
+
+`migrate` runs the database migrations and exits; `api` and `worker` start only after it succeeded. The `web` container is published on `127.0.0.1:8080` (`RUMBO_HTTP_BIND`, `RUMBO_HTTP_PORT`). Keep the bind on `127.0.0.1` unless you know what you are doing: `web` serves plain HTTP and must not be reachable from the internet without your TLS proxy in front of it.
+
+### 4. TLS proxy in front
+
+Your proxy terminates HTTPS and forwards to `127.0.0.1:8080`. It must set `X-Forwarded-For` to the client address and `X-Forwarded-Proto` to the scheme. Overwrite `X-Forwarded-For` with the address it sees; do not pass a client-supplied value through unchanged.
+
+Caddy:
+
+```caddy
+rumbo.example.com {
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name rumbo.example.com;
+    # ssl_certificate and ssl_certificate_key, as usual
+
+    client_max_body_size 20m;   # photos up to 15 MB, documents 10 MB, plus multipart overhead
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Chat streaming (server-sent events) and slow AI drafts: no buffering, long timeouts.
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 330s;
+        proxy_send_timeout 330s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Keep the access-log and `Referrer-Policy` rules from [Behind a reverse proxy](#behind-a-reverse-proxy) in mind for the share links. Because the cookies are `Secure`, sign-in only works through HTTPS.
+
+### 5. Trusted proxies
+
+The chain is outer proxy, then `web` (nginx), then `api`. The `api` container sees `web` as its peer, and a proxy on the same host reaches `web` from the compose network's gateway. The compose file therefore gives the API `RUMBO_TRUSTED_PROXIES` from `.env` or, when that is unset, `RUMBO_SUBNET` (default `172.30.80.0/24`, the whole compose network). Leave `RUMBO_TRUSTED_PROXIES` unset in `.env` for this setup.
+
+Only if the outer proxy runs on another machine, add its IP to the list in `.env`, so that the rate limits see the real client:
+
+```bash
+RUMBO_TRUSTED_PROXIES=172.30.80.0/24,203.0.113.7
+```
+
+This value is read by compose from the project `.env` next to the compose file (interpolation), not from a custom `RUMBO_ENV_FILE`. If the compose network collides with another network on the host, change `RUMBO_SUBNET`.
+
+### 6. Update
+
+Take a [backup](#backups) first, then:
+
+```bash
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+`migrate` runs again before `api` and `worker` restart on the new images. To update deliberately, set `RUMBO_VERSION` in `.env` to the new sha first. Migrations are not reversed when you go back to an older image; to undo a schema change, restore a backup.
+
+### Backups
+
+`scripts/backup.sh` backs up the running stack into `<BACKUP_DIR>/<UTC timestamp>/`: `db.dump` (`pg_dump` in custom format) and `storage.tar.gz` (the storage volume). Run it on the host from the checkout, with the stack up and the `api` container created once:
+
+```bash
+scripts/backup.sh
+```
+
+Options (environment variables):
+
+- `BACKUP_DIR`: target directory (default `<repo>/backups`, git-ignored)
+- `BACKUP_KEEP_DAYS`: delete complete backups older than this (default 14; the newest is always kept)
+- `COMPOSE_PROJECT_NAME`: set it if the compose project is not named after the checkout directory
+- `RUMBO_ENV_FILE` and `COMPOSE_ENV_FILES`: for a custom env file, set both (the first is read by the compose file, the second by `docker compose --env-file`)
+
+Backup files are mode 600 and directories 700. The dump and the storage archive are taken one after the other, not from one snapshot, so a photo or mail written in between can leave a file without a record or a record without its file.
+
+The backup does **not** contain `.env` or `RUMBO_SECRET_KEY`. Store the key and your `.env` somewhere else, safely. Without the key, the encrypted AI keys, documents, attachments and mail cannot be decrypted. Copy the backup directory off the server too. A cron example (as the user that runs docker, from the checkout):
+
+```cron
+30 3 * * * cd /opt/rumbo && BACKUP_DIR=/srv/rumbo-backups scripts/backup.sh >> /var/log/rumbo-backup.log 2>&1
+45 3 * * * rsync -a /srv/rumbo-backups/ backup-host:/srv/rumbo-backups/
+```
+
+### Restore (destructive)
+
+A restore replaces the database and adds the uploaded files back. It is not scripted. Use the same `RUMBO_SECRET_KEY` as the backup was made with, and a fresh or emptied database and volume. Replace `<stamp>` with the backup directory name:
+
+```bash
+cd /opt/rumbo
+# 1. Stop everything that writes.
+docker compose -f docker-compose.prod.yml stop api worker web
+
+# 2. Make sure db is running (on a fresh host this also creates the empty rumbo-pgdata volume),
+#    then recreate an empty database.
+docker compose -f docker-compose.prod.yml up -d --wait db
+docker compose -f docker-compose.prod.yml exec -T db sh -c \
+  'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+
+# 3. Restore the dump. pg_restore may print possible errors about already existing PostGIS objects
+#    (safe to ignore); look into anything else before you continue.
+docker compose -f docker-compose.prod.yml exec -T db sh -c \
+  'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backups/<stamp>/db.dump
+
+# 4. Put the storage archive into the volume. Create the stack's volumes first (no containers are
+#    started), so compose creates rumbo-storage itself; then find the name with:
+#    docker volume ls | grep rumbo-storage
+docker compose -f docker-compose.prod.yml up --no-start
+docker run --rm --user root \
+  -v <project>_rumbo-storage:/var/lib/rumbo/storage \
+  -v "$PWD/backups/<stamp>:/backup:ro" \
+  --entrypoint sh ghcr.io/csstk/rumbo-backend:<RUMBO_VERSION> \
+  -c 'tar xzf /backup/storage.tar.gz -C /var/lib/rumbo/storage && chown -R 10001:10001 /var/lib/rumbo/storage'
+
+# 5. Start the stack with the same .env. migrate upgrades the restored database if needed.
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Step 4 extracts over whatever is in the volume: files with the same names are overwritten and other files stay. For a clean restore, use an empty volume (a new host, or remove the old volume with `docker volume rm` first, which deletes its uploads). Then sign in and check a trip with a document or a photo.
+
 ## Self-hosting: persistent storage
 
 `RUMBO_STORAGE_DIR` is where uploaded files live: document vault files, booking attachments, journal photos and thumbnails, and raw inbound booking mail (`inbound_mail/`). Photo uploads are capped by `RUMBO_PHOTO_MAX_BYTES` (15 MB) and GPX track uploads by `RUMBO_GPX_MAX_BYTES` (2 MB). It defaults to `backend/storage` inside the checkout (git-ignored), which is fine for development but not for a deployment.
 
-The API (backend) and the background worker both read and write this directory, so they must use the same persistent path. Mount one persistent volume (for example a named docker volume) at the same absolute path in both services and set `RUMBO_STORAGE_DIR` to that path in `.env`, e.g. `RUMBO_STORAGE_DIR=/var/lib/rumbo/storage`. If the two services point at different paths or the directory is not persistent, uploads are split between them or lost when containers are recreated, and the worker's mail purge cannot see what the API stored. The dev compose file only starts the database, Mailpit and the optional worker, and bind-mounts `./backend`; with the backend on the host, the default path is shared through that mount.
+The API (backend) and the background worker both read and write this directory, so they must use the same persistent path. `docker-compose.prod.yml` already does this: one named volume, `rumbo-storage`, is mounted at `/var/lib/rumbo/storage` in `api` and `worker`, and the backend image sets `RUMBO_STORAGE_DIR` to that path. The directory is owned by the image's non-root user (uid 10001). If you replace the named volume with a bind mount, `chown` the host directory to 10001, or the uploads fail. In a setup without the prod compose file, mount one persistent volume (for example a named docker volume) at the same absolute path in both services and set `RUMBO_STORAGE_DIR` to that path in `.env`, e.g. `RUMBO_STORAGE_DIR=/var/lib/rumbo/storage`. If the two services point at different paths or the directory is not persistent, uploads are split between them or lost when containers are recreated, and the worker's mail purge cannot see what the API stored. The dev compose file only starts the database, Mailpit and the optional worker, and bind-mounts `./backend`; with the backend on the host, the default path is shared through that mount.
 
 Back up the storage directory together with the database and `RUMBO_SECRET_KEY`, because the stored files are encrypted with that key.
