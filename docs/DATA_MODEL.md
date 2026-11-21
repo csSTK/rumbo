@@ -282,7 +282,7 @@ Untrusted input: extractions are never turned into bookings automatically. The u
 
 Rules: the shares of an expense always add up to `amount_trip_minor`; rounding cents go to the payer. With `split_method = none` there are no rows.
 
-Member FKs: payer, share holders and settlement parties reference `trip_members (trip_id, user_id)` through composite FKs, so budget rows can only name members of their own trip. They are `DEFERRABLE INITIALLY IMMEDIATE` so a retention purge of a whole trip can defer them while the cascade runs. Trade-off: removing a member who still appears in an expense, share or settlement (soft-deleted rows included) is blocked with `409 member_has_budget_entries`; settle or reassign first.
+Member FKs: payer, share holders and settlement parties reference `trip_members (trip_id, user_id)` through composite FKs, so budget rows can only name members of their own trip. They are `DEFERRABLE INITIALLY IMMEDIATE` (booking travellers and the checklist assignee use the same convention, see Booking and ChecklistItem). Contract for any hard delete of a whole trip: run `SET CONSTRAINTS ALL DEFERRED` before the delete, because the cascade removes trip_members before the budget, traveller and checklist assignee rows, or delete those rows first. No such job exists yet; the budget model tests exercise the deferred delete. Trade-off: removing a member who still appears in an expense, share or settlement (soft-deleted rows included) is blocked with `409 member_has_budget_entries`; settle or reassign first.
 
 Balances are **computed, not stored**: per member, `paid − owed` across the trip's expenses. "Settle up" suggests the fewest transfers (greedy match of debtors and creditors).
 
@@ -316,7 +316,7 @@ One item of a trip's shared packing list.
 | checked_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Only set on a checked item (CHECK). Membership of the checker is validated by the service |
 | position | int | `>= 0`; unique per trip among live rows (a soft-deleted item frees its position) |
 
-Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables. Trade-off: removing a member who is still assigned is blocked at DB level until the service clears `assignee_user_id` (`trips.service.remove_member` does, in the same transaction).
+Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables (hard-delete contract: see Expense, Member FKs). Trade-off: removing a member who is still assigned is blocked at DB level until the service clears `assignee_user_id` (`trips.service.remove_member` does, in the same transaction).
 
 Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
 

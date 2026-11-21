@@ -5,9 +5,10 @@ foreign keys `(trip_id, user_id) -> trip_members`, so payer, share holders and s
 must belong to the row's own trip. Those FKs use the default NO ACTION: removing a member who still
 appears in a budget row fails, while deleting a whole trip still cascades. Settle or reassign
 before removing a member.
-The member FKs are DEFERRABLE INITIALLY IMMEDIATE: hard-deleting a whole trip (retention purge)
-runs `SET CONSTRAINTS ALL DEFERRED` first, because the cascade removes trip_members before the
-budget rows.
+The member FKs are DEFERRABLE INITIALLY IMMEDIATE (booking_travellers uses the same convention).
+Any hard-delete path that removes a whole trip must run `SET CONSTRAINTS ALL DEFERRED` before the
+delete, because the cascade removes trip_members before the budget rows, or delete the budget rows
+first. No such path exists in the app today; the budget tests exercise the deferred delete.
 
 Sync: Expense and Settlement are synced rows (SyncMixin). ExpenseShare has no sync columns of its
 own; shares sync as part of their expense. Any share change bumps the expense's `version`, and the

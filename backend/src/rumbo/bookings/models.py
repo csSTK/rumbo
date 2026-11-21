@@ -107,8 +107,9 @@ class Booking(SyncMixin, Base):
 class BookingTraveller(Base):
     """Who a booking is for; no rows = everyone. Synced as part of its booking (no version of its
     own): any change bumps the booking's `version`, and the booking row carries `traveller_ids`.
-    "Members only" is a composite FK to trip_members (default NO ACTION, deferrable like the
-    budget FKs: the retention purge defers constraints before the trip cascade); removing a member
+    "Members only" is a composite FK to trip_members (default NO ACTION, DEFERRABLE INITIALLY
+    IMMEDIATE, the same convention as the budget FKs). Any hard delete of a whole trip must run
+    `SET CONSTRAINTS ALL DEFERRED` before the delete or delete these rows first; removing a member
     clears their rows first (`bookings.service.clear_travellers`)."""
 
     __tablename__ = "booking_travellers"
