@@ -118,7 +118,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
 
   async function addSuggested(chosen: SuggestedItem[]) {
     setSuggesting(false)
-    setCopied(await writeAddItems(db, tripId, chosen, me?.id ?? null))
+    setCopied(await writeAddItems(db, tripId, chosen.map((c) => ({ ...c, private: mine, assignToMe: mine })), me?.id ?? null))
   }
 
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
@@ -285,7 +285,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           )}
         </>
       )}
-      {suggesting && <SuggestSheet tripId={tripId} onClose={() => setSuggesting(false)} onAdd={(c) => void addSuggested(c)} />}
+      {suggesting && <SuggestSheet tripId={tripId} forMe={mine} onClose={() => setSuggesting(false)} onAdd={(c) => void addSuggested(c)} />}
       {copied !== null && (
         <p role="status" className="checklist__meta">
           {copied > 0 ? t('copyAdded', { count: copied }) : t('copyNothing')}

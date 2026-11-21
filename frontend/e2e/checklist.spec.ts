@@ -196,6 +196,7 @@ test('suggests items with AI, adds only the ticked ones and syncs them', async (
   await page.goto(`/trips/${TRIP_ID}/checklist`)
   await page.getByRole('button', { name: 'Suggest items' }).click()
   const dialog = page.getByRole('dialog', { name: 'Suggest items' })
+  await dialog.getByRole('button', { name: 'Get suggestions' }).click()
   await expect(dialog.getByRole('heading', { name: 'Clothing' })).toBeVisible()
   await dialog.getByRole('checkbox', { name: /Sunscreen/ }).click()
   expect(server.pushes).toHaveLength(0)
@@ -217,6 +218,7 @@ test('the Suggest items sheet covers the viewport from inside the desktop panel'
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
   await page.getByRole('button', { name: 'Suggest items' }).click()
   const dialog = page.getByRole('dialog', { name: 'Suggest items' })
+  await dialog.getByRole('button', { name: 'Get suggestions' }).click()
   await expect(dialog.getByRole('heading', { name: 'Clothing' })).toBeVisible()
   const vp = page.viewportSize()!
   const backdrop = await page.locator('.sheet-backdrop').boundingBox()
@@ -268,4 +270,29 @@ test('adds a private item offline in Mine, syncs it and never shows another memb
   await expect.poll(() => server.checklist_items.find((i) => i.title === 'Sunscreen')?.private_user_id).toBe('u1')
   expect(server.checklist_items.find((i) => i.title === 'Sunscreen')?.assignee_user_id).toBe('u1')
   await expect(page.getByText('Surprise gift')).toHaveCount(0)
+})
+
+test('suggestions with an occasion from the Mine view are added private and assigned to me', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid' }] },
+  })
+  let body: unknown = null
+  api.mock('POST', `/api/trips/${TRIP_ID}/checklist/suggestions`, {
+    body: { items: [{ title: 'Party dress', category: 'clothes', quantity: 1 }] },
+  })
+  page.on('request', (request) => {
+    if (request.url().endsWith('/checklist/suggestions')) body = JSON.parse(request.postData() ?? 'null')
+  })
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByRole('button', { name: 'Mine' }).click()
+  await page.getByRole('button', { name: 'Suggest items' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Suggest items' })
+  await dialog.getByRole('button', { name: 'Couple' }).click()
+  await dialog.getByLabel('Occasion or plans').fill("New Year's Eve party")
+  await dialog.getByRole('button', { name: 'Get suggestions' }).click()
+  await dialog.getByRole('button', { name: 'Add selected (1)' }).click()
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Party dress')?.private_user_id).toBe('u1')
+  expect(body).toEqual({ party: 'couple', occasion: "New Year's Eve party", for_me: true })
 })

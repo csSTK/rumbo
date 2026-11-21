@@ -404,6 +404,12 @@
   color: var(--color-accent);
 }
 
+.checklist__ask {
+  flex: none;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-5);
+}
+
 .checklist__sheet-actions {
   display: flex;
   flex-wrap: wrap;

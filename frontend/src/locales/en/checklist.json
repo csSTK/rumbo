@@ -57,5 +57,15 @@
   "privateHint": "Only you can see this",
   "privateItem": "Private item: {{title}}",
   "shareItem": "Share with the trip, {{title}}",
-  "makePrivate": "Make private, {{title}}"
+  "makePrivate": "Make private, {{title}}",
+  "suggestParty": "Who is travelling? (optional)",
+  "suggestOccasion": "Occasion or plans",
+  "suggestOccasionPlaceholder": "New Year's Eve party, nice dinner",
+  "suggestGet": "Get suggestions",
+  "party": {
+    "solo": "Solo",
+    "couple": "Couple",
+    "friends": "Friends",
+    "family": "Family with kids"
+  }
 }

@@ -57,5 +57,15 @@
   "privateHint": "Nur du siehst das",
   "privateItem": "Privater Eintrag: {{title}}",
   "shareItem": "Mit der Reise teilen, {{title}}",
-  "makePrivate": "Privat machen, {{title}}"
+  "makePrivate": "Privat machen, {{title}}",
+  "suggestParty": "Wer reist mit? (optional)",
+  "suggestOccasion": "Anlass oder Pläne",
+  "suggestOccasionPlaceholder": "Silvesterparty, schönes Abendessen",
+  "suggestGet": "Vorschläge holen",
+  "party": {
+    "solo": "Allein",
+    "couple": "Zu zweit",
+    "friends": "Freunde",
+    "family": "Familie mit Kindern"
+  }
 }

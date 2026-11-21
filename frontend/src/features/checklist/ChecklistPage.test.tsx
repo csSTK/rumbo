@@ -551,14 +551,20 @@ describe('checklist page', () => {
       return calls
     }
 
+    async function openSuggestions() {
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Get suggestions' }))
+      return dialog
+    }
+
     const outboxTitles = async () => (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items').map((e) => e.data.title)
 
     it('shows the suggestions grouped by category, ticked, and adds only the ticked ones on confirm', async () => {
       await setup('editor')
       stubAi(KEY_OK)
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
-      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const dialog = await openSuggestions()
       expect(await within(dialog).findByRole('heading', { name: 'Clothing' })).toBeInTheDocument()
       expect(within(dialog).getByRole('heading', { name: 'Other' })).toBeInTheDocument()
       for (const box of within(dialog).getAllByRole('checkbox')) expect(box).toBeChecked()
@@ -575,8 +581,7 @@ describe('checklist page', () => {
       await setup('owner')
       stubAi(KEY_OK, () => Response.json({ items: [{ title: 'Poncho', category: 'Rain gear', quantity: null }] }))
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
-      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const dialog = await openSuggestions()
       expect(await within(dialog).findByRole('region', { name: 'Rain gear' })).toBeInTheDocument()
     })
 
@@ -590,8 +595,7 @@ describe('checklist page', () => {
         ],
       }))
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
-      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const dialog = await openSuggestions()
       await within(dialog).findByRole('heading', { name: 'Clothes' })
       expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Clothes', 'Health', 'Rain gear'])
     })
@@ -600,8 +604,7 @@ describe('checklist page', () => {
       await setup('owner')
       stubAi(KEY_OK)
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
-      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const dialog = await openSuggestions()
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -612,8 +615,7 @@ describe('checklist page', () => {
       await setup('owner')
       stubAi(KEY_OK)
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
-      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const dialog = await openSuggestions()
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       for (const box of within(dialog).getAllByRole('checkbox')) await userEvent.click(box)
       expect(within(dialog).getByRole('button', { name: 'Add selected (0)' })).toBeDisabled()
@@ -623,7 +625,7 @@ describe('checklist page', () => {
       await setup('owner')
       stubAi(KEY_OK, () => Response.json({ items: [] }))
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      await openSuggestions()
       expect(await screen.findByText('No new suggestions.')).toBeInTheDocument()
     })
 
@@ -631,7 +633,7 @@ describe('checklist page', () => {
       await setup('owner')
       stubAi(KEY_OK, () => Response.json({ code: 'AI_DAILY_LIMIT', message: 'limit' }, { status: 429 }))
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      await openSuggestions()
       expect(await screen.findByRole('alert')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     })
@@ -670,6 +672,118 @@ describe('checklist page', () => {
       const button = await screen.findByRole('button', { name: 'Suggest items' })
       expect(button).toBeDisabled()
       expect(screen.getByText('Needs a connection.')).toBeInTheDocument()
+    })
+
+    it('asks for party and occasion first, fetches only on Get suggestions and sends them in the body', async () => {
+      await setup('owner')
+      const bodies: unknown[] = []
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === '/api/ai-settings') return Promise.resolve(Response.json(KEY_OK))
+        if (url === `/api/trips/${TRIP}/checklist/suggestions`) {
+          bodies.push(JSON.parse(String(init?.body ?? 'null')))
+          return Promise.resolve(Response.json(SUGGESTIONS))
+        }
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      expect(bodies).toEqual([])
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Family with kids' }))
+      await userEvent.type(within(dialog).getByLabelText('Occasion or plans'), "  New Year's Eve party ")
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Get suggestions' }))
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      expect(bodies).toEqual([{ party: 'family', occasion: "New Year's Eve party", for_me: false }])
+    })
+
+    it('sends no party or occasion when left empty, and keeps the inputs on Try again', async () => {
+      await setup('owner')
+      const bodies: Record<string, unknown>[] = []
+      let fail = true
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === '/api/ai-settings') return Promise.resolve(Response.json(KEY_OK))
+        if (url === `/api/trips/${TRIP}/checklist/suggestions`) {
+          bodies.push(JSON.parse(String(init?.body ?? 'null')))
+          if (fail) {
+            fail = false
+            return Promise.resolve(Response.json({ code: 'AI_DAILY_LIMIT', message: 'limit' }, { status: 429 }))
+          }
+          return Promise.resolve(Response.json(SUGGESTIONS))
+        }
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      await userEvent.type(within(dialog).getByLabelText('Occasion or plans'), 'Wedding')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Get suggestions' }))
+      await within(dialog).findByRole('alert')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      expect(bodies).toEqual([
+        { occasion: 'Wedding', for_me: false },
+        { occasion: 'Wedding', for_me: false },
+      ])
+    })
+
+    it('limits the occasion to 300 characters', async () => {
+      await setup('owner')
+      stubAi(KEY_OK)
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
+      const field = within(dialog).getByLabelText('Occasion or plans')
+      expect(field).toHaveAttribute('maxlength', '300')
+      await userEvent.click(field)
+      await userEvent.paste('x'.repeat(305))
+      expect((field as HTMLInputElement).value).toHaveLength(300)
+    })
+
+    it('from Mine sends for_me and adds the ticked items private and assigned to me', async () => {
+      await setup('owner')
+      const bodies: Record<string, unknown>[] = []
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === '/api/ai-settings') return Promise.resolve(Response.json(KEY_OK))
+        if (url === `/api/trips/${TRIP}/checklist/suggestions`) {
+          bodies.push(JSON.parse(String(init?.body ?? 'null')))
+          return Promise.resolve(Response.json(SUGGESTIONS))
+        }
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+      const dialog = await openSuggestions()
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      expect(bodies).toEqual([{ for_me: true }])
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
+      await waitFor(async () => {
+        const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+        expect(rows).toHaveLength(4)
+        for (const r of rows) expect(r.data.private).toBe(true)
+      })
+    })
+
+    it('from Everyone adds the ticked items shared', async () => {
+      await setup('owner')
+      stubAi(KEY_OK)
+      renderPage()
+      const dialog = await openSuggestions()
+      await within(dialog).findByRole('heading', { name: 'Clothing' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
+      await waitFor(async () => {
+        const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
+        expect(rows).toHaveLength(4)
+        for (const r of rows) {
+          expect(r.data.private).toBeUndefined()
+          expect(r.data.assignee_user_id).toBeUndefined()
+        }
+      })
     })
 
     it('hides the button from viewers', async () => {

@@ -1,37 +1,45 @@
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { Sheet } from '../../shared/ui/Sheet'
 import '../trips/create-trip-sheet.css'
 import { categoryLabel, compareNullableCategories } from './categories'
-import { fetchSuggestions, type SuggestedItem } from './api'
+import { fetchSuggestions, OCCASION_MAX, PARTIES, type Party, type SuggestedItem } from './api'
 import './checklist.css'
 
 /**
- * Review sheet for AI packing suggestions: fetches them on open, lists them ticked and grouped by
- * category, and hands only the ticked ones to `onAdd` once the user confirms. Nothing is saved
- * before that.
+ * Review sheet for AI packing suggestions. It first asks optionally who travels and the occasion,
+ * fetches on request, then lists the suggestions ticked and grouped by category. Only the ticked
+ * ones go to `onAdd` once the user confirms; nothing is saved before that.
  */
 export function SuggestSheet({
   tripId,
+  forMe,
   onClose,
   onAdd,
 }: {
   tripId: string
+  /** Opened from the Mine view. */
+  forMe: boolean
   onClose: () => void
   onAdd: (items: SuggestedItem[]) => void
 }) {
   const { t } = useTranslation('checklist')
   const prefix = useId()
-  const request = useMutation({ mutationFn: () => fetchSuggestions(tripId) })
-  const started = useRef(false)
-  const { mutate } = request
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    mutate()
-  }, [mutate])
+  const [party, setParty] = useState<Party | null>(null)
+  const [occasion, setOccasion] = useState('')
+  const request = useMutation({
+    mutationFn: () => {
+      const text = occasion.trim()
+      return fetchSuggestions(tripId, {
+        ...(party ? { party } : {}),
+        ...(text ? { occasion: text } : {}),
+        for_me: forMe,
+      })
+    },
+  })
+  const asking = request.isIdle
   // Unticked indices: everything starts ticked.
   const [off, setOff] = useState<Set<number>>(new Set())
 
@@ -55,6 +63,41 @@ export function SuggestSheet({
     <Sheet label={t('suggest')} onClose={onClose}>
       <h2 className="sheet__title">{t('suggest')}</h2>
       <p className="checklist__meta">{t('suggestHint')}</p>
+      {asking && (
+        <>
+          <div className="checklist__field checklist__ask">
+            <span className="checklist__label" id={`${prefix}-party`}>{t('suggestParty')}</span>
+            <div className="checklist__chips" role="group" aria-labelledby={`${prefix}-party`}>
+              {PARTIES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="checklist__chip checklist__chip--toggle"
+                  aria-pressed={party === value}
+                  onClick={() => setParty(party === value ? null : value)}
+                >
+                  {t(`party.${value}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="checklist__field checklist__ask">
+            <span className="checklist__label">{t('suggestOccasion')}</span>
+            <input
+              className="checklist__input"
+              value={occasion}
+              maxLength={OCCASION_MAX}
+              placeholder={t('suggestOccasionPlaceholder')}
+              onChange={(e) => setOccasion(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {asking && (
+        <button type="button" className="checklist__button" onClick={() => request.mutate()}>
+          {t('suggestGet')}
+        </button>
+      )}
       {request.isPending && (
         <p role="status" aria-live="polite" className="checklist__meta">
           {t('suggestLoading')}

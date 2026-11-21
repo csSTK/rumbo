@@ -47,6 +47,21 @@ export interface SuggestedItem {
   quantity: number | null
 }
 
+export const PARTIES = ['solo', 'couple', 'friends', 'family'] as const
+export type Party = (typeof PARTIES)[number]
+export const OCCASION_MAX = 300
+
+export interface SuggestionContext {
+  party?: Party
+  /** Free text, at most OCCASION_MAX characters. */
+  occasion?: string
+  /** Opened from the Mine view: ideas for my own bag. */
+  for_me: boolean
+}
+
 /** AI packing suggestions for the trip; nothing is saved by the server. */
-export const fetchSuggestions = (tripId: string) =>
-  apiFetch<{ items: SuggestedItem[] }>(`/trips/${tripId}/checklist/suggestions`, { method: 'POST' })
+export const fetchSuggestions = (tripId: string, context: SuggestionContext) =>
+  apiFetch<{ items: SuggestedItem[] }>(`/trips/${tripId}/checklist/suggestions`, {
+    method: 'POST',
+    body: JSON.stringify(context),
+  })
