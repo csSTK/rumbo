@@ -1,0 +1,136 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithI18n } from '../../test/renderWithI18n'
+import { TripOverflowMenu } from './TripOverflowMenu'
+import { seedItinerary } from './testSeed'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}))
+
+afterEach(() => vi.restoreAllMocks())
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const trip = {
+  id: TRIP_ID, title: 'Portugal', start_date: '2027-06-01', end_date: '2027-06-08', travel_style: 'road_trip',
+  vehicle_profile: 'car', max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
+  daily_budget_currency: null, cover_image_url: null, version: 1,
+  created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', role: 'owner',
+}
+
+async function renderMenu(props: { isOwner?: boolean; online?: boolean; language?: 'en' | 'de'; onShare?: () => void } = {}) {
+  await seedItinerary(trip, 'owner', [])
+  renderWithI18n(
+    <TripOverflowMenu
+      tripId={TRIP_ID}
+      selectedDayId={null}
+      isOwner={props.isOwner ?? true}
+      online={props.online ?? true}
+      onShare={props.onShare ?? (() => {})}
+    >
+      <p>offline-map-slot</p>
+    </TripOverflowMenu>,
+    { language: props.language ?? 'en' },
+  )
+  return screen.getByRole('button', { name: 'More' })
+}
+
+describe('TripOverflowMenu', () => {
+  it('is closed at first and announces its menu to assistive technology', async () => {
+    const trigger = await renderMenu()
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('offers Members, Share, the export actions and the offline map slot when opened', async () => {
+    const trigger = await renderMenu()
+    await userEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menuitem', { name: 'Members' })).toHaveAttribute('href', '/trips/$tripId/members')
+    expect(screen.getByRole('menuitem', { name: 'Share' })).toBeEnabled()
+    expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Add to calendar (.ics)' })).toBeInTheDocument()
+    expect(screen.getByText('offline-map-slot')).toBeInTheDocument()
+  })
+
+  it('hides Share from non-owners', async () => {
+    await userEvent.click(await renderMenu({ isOwner: false }))
+    expect(screen.getByRole('menuitem', { name: 'Members' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
+  })
+
+  it('disables Share offline and explains why', async () => {
+    await userEvent.click(await renderMenu({ online: false }))
+    const share = screen.getByRole('menuitem', { name: 'Share' })
+    expect(share).toBeDisabled()
+    expect(share).toHaveAccessibleDescription('Sharing needs a connection.')
+  })
+
+  it('runs Share and closes the menu', async () => {
+    const onShare = vi.fn()
+    const trigger = await renderMenu({ onShare })
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+    expect(onShare).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('focuses the first item on open and moves through the items with the arrow keys', async () => {
+    await userEvent.click(await renderMenu())
+    const members = screen.getByRole('menuitem', { name: 'Members' })
+    await waitFor(() => expect(members).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Share' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}') // the disabled calendar item is skipped
+    expect(members).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
+  })
+
+  it('closes on Escape and returns focus to the trigger', async () => {
+    const trigger = await renderMenu()
+    await userEvent.click(trigger)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes on a press outside the menu', async () => {
+    await userEvent.click(await renderMenu())
+    await userEvent.click(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('keeps the offline map slot mounted, hidden, while the menu is closed', async () => {
+    const trigger = await renderMenu()
+    const slot = screen.getByText('offline-map-slot')
+    expect(slot).not.toBeVisible()
+    await userEvent.click(trigger)
+    expect(screen.getByText('offline-map-slot')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByText('offline-map-slot')).toBe(slot)
+    expect(slot).not.toBeVisible()
+  })
+
+  it('uses the German labels', async () => {
+    await userEvent.click(await (async () => {
+      await seedItinerary(trip, 'owner', [])
+      renderWithI18n(
+        <TripOverflowMenu tripId={TRIP_ID} selectedDayId={null} isOwner online onShare={() => {}} />,
+        { language: 'de' },
+      )
+      return screen.getByRole('button', { name: 'Mehr' })
+    })())
+    expect(screen.getByRole('menuitem', { name: 'Mitglieder' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Teilen' })).toBeInTheDocument()
+  })
+})

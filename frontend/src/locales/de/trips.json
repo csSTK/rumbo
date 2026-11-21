@@ -132,5 +132,10 @@
     "hint": "Zuhause, ein Hotel oder ein Flughafen: wo die Reise beginnt und endet. Optional.",
     "pickPlace": "Wähle einen Ort aus den Ergebnissen oder entferne Start und Ziel.",
     "marker": "Start und Ziel: {{place}}"
+  },
+  "overflow": {
+    "trigger": "Mehr",
+    "label": "Reiseaktionen",
+    "export": "Exportieren"
   }
 }

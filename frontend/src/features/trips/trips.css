@@ -158,7 +158,8 @@
 /* An open export menu floats over the day sheet and the map: while it is open the header (a
    backdrop-filter stacking context, which would otherwise stay under the sheet) rises above them. */
 /* Beats the desktop header rule (z-raised-high), and the sheet (z-sheet) that sits below it. */
-.trip-page[data-layout] .trip-page__header:has(.export-menu__panel) {
+.trip-page[data-layout] .trip-page__header:has(.export-menu__panel),
+.trip-page[data-layout] .trip-page__header:has(.trip-overflow__panel:not([hidden])) {
   position: relative;
   z-index: var(--z-dialog);
 }

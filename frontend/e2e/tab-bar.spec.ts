@@ -86,12 +86,14 @@ test.describe('phone', () => {
   })
 })
 
-test('desktop has no tab bar and keeps Budget and Bookings in the header', async ({ page, api }) => {
+test('desktop has no tab bar and has no section links in the header (the rail has them)', async ({ page, api }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   backend(api)
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Trip', exact: true })).toHaveCount(0)
-  await expect(page.locator('.trip-page__nav').getByRole('link', { name: 'Budget' })).toBeVisible()
-  await expect(page.locator('.trip-page__nav').getByRole('link', { name: 'Bookings' })).toBeVisible()
+  await expect(page.locator('.trip-page__nav')).toHaveCount(0)
+  const rail = page.getByRole('navigation', { name: 'Trip sections' })
+  await expect(rail.getByRole('link', { name: 'Budget' })).toBeVisible()
+  await expect(rail.getByRole('link', { name: 'Bookings' })).toBeVisible()
 })

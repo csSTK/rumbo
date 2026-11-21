@@ -132,5 +132,10 @@
     "hint": "Home, a hotel or an airport: where the trip begins and ends. Optional.",
     "pickPlace": "Pick a place from the results, or clear the start and end.",
     "marker": "Start and end: {{place}}"
+  },
+  "overflow": {
+    "trigger": "More",
+    "label": "Trip actions",
+    "export": "Export"
   }
 }

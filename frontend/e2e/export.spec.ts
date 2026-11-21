@@ -51,8 +51,8 @@ test('export the trip as GPX and as a calendar file', async ({ page, api }) => {
   backend(api, { ...trip, start_date: '2027-06-01', end_date: '2027-06-02' })
   await page.goto(`/trips/${TRIP_ID}`)
 
-  await page.getByRole('button', { name: 'Export' }).click()
-  const menu = page.getByRole('menu', { name: 'Export options' })
+  await page.getByRole('button', { name: 'More' }).click()
+  const menu = page.getByRole('menu', { name: 'Trip actions' })
   await expect(menu.getByRole('menuitem', { name: 'GPX (this day)' })).toHaveCount(0)
 
   const gpx = page.waitForEvent('download')
@@ -63,13 +63,13 @@ test('export the trip as GPX and as a calendar file', async ({ page, api }) => {
 
   // a selected day adds its own GPX
   await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 2' }).click()
-  await page.getByRole('button', { name: 'Export' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
   const day = page.waitForEvent('download')
   await page.getByRole('menuitem', { name: 'GPX (this day)' }).click()
   expect((await day).suggestedFilename()).toBe('Portugal-day-2.gpx')
 
   const ics = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Add to calendar (.ics)' }).click()
   expect((await ics).suggestedFilename()).toBe('Portugal.ics')
 })
@@ -80,8 +80,8 @@ test('add to calendar is disabled with a hint while nothing is dated', async ({ 
   backend(api)
   await page.goto(`/trips/${TRIP_ID}`)
 
-  await page.getByRole('button', { name: 'Export' }).click()
-  const menu = page.getByRole('menu', { name: 'Export options' })
+  await page.getByRole('button', { name: 'More' }).click()
+  const menu = page.getByRole('menu', { name: 'Trip actions' })
   const ics = menu.getByRole('menuitem', { name: 'Add to calendar (.ics)' })
   await expect(ics).toBeDisabled()
   await expect(page.getByText('Nothing to add yet: set a start date or add a booking with a time.')).toBeVisible()

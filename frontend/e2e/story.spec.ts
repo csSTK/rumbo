@@ -110,12 +110,12 @@ test('a long day note gets its own sheet and the photos still print on their own
   expect(pageCount(pdf)).toBe(4)
 })
 
-test('the trip header links to the story', async ({ page, api }) => {
+test('the rail links to the story', async ({ page, api }) => {
   api.signedIn()
   backend(api, 'owner')
   await blockTiles(page)
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('link', { name: 'Trip story' }).click()
+  await page.getByRole('navigation', { name: 'Trip sections' }).getByRole('link', { name: 'Story' }).click()
   await expect(page).toHaveURL(`/trips/${TRIP_ID}/story`)
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
 })

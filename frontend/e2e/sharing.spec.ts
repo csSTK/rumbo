@@ -77,7 +77,8 @@ test('owner creates, copies and revokes a share link; an anonymous visitor opens
   })
 
   await page.goto(`/trips/${id}`)
-  await page.getByRole('button', { name: 'Share' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Share' }).click()
   const dialog = page.getByRole('dialog', { name: 'Share this trip' })
   // The backdrop sits on the --z-dialog layer, above the day sheet (the create-trip backdrop had no z-index before).
   const layers = await page.evaluate(() => {
@@ -118,8 +119,9 @@ test('a viewer does not see the Share button', async ({ page, api }) => {
   serveSync(api, new FakeSyncServer({ trip, role: 'viewer' }))
   api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
   await page.goto(`/trips/${id}`)
-  await expect(page.getByRole('link', { name: 'Members' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'More' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Members' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Share' })).toHaveCount(0)
 })
 
 test('a revoked or unknown link says so', async ({ page, api }) => {

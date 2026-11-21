@@ -57,11 +57,14 @@ export function ExportMenu({
   tripId,
   selectedDayId,
   compact = false,
+  embedded,
 }: {
   tripId: string
   selectedDayId: string | null
   /** Phone header: an icon-only 44 px trigger (the text stays its accessible name). */
   compact?: boolean
+  /** Inside another menu (the desktop header overflow menu): renders only the items, which call `onDone` after running. */
+  embedded?: { onDone: () => void }
 }) {
   const { t } = useTranslation('export')
   const [open, setOpen] = useState(false)
@@ -104,6 +107,10 @@ export function ExportMenu({
   }, [open])
 
   const close = () => {
+    if (embedded) {
+      embedded.onDone()
+      return
+    }
     setOpen(false)
     triggerRef.current?.focus()
   }
@@ -157,6 +164,44 @@ export function ExportMenu({
     download(`${base}-${t('file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
   }
 
+  const items = (
+    <>
+      <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
+        {t('items.gpxTrip')}
+      </button>
+      {selectedDayId && available?.day !== false && (
+        <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
+          {t('items.gpxDay')}
+        </button>
+      )}
+      <button
+        type="button"
+        role="menuitem"
+        className="export-menu__item"
+        disabled={available?.calendar === false}
+        aria-describedby={available?.calendar === false ? hintId : undefined}
+        onClick={() => void run('ics')}
+      >
+        {t('items.ics')}
+      </button>
+    </>
+  )
+  const hintNode =
+    available?.calendar === false ? (
+      <p id={hintId} className="export-menu__hint">
+        {t('hint.noCalendarEvents')}
+      </p>
+    ) : null
+
+  if (embedded) {
+    return (
+      <>
+        {items}
+        {hintNode}
+      </>
+    )
+  }
+
   return (
     <div
       className={compact ? 'export-menu export-menu--compact' : 'export-menu'}
@@ -186,30 +231,9 @@ export function ExportMenu({
             className="export-menu__list"
             onKeyDown={onPanelKeyDown}
           >
-            <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
-              {t('items.gpxTrip')}
-            </button>
-            {selectedDayId && available?.day !== false && (
-              <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
-                {t('items.gpxDay')}
-              </button>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              className="export-menu__item"
-              disabled={available?.calendar === false}
-              aria-describedby={available?.calendar === false ? hintId : undefined}
-              onClick={() => void run('ics')}
-            >
-              {t('items.ics')}
-            </button>
+            {items}
           </div>
-          {available?.calendar === false && (
-            <p id={hintId} className="export-menu__hint">
-              {t('hint.noCalendarEvents')}
-            </p>
-          )}
+          {hintNode}
         </div>
       )}
     </div>

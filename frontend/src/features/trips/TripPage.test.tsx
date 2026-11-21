@@ -11,7 +11,7 @@ import { seedItinerary, type SeedDay } from './testSeed'
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => navigate,
 }))
 
@@ -352,13 +352,39 @@ describe('TripPage tab bar', () => {
     expect(screen.getAllByRole('link', { name: 'Bookings' })).toHaveLength(1)
   })
 
-  it('keeps Budget and Bookings in the header and has no tab bar on desktop', async () => {
+  it('has no section links and no tab bar in the desktop header (the rail has them)', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
     await setup([])
     renderPage()
-    expect(await screen.findByRole('link', { name: 'Budget' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Bookings' })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    for (const name of ['All trips', 'Today', 'Members', 'Packing list', 'Trip story', 'Bookings', 'Budget']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Trip' })).not.toBeInTheDocument()
+  })
+
+  it('opens Members, Share, Export and the offline map from the desktop overflow menu', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    vi.stubGlobal('caches', { open: async () => ({}) })
+    await setup([twoStopDay()])
+    vi.stubGlobal('caches', { open: async () => ({}) })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Members' })).toHaveAttribute('href', '/trips/$tripId/members')
+    expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Make available offline' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+    expect(await screen.findByRole('dialog', { name: 'Share this trip' })).toBeInTheDocument()
+  })
+
+  it('shows no Share item to viewers on desktop', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([], 'viewer')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Members' })).toBeInTheDocument()
   })
 
   it('Map collapses the day sheet to its peek, Plan expands it again', async () => {

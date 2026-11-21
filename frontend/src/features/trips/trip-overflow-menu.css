@@ -1,0 +1,131 @@
+/* Desktop header overflow menu: token-only styling (docs/DESIGN.md "Trip header overflow", apple-design). */
+.trip-overflow {
+  position: relative;
+  display: inline-flex;
+}
+
+.trip-overflow__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trip-overflow__trigger:hover {
+  background: var(--color-surface-tint);
+}
+
+.trip-overflow__trigger:active {
+  transform: scale(var(--press-scale));
+}
+
+.trip-overflow__trigger:focus-visible,
+.trip-overflow__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+/* Floats over the panel and map; the header rises above them while it is open (trips.css). */
+.trip-overflow__panel {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: var(--content-narrow);
+  max-width: var(--content-form);
+  padding: var(--space-3);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  animation: trip-overflow-in var(--duration-fast) var(--ease-out);
+}
+
+.trip-overflow__panel[hidden] {
+  display: none;
+}
+
+.trip-overflow__list,
+.trip-overflow__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.trip-overflow__item,
+.trip-overflow__group .export-menu__item {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trip-overflow__item:hover:not(:disabled) {
+  background: var(--color-surface-tint);
+}
+
+.trip-overflow__item:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.trip-overflow__item:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.trip-overflow__hint,
+.trip-overflow__group .export-menu__hint,
+.trip-overflow__caption {
+  margin: 0;
+  padding: var(--space-2) var(--space-7);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-leading);
+  letter-spacing: var(--text-caption-tracking);
+  white-space: normal;
+}
+
+.trip-overflow__group .export-menu__hint {
+  margin: 0;
+}
+
+.trip-overflow__caption {
+  padding-top: var(--space-5);
+}
+
+.trip-overflow__offline {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-7) var(--space-3);
+  border-top: thin solid var(--color-glass-border);
+}
+
+@keyframes trip-overflow-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--enter-offset) * -1));
+  }
+}

@@ -36,6 +36,7 @@ import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { withPlaceholderLegs } from "./day/stats";
 import { ExportMenu } from "../export/ExportMenu";
+import { TripOverflowMenu } from "./TripOverflowMenu";
 import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
@@ -194,10 +195,20 @@ export function TripPage({
     data &&
     formatDailyBudget(data.daily_budget_minor, data.daily_budget_currency);
 
+  const offlineMap = (
+    <OfflineMapControl
+      tripId={tripId}
+      routes={tripRoutes}
+      points={tripPoints}
+      ready={dayList !== undefined && syncedLegs !== undefined}
+    />
+  )
+
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
       <div className="trip-page__header">
+        {!desktop && (
         <div className="trip-page__nav">
           <Link to="/" className="trip-page__back">
             {t("page.allTrips")}
@@ -237,25 +248,8 @@ export function TripPage({
           >
             {t("page.story")}
           </Link>
-          {desktop && (
-            <>
-              <Link
-                to="/trips/$tripId/bookings"
-                params={{ tripId }}
-                className="trip-page__back"
-              >
-                {t("page.bookings")}
-              </Link>
-              <Link
-                to="/trips/$tripId/budget"
-                params={{ tripId }}
-                className="trip-page__back"
-              >
-                {t("page.budget")}
-              </Link>
-            </>
-          )}
         </div>
+        )}
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
@@ -266,7 +260,19 @@ export function TripPage({
           <>
             <div className="trip-page__titlebar">
               <h1 className="trip-page__title">{data.title}</h1>
-              {!desktop && <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />}
+              {desktop ? (
+                <TripOverflowMenu
+                  tripId={tripId}
+                  selectedDayId={selectedId}
+                  isOwner={data.role === "owner"}
+                  online={online}
+                  onShare={() => setShareOpen(true)}
+                >
+                  {offlineMap}
+                </TripOverflowMenu>
+              ) : (
+                <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />
+              )}
             </div>
             <p className="trip-page__meta">
               {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
@@ -278,37 +284,27 @@ export function TripPage({
                 {t("page.warningsStale")}
               </p>
             )}
-            {(data.role !== "viewer" || desktop) && (
+            {data.role !== "viewer" && (
               <div className="trip-page__tools">
-                {data.role !== "viewer" && (
-                  <>
-                    <button
-                      type="button"
-                      className="trip-page__back trip-page__action"
-                      onClick={() => setEditOpen(true)}
-                    >
-                      {t("page.edit")}
-                    </button>
-                    {data.role === "owner" && (
-                      <button
-                        type="button"
-                        className="trip-page__back trip-page__action trip-page__action--danger"
-                        onClick={() => setDeleteOpen(true)}
-                      >
-                        {t("page.delete")}
-                      </button>
-                    )}
-                  </>
+                <button
+                  type="button"
+                  className="trip-page__back trip-page__action"
+                  onClick={() => setEditOpen(true)}
+                >
+                  {t("page.edit")}
+                </button>
+                {data.role === "owner" && (
+                  <button
+                    type="button"
+                    className="trip-page__back trip-page__action trip-page__action--danger"
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    {t("page.delete")}
+                  </button>
                 )}
-                {desktop && <ExportMenu tripId={tripId} selectedDayId={selectedId} />}
               </div>
             )}
-            <OfflineMapControl
-              tripId={tripId}
-              routes={tripRoutes}
-              points={tripPoints}
-              ready={dayList !== undefined && syncedLegs !== undefined}
-            />
+            {!desktop && offlineMap}
           </>
         )}
       </div>
