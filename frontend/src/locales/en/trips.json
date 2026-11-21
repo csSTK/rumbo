@@ -103,7 +103,7 @@
     "failed": "The download failed. Your progress is kept.",
     "ticketsFailed": "Some tickets could not be downloaded. They are retried when you are back online.",
     "ticketsQuota": "Not enough storage space on this device to keep all tickets. Free up space or remove other offline data, then try again.",
-    "ticketsLarge": "Your offline tickets take up {{size}}. Remove tickets you no longer need if your device runs low on space.",
+    "ticketsLarge": "The offline tickets of this trip take up {{size}}. Remove tickets you no longer need if your device runs low on space.",
     "needsConnection": "Connect to the internet to download the map.",
     "needsStop": "Add a stop to make this trip’s map available offline.",
     "tooLarge": "This trip’s area is too large to store (more than {{max}} tiles). Shorten the route or split it into trips.",

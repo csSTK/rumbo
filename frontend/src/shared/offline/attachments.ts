@@ -29,7 +29,7 @@ export function attachmentCount(tripId: string): Promise<number> {
 
 /** A ticket download that takes longer is aborted and counts as a normal failure, so one stalled fetch cannot block the run chain. */
 export const ATTACHMENT_FETCH_TIMEOUT_MS = 30_000
-/** Stored tickets above this total size per device get a heads-up in the UI. */
+/** Stored tickets of one trip above this total size get a heads-up in the UI. */
 export const TICKETS_WARN_BYTES = 100 * 1024 * 1024
 
 /** Dexie wraps the browser's DOMException in its own error class, so match on the name (also inside `inner`). */

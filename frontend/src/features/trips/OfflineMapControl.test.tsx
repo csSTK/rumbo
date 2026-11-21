@@ -475,7 +475,17 @@ describe('OfflineMapControl', () => {
       await db.offline_trips.put({ trip_id: 't1' })
       await db.attachments.put({ booking_id: 'b1', trip_id: 't1', version: 1, type: 'image/png', size: TICKETS_WARN_BYTES + 1 })
       render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
-      expect(await screen.findByText(/Your offline tickets take up/, {}, SLOW)).toBeInTheDocument()
+      expect(await screen.findByText(/The offline tickets of this trip take up/, {}, SLOW)).toBeInTheDocument()
+    })
+
+    it('does not warn about the size of tickets of another trip', async () => {
+      await seedTicket()
+      vi.stubGlobal('caches', undefined)
+      await db.offline_trips.put({ trip_id: 't1' })
+      await db.attachments.put({ booking_id: 'b2', trip_id: 't2', version: 1, type: 'image/png', size: TICKETS_WARN_BYTES + 1 })
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      expect(await screen.findByRole('button', { name: 'Remove offline tickets' }, SLOW)).toBeInTheDocument()
+      expect(screen.queryByText(/of this trip take up/)).not.toBeInTheDocument()
     })
 
     it('marks a trip whose map was downloaded earlier', async () => {

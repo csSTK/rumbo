@@ -103,7 +103,7 @@
     "failed": "Der Download ist fehlgeschlagen. Dein Fortschritt bleibt erhalten.",
     "ticketsFailed": "Einige Tickets konnten nicht geladen werden. Sie werden erneut versucht, sobald du wieder online bist.",
     "ticketsQuota": "Auf diesem Gerät ist nicht genug Speicherplatz für alle Tickets. Schaffe Platz oder entferne andere Offline-Daten und versuche es erneut.",
-    "ticketsLarge": "Deine Offline-Tickets belegen {{size}}. Entferne nicht mehr benötigte Tickets, wenn der Speicher knapp wird.",
+    "ticketsLarge": "Die Offline-Tickets dieser Reise belegen {{size}}. Entferne nicht mehr benötigte Tickets, wenn der Speicher knapp wird.",
     "needsConnection": "Verbinde dich mit dem Internet, um die Karte zu laden.",
     "needsStop": "Füge einen Stopp hinzu, um die Karte dieser Reise offline verfügbar zu machen.",
     "tooLarge": "Das Gebiet dieser Reise ist zu groß zum Speichern (mehr als {{max}} Kacheln). Kürze die Route oder teile sie auf mehrere Reisen auf.",
