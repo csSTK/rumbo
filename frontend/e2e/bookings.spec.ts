@@ -155,3 +155,26 @@ test('shows the live train status on the booking card, with the platform change'
   await expect(status).toContainText('Platform 7 (changed)')
   await expect(status).toContainText('Updated')
 })
+
+test.describe('desktop panel', () => {
+  test.use({ viewport: { width: 1280, height: 800 } })
+
+  test('shows bookings, new booking and detail in the side panel with the right back links', async ({ page, api }) => {
+    api.signedIn()
+    backend(api)
+    await page.goto(`/trips/${TRIP_ID}/bookings`)
+    const panel = page.locator('.trip-shell__panel')
+    await expect(panel.getByRole('heading', { name: 'Bookings' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to trip' })).toHaveCount(0)
+    expect(await panel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+
+    await panel.getByRole('link', { name: 'Add booking' }).click()
+    await expect(panel.getByRole('link', { name: 'All bookings' })).toBeVisible()
+    expect(await panel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+
+    await panel.getByRole('link', { name: 'All bookings' }).click()
+    await panel.getByRole('link', { name: /CP Comboios/ }).click()
+    await expect(panel.getByRole('link', { name: 'All bookings' })).toBeVisible()
+    expect(await panel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+  })
+})

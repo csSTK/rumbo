@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
 import { formatPrice } from '../bookings/api'
+import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
@@ -61,6 +62,17 @@ afterEach(() => {
 })
 
 const PATH = `/trips/${TRIP}/budget`
+
+describe('budget in the desktop panel', () => {
+  it('renders inside the shell panel without a back-to-trip link', async () => {
+    await setup('owner', [expense('e1')])
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderAt(`/trips/${TRIP}/budget`)
+    await screen.findByRole('heading', { name: 'Budget', level: 1 }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(document.querySelector('.trip-shell__panel .budget')).toHaveAttribute('data-layout', 'desktop')
+    expect(screen.queryByRole('link', { name: 'Back to trip' })).not.toBeInTheDocument()
+  })
+})
 
 describe('budget list', () => {
   it('shows spent vs the daily budget per trip day and lists expenses with their category', async () => {

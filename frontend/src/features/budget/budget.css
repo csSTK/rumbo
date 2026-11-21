@@ -536,3 +536,22 @@
     transition: none;
   }
 }
+
+/* Desktop: the page sits in the trip shell's panel slot (400 px, scrolls there), no centred column. */
+.budget[data-layout='desktop'] {
+  gap: var(--space-5);
+  max-width: none;
+  margin: 0;
+  padding: var(--space-7);
+}
+
+.budget[data-layout='desktop'] > * {
+  min-width: 0;
+}
+
+.budget[data-layout='desktop'] .budget__title {
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+}

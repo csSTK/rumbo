@@ -1,4 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useDesktopLayout } from '../../shared/styles/layout'
 import { db } from '../../shared/offline/db'
 import { useTranslation } from 'react-i18next'
 import { useTrip } from '../trips/hooks'
@@ -10,10 +11,11 @@ import './bookings.css'
 export function NewBookingPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('bookings')
   const navigate = useNavigate()
+  const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const list = () => void navigate({ to: '/trips/$tripId/bookings', params: { tripId } })
   return (
-    <section className="bookings">
+    <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'}>
       <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
         {t('new.back')}
       </Link>

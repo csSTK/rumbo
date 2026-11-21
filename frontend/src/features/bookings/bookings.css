@@ -301,3 +301,22 @@
   align-items: flex-start;
   gap: var(--space-4);
 }
+
+/* Desktop: the page sits in the trip shell's panel slot (400 px, scrolls there), no centred column. */
+.bookings[data-layout='desktop'] {
+  gap: var(--space-5);
+  max-width: none;
+  margin: 0;
+  padding: var(--space-7);
+}
+
+.bookings[data-layout='desktop'] > * {
+  min-width: 0;
+}
+
+.bookings[data-layout='desktop'] .bookings__title {
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  letter-spacing: var(--text-title-tracking);
+  line-height: var(--text-title-leading);
+}

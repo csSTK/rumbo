@@ -35,10 +35,12 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null) : []
 
   return (
-    <section className="bookings" data-bar={desktop ? undefined : 'true'}>
-      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
-        {t('list.back')}
-      </Link>
+    <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
+      {!desktop && (
+        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
+          {t('list.back')}
+        </Link>
+      )}
       <h1 className="bookings__title">{t('list.title')}</h1>
       {trip.missing && (
         <p role="alert" className="bookings__notice">

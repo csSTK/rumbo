@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
@@ -168,3 +169,36 @@ test('viewers see balances but cannot settle', async ({ page, api }) => {
   await expect(page.getByRole('region', { name: 'Settle up' }).getByText('Bo pays Ada')).toBeVisible()
   await expect(page.getByRole('button', { name: /Mark as settled/ })).toHaveCount(0)
 })
+
+test.describe('desktop panel', () => {
+  test.use({ viewport: { width: 1280, height: 800 } })
+
+  test('shows the budget in the side panel without overflow and opens the add sheet above the map', async ({ page, api }) => {
+    api.signedIn()
+    backend(api)
+    await page.goto(`/trips/${TRIP_ID}/budget`)
+    const panel = page.locator('.trip-shell__panel')
+    await expect(panel.getByRole('heading', { name: 'Budget' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to trip' })).toHaveCount(0)
+    const overflow = await panel.evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(overflow).toBe(false)
+    await page.getByRole('button', { name: 'Add expense' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add expense' })
+    await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeInViewport()
+    // The overlay must cover the whole viewport, not be trapped in the 400 px panel.
+    await expectCoversViewport(page, page.locator('.budget-backdrop'))
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+
+    await page.getByRole('button', { name: 'Delete Dinner' }).click()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await expectCoversViewport(page, page.locator('.sheet-backdrop'))
+  })
+})
+
+async function expectCoversViewport(page: Page, backdrop: Locator) {
+  await expect(backdrop).toBeVisible()
+  const box = await backdrop.boundingBox()
+  const vp = page.viewportSize()!
+  expect(box!.x).toBeLessThanOrEqual(1)
+  expect(box!.width).toBeGreaterThanOrEqual(vp.width - 1)
+}

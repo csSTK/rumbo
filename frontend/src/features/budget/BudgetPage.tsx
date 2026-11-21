@@ -44,10 +44,12 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null) : []
 
   return (
-    <section className="budget" data-bar={desktop ? undefined : 'true'}>
-      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
-        {t('back')}
-      </Link>
+    <section className="budget" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
+      {!desktop && (
+        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
+          {t('back')}
+        </Link>
+      )}
       <h1 className="budget__title">{t('title')}</h1>
       {trip.missing && (
         <p role="alert" className="budget__notice">

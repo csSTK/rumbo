@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { useDesktopLayout } from '../../shared/styles/layout'
 import { useDays, useLodgings, useTrip } from '../trips/hooks'
 import { membersQuery } from '../trips/members/api'
 import {
@@ -46,6 +47,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const { t } = useTranslation('bookings')
   const navigate = useNavigate()
   const online = useOnlineStatus()
+  const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
@@ -58,6 +60,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const layout = desktop ? 'desktop' : 'phone'
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
   const back = (
     <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
@@ -65,10 +68,10 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
     </Link>
   )
 
-  if (booking === undefined) return <section className="bookings">{back}<div aria-busy="true" /></section>
+  if (booking === undefined) return <section className="bookings" data-layout={layout}>{back}<div aria-busy="true" /></section>
   if (booking === null) {
     return (
-      <section className="bookings">
+      <section className="bookings" data-layout={layout}>
         {back}
         <p role="alert" className="bookings__notice">
           {t('detail.missing')}
@@ -134,7 +137,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const uploadBlocked = !online || pending
 
   return (
-    <section className="bookings">
+    <section className="bookings" data-layout={layout}>
       {back}
       <h1 className="bookings__title">{booking.provider ?? typeLabel(booking.type)}</h1>
 

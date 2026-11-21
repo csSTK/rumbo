@@ -73,7 +73,7 @@ test('German UI: create a trip, then the day sheet, budget and bookings', async 
   await expect(page.getByText('Noch keine Ausgaben.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ausgabe hinzufügen' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Zurück zur Reise' }).click()
+  await expect(page.getByRole('link', { name: 'Zurück zur Reise' })).toHaveCount(0)
   await page.locator('.trip-rail').getByRole('link', { name: 'Buchungen' }).click()
   await expect(page.getByRole('heading', { name: 'Buchungen' })).toBeVisible()
   await expect(page.getByText('Noch keine Buchungen.')).toBeVisible()

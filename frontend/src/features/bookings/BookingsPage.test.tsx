@@ -80,6 +80,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function stubDesktop() {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+}
+
+describe('bookings in the desktop panel', () => {
+  it('lists bookings inside the shell panel without a back-to-trip link', async () => {
+    await setup('owner', [booking('b1')])
+    stubDesktop()
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByText('Renfe', undefined, { timeout: LAZY_CHUNK_TIMEOUT })
+    const page = document.querySelector('.trip-shell__panel .bookings')
+    expect(page).toHaveAttribute('data-layout', 'desktop')
+    expect(screen.queryByRole('link', { name: 'Back to trip' })).not.toBeInTheDocument()
+  })
+
+  it('keeps All bookings on the new booking page', async () => {
+    await setup('owner')
+    stubDesktop()
+    renderAt(`/trips/${TRIP}/bookings/new`)
+    expect(await screen.findByRole('link', { name: 'All bookings' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(document.querySelector('.trip-shell__panel .bookings')).toHaveAttribute('data-layout', 'desktop')
+  })
+
+  it('keeps All bookings on the booking detail page', async () => {
+    await setup('owner', [booking('b1')])
+    stubDesktop()
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByRole('link', { name: 'All bookings' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(document.querySelector('.trip-shell__panel .bookings')).toHaveAttribute('data-layout', 'desktop')
+  })
+})
+
 describe('bookings list', () => {
   it('groups bookings by trip day with an Undated group', async () => {
     await setup('owner', [
