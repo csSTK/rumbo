@@ -405,6 +405,8 @@
 }
 
 .checklist__ask {
+  display: flex;
+  flex-direction: column;
   flex: none;
   gap: var(--space-5);
   margin: 0 0 var(--space-5);
