@@ -1,3 +1,8 @@
+from typing import Any
+
+import pytest
+
+from rumbo import worker
 from rumbo.jobs.registry import JOBS
 from rumbo.jobs.runner import Job, run_job
 from rumbo.worker import register_jobs
@@ -6,9 +11,26 @@ from rumbo.worker import register_jobs
 class FakeScheduler:
     def __init__(self) -> None:
         self.added: list[dict] = []
+        self.shut_down = False
 
     def add_job(self, func, trigger, **kwargs) -> None:
         self.added.append({"func": func, "trigger": trigger, **kwargs})
+
+    def start(self) -> None:
+        pass
+
+    def shutdown(self) -> None:
+        self.shut_down = True
+
+
+class ReadyEvent:
+    """Stands in for `asyncio.Event` so `main()` returns instead of waiting for a signal."""
+
+    def set(self) -> None:
+        pass
+
+    async def wait(self) -> None:
+        return None
 
 
 async def _noop(session, now) -> int:
@@ -35,3 +57,47 @@ def test_default_registry_includes_auth_cleanup() -> None:
     register_jobs(scheduler, object())  # type: ignore[arg-type]
     assert {j["id"] for j in scheduler.added} == {job.name for job in JOBS}
     assert "auth_cleanup" in {job.name for job in JOBS}
+
+
+@pytest.mark.asyncio
+async def test_main_disposes_db_engine_on_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    scheduler = FakeScheduler()
+    disposed: list[bool] = []
+
+    async def fake_dispose() -> None:
+        disposed.append(True)
+
+    monkeypatch.setattr(worker, "AsyncIOScheduler", lambda: scheduler)
+    monkeypatch.setattr(worker, "get_sessionmaker", lambda: object())
+    monkeypatch.setattr(worker, "dispose_engine", fake_dispose, raising=False)
+    monkeypatch.setattr(worker.asyncio, "Event", ReadyEvent)
+
+    await worker.main()
+
+    assert scheduler.shut_down is True
+    assert disposed == [True]
+
+
+@pytest.mark.asyncio
+async def test_main_disposes_db_engine_even_if_scheduler_shutdown_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scheduler: Any = FakeScheduler()
+    disposed: list[bool] = []
+
+    def failing_shutdown() -> None:
+        raise RuntimeError("scheduler broke")
+
+    async def fake_dispose() -> None:
+        disposed.append(True)
+
+    scheduler.shutdown = failing_shutdown
+    monkeypatch.setattr(worker, "AsyncIOScheduler", lambda: scheduler)
+    monkeypatch.setattr(worker, "get_sessionmaker", lambda: object())
+    monkeypatch.setattr(worker, "dispose_engine", fake_dispose, raising=False)
+    monkeypatch.setattr(worker.asyncio, "Event", ReadyEvent)
+
+    with pytest.raises(RuntimeError, match="scheduler broke"):
+        await worker.main()
+
+    assert disposed == [True]

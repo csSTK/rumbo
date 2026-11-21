@@ -12,7 +12,7 @@ from typing import Protocol
 from apscheduler.schedulers.asyncio import AsyncIOScheduler  # type: ignore[import-untyped]
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from rumbo.common.db import get_sessionmaker
+from rumbo.common.db import dispose_engine, get_sessionmaker
 from rumbo.jobs.registry import JOBS
 from rumbo.jobs.runner import Clock, Job, run_job, utc_now
 
@@ -53,8 +53,13 @@ async def main() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     logger.info("worker started with %d job(s)", len(JOBS))
-    await stop.wait()
-    scheduler.shutdown()
+    try:
+        await stop.wait()
+    finally:
+        try:
+            scheduler.shutdown()
+        finally:
+            await dispose_engine()
 
 
 if __name__ == "__main__":
