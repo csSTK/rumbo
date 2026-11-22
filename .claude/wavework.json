@@ -59,5 +59,31 @@
     "enabled": true,
     "port": 4690,
     "tokensFile": "frontend/src/shared/styles/tokens.css"
+  },
+  "review": {
+    "lenses": [
+      {
+        "name": "security",
+        "scope": "bead",
+        "when": "the diff touches auth, sessions, sharing or permissions, crypto, AI keys, LLM calls or prompt handling, inbound email parsing, outbound requests (SSRF), uploads or stored attachments",
+        "checklist": "authorization on every new entry point and per-trip role checks; input validation and injection (SQL, command, path traversal, prompt injection into LLM calls); SSRF-safe outbound requests; secrets in code, logs or tests; token, session and crypto handling; malicious-case tests exist for the security-relevant code (see next-task-write-tests)"
+      },
+      {
+        "name": "ui",
+        "scope": "bead",
+        "whenPaths": [
+          "frontend/"
+        ],
+        "checklist": "follows the apple-design skill (read .claude/skills/apple-design/SKILL.md): design tokens instead of literal values, spacing and typography, loading, empty, error and disabled states, both themes, accessibility (roles, labels, focus order, contrast), en and de strings"
+      },
+      {
+        "name": "ux",
+        "scope": "branch",
+        "whenPaths": [
+          "frontend/"
+        ],
+        "checklist": "the user flows the work set adds work end to end across its beads, online and offline: each new screen or action is reachable, navigation and wording are consistent, error and empty paths lead somewhere, no dead ends, and the e2e specs cover the main journey"
+      }
+    ]
   }
 }
