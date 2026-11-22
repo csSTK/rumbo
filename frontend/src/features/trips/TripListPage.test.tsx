@@ -93,7 +93,7 @@ describe("trip list", () => {
     expect(card).toHaveAttribute("href", `/trips/${baseTrip.id}`);
     expect(within(card).getByText("Road trip")).toBeInTheDocument();
     expect(within(card).getByText(/May 1.*May 8, 2027/)).toBeInTheDocument();
-    expect(within(card).getByText(/60/)).toBeInTheDocument();
+    expect(within(card).getByText("€60.00 / day")).toBeInTheDocument();
   });
 
   it("labels a city trip card 'City trip'", async () => {
