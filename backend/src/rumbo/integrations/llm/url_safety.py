@@ -3,7 +3,8 @@
 The server calls a URL the user typed, so it must be https and must not point at
 private/loopback/link-local/... addresses unless the host admin set
 ``RUMBO_AI_ALLOW_PRIVATE_URLS``. With that flag, plain http is also accepted, but only
-when every resolved address is private/loopback (e.g. a local Ollama). Two layers:
+when every resolved address is private/loopback (e.g. a local Ollama). Link-local and
+cloud-metadata targets stay blocked for http and https even with the flag. Two layers:
 
 * ``validate_base_url`` runs when a config is saved (fast feedback for the user).
 * ``SafeAsyncTransport`` re-validates on **every** request and connects to the IP it
@@ -37,8 +38,8 @@ _ALWAYS_BLOCKED_V6 = (
     ipaddress.ip_network("fec0::/10"),  # site-local (deprecated)
 )
 # Cloud metadata endpoints that sit inside otherwise-allowed private space (CGNAT, which
-# the flag admits for Tailscale). Alibaba Cloud serves its metadata over plain http here.
-_HTTP_FORBIDDEN_V4 = frozenset({ipaddress.IPv4Address("100.100.100.200")})
+# the flag admits for Tailscale). Alibaba Cloud serves its metadata here.
+_METADATA_V4 = frozenset({ipaddress.IPv4Address("100.100.100.200")})
 _NUMERIC_PART = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$", re.IGNORECASE)
 
 
@@ -104,8 +105,8 @@ def _is_blocked(ip: IPAddress) -> bool:
     return ip.is_multicast or not ip.is_global
 
 
-def _is_http_forbidden(ip: IPAddress) -> bool:
-    """Targets that plain http never reaches, even with the flag.
+def _is_forbidden_target(ip: IPAddress) -> bool:
+    """Targets that neither http nor https reach, even with the flag.
 
     Link-local (169.254/16, fe80::/10) and the explicit cloud metadata addresses, also
     when wrapped in IPv4-mapped, 6to4, NAT64, IPv4-compatible or SIIT form.
@@ -113,8 +114,8 @@ def _is_http_forbidden(ip: IPAddress) -> bool:
     if isinstance(ip, ipaddress.IPv6Address):
         embedded = _embedded_ipv4(ip)
         if embedded is not None:
-            return _is_http_forbidden(embedded)
-    return ip.is_link_local or ip in _HTTP_FORBIDDEN_V4
+            return _is_forbidden_target(embedded)
+    return ip.is_link_local or ip in _METADATA_V4
 
 
 async def _system_resolver(host: str, port: int) -> list[str]:
@@ -176,9 +177,10 @@ async def resolve_safe_ip(
             raise UnsafeUrlError("The host could not be resolved.")
     if not allow_private and any(_is_blocked(a) for a in addresses):
         raise UnsafeUrlError("The URL points to a private or reserved address.")
-    if require_private and not (
-        allow_private and all(_is_blocked(a) and not _is_http_forbidden(a) for a in addresses)
-    ):
+    if allow_private and any(_is_forbidden_target(a) for a in addresses):
+        # Even with the flag, link-local and cloud metadata are never reachable (http or https).
+        raise UnsafeUrlError("The URL points to a link-local or cloud metadata address.")
+    if require_private and not (allow_private and all(_is_blocked(a) for a in addresses)):
         raise UnsafeUrlError(
             "http is only allowed for private or loopback targets "
             "(not link-local or cloud metadata)."

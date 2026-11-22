@@ -379,3 +379,64 @@ async def test_http_to_cgnat_tailscale_address_is_accepted_with_flag() -> None:
 async def test_https_to_cgnat_is_still_rejected_without_flag() -> None:
     with pytest.raises(UnsafeUrlError):
         await validate_base_url("https://100.64.0.7", allow_private=False, resolver=PUBLIC)
+
+
+# --- https link-local and metadata targets under the flag (j9p.42) -------------
+
+LINK_LOCAL_HTTPS = [
+    "https://169.254.169.254/latest/meta-data",
+    "https://[fe80::1]/",
+    "https://[::ffff:169.254.169.254]/",
+    "https://[64:ff9b::a9fe:a9fe]/",
+    "https://[::a9fe:a9fe]/",
+    "https://[::ffff:0:a9fe:a9fe]/",
+    "https://2852039166/",  # legacy decimal IPv4 of 169.254.169.254
+    "https://0xa9.0xfe.0xa9.0xfe/",  # legacy hex IPv4
+    "https://meta.example/",
+    "https://100.100.100.200/latest/meta-data",
+    "https://[::ffff:100.100.100.200]/",
+    "https://[64:ff9b::6464:64c8]/",
+    "https://metadata.example/",
+]
+HTTPS_RESOLVER = resolver_for(
+    {"meta.example": ["169.254.169.254"], "metadata.example": ["100.100.100.200"]}
+)
+
+
+@pytest.mark.parametrize("url", LINK_LOCAL_HTTPS)
+async def test_https_to_link_local_and_metadata_is_rejected_with_flag(url: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(url, allow_private=True, resolver=HTTPS_RESOLVER)
+
+
+@pytest.mark.parametrize("url", LINK_LOCAL_HTTPS)
+async def test_transport_https_to_link_local_and_metadata_is_rejected_with_flag(
+    url: str,
+) -> None:
+    seen: list[httpx.Request] = []
+    transport = SafeAsyncTransport(
+        allow_private=True, resolver=HTTPS_RESOLVER, inner=recording_inner(seen)
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(UnsafeUrlError):
+            await client.get(url)
+    assert seen == []
+
+
+async def test_https_to_private_loopback_and_cgnat_is_accepted_with_flag() -> None:
+    for url in (
+        "https://127.0.0.1:11434",
+        "https://10.0.0.5",
+        "https://100.64.0.7:11434",
+        "https://[::1]:11434",
+    ):
+        assert await validate_base_url(url, allow_private=True, resolver=resolver_for({}))
+    local = resolver_for({"ollama.lan": ["192.168.1.20"]})
+    assert await validate_base_url("https://ollama.lan", allow_private=True, resolver=local)
+
+
+async def test_https_link_local_is_rejected_without_flag() -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(
+            "https://169.254.169.254", allow_private=False, resolver=resolver_for({})
+        )
