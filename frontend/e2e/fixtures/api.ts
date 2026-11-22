@@ -78,6 +78,12 @@ export const test = base.extend<{ api: ApiMock }>({
       // The day view lists the day's journal photos and its imported track; by default there are none.
       const photos = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/photos$/.test(url.pathname)
       const track = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/track$/.test(url.pathname)
+      // The plan view recomputes missing legs when it mounts (useAutoRecomputeLegs); by default nothing is routed.
+      const recompute = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/legs\/recompute$/.test(url.pathname)
+      if (!mocked && recompute) {
+        await route.fulfill({ json: [] })
+        return
+      }
       if (!mocked && photos) {
         await route.fulfill({ json: [] })
         return
