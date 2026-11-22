@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Back up the production stack: a pg_dump (custom format) of the db service and a tar.gz of the
-# storage volume, into <BACKUP_DIR>/<UTC timestamp>/. Prunes backups older than BACKUP_KEEP_DAYS.
+# Back up the production stack: a pg_dump (custom format) of the configured database and a tar.gz
+# of the storage volume, into <BACKUP_DIR>/<UTC timestamp>/. Prunes backups older than BACKUP_KEEP_DAYS.
+#
+# Database modes (auto-detected: bundled when the `db` service is running, else external):
+#   bundled   pg_dump inside the db container (`--profile db`)
+#   external  pg_dump in a throwaway `pgdump` client container (compose profile `backup`) on the
+#             compose network, reading DB_* / DATABASE_URL / DB_SSLMODE from the env file. Its
+#             pg_dump major must be >= the server's: set PG_CLIENT_IMAGE (e.g. postgis/postgis:17-3.5)
+#             for a newer server; pg_dump refuses an older client.
 #
 # Environment (all optional):
 #   BACKUP_DIR           target directory (default <repo root>/backups)
 #   BACKUP_KEEP_DAYS     delete backups older than this many days (default 14); the newest is kept
+#   BACKUP_DB_MODE      bundled | external (default: auto-detect)
 #   COMPOSE_FILE         compose file (default docker-compose.prod.yml next to scripts/)
 #   COMPOSE_PROJECT_NAME compose project; set it if the stack is not named after its directory
 #   RUMBO_ENV_FILE and COMPOSE_ENV_FILES
@@ -12,7 +20,8 @@
 #                        the second is what `docker compose --env-file` would get
 #
 # Restore is deliberately not scripted (it is destructive): see the README. The database credentials
-# come from the db container's own environment, so this script never sees a password.
+# come from the db container's or the pgdump container's own environment (env file), so this script
+# never sees a password and none is ever on a command line.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,12 +33,18 @@ STORAGE_PATH=/var/lib/rumbo/storage
 
 die() { echo "backup: $*" >&2; exit 1; }
 [[ "$KEEP_DAYS" =~ ^[0-9]+$ ]] || die "BACKUP_KEEP_DAYS must be a whole number of days"
-[[ -n "$(docker compose ps -q --status running db)" ]] || die "the db service is not running (start the stack first)"
+DB_MODE="${BACKUP_DB_MODE:-}"
+if [[ -z "$DB_MODE" ]]; then
+  if [[ -n "$(docker compose ps -q --status running db)" ]]; then DB_MODE=bundled; else DB_MODE=external; fi
+fi
+[[ "$DB_MODE" == bundled || "$DB_MODE" == external ]] || die "BACKUP_DB_MODE must be bundled or external"
+if [[ "$DB_MODE" == bundled ]]; then
+  [[ -n "$(docker compose ps -q --status running db)" ]] || die "the db service is not running (start the stack with --profile db first)"
+fi
 API_ID="$(docker compose ps -a -q api | head -n 1)"
 [[ -n "$API_ID" ]] || die "no api container found (the storage volume is mounted through it); run the stack once first"
-DB_ID="$(docker compose ps -q --status running db)"
-# Any image with tar will do; reuse the db image, which is already on this host.
-TAR_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$DB_ID")"
+# Any image with tar will do; reuse the backend image, which is already on this host.
+TAR_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$API_ID")"
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -40,8 +55,12 @@ FINAL="$BACKUP_DIR/$STAMP"
 mkdir -m 700 "$PARTIAL"
 trap 'rm -rf "$PARTIAL"' EXIT
 
-echo "backup: dumping the database"
-docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$PARTIAL/db.dump"
+echo "backup: dumping the database ($DB_MODE)"
+if [[ "$DB_MODE" == bundled ]]; then
+  docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$PARTIAL/db.dump"
+else
+  docker compose --profile backup run --rm --no-deps -T pgdump > "$PARTIAL/db.dump"
+fi
 [[ -s "$PARTIAL/db.dump" ]] || die "the database dump is empty"
 
 echo "backup: archiving the storage volume"

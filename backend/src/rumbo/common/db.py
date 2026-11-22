@@ -53,7 +53,10 @@ def _bump_version(mapper: Mapper[Any], connection: Connection, target: SyncMixin
 
 @lru_cache
 def get_engine() -> AsyncEngine:
-    return create_async_engine(get_settings().database_url, pool_pre_ping=True)
+    settings = get_settings()
+    return create_async_engine(
+        settings.require_database_url(), pool_pre_ping=True, connect_args=settings.db_connect_args
+    )
 
 
 async def dispose_engine() -> None:

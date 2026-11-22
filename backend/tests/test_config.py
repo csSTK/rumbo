@@ -105,11 +105,16 @@ def test_database_url_derived_from_db_parts(monkeypatch: pytest.MonkeyPatch) -> 
     assert s.database_url == "postgresql+asyncpg://u:p@db:5433/n"
 
 
-def test_database_url_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert (
-        _settings(monkeypatch).database_url
-        == "postgresql+asyncpg://rumbo:rumbo@localhost:5432/rumbo"
-    )
+def test_database_url_has_no_default_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch)
+    assert s.database_url == ""
+    with pytest.raises(RuntimeError, match="DATABASE_URL or DB_PASSWORD"):
+        s.require_database_url()
+
+
+def test_database_url_defaults_apply_once_password_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _settings(monkeypatch, DB_PASSWORD="rumbo")
+    assert s.require_database_url() == "postgresql+asyncpg://rumbo:rumbo@localhost:5432/rumbo"
 
 
 def test_database_url_override_wins(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,7 +123,7 @@ def test_database_url_override_wins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_database_url_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    s = _settings(monkeypatch, DATABASE_URL="", DB_HOST="db")
+    s = _settings(monkeypatch, DATABASE_URL="", DB_HOST="db", DB_PASSWORD="rumbo")
     assert s.database_url == "postgresql+asyncpg://rumbo:rumbo@db:5432/rumbo"
 
 
@@ -264,3 +269,69 @@ def test_photon_url_with_other_scheme_is_refused(
     monkeypatch.setenv("PHOTON_URL", value)
     with pytest.raises(ValueError, match="PHOTON_URL"):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_db_sslmode_unset_means_no_connect_args(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DB_SSLMODE", raising=False)
+    monkeypatch.delenv("DB_SSLROOTCERT", raising=False)
+    assert _settings(monkeypatch).db_connect_args == {}
+
+
+@pytest.mark.parametrize(
+    "mode", ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+)
+def test_db_sslmode_is_passed_to_asyncpg(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    monkeypatch.delenv("DB_SSLROOTCERT", raising=False)
+    assert _settings(monkeypatch, DB_SSLMODE=mode).db_connect_args == {"ssl": mode}
+
+
+def test_db_sslmode_rejects_unknown_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError):
+        _settings(monkeypatch, DB_SSLMODE="sometimes")
+
+
+def test_db_sslmode_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _settings(monkeypatch, DB_SSLMODE="").db_connect_args == {}
+
+
+def test_db_sslrootcert_builds_verifying_context(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import datetime as dt
+    import ssl
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ca")])
+    now = dt.datetime.now(dt.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + dt.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+    ca = tmp_path / "ca.pem"
+    ca.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+    full = _settings(monkeypatch, DB_SSLMODE="verify-full", DB_SSLROOTCERT=str(ca)).db_connect_args
+    assert isinstance(full["ssl"], ssl.SSLContext)
+    assert full["ssl"].verify_mode == ssl.CERT_REQUIRED and full["ssl"].check_hostname is True
+
+    ca_only = _settings(monkeypatch, DB_SSLMODE="verify-ca", DB_SSLROOTCERT=str(ca)).db_connect_args
+    assert (
+        ca_only["ssl"].verify_mode == ssl.CERT_REQUIRED and ca_only["ssl"].check_hostname is False
+    )
+
+
+def test_db_sslrootcert_requires_a_verifying_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError):
+        _settings(monkeypatch, DB_SSLMODE="require", DB_SSLROOTCERT="/x.pem")

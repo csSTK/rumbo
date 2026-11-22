@@ -31,7 +31,7 @@ target_metadata = Base.metadata
 
 def _database_url() -> str:
     # An explicit sqlalchemy.url (set by tests) wins over the configured DATABASE_URL.
-    return config.get_main_option("sqlalchemy.url") or get_settings().database_url
+    return config.get_main_option("sqlalchemy.url") or get_settings().require_database_url()
 
 
 def run_migrations_offline() -> None:
@@ -47,7 +47,13 @@ def _do_run_migrations(connection: Connection) -> None:
 
 
 async def _run_async_migrations() -> None:
-    engine = create_async_engine(_database_url(), poolclass=pool.NullPool)
+    # TLS settings only apply to the configured database, not to an explicit test URL.
+    explicit = bool(config.get_main_option("sqlalchemy.url"))
+    engine = create_async_engine(
+        _database_url(),
+        poolclass=pool.NullPool,
+        connect_args={} if explicit else get_settings().db_connect_args,
+    )
     async with engine.connect() as connection:
         await connection.run_sync(_do_run_migrations)
     await engine.dispose()

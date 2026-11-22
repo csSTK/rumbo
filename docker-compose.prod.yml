@@ -1,5 +1,9 @@
-# Production stack: db, migrate (one-shot), api, worker and web (nginx: PWA + /api proxy).
-# Start with: docker compose -f docker-compose.prod.yml up -d
+# Production stack: migrate (one-shot), api, worker and web (nginx: PWA + /api proxy) against an
+# EXTERNAL PostgreSQL/PostGIS server configured in .env (DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME,
+# or DATABASE_URL; DB_SSLMODE for TLS). Start with: docker compose -f docker-compose.prod.yml up -d
+# Without an own server, add the bundled PostGIS: set DB_HOST=db in .env and use
+#   docker compose -f docker-compose.prod.yml --profile db up -d
+# A database on the docker host itself: DB_HOST=host.docker.internal (mapped below).
 # Reads the root .env (see the "Production" section of .env.example). Only `web` is published,
 # on 127.0.0.1:8080 by default; put your own TLS reverse proxy in front of it.
 # Images: ghcr.io/csstk/rumbo-backend and ghcr.io/csstk/rumbo-web, tag RUMBO_VERSION.
@@ -10,29 +14,31 @@ x-backend: &backend
     - path: ${RUMBO_ENV_FILE:-.env}
       required: false
   environment: &backend-env
-    # Inside compose the database is `db` on its internal port; an empty DATABASE_URL (even
-    # from .env) means "build it from DB_*".
-    DB_HOST: db
-    DB_PORT: "5432"
-    DB_USER: ${DB_USER:-rumbo}
-    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-    DB_NAME: ${DB_NAME:-rumbo}
-    DATABASE_URL: ""
+    # The database settings (DB_*, DB_SSLMODE, DATABASE_URL) come from the env file above; the
+    # defaults of config.py (host localhost) mean nothing inside a container, so set DB_HOST.
     RUMBO_SECRET_KEY: ${RUMBO_SECRET_KEY:?set RUMBO_SECRET_KEY in .env}
     RUMBO_STORAGE_DIR: /var/lib/rumbo/storage
     # The API's peer is always the web container, so trust the compose subnet by default. Read
     # from the project .env by interpolation (like RUMBO_SUBNET), not from a custom RUMBO_ENV_FILE.
     # Add the IP of an outer proxy on another machine to it if needed.
     RUMBO_TRUSTED_PROXIES: ${RUMBO_TRUSTED_PROXIES:-${RUMBO_SUBNET:-172.30.80.0/24}}
+  # Lets DB_HOST=host.docker.internal reach a database on the docker host itself (the server must
+  # listen on, and pg_hba allow, the docker bridge address).
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   networks: [internal]
 
 services:
+  # Bundled database: only with `--profile db` (then set DB_HOST=db in .env).
   db:
+    profiles: [db]
     image: ${DB_IMAGE:-postgis/postgis:16-3.5}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-rumbo}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      # Empty (DB_PASSWORD unset) makes the postgres image refuse to start. Interpolated even without
+      # the profile, so no `:?` here: DATABASE_URL-only setups have no DB_PASSWORD.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
       POSTGRES_DB: ${DB_NAME:-rumbo}
     volumes:
       - rumbo-pgdata:/var/lib/postgresql/data
@@ -43,13 +49,39 @@ services:
       retries: 10
     networks: [internal]
 
+  # Used by scripts/backup.sh for an external database: a throwaway pg_dump client on the compose
+  # network (scripts/pgdump.sh maps the app's DB_* / DATABASE_URL / DB_SSLMODE to PG* env, so
+  # credentials never appear on a command line). Not started by `up`. Only the database variables
+  # reach this third-party image, not the rest of .env. Its pg_dump major must be >= the server's:
+  # set PG_CLIENT_IMAGE (e.g. postgis/postgis:17-3.5) when the server is newer than 16.
+  pgdump:
+    profiles: [backup]
+    image: ${PG_CLIENT_IMAGE:-postgis/postgis:16-3.5}
+    entrypoint: ["bash", "/usr/local/bin/rumbo-pgdump"]
+    environment:
+      DB_HOST: ${DB_HOST:-}
+      DB_PORT: ${DB_PORT:-}
+      DB_USER: ${DB_USER:-}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      DB_NAME: ${DB_NAME:-}
+      DB_SSLMODE: ${DB_SSLMODE:-}
+      DB_SSLROOTCERT: ${DB_SSLROOTCERT:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+    volumes:
+      - ./scripts/pgdump.sh:/usr/local/bin/rumbo-pgdump:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [internal]
+
   migrate:
     <<: *backend
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     depends_on:
+      # Only when the bundled db is enabled (--profile db): then wait until it is healthy.
       db:
         condition: service_healthy
+        required: false
 
   api:
     <<: *backend

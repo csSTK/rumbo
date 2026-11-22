@@ -18,10 +18,11 @@ cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_LOG"
 case "$*" in
-  "compose ps -q --status running db") [[ -e "$STUB_DIR/DB_DOWN" ]] || echo dbid ;;
+  "compose ps -q --status running db") [[ -e "$STUB_DIR/EXTERNAL" || -e "$STUB_DIR/DB_DOWN" ]] || echo dbid ;;
   "compose ps -a -q api") echo apiid ;;
   "compose exec -T db "*) [[ -e "$STUB_DIR/EMPTY_DUMP" ]] || printf 'PGDMP-fake' ;;
-  "inspect --format {{.Config.Image}} dbid") echo postgis/postgis:16-3.5 ;;
+  "compose --profile backup run "*) [[ -e "$STUB_DIR/EMPTY_DUMP" ]] || printf 'PGDMP-fake-ext' ;;
+  "inspect --format {{.Config.Image}} apiid") echo ghcr.io/csstk/rumbo-backend:abc ;;
   "run "*) [[ -e "$STUB_DIR/FAIL_TAR" ]] && exit 1; printf 'tar-fake' ;;
   *) echo "unexpected docker call: $*" >&2; exit 99 ;;
 esac
@@ -68,9 +69,30 @@ rm -rf "$BACKUP_DIR"; touch "$TMP/EMPTY_DUMP"; rc=0; run || rc=$?; rm -f "$TMP/E
 check "fails on an empty database dump" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
 check "empty dump leaves no backup dir" "$([[ -z "$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1)" ]] && echo 0 || echo 1)"
 
-# 4. db not running
-rm -rf "$BACKUP_DIR"; touch "$TMP/DB_DOWN"; rc=0; run || rc=$?; rm -f "$TMP/DB_DOWN"
-check "fails when the db service is not running" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
+# 4. bundled mode forced but the db service is not running
+rm -rf "$BACKUP_DIR"; touch "$TMP/DB_DOWN"; rc=0; BACKUP_DB_MODE=bundled run || rc=$?; rm -f "$TMP/DB_DOWN"
+check "fails when bundled mode is forced and the db service is not running" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
 check "names the problem" "$(grep -qi 'db' "$TMP/out.txt" && echo 0 || echo 1)"
+
+# 5. external mode (no db container running): dumps through the pgdump client container
+rm -rf "$BACKUP_DIR"; : > "$TMP/calls.log"; touch "$TMP/EXTERNAL"; rc=0; PGPASSWORD=leak DB_PASSWORD=leak run || rc=$?
+check "external mode succeeds without a db container" "$rc"
+dirs=("$BACKUP_DIR"/20*)
+check "external dump goes through the pgdump service" "$(grep -q -- 'compose --profile backup run --rm --no-deps -T pgdump' "$TMP/calls.log" && echo 0 || echo 1)"
+check "external dump is written" "$([[ "$(cat "${dirs[0]}/db.dump")" == PGDMP-fake-ext ]] && echo 0 || echo 1)"
+check "external mode does not exec into a db container" "$(grep -q 'compose exec' "$TMP/calls.log" && echo 1 || echo 0)"
+check "no password reaches a docker command line or the output" "$(grep -q leak "$TMP/calls.log" "$TMP/out.txt" && echo 1 || echo 0)"
+check "tar image is the backend image, not the db image" "$(grep -q 'ghcr.io/csstk/rumbo-backend:abc czf' "$TMP/calls.log" && echo 0 || echo 1)"
+check "external empty dump fails" "$(rm -rf "$BACKUP_DIR"; touch "$TMP/EMPTY_DUMP"; if run; then echo 1; else echo 0; fi; rm -f "$TMP/EMPTY_DUMP")"
+rm -f "$TMP/EXTERNAL"
+
+# 5b. bundled mode still dumps via the db container and tars from the backend image
+rm -rf "$BACKUP_DIR"; : > "$TMP/calls.log"; rc=0; run || rc=$?
+check "bundled mode execs into the db container" "$(grep -q 'compose exec -T db' "$TMP/calls.log" && echo 0 || echo 1)"
+check "bundled mode takes the tar image from the api container" "$(grep -q 'inspect --format {{.Config.Image}} apiid' "$TMP/calls.log" && echo 0 || echo 1)"
+
+# 6. invalid mode
+rc=0; BACKUP_DB_MODE=nope run || rc=$?
+check "rejects an unknown BACKUP_DB_MODE" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
 
 if [[ "$FAILS" -eq 0 ]]; then echo "all passed"; else echo "$FAILS failed"; exit 1; fi

@@ -67,3 +67,69 @@ async def test_rollback_isolation(db_session: AsyncSession, database_url: str) -
             assert await _probe_exists(other) is False
     finally:
         await engine.dispose()
+
+
+def test_engine_gets_ssl_connect_args(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import patch
+
+    from rumbo.common import db
+    from rumbo.config import get_settings
+
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "k")
+    monkeypatch.setenv("DB_SSLMODE", "require")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/x")
+    get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    try:
+        with patch.object(db, "create_async_engine") as create:
+            db.get_engine()
+        assert create.call_args.kwargs["connect_args"] == {"ssl": "require"}
+    finally:
+        get_settings.cache_clear()
+        db.get_engine.cache_clear()
+
+
+def test_engine_refuses_to_start_without_database_config(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import pytest
+
+    from rumbo.common import db
+    from rumbo.config import Settings
+
+    for var in ("DATABASE_URL", "DB_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(db, "get_settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
+    db.get_engine.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="DATABASE_URL or DB_PASSWORD"):
+            db.get_engine()
+    finally:
+        db.get_engine.cache_clear()
+
+
+def test_alembic_env_uses_the_same_ssl_connect_args(monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """migrations/env.py must pass DB_SSLMODE like the app engine (TLS parity)."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    import pytest
+    from alembic import command
+    from alembic.config import Config
+
+    from rumbo.config import get_settings
+
+    backend = Path(__file__).resolve().parents[2]
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "k")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@127.0.0.1:1/x")
+    monkeypatch.setenv("DB_SSLMODE", "verify-full")
+    get_settings.cache_clear()
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "migrations"))
+    try:
+        with patch(
+            "sqlalchemy.ext.asyncio.create_async_engine", side_effect=RuntimeError("captured")
+        ) as create:
+            with pytest.raises(RuntimeError, match="captured"):
+                command.upgrade(cfg, "head")
+        assert create.call_args.kwargs["connect_args"] == {"ssl": "verify-full"}
+    finally:
+        get_settings.cache_clear()

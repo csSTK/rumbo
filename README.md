@@ -119,9 +119,9 @@ The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-com
 
 ## Production deployment
 
-Self-hosting runs the published images with `docker-compose.prod.yml`: `db` (PostGIS), `migrate` (a one-shot `alembic upgrade head`), `api`, `worker` and `web` (nginx: the PWA plus the `/api` proxy). Rumbo does not bundle a TLS proxy. You put your own in front of the `web` container.
+Self-hosting runs the published images with `docker-compose.prod.yml`: `migrate` (a one-shot `alembic upgrade head`), `api`, `worker` and `web` (nginx: the PWA plus the `/api` proxy). The database is your own PostgreSQL server by default; a bundled PostGIS `db` service exists behind the compose profile `db` for setups without one. Rumbo does not bundle a TLS proxy. You put your own in front of the `web` container.
 
-You need a Linux server with Docker and the compose plugin, a domain name with HTTPS through your proxy, and an SMTP account for the magic-link emails. The server only pulls images; nothing is built on it.
+You need a Linux server with Docker and the compose plugin, a domain name with HTTPS through your proxy, an SMTP account for the magic-link emails, and a PostgreSQL 16+ server with PostGIS (or use the bundled one, see below). The server only pulls images; nothing is built on it.
 
 ### 1. Images
 
@@ -152,14 +152,38 @@ Copying the example keeps the development values active. Before going live, edit
 | `RUMBO_COOKIE_SECURE` | `false` | `true` (sign-in needs HTTPS) |
 | `PUBLIC_APP_URL` | `http://localhost:5173` | `https://<your domain>` (magic links point here) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | `localhost`, `1025` (Mailpit) | your mail server (`SMTP_TLS`: `none`, `starttls` or `tls`) |
-| `DB_PASSWORD` | `rumbo` | a strong secret; compose refuses to start without it |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` (or one `DATABASE_URL`) | `localhost`, `5432`, `rumbo`, `rumbo`, `rumbo` (the app has no default password: without `DB_PASSWORD` or `DATABASE_URL` it refuses to start) | your database server, see [Database](#database) (inside a container `localhost` is the container itself, so set `DB_HOST`) |
+| `DB_SSLMODE` | unset | `require`, `verify-ca` or `verify-full` if the server speaks TLS |
 | `RUMBO_SECRET_KEY` | empty | `openssl rand -hex 32`; required |
 | `RUMBO_DEV_LOGIN` | `false` | keep `false` (never enable it on a real host) |
 | `RUMBO_VAPID_*` | empty | only if you want Web Push: generate the key pair as described in `.env.example`, and keep it stable |
 
-Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys) and the IMAP settings if you want booking import. The compose file sets the database host, port and connection string itself (`DB_HOST=db`), so the `DB_HOST=localhost` of the example has no effect on the containers.
+Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys) and the IMAP settings if you want booking import.
 
-`DB_PASSWORD` is applied when the database is first created. Changing it later in `.env` does not change the password of the existing database; change the role's password inside PostgreSQL too, or keep the first value.
+#### Database
+
+**External server (default).** Prerequisites on your PostgreSQL server (16 or newer):
+
+- PostGIS is installed (the `postgis` package of your distribution or the server's extension list).
+- A dedicated database and role, for example `CREATE ROLE rumbo LOGIN PASSWORD '...'; CREATE DATABASE rumbo OWNER rumbo;`.
+- The first migration runs `CREATE EXTENSION IF NOT EXISTS postgis`. PostGIS is not a trusted extension, so unless the app role is a superuser, a superuser or admin must run `CREATE EXTENSION postgis;` once in the app database before the first start (`\c rumbo`, then `CREATE EXTENSION IF NOT EXISTS postgis;`). Managed services usually have their own way to enable it.
+- The server accepts connections from the containers (`listen_addresses`, a `pg_hba.conf` line for the docker network, firewall).
+
+Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` in `.env`, or a single `DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/name` (percent-encode special characters in the password; an empty `DATABASE_URL` means "use `DB_*`"). `migrate`, `api` and `worker` all use these values. If the database runs on the docker host itself, use `DB_HOST=host.docker.internal` (the compose file maps it to the host gateway); the server must listen on, and `pg_hba.conf` allow, the docker bridge address (typically `172.17.0.1` or the compose subnet `172.30.80.0/24`).
+
+TLS to the server: set `DB_SSLMODE` to `require` (encrypt), `verify-ca` or `verify-full` (also check the certificate, and for `verify-full` the host name). Use `DB_SSLROOTCERT=<path inside the container>` for a private CA (mount the file into the containers yourself). With `DATABASE_URL` you can use `?ssl=require` instead. `DB_SSLMODE` is also honoured by the migrations and by the backup script. For backups, `verify-full` without `DB_SSLROOTCERT` uses the system CAs (libpq 16+), but `verify-ca` needs `DB_SSLROOTCERT` (a path inside the backup client container, so it must be mounted there too or use `verify-full`).
+
+**Bundled PostGIS (alternative).** Without your own server, enable the `db` profile and point the app at it:
+
+```bash
+# in .env
+DB_HOST=db
+DB_PASSWORD=<a strong secret>   # applied when the database is first created; change it later inside PostgreSQL too
+# start
+docker compose -f docker-compose.prod.yml --profile db up -d
+```
+
+The bundled database needs `--profile db` and `DB_HOST=db`; without them the stack looks for an external server. With the profile, `migrate` waits until the database is healthy. Existing installs with the bundled database: add `DB_HOST=db` to `.env` and pass `--profile db` on every compose command you run yourself. `scripts/backup.sh` needs no flag: it uses bundled mode when the `db` service is running (or `BACKUP_DB_MODE=bundled`) and the external client otherwise. Use the same `--profile db` on every later `up`, `pull` or `stop` command, or the database container is left out.
 
 ### 3. Start
 
@@ -169,7 +193,7 @@ docker compose -f docker-compose.prod.yml ps
 curl -s http://127.0.0.1:8080/api/health
 ```
 
-`migrate` runs the database migrations and exits; `api` and `worker` start only after it succeeded. The `web` container is published on `127.0.0.1:8080` (`RUMBO_HTTP_BIND`, `RUMBO_HTTP_PORT`). Keep the bind on `127.0.0.1` unless you know what you are doing: `web` serves plain HTTP and must not be reachable from the internet without your TLS proxy in front of it.
+Without `--profile db` only `migrate`, `api`, `worker` and `web` start; they use the database from `.env`. `migrate` runs the database migrations and exits; `api` and `worker` start only after it succeeded. The `web` container is published on `127.0.0.1:8080` (`RUMBO_HTTP_BIND`, `RUMBO_HTTP_PORT`). Keep the bind on `127.0.0.1` unless you know what you are doing: `web` serves plain HTTP and must not be reachable from the internet without your TLS proxy in front of it.
 
 ### 4. TLS proxy in front
 
@@ -246,7 +270,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 ### Backups
 
-`scripts/backup.sh` backs up the running stack into `<BACKUP_DIR>/<UTC timestamp>/`: `db.dump` (`pg_dump` in custom format) and `storage.tar.gz` (the storage volume). Run it on the host from the checkout, with the stack up and the `api` container created once:
+`scripts/backup.sh` backs up the running stack into `<BACKUP_DIR>/<UTC timestamp>/`: `db.dump` (`pg_dump` in custom format) and `storage.tar.gz` (the storage volume). Run it on the host from the checkout, with the stack up and the `api` container created once. With the bundled db it dumps inside the db container; with an external database it runs `pg_dump` in a throwaway client container (`pgdump`, profile `backup`) on the compose network, with only the database variables of your `.env` (`DB_*`, `DATABASE_URL`, `DB_SSLMODE`, `DB_SSLROOTCERT`) passed as container environment, mapped by `scripts/pgdump.sh` the way the app reads them (never on a command line or in the output; with a custom `RUMBO_ENV_FILE` also set `COMPOSE_ENV_FILES` as below). The mode is detected from whether the `db` service is running.
 
 ```bash
 scripts/backup.sh
@@ -255,6 +279,8 @@ scripts/backup.sh
 Options (environment variables):
 
 - `BACKUP_DIR`: target directory (default `<repo>/backups`, git-ignored)
+- `PG_CLIENT_IMAGE`: image providing `pg_dump` for an external database (default `postgis/postgis:16-3.5`). Its `pg_dump` major version must be at least the server's: for a PostgreSQL 17 server set `PG_CLIENT_IMAGE=postgis/postgis:17-3.5` (in `.env`); `pg_dump` refuses an older client
+- `BACKUP_DB_MODE`: `bundled` or `external` to override the detection
 - `BACKUP_KEEP_DAYS`: delete complete backups older than this (default 14; the newest is always kept)
 - `COMPOSE_PROJECT_NAME`: set it if the compose project is not named after the checkout directory
 - `RUMBO_ENV_FILE` and `COMPOSE_ENV_FILES`: for a custom env file, set both (the first is read by the compose file, the second by `docker compose --env-file`)
@@ -277,16 +303,23 @@ cd /opt/rumbo
 # 1. Stop everything that writes.
 docker compose -f docker-compose.prod.yml stop api worker web
 
-# 2. Make sure db is running (on a fresh host this also creates the empty rumbo-pgdata volume),
-#    then recreate an empty database.
-docker compose -f docker-compose.prod.yml up -d --wait db
+# 2. Recreate an empty database.
+#    Bundled db: start it (on a fresh host this also creates the empty rumbo-pgdata volume):
+docker compose -f docker-compose.prod.yml --profile db up -d --wait db
 docker compose -f docker-compose.prod.yml exec -T db sh -c \
   'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+#    External server: with your admin tools drop and recreate the database (and role/extension as
+#    in the prerequisites above), e.g. psql -h <host> -U <admin> -c 'DROP DATABASE rumbo' -c
+#    'CREATE DATABASE rumbo OWNER rumbo', then \c rumbo and CREATE EXTENSION IF NOT EXISTS postgis.
 
 # 3. Restore the dump. pg_restore may print possible errors about already existing PostGIS objects
 #    (safe to ignore); look into anything else before you continue.
+#    Bundled db:
 docker compose -f docker-compose.prod.yml exec -T db sh -c \
   'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backups/<stamp>/db.dump
+#    External server: run pg_restore with a client of at least the server's version, e.g. from your
+#    workstation or the same client image (enter the password at the prompt or via ~/.pgpass):
+#    pg_restore --no-owner -h <host> -U rumbo -d rumbo < backups/<stamp>/db.dump
 
 # 4. Put the storage archive into the volume. Create the stack's volumes first (no containers are
 #    started), so compose creates rumbo-storage itself; then find the name with:
@@ -298,7 +331,8 @@ docker run --rm --user root \
   --entrypoint sh ghcr.io/csstk/rumbo-backend:<RUMBO_VERSION> \
   -c 'tar xzf /backup/storage.tar.gz -C /var/lib/rumbo/storage && chown -R 10001:10001 /var/lib/rumbo/storage'
 
-# 5. Start the stack with the same .env. migrate upgrades the restored database if needed.
+# 5. Start the stack with the same .env (add --profile db for the bundled database). migrate
+#    upgrades the restored database if needed.
 docker compose -f docker-compose.prod.yml up -d
 ```
 

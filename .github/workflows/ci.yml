@@ -110,7 +110,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Dummy values for every required variable; this only checks that the file parses and interpolates.
-      - run: docker compose -f docker-compose.prod.yml config --quiet
+      # External database (default): migrate, api, worker and web only.
+      - name: Validate external-database mode
+        run: |
+          docker compose -f docker-compose.prod.yml config --quiet
+          services="$(docker compose -f docker-compose.prod.yml config --services | sort | tr '\n' ' ')"
+          test "$services" = "api migrate web worker " || { echo "unexpected services: $services"; exit 1; }
+        env:
+          # DATABASE_URL only: no DB_PASSWORD is needed in external mode.
+          DATABASE_URL: postgresql+asyncpg://u:p@db.example/rumbo
+          RUMBO_SECRET_KEY: ci-dummy-secret-key-not-used
+
+      # Bundled PostGIS (--profile db), plus the backup client profile.
+      - name: Validate bundled-database mode
+        run: |
+          docker compose -f docker-compose.prod.yml --profile db --profile backup config --quiet
+          docker compose -f docker-compose.prod.yml --profile db config --services | grep -qx db
         env:
           DB_PASSWORD: ci-dummy-password
           RUMBO_SECRET_KEY: ci-dummy-secret-key-not-used

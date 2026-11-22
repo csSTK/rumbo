@@ -1,5 +1,6 @@
 import ipaddress
 import logging
+import ssl
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -24,9 +25,16 @@ class Settings(BaseSettings):
     db_host: str = Field(default="localhost", validation_alias="DB_HOST")
     db_port: int = Field(default=5432, validation_alias="DB_PORT")
     db_user: str = Field(default="rumbo", validation_alias="DB_USER")
-    db_password: str = Field(default="rumbo", validation_alias="DB_PASSWORD")
+    # No default: a forgotten password must not silently become a well-known one.
+    db_password: str = Field(default="", validation_alias="DB_PASSWORD")
     db_name: str = Field(default="rumbo", validation_alias="DB_NAME")
     database_url: str = Field(default="", validation_alias="DATABASE_URL")
+    # TLS to the database (asyncpg modes). Unset: asyncpg's default, or whatever DATABASE_URL says
+    # (`?ssl=require`). DB_SSLROOTCERT is a CA bundle for verify-ca / verify-full (private CAs).
+    db_sslmode: Literal["", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"] = (
+        Field(default="", validation_alias="DB_SSLMODE")
+    )
+    db_sslrootcert: str = Field(default="", validation_alias="DB_SSLROOTCERT")
     # Master key for encrypted user secrets, attachments and CSRF tokens. Optional at load time
     # so health checks and migrations need only the DB settings; code that needs it calls
     # require_secret_key(), which fails fast.
@@ -203,11 +211,36 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _derive_database_url(self) -> Settings:
-        if not self.database_url:
+        if not self.database_url and self.db_password:
             user = quote(self.db_user, safe="")
             password = quote(self.db_password, safe="")
             self.database_url = f"postgresql+asyncpg://{user}:{password}@{self.db_host}:{self.db_port}/{self.db_name}"
         return self
+
+    def require_database_url(self) -> str:
+        """The connection URL; RuntimeError when neither DATABASE_URL nor DB_PASSWORD is set."""
+        if not self.database_url:
+            raise RuntimeError(
+                "Database not configured: set DATABASE_URL or DB_PASSWORD (with DB_HOST)."
+            )
+        return self.database_url
+
+    @model_validator(mode="after")
+    def _check_db_ssl(self) -> Settings:
+        if self.db_sslrootcert and self.db_sslmode not in ("verify-ca", "verify-full"):
+            raise ValueError("DB_SSLROOTCERT needs DB_SSLMODE=verify-ca or verify-full")
+        return self
+
+    @property
+    def db_connect_args(self) -> dict[str, object]:
+        """asyncpg connect args for DB_SSLMODE; empty when unset (DATABASE_URL may carry `ssl`)."""
+        if not self.db_sslmode:
+            return {}
+        if not self.db_sslrootcert:
+            return {"ssl": self.db_sslmode}
+        ctx = ssl.create_default_context(cafile=self.db_sslrootcert)
+        ctx.check_hostname = self.db_sslmode == "verify-full"
+        return {"ssl": ctx}
 
 
 @lru_cache
