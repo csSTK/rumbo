@@ -70,6 +70,28 @@ test('after a reload without connection to the members list the row still shows 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Bo' })).toBeVisible()
+  // The list is written to the local store right after it loads; reloading before that loses it.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const open = indexedDB.open('rumbo')
+            open.onerror = () => resolve(false)
+            open.onsuccess = () => {
+              const db = open.result
+              if (!db.objectStoreNames.contains('meta')) return resolve(false)
+              const get = db.transaction('meta').objectStore('meta').get('members:11111111-1111-4111-8111-111111111111')
+              get.onsuccess = () => {
+                db.close()
+                resolve(get.result !== undefined)
+              }
+              get.onerror = () => resolve(false)
+            }
+          }),
+      ),
+    )
+    .toBe(true)
 
   // A fresh load with the members list unreachable (as offline): the stored list is used.
   await page.route('**/api/trips/*/members', (route) => route.abort('internetdisconnected'))
