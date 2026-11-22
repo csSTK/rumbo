@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from rumbo.auth.models import User
 
@@ -43,6 +43,19 @@ async def pull(actor, since: str | None = None, **params):  # type: ignore[no-un
     r = await actor.client.get("/api/sync", params=query)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+async def txn_since(db_session) -> str:  # type: ignore[no-untyped-def]
+    """A deterministic `since` for pulling rows written through the API in this test.
+
+    `db_session` is one transaction, so every row the API writes has updated_at = the test's
+    start `now()`, while a pull cursor is the later live clock. `pull(since=<earlier cursor>)`
+    therefore misses those rows once setup takes longer than the 2 s overlap (slow CI host).
+    Use this (the transaction's `now()`, inside the overlap of every such row) instead of an
+    earlier pull's cursor whenever the rows you expect were not given an explicit later
+    `updated_at`."""
+    now = await db_session.scalar(text("SELECT now()"))
+    return str(now.isoformat())
 
 
 def ids(rows: list[dict]) -> set[str]:  # type: ignore[type-arg]

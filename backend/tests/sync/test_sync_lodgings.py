@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import update
 
 from rumbo.trips.models import Place
-from tests.helpers.sync import _id, change, ids, invite, pull, push, trip_change
+from tests.helpers.sync import _id, change, ids, invite, pull, push, trip_change, txn_since
 
 
 async def _cached(db_session, name: str = "Hotel Lisboa") -> str:  # type: ignore[no-untyped-def]
@@ -128,10 +128,10 @@ async def test_delete_lodging_detaches_days_and_tombstones(make_actor, db_sessio
     t, place, days = await _trip_with_days(a, db_session, 1)
     lod = _id()
     await push(a, _lodging(lod, t, place), change("days", days[0], {"lodging_id": lod}, base=1))
-    cursor = (await pull(a))["cursor"]
+    since = await txn_since(db_session)
     r = await push(a, change("lodgings", lod, base=1, deleted=True))
     assert r.json()["results"][0]["status"] == "applied", r.text
-    body = await pull(a, since=cursor)
+    body = await pull(a, since=since)
     row = next(x for x in body["lodgings"] if x["id"] == lod)
     assert row["deleted_at"] is not None
     day = _day(body, days[0])
@@ -289,7 +289,7 @@ async def test_incremental_pull_returns_an_old_place_once_a_lodging_uses_it(  # 
     assert old not in ids(first["places"])
     r = await push(a, _lodging(_id(), t, old))
     assert r.json()["results"][0]["status"] == "applied", r.text
-    assert old in ids((await pull(a, since=first["cursor"]))["places"])
+    assert old in ids((await pull(a, since=await txn_since(db_session)))["places"])
 
 
 async def test_sync_soft_delete_of_a_linked_booking_clears_the_lodging_link(  # type: ignore[no-untyped-def]

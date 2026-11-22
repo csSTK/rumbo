@@ -3,7 +3,7 @@
 from sqlalchemy import select
 
 from rumbo.auth.models import User
-from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change
+from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change, txn_since
 from tests.helpers.sync import ids as row_ids
 
 
@@ -138,7 +138,7 @@ async def test_delete_is_a_tombstone_and_allows_recreate(make_actor, db_session)
     a, b, t, uid = await _two_user_trip(make_actor, db_session)
     d = await _day(a, t)
     row = await _create(b, d, t, uid["b"])
-    since = (await pull(a))["cursor"]
+    since = await txn_since(db_session)
     res = (
         await push(b, change("day_absences", row["id"], {}, row["version"], deleted=True))
     ).json()["results"][0]

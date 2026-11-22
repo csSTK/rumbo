@@ -35,7 +35,13 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 async def db_session(database_url: str) -> AsyncIterator[AsyncSession]:
-    """Session whose work is rolled back at the end of each test."""
+    """Session whose work is rolled back at the end of each test.
+
+    Everything is ONE transaction, so every `updated_at = now()` an API call writes is the test's
+    start time, while a sync pull cursor is the later live clock (`clock_timestamp()`). Never pass
+    `since=<cursor of an earlier pull>` and expect rows written through the API after it: on a slow
+    host (setup > the 2 s pull overlap) they are missed. Use `tests.helpers.sync.txn_since` (the
+    transaction's `now()`), or give the row an explicit later `updated_at`."""
     engine = create_async_engine(database_url, poolclass=NullPool)
     async with engine.connect() as connection:
         transaction = await connection.begin()
