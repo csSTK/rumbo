@@ -95,14 +95,14 @@ async def test_update_conflict_noop_and_no_move(make_actor, db_session) -> None:
     a, b, t, uid = await _two_user_trip(make_actor, db_session)
     d = await _day(a, t)
     d2 = await _day(a, t)
-    row = await _create(a, d)
-    same = (await push(a, entry_change(row["id"], d, row["version"]))).json()["results"][0]
+    row = await _create(b, d)
+    same = (await push(b, entry_change(row["id"], d, row["version"]))).json()["results"][0]
     assert same["status"] == "applied" and same["row"]["version"] == row["version"]
     upd = (await push(b, entry_change(row["id"], d, row["version"], text="Edited"))).json()[
         "results"
     ][0]
     assert upd["status"] == "applied" and upd["row"]["text"] == "Edited"
-    assert upd["row"]["author_user_id"] == uid["a"]  # editing never changes the author
+    assert upd["row"]["author_user_id"] == uid["b"]  # editing never changes the author
     stale = (await push(a, entry_change(row["id"], d, row["version"], text="Old"))).json()[
         "results"
     ][0]
@@ -117,7 +117,7 @@ async def test_update_conflict_noop_and_no_move(make_actor, db_session) -> None:
             ),
         )
     ).json()["results"][0]
-    assert forged["row"]["author_user_id"] == uid["a"]
+    assert forged["row"]["author_user_id"] == uid["b"]
 
 
 async def test_create_retry_is_idempotent(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
@@ -183,3 +183,43 @@ async def test_removed_member_loses_entries(make_actor, db_session) -> None:  # 
     # The entry stays, still attributed to the removed user (no cascade on membership).
     kept = next(r for r in (await pull(a))["journal_entries"] if r["id"] == row["id"])
     assert kept["author_user_id"] == uid["b"] and kept["text"] == "Great day"
+
+
+async def test_other_editor_cannot_update_or_delete_note(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    d = await _day(a, t)
+    own = await _create(a, d, text="Owner note")
+    res = (await push(b, entry_change(own["id"], d, own["version"], text="Hijack"))).json()[
+        "results"
+    ][0]
+    assert res["status"] == "rejected" and res["code"] == "forbidden", res
+    res = (
+        await push(b, change("journal_entries", own["id"], {}, own["version"], deleted=True))
+    ).json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "forbidden", res
+    pulled = {r["id"]: r for r in (await pull(a))["journal_entries"]}
+    assert pulled[own["id"]]["text"] == "Owner note" and not pulled[own["id"]].get("deleted_at")
+
+
+async def test_author_and_owner_can_update_and_delete_note(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    d = await _day(a, t)
+    row = await _create(b, d, text="One")
+    res = (await push(b, entry_change(row["id"], d, row["version"], text="Two"))).json()["results"][
+        0
+    ]
+    assert res["status"] == "applied" and res["row"]["text"] == "Two", res
+    res = (await push(a, entry_change(row["id"], d, res["row"]["version"], text="Three"))).json()[
+        "results"
+    ][0]
+    assert res["status"] == "applied" and res["row"]["text"] == "Three", res
+    assert res["row"]["author_user_id"] == uid["b"]
+    res = (
+        await push(b, change("journal_entries", row["id"], {}, res["row"]["version"], deleted=True))
+    ).json()["results"][0]
+    assert res["status"] == "applied", res
+    other = await _create(b, d, text="Again")
+    res = (
+        await push(a, change("journal_entries", other["id"], {}, other["version"], deleted=True))
+    ).json()["results"][0]
+    assert res["status"] == "applied", res

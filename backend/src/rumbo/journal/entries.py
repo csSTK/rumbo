@@ -1,5 +1,6 @@
 """Journal entry writes (called by the sync registry): the author is always the caller on create
-and never changes afterwards. Roles are checked by the caller (editors write, viewers read)."""
+and never changes afterwards. Roles are checked by the caller (editors write, viewers read); update
+and delete are additionally limited here to the note author or the trip owner."""
 
 import uuid
 from collections.abc import Collection
@@ -30,6 +31,11 @@ async def _get_entry(db: AsyncSession, access: TripAccess, entry_id: uuid.UUID) 
     return entry
 
 
+def _require_author_or_owner(access: TripAccess, entry: JournalEntry) -> None:
+    if access.role != "owner" and entry.author_user_id != access.user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the author or the owner may do this")
+
+
 async def create_entry(
     db: AsyncSession, access: TripAccess, entry_id: uuid.UUID, day_id: uuid.UUID, text: str
 ) -> JournalEntry:
@@ -45,6 +51,7 @@ async def update_entry(
     db: AsyncSession, access: TripAccess, entry_id: uuid.UUID, text: str
 ) -> JournalEntry:
     entry = await _get_entry(db, access, entry_id)
+    _require_author_or_owner(access, entry)
     entry.text = text
     await db.commit()
     await db.refresh(entry)
@@ -56,6 +63,7 @@ async def delete_entry(db: AsyncSession, access: TripAccess, entry_id: uuid.UUID
     entry = await db.get(JournalEntry, entry_id, populate_existing=True)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Journal entry not found")
+    _require_author_or_owner(access, entry)
     if entry.deleted_at is None:
         await _get_day(db, access, entry.day_id)
         entry.deleted_at = func.now()
