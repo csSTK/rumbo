@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import type { Stop } from "../api";
-import { transitPlanQuery, useTransitAvailable } from "../transit/api";
+import { transitPlanQuery, useStoredTransitPlan, useTransitAvailable } from "../transit/api";
 import { errorKey } from "../transit/TransitPlanPanel";
 import { TransitPlanView } from "../transit/TransitPlanView";
 
@@ -36,9 +36,10 @@ export function TodayTransit({ tripId, from, to, now, zone }: Props) {
   const at = requested ?? initialAt;
   const query = useQuery({
     ...transitPlanQuery(tripId, from.id, to.id, at),
-    enabled: available && (requested !== null || !online),
+    enabled: available && requested !== null,
     retry: false,
   });
+  const stored = useStoredTransitPlan(tripId, from.id, to.id);
   if (!available) return null;
 
   function load() {
@@ -47,17 +48,17 @@ export function TodayTransit({ tripId, from, to, now, zone }: Props) {
     else setRequested(next);
   }
 
-  const plan = query.isError ? undefined : query.data;
+  const plan = query.isError ? undefined : (query.data ?? stored);
   const departed = plan?.status === "ok" && plan.departure && new Date(plan.departure).getTime() < now.getTime();
   return (
     <div className="today__transit">
       <button type="button" className="today__button" disabled={!online || query.isFetching} onClick={load}>
         {requested !== null || plan ? t("transit.refresh") : t("transit.now")}
       </button>
-      {!online && !plan && !query.isError && !query.isFetching && <p className="today__transit-hint">{t("transit.needsConnection")}</p>}
-      {query.isFetching && !query.data && (
+      {!online && !plan && !query.isError && !query.isFetching && <p className="today__transit-hint">{t("transit.needsConnection", { ns: "day" })}</p>}
+      {query.isFetching && !plan && (
         <p className="today__transit-hint" role="status">
-          {t("transit.loading")}
+          {t("transit.loading", { ns: "day" })}
         </p>
       )}
       {query.isError && (

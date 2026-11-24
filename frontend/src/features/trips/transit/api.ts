@@ -1,6 +1,8 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { ApiError, apiFetch } from '../../../shared/api/apiFetch'
 import { db } from '../../../shared/offline/db'
+import { useLive } from '../../../shared/offline/useLive'
 import { authConfigQuery } from '../../auth/api'
 import { zonedToUtc } from '../day/localTime'
 
@@ -117,8 +119,37 @@ export async function writeTransitTime(tripId: string, fromStopId: string, toSto
   await db.setMeta(transitTimeMetaKey(tripId, fromStopId, toStopId), time)
 }
 
-/** Whether the server offers transit plans, and the attribution link to show with them. */
+/** Meta key of the last loaded transit availability (so a cold start offline still offers the stored plans). */
+export const transitConfigMetaKey = 'transitConfig'
+
+interface TransitConfig {
+  transit_plans: boolean
+  transit_sources_url: string
+}
+
+/**
+ * Whether the server offers transit plans, and the attribution link to show with them. The last loaded
+ * answer is kept on the device and used while the config cannot be loaded (offline, failed request).
+ */
 export function useTransitAvailable(): { available: boolean; sourcesUrl: string } {
   const { data } = useQuery(authConfigQuery)
-  return { available: data?.transit_plans === true, sourcesUrl: data?.transit_sources_url ?? '' }
+  const stored = useLive(() => db.getMeta<TransitConfig>(transitConfigMetaKey).catch(() => undefined), [])
+  const plans = data?.transit_plans === true
+  const url = data?.transit_sources_url ?? ''
+  useEffect(() => {
+    if (data) void db.setMeta(transitConfigMetaKey, { transit_plans: plans, transit_sources_url: url }).catch(() => undefined)
+  }, [data, plans, url])
+  if (data) return { available: plans, sourcesUrl: url }
+  // No answer yet, failed or offline: the stored one (also while a retry runs, so the UI does not flicker).
+  if (stored) return { available: stored.transit_plans === true, sourcesUrl: stored.transit_sources_url ?? '' }
+  return { available: false, sourcesUrl: '' }
+}
+
+/** The plan stored on the device for a leg (never fetches), flagged `fromCache`; undefined when there is none. */
+export function useStoredTransitPlan(tripId: string, fromStopId: string, toStopId: string): CachedTransitPlan | undefined {
+  const stored = useLive(
+    () => db.getMeta<CachedTransitPlan>(transitMetaKey(tripId, fromStopId, toStopId)).catch(() => undefined),
+    [tripId, fromStopId, toStopId],
+  )
+  return stored ? { ...stored, fromCache: true } : undefined
 }

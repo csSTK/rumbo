@@ -8,7 +8,7 @@ import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { authConfigQuery } from '../auth/api'
 import { TodayPage } from './TodayPage'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
-import { transitMetaKey, type CachedTransitPlan } from './transit/api'
+import { transitConfigMetaKey, transitMetaKey, type CachedTransitPlan } from './transit/api'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -66,13 +66,14 @@ function answer(respond: () => Response) {
   )
 }
 
-async function setup(opts: { transit?: boolean; style?: string; language?: 'en' | 'de'; stored?: CachedTransitPlan; zones?: Record<string, string> } = {}) {
+async function setup(opts: { transit?: boolean; style?: string; language?: 'en' | 'de'; stored?: CachedTransitPlan; configFails?: boolean; storedConfig?: boolean; zones?: Record<string, string> } = {}) {
   await seedItinerary({ ...trip, travel_style: opts.style ?? 'city_trip', vehicle_profile: opts.style === 'road_trip' ? 'car' : null }, 'owner', days(), [])
   await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
   for (const [id, timezone] of Object.entries(opts.zones ?? {})) await db.places.update(id, { timezone })
+  if (opts.storedConfig) await db.setMeta(transitConfigMetaKey, { transit_plans: true, transit_sources_url: SOURCES })
   if (opts.stored) await db.setMeta(transitMetaKey(TRIP_ID, 'b', 'c'), opts.stored)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(authConfigQuery.queryKey, { dev_login: false, transit_plans: opts.transit ?? true, transit_sources_url: SOURCES })
+  if (!opts.configFails) client.setQueryData(authConfigQuery.queryKey, { dev_login: false, transit_plans: opts.transit ?? true, transit_sources_url: SOURCES })
   renderWithI18n(
     <QueryClientProvider client={client}>
       <TodayPage tripId={TRIP_ID} />
@@ -213,6 +214,17 @@ describe('TodayPage transit now', () => {
     expect(within(next).getByRole('button', { name: 'Refresh' })).toBeEnabled()
   })
 
+  it('cold start with the auth config failing still shows the stored plan with the outdated hint and attribution', async () => {
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    const stored = { ...okPlan('2027-06-02T10:35:00Z'), at: '2027-06-02T08:00:00.000Z', fetchedAt: '2027-06-02T07:50:00Z' } as CachedTransitPlan
+    await setup({ stored, configFails: true, storedConfig: true })
+    const next = await nextCard()
+    expect(await within(next).findByTestId('transit-saved', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('may be outdated')
+    expect(within(next).getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', SOURCES)
+    expect(within(next).getByRole('link', { name: '© OpenStreetMap contributors' })).toBeInTheDocument()
+    expect(planCalls()).toHaveLength(0)
+  })
+
   it('renders in German', async () => {
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
     answer(() => Response.json(okPlan()))
@@ -221,5 +233,13 @@ describe('TodayPage transit now', () => {
     await user.click(within(next).getByRole('button', { name: 'ÖPNV jetzt' }))
     expect(await within(next).findByTestId('transit-summary')).toBeInTheDocument()
     expect(within(next).getByRole('button', { name: 'Aktualisieren' })).toBeInTheDocument()
+  })
+
+  it('uses the same German wording as the day view when offline', async () => {
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await setup({ language: 'de' })
+    const next = await nextCard()
+    expect(await within(next).findByText('Benötigt eine Verbindung', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 })

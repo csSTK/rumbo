@@ -8,6 +8,7 @@ import {
   DEFAULT_TRANSIT_TIME,
   departureFor,
   readTransitTime,
+  useStoredTransitPlan,
   transitPlanQuery,
   useTransitAvailable,
   writeTransitTime,
@@ -51,7 +52,21 @@ export function TransitPlanPanel({ tripId, from, to, date, zone }: Props) {
   }, [tripId, from.id, to.id]);
 
   const at = time && isTime(time) ? departureFor(date, time, zone) : null;
-  const query = useQuery({ ...transitPlanQuery(tripId, from.id, to.id, at ?? ""), enabled: at !== null, retry: false });
+  // Plans load on demand only: the time picked when "Load plan" was pressed. Until then the stored copy shows.
+  const [requested, setRequested] = useState<string | null>(null);
+  const stored = useStoredTransitPlan(tripId, from.id, to.id);
+  const query = useQuery({
+    ...transitPlanQuery(tripId, from.id, to.id, requested ?? ""),
+    enabled: requested !== null,
+    retry: false,
+  });
+  const plan = query.data ?? stored;
+
+  function load() {
+    if (at === null) return;
+    if (at === requested) void query.refetch();
+    else setRequested(at);
+  }
 
   function change(value: string) {
     setTime(value);
@@ -77,14 +92,14 @@ export function TransitPlanPanel({ tripId, from, to, date, zone }: Props) {
             type="button"
             className="transit-panel__load"
             disabled={!online || at === null || query.isFetching}
-            onClick={() => void query.refetch()}
+            onClick={load}
           >
             {t("transit.load")}
           </button>
         </div>
         {!online && <p className="transit-panel__hint">{t("transit.needsConnection")}</p>}
       </div>
-      {query.isFetching && !query.data && (
+      {query.isFetching && !plan && (
         <p className="transit-panel__status" role="status">
           {t("transit.loading")}
         </p>
@@ -94,7 +109,7 @@ export function TransitPlanPanel({ tripId, from, to, date, zone }: Props) {
           {t(errorKey(query.error))}
         </p>
       )}
-      {!query.isError && query.data && <TransitPlanView plan={query.data} zone={zone} sourcesUrl={sourcesUrl} />}
+      {!query.isError && plan && <TransitPlanView plan={plan} zone={zone} sourcesUrl={sourcesUrl} />}
     </div>
   );
 }

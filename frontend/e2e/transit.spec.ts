@@ -95,6 +95,8 @@ test('a city-trip leg opens a transit plan with lines and the attribution', asyn
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 1' }).click()
   await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  expect(requested).toHaveLength(0)
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
   await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
   await expect(sheet.getByTestId('transit-part')).toHaveCount(2)
   await expect(sheet.getByTestId('transit-part').nth(1)).toContainText('Tram 15E')
