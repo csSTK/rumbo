@@ -14,6 +14,7 @@ import { isMine, useMineFilter, useMyId } from "../bookings/mine";
 import { isTransport, isTravelDay, transportForDay } from "../bookings/transport";
 import { useTransportPlaces } from "./day/useTransport";
 import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl } from "./today/pickToday";
+import { TodayTransit } from "./today/TodayTransit";
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
@@ -69,7 +70,9 @@ function Empty({ title, text, tripId }: { title: string; text: string; tripId: s
   );
 }
 
-function NextLeg({ leg, stop, from, walking }: { leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean }) {
+function NextLeg({
+  tripId, leg, stop, from, walking, now, zone,
+}: { tripId: string; leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean; now: Date; zone: string | null }) {
   const { t } = useTranslation("today");
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
   const transit = walking ? transitUrl(from?.place, stop.place) : null;
@@ -95,6 +98,7 @@ function NextLeg({ leg, stop, from, walking }: { leg: Leg | undefined; stop: Sto
           {t("takeTransit")}
         </a>
       )}
+      {walking && from && <TodayTransit tripId={tripId} from={from} to={stop} now={now} zone={from.place.timezone ?? zone} />}
     </section>
   );
 }
@@ -210,6 +214,9 @@ export function TodayPage({ tripId }: { tripId: string }) {
           <p className="today__done">{t("allDone")}</p>
         ) : (
           <NextLeg
+            tripId={tripId}
+            now={now}
+            zone={pick.timeZone}
             leg={legByTo.get(stops[next].id)}
             stop={stops[next]}
             from={allStops[allStops.findIndex((s) => s.id === stops[next].id) - 1]}

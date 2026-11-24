@@ -28,6 +28,13 @@
   "timeMissingDriving": "Drive time not available yet",
   "openMaps": "Open in maps",
   "takeTransit": "Take transit",
+  "transit": {
+    "now": "Transit now",
+    "refresh": "Refresh",
+    "needsConnection": "Needs a connection",
+    "loading": "Loading plan…",
+    "departed": "This connection has already left."
+  },
   "allDone": "All done for today.",
   "stops": "Today's stops",
   "lodging": {

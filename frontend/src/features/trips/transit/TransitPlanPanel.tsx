@@ -25,7 +25,7 @@ interface Props {
 }
 
 /** The error text key for a failed plan request: server answers by code, anything else is "offline". */
-function errorKey(error: unknown): string {
+export function errorKey(error: unknown): string {
   if (!(error instanceof ApiError)) return "transit.errors.offline";
   if (error.code === "transit_daily_limit") return "transit.errors.dailyLimit";
   if (error.status === 429) return "transit.errors.rateLimited";
