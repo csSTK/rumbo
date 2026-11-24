@@ -36,6 +36,7 @@ from rumbo.trips.router import invitations_router
 from rumbo.trips.router import router as trips_router
 from rumbo.trips.sharing_router import router as share_link_router
 from rumbo.trips.sharing_router import shared_router
+from rumbo.trips.transit_router import router as transit_router
 
 
 class HealthResponse(BaseModel):
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     api.include_router(trips_router)
     api.include_router(invitations_router)
     api.include_router(itinerary_router)
+    api.include_router(transit_router)
     api.include_router(share_link_router)
     api.include_router(shared_router)
     api.include_router(bookings_router)

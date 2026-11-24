@@ -82,6 +82,8 @@ export function requestLink(email: string): Promise<void> {
 
 export interface AuthConfig {
   dev_login: boolean
+  transit_plans: boolean
+  transit_sources_url: string
 }
 
 /** Public sign-in options; dev_login is true only on a local backend with RUMBO_DEV_LOGIN. */

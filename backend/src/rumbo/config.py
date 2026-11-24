@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     transit_sources_url: str = Field(
         default="https://transitous.org/sources", validation_alias="TRANSIT_SOURCES_URL"
     )
+    # Plans per user per minute, and upstream requests per 24 h for the whole instance (below
+    # Transitous' 720/day guidance; cache hits do not count).
+    transit_rate_limit: int = Field(default=10, gt=0, validation_alias="TRANSIT_RATE_LIMIT")
+    transit_daily_limit: int = Field(default=600, gt=0, validation_alias="TRANSIT_DAILY_LIMIT")
     # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
     open_meteo_url: str = Field(
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"

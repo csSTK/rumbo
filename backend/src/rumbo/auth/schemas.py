@@ -28,6 +28,10 @@ Theme = Literal["system", "light", "dark"]
 
 class AuthConfig(BaseModel):
     dev_login: bool
+    # Public transport plans for city trips are on (TRANSIT_CONTACT set); the sources page is
+    # shown as attribution.
+    transit_plans: bool
+    transit_sources_url: str
 
 
 class LinkRequest(BaseModel):
