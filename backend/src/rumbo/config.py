@@ -1,13 +1,16 @@
 import ipaddress
 import logging
+import re
 import ssl
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
 # The single dev .env lives at the repo root (shared with docker compose);
 # backend/.env is an optional override. Paths are absolute, so cwd doesn't matter.
@@ -104,6 +107,15 @@ class Settings(BaseSettings):
     # comes only from server config (never from users); only http/https is accepted.
     photon_url: str | None = Field(default=None, validation_alias="PHOTON_URL")
     photon_timeout: float = Field(default=5, gt=0, validation_alias="PHOTON_TIMEOUT")
+    # Public transport planning for city trips: a MOTIS 2 API (default: Transitous, a community
+    # service for non-commercial open-source use). The operator's contact (email or URL) goes
+    # into the User-Agent as Transitous asks; unset = transit planning off.
+    transit_url: str = Field(default="https://api.transitous.org", validation_alias="TRANSIT_URL")
+    transit_contact: str | None = Field(default=None, validation_alias="TRANSIT_CONTACT")
+    transit_timeout: float = Field(default=10, gt=0, validation_alias="TRANSIT_TIMEOUT")
+    transit_sources_url: str = Field(
+        default="https://transitous.org/sources", validation_alias="TRANSIT_SOURCES_URL"
+    )
     # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
     open_meteo_url: str = Field(
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"
@@ -192,6 +204,49 @@ class Settings(BaseSettings):
         if not valid:
             raise ValueError("PHOTON_URL must be an http or https URL")
         return url.rstrip("/")
+
+    @field_validator("transit_url", "transit_sources_url")
+    @classmethod
+    def _check_transit_url(cls, value: str, info: ValidationInfo) -> str:
+        url = value.strip()
+        try:
+            parts = urlsplit(url)
+            valid = (
+                parts.scheme in ("http", "https")
+                and bool(parts.hostname)
+                and not parts.query
+                and not parts.fragment
+                and parts.username is None
+                and parts.password is None
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError(f"{(info.field_name or '').upper()} must be an http or https URL")
+        return url.rstrip("/")
+
+    @field_validator("transit_contact")
+    @classmethod
+    def _check_transit_contact(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        contact = value.strip()
+        if _EMAIL_RE.fullmatch(contact):
+            return contact
+        try:
+            parts = urlsplit(contact)
+            valid = (
+                parts.scheme in ("http", "https")
+                and bool(parts.hostname)
+                and contact.isascii()
+                and contact.isprintable()
+                and " " not in contact
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("TRANSIT_CONTACT must be an email address or an http(s) URL")
+        return contact
 
     @model_validator(mode="after")
     def _validate_trusted_proxies(self) -> Settings:
