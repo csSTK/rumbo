@@ -91,6 +91,14 @@ export function fetchAuthConfig(): Promise<AuthConfig> {
   return apiFetch<AuthConfig>('/auth/config')
 }
 
+/** The auth config as a shared query entry (login page and transit availability read the same one). */
+export const authConfigQuery = queryOptions({
+  queryKey: ['auth', 'config'],
+  queryFn: fetchAuthConfig,
+  retry: false,
+  staleTime: Infinity,
+})
+
 /** Dev only: sign in with any email, no magic link (404 unless the backend enables it). */
 export function devLogin(email: string): Promise<void> {
   return apiFetch<void>('/auth/dev-login', { method: 'POST', body: JSON.stringify({ email }) })

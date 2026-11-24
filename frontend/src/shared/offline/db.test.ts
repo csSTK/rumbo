@@ -283,3 +283,15 @@ describe('RumboDb upgrade from v6', () => {
     await db.delete()
   })
 })
+
+describe('RumboDb transit meta', () => {
+  it('clearAll wipes stored transit plans and picked times', async () => {
+    const db = new RumboDb(`transit-${crypto.randomUUID()}`)
+    await db.setMeta('transit:t:a:b', { status: 'ok' })
+    await db.setMeta('transitTime:t:a:b', '10:00')
+    await db.clearAll()
+    expect(await db.getMeta('transit:t:a:b')).toBeUndefined()
+    expect(await db.getMeta('transitTime:t:a:b')).toBeUndefined()
+    await db.delete()
+  })
+})
