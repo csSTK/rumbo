@@ -139,9 +139,28 @@ export function nextStopIndex(
 
 /** Directions link built from coordinates only (never from stored text), or null for invalid ones. */
 export function mapsUrl(latitude: number, longitude: number): string | null {
-  if (typeof latitude !== "number" || typeof longitude !== "number") return null;
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (!validPoint(latitude, longitude)) return null;
   const params = new URLSearchParams({ api: "1", destination: `${latitude},${longitude}` });
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+function validPoint(latitude: unknown, longitude: unknown): boolean {
+  if (typeof latitude !== "number" || typeof longitude !== "number") return false;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+}
+
+/** Public transport directions between two points (coordinates only; the Maps URL API takes no departure time), or null if either is missing or invalid. */
+export function transitUrl(
+  from: { latitude: number; longitude: number } | null | undefined,
+  to: { latitude: number; longitude: number } | null | undefined,
+): string | null {
+  if (!from || !to || !validPoint(from.latitude, from.longitude) || !validPoint(to.latitude, to.longitude)) return null;
+  const params = new URLSearchParams({
+    api: "1",
+    origin: `${from.latitude},${from.longitude}`,
+    destination: `${to.latitude},${to.longitude}`,
+    travelmode: "transit",
+  });
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }

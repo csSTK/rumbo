@@ -13,7 +13,7 @@ import { useBookings } from "../bookings/hooks";
 import { isMine, useMineFilter, useMyId } from "../bookings/mine";
 import { isTransport, isTravelDay, transportForDay } from "../bookings/transport";
 import { useTransportPlaces } from "./day/useTransport";
-import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday } from "./today/pickToday";
+import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl } from "./today/pickToday";
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
@@ -69,9 +69,10 @@ function Empty({ title, text, tripId }: { title: string; text: string; tripId: s
   );
 }
 
-function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; walking: boolean }) {
+function NextLeg({ leg, stop, from, walking }: { leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean }) {
   const { t } = useTranslation("today");
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
+  const transit = walking ? transitUrl(from?.place, stop.place) : null;
   const known = leg?.status === "computed" && leg.duration_s !== null;
   return (
     <section className="today__next" aria-label={t("nextLeg")}>
@@ -87,6 +88,11 @@ function NextLeg({ leg, stop, walking }: { leg: Leg | undefined; stop: Stop; wal
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
           {t("openMaps")}
+        </a>
+      )}
+      {transit && (
+        <a className="today__button" href={transit} target="_blank" rel="noopener noreferrer">
+          {t("takeTransit")}
         </a>
       )}
     </section>
@@ -192,6 +198,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     const etas = stops.map((s) => etaFor(s, computed.get(s.id)));
     const nowMinutes = localClock(now, pick.timeZone);
     const next = nextStopIndex(etas, nowMinutes);
+    const allStops = (days ?? []).flatMap((d) => d.stops);
     const legByTo = new Map(legsForDay(days ?? [], pick.day, legs).map((l) => [l.to_stop_id, l]));
     body = (
       <>
@@ -202,7 +209,12 @@ export function TodayPage({ tripId }: { tripId: string }) {
         {next === null ? (
           <p className="today__done">{t("allDone")}</p>
         ) : (
-          <NextLeg leg={legByTo.get(stops[next].id)} stop={stops[next]} walking={trip?.travel_style === "city_trip"} />
+          <NextLeg
+            leg={legByTo.get(stops[next].id)}
+            stop={stops[next]}
+            from={allStops[allStops.findIndex((s) => s.id === stops[next].id) - 1]}
+            walking={trip?.travel_style === "city_trip"}
+          />
         )}
         <ol className="today__stops" aria-label={t("stops")}>
           {stops.map((s, i) => (

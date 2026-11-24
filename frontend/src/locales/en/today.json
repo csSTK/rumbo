@@ -27,6 +27,7 @@
   "timeMissingWalking": "Walking time not available yet",
   "timeMissingDriving": "Drive time not available yet",
   "openMaps": "Open in maps",
+  "takeTransit": "Take transit",
   "allDone": "All done for today.",
   "stops": "Today's stops",
   "lodging": {

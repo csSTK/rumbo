@@ -24,6 +24,11 @@
     "timesOutdated": "Times may be outdated until you are online and synced.",
     "resize": "Resize sheet"
   },
+  "leg": {
+    "walk": "Walk {{duration}}",
+    "takeTransit": "Take transit",
+    "takeTransitTo": "Take transit to {{place}}"
+  },
   "stats": {
     "day": "Day stats",
     "trip": "Trip stats",

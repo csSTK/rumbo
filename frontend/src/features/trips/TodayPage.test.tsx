@@ -131,6 +131,27 @@ describe('TodayPage', () => {
     expect(link).toHaveAttribute('target', '_blank')
   })
 
+  it('offers a take-transit link to the next stop on a city trip only', async () => {
+    await seedItinerary({ ...trip, travel_style: 'city_trip', vehicle_profile: null }, 'owner', days(), [])
+    await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    renderToday()
+    const link = await screen.findByRole('link', { name: /Take transit/ })
+    expect(link).toHaveAttribute(
+      'href',
+      'https://www.google.com/maps/dir/?api=1&origin=39.7%2C-10.1&destination=40.7%2C-11.1&travelmode=transit',
+    )
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('shows no take-transit link on a road trip', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    renderToday()
+    await screen.findByRole('link', { name: /Open in maps/ })
+    expect(screen.queryByRole('link', { name: /Take transit/ })).not.toBeInTheDocument()
+  })
+
   it('says the day is done when every stop is behind us', async () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T20:00:00Z'))

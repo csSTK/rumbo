@@ -24,6 +24,11 @@
     "timesOutdated": "Zeiten sind evtl. veraltet, bis du online und synchronisiert bist.",
     "resize": "Größe ändern"
   },
+  "leg": {
+    "walk": "{{duration}} zu Fuß",
+    "takeTransit": "Mit ÖPNV fahren",
+    "takeTransitTo": "Mit ÖPNV fahren nach {{place}}"
+  },
   "stats": {
     "day": "Tagesstatistik",
     "trip": "Reisestatistik",
