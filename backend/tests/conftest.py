@@ -1,7 +1,10 @@
+import asyncio
 import os
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
+import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -19,17 +22,47 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 # so pin a real one. It is amd64-only; on arm64 hosts set RUMBO_TEST_POSTGIS_IMAGE, e.g.
 # imresamu/postgis:16-3.5-bookworm (multi-arch build of the same image).
 POSTGIS_IMAGE = os.environ.get("RUMBO_TEST_POSTGIS_IMAGE", "postgis/postgis:16-3.5")
+# An already running PostGIS server (postgresql://user[:password]@host:port/db) instead of a
+# container, for places without Docker. The Taskpod sandbox provides one as TASKPOD_POSTGRES_URL.
+POSTGRES_SERVER_URL = os.environ.get("RUMBO_TEST_POSTGRES_URL") or os.environ.get(
+    "TASKPOD_POSTGRES_URL"
+)
+
+
+def _migrate(url: str) -> None:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+
+async def _admin(server_url: str, sql: str) -> None:
+    connection = await asyncpg.connect(server_url)
+    try:
+        await connection.execute(sql)
+    finally:
+        await connection.close()
 
 
 @pytest.fixture(scope="session")
 def database_url() -> Iterator[str]:
-    """One PostGIS container per test session, schema built by `alembic upgrade head`."""
+    """One fresh PostGIS database per test session, schema built by `alembic upgrade head`."""
+    if POSTGRES_SERVER_URL:
+        # A new database on the given server, so parallel or repeated sessions never share one.
+        name = f"rumbo_test_{uuid.uuid4().hex[:12]}"
+        server = POSTGRES_SERVER_URL.rsplit("/", 1)[0]
+        asyncio.run(_admin(POSTGRES_SERVER_URL, f'CREATE DATABASE "{name}"'))
+        try:
+            url = f"{server.replace('postgresql://', 'postgresql+asyncpg://', 1)}/{name}"
+            _migrate(url)
+            yield url
+        finally:
+            drop = f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'
+            asyncio.run(_admin(POSTGRES_SERVER_URL, drop))
+        return
     with PostgresContainer(POSTGIS_IMAGE, driver="asyncpg") as postgres:
         url = postgres.get_connection_url()
-        config = Config(str(BACKEND_DIR / "alembic.ini"))
-        config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-        config.set_main_option("sqlalchemy.url", url)
-        command.upgrade(config, "head")
+        _migrate(url)
         yield url
 
 
