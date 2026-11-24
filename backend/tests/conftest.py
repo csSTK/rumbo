@@ -4,8 +4,8 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
-import pytest
 import asyncpg
+import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
@@ -24,7 +24,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 POSTGIS_IMAGE = os.environ.get("RUMBO_TEST_POSTGIS_IMAGE", "postgis/postgis:16-3.5")
 # An already running PostGIS server (postgresql://user[:password]@host:port/db) instead of a
 # container, for places without Docker. The Taskpod sandbox provides one as TASKPOD_POSTGRES_URL.
-POSTGRES_SERVER_URL = os.environ.get("RUMBO_TEST_POSTGRES_URL") or os.environ.get("TASKPOD_POSTGRES_URL")
+POSTGRES_SERVER_URL = os.environ.get("RUMBO_TEST_POSTGRES_URL") or os.environ.get(
+    "TASKPOD_POSTGRES_URL"
+)
 
 
 def _migrate(url: str) -> None:
@@ -55,7 +57,8 @@ def database_url() -> Iterator[str]:
             _migrate(url)
             yield url
         finally:
-            asyncio.run(_admin(POSTGRES_SERVER_URL, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            drop = f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'
+            asyncio.run(_admin(POSTGRES_SERVER_URL, drop))
         return
     with PostgresContainer(POSTGIS_IMAGE, driver="asyncpg") as postgres:
         url = postgres.get_connection_url()
