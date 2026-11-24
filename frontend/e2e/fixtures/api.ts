@@ -45,6 +45,8 @@ export const test = base.extend<{ api: ApiMock }>({
     mocks.set('GET /api/ai-settings', { body: { active_provider: null, providers: [] } })
     // Settings asks for the forwarding address; by default the inbox is not configured.
     mocks.set('GET /api/inbox/address', { status: 503, body: { code: 'INBOX_NOT_CONFIGURED', message: 'Not configured' } })
+    // City-trip legs ask whether transit plans are offered; by default they are not.
+    mocks.set('GET /api/auth/config', { body: { dev_login: false, transit_plans: false, transit_sources_url: '' } })
     // The day view asks for the toll table; by default it is empty.
     mocks.set('GET /api/tolls', { body: [] })
     // The home screen bell asks for notifications; by default there are none.

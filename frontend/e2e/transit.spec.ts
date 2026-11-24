@@ -57,3 +57,49 @@ test('a city-trip day shows the walking time and a take-transit link between two
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(sheet.getByTestId('leg-connector')).toHaveCount(1)
 })
+
+test('a city-trip leg opens a transit plan with lines and the attribution', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', '/api/auth/config', {
+    body: { dev_login: false, transit_plans: true, transit_sources_url: 'https://transitous.org/sources' },
+  })
+  const requested: string[] = []
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, {
+    respond: (request) => {
+      requested.push(new URL(request.url()).searchParams.get('at') ?? '')
+      return {
+        status: 'ok',
+        departure: '2026-11-25T09:05:00+00:00',
+        arrival: '2026-11-25T09:40:00+00:00',
+        duration_s: 2100,
+        transfers: 0,
+        sources_url: 'https://transitous.org/sources',
+        parts: [
+          { mode: 'walk', from_name: 'Alfama', to_name: 'Rua da Alfandega', departure: '2026-11-25T09:05:00+00:00', arrival: '2026-11-25T09:10:00+00:00', duration_s: 300, distance_m: 380 },
+          { mode: 'transit', from_name: 'Rua da Alfandega', to_name: 'Belem', departure: '2026-11-25T09:12:00+00:00', arrival: '2026-11-25T09:40:00+00:00', duration_s: 1680, line_short_name: '15E', line_name: null, transit_mode: 'tram', headsign: 'Algés' },
+        ],
+      }
+    },
+  })
+  const server = new FakeSyncServer({ trip: { ...trip, start_date: '2026-11-25', end_date: '2026-11-25' }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Alfama', -9.13, 38.71)
+  server.addPlace('p-s2', 'Belem', -9.2, 38.69)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  await expect(sheet.getByTestId('transit-part')).toHaveCount(2)
+  await expect(sheet.getByTestId('transit-part').nth(1)).toContainText('Tram 15E')
+  await expect(sheet.getByTestId('transit-part').nth(1)).toContainText('Algés')
+  await expect(sheet.getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', 'https://transitous.org/sources')
+  await expect(sheet.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
+  expect(requested[0]).toMatch(/^2026-11-25T09:00:00[+-]\d{2}:\d{2}$/)
+})

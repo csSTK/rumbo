@@ -300,5 +300,37 @@
     },
     "cancel": "Abbrechen",
     "save": "Transport hinzufügen"
+  },
+  "transit": {
+    "plan": "ÖPNV-Verbindung",
+    "planTo": "ÖPNV-Verbindung nach {{place}}",
+    "timeLabel": "Abfahrt (Ortszeit in {{place}})",
+    "load": "Verbindung laden",
+    "needsConnection": "Benötigt eine Verbindung",
+    "loading": "Verbindung wird geladen…",
+    "noPlan": "Keine Verbindung gefunden",
+    "saved": "Gespeicherte Verbindung, evtl. nicht mehr aktuell.",
+    "savedFor": "Für {{date}}, {{time}}.",
+    "transfersNone": "Keine Umstiege",
+    "transfers_one": "{{count}} Umstieg",
+    "transfers_other": "{{count}} Umstiege",
+    "headsign": "Richtung {{headsign}}",
+    "dataSource": "ÖPNV-Daten: Transitous",
+    "osm": "© OpenStreetMap-Mitwirkende",
+    "modes": {
+      "bus": "Bus",
+      "tram": "Straßenbahn",
+      "subway": "U-Bahn",
+      "rail": "Zug",
+      "ferry": "Fähre",
+      "other": "ÖPNV"
+    },
+    "errors": {
+      "rateLimited": "Versuch es in einer Minute noch einmal.",
+      "dailyLimit": "Das Tageslimit für ÖPNV-Verbindungen ist erreicht. Versuch es morgen noch einmal.",
+      "unavailable": "ÖPNV-Verbindungen sind gerade nicht verfügbar.",
+      "loadFailed": "Die Verbindung konnte nicht geladen werden. Versuch es noch einmal.",
+      "offline": "Keine Verbindung und keine gespeicherte Verbindung."
+    }
   }
 }

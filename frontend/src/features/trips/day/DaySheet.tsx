@@ -37,7 +37,8 @@ import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { StayList } from "./StayList";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { usePlaceZones } from "../today/usePlaceZones";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
@@ -145,6 +146,7 @@ export function DaySheet({
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
+  const zones = usePlaceZones(days);
   const stays = useStays(tripId);
   const lodgings = useLodgings(tripId) ?? [];
   const bookings = useBookings(tripId);
@@ -444,6 +446,9 @@ export function DaySheet({
               />
               {walking && i < selected.stops.length - 1 && (
                 <LegConnector
+                  tripId={tripId}
+                  date={dateOfPosition(tripData?.start_date ?? null, selected.position)}
+                  zone={zones?.get(s.place_id) ?? null}
                   from={s}
                   to={selected.stops[i + 1]}
                   leg={legs.find((l) => l.from_stop_id === s.id && l.to_stop_id === selected.stops[i + 1].id)}

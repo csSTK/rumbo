@@ -995,6 +995,7 @@ button.participants__chip:focus-visible {
 
 .leg-connector {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -1007,8 +1008,21 @@ button.participants__chip:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.leg-connector__actions {
+  display: flex;
+  align-items: center;
+}
+
+.leg-connector__panel {
+  flex-basis: 100%;
+}
+
 .leg-connector__transit {
   display: inline-flex;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   align-items: center;
   min-height: var(--size-touch);
   padding: 0 var(--space-5);

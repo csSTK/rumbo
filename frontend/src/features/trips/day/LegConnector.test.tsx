@@ -1,0 +1,246 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../../shared/offline/db";
+import { renderWithI18n } from "../../../test/renderWithI18n";
+import { authConfigQuery } from "../../auth/api";
+import type { Leg, Stop } from "../api";
+import { type CachedTransitPlan, type TransitPlan, readTransitTime, transitMetaKey, writeTransitTime } from "../transit/api";
+import { LegConnector } from "./LegConnector";
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  await db.clearAll();
+});
+
+const SOURCES = "https://transitous.example/sources";
+const place = (id: string, name: string, lng: number, lat: number) => ({
+  id, name, longitude: lng, latitude: lat, country_code: "JP", timezone: "Asia/Tokyo",
+});
+const stop = (id: string, name: string, lng: number, lat: number): Stop => ({
+  id, day_id: "d1", position: 0, place_id: `p-${id}`, place: place(`p-${id}`, name, lng, lat),
+  kind: "sight", planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null,
+  source: "manual", version: 1,
+});
+const from = stop("a", "Asakusa", 139.8, 35.71);
+const to = stop("b", "Shibuya", 139.7, 35.66);
+const leg: Leg = {
+  from_stop_id: "a", to_stop_id: "b", status: "computed", mode: "walk", distance_m: 900, duration_s: 600,
+  geometry: null, toll_countries: [],
+} as unknown as Leg;
+
+const okPlan: TransitPlan = {
+  status: "ok",
+  departure: "2026-11-25T09:05:00+09:00",
+  arrival: "2026-11-25T09:50:00+09:00",
+  duration_s: 2700,
+  transfers: 1,
+  sources_url: SOURCES,
+  parts: [
+    { mode: "walk", from_name: "Asakusa", to_name: "Asakusa Station", departure: "2026-11-25T09:05:00+09:00", arrival: "2026-11-25T09:10:00+09:00", duration_s: 300, distance_m: 400 },
+    { mode: "transit", from_name: "Asakusa Station", to_name: "Ueno", departure: "2026-11-25T09:12:00+09:00", arrival: "2026-11-25T09:25:00+09:00", duration_s: 780, line_short_name: "G", line_name: "Ginza Line", transit_mode: "subway", headsign: "Shibuya" },
+    { mode: "transit", from_name: "Ueno", to_name: "Shibuya Station", departure: "2026-11-25T09:30:00+09:00", arrival: "2026-11-25T09:48:00+09:00", duration_s: 1080, line_short_name: "JY", line_name: null, transit_mode: "rail", headsign: "Osaki" },
+    { mode: "walk", from_name: "Shibuya Station", to_name: "Shibuya", departure: "2026-11-25T09:48:00+09:00", arrival: "2026-11-25T09:50:00+09:00", duration_s: 120, distance_m: null },
+  ],
+};
+
+interface Opts {
+  available?: boolean;
+  date?: string | null;
+  language?: "en" | "de";
+  respond?: (url: URL) => Response | Promise<Response>;
+}
+
+function setup(opts: Opts = {}) {
+  const urls: URL[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const url = new URL(input, "http://localhost");
+      urls.push(url);
+      return (opts.respond ?? (() => Response.json(okPlan)))(url);
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(authConfigQuery.queryKey, {
+    dev_login: false,
+    transit_plans: opts.available ?? true,
+    transit_sources_url: SOURCES,
+  });
+  const ui = (
+    <QueryClientProvider client={client}>
+      <ul>
+        <LegConnector
+          tripId="t1"
+          from={from}
+          to={to}
+          leg={leg}
+          date={opts.date === undefined ? "2026-11-25" : opts.date}
+          zone="Asia/Tokyo"
+        />
+      </ul>
+    </QueryClientProvider>
+  );
+  const view = renderWithI18n(ui, { language: opts.language });
+  return { urls, user: userEvent.setup(), view, ui };
+}
+
+const planUrls = (urls: URL[]) => urls.filter((u) => u.pathname.endsWith("/transit"));
+const err = (status: number, code: string) => () => Response.json({ code, message: "x" }, { status });
+
+describe("LegConnector transit plan", () => {
+  it("hides the plan control when the server has no transit plans", () => {
+    setup({ available: false });
+    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
+  });
+
+  it("hides the plan control when the day has no date", () => {
+    setup({ date: null });
+    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+  });
+
+  it("loads the plan for the day's date at 09:00 local time at the start stop", async () => {
+    const { urls, user } = setup();
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    expect(await screen.findByText(/Transit data: Transitous/)).toBeInTheDocument();
+    const [url] = planUrls(urls);
+    expect(url.pathname).toBe("/api/trips/t1/transit");
+    expect(url.searchParams.get("from_stop")).toBe("a");
+    expect(url.searchParams.get("to_stop")).toBe("b");
+    expect(url.searchParams.get("at")).toBe("2026-11-25T09:00:00+09:00");
+    const input = screen.getByLabelText(/Departure time.*Asakusa/);
+    expect(input).toHaveValue("09:00");
+  });
+
+  it("refetches when the time changes and remembers it", async () => {
+    const { urls, user, view, ui } = setup();
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await screen.findByText(/Transit data: Transitous/);
+    const input = screen.getByLabelText(/Departure time/);
+    await user.clear(input);
+    await user.type(input, "1030");
+    await waitFor(() => expect(planUrls(urls).at(-1)!.searchParams.get("at")).toBe("2026-11-25T10:30:00+09:00"));
+    await waitFor(async () => expect(await readTransitTime("t1", "a", "b")).toBe("10:30"));
+    view.unmount();
+    renderWithI18n(ui);
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await waitFor(() => expect(screen.getByLabelText(/Departure time/)).toHaveValue("10:30"));
+  });
+
+  it("uses the remembered time on first open", async () => {
+    await writeTransitTime("t1", "a", "b", "14:15");
+    const { urls, user } = setup();
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await screen.findByText(/Transit data: Transitous/);
+    expect(planUrls(urls)).toHaveLength(1);
+    expect(planUrls(urls)[0].searchParams.get("at")).toBe("2026-11-25T14:15:00+09:00");
+  });
+
+  it("shows summary, transfers, parts, lines and times in the start place's zone", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    const summary = await screen.findByTestId("transit-summary");
+    expect(summary).toHaveTextContent(/09:05/);
+    expect(summary).toHaveTextContent(/09:50/);
+    expect(summary).toHaveTextContent("45 min");
+    expect(summary).toHaveTextContent("1 transfer");
+    const parts = screen.getAllByTestId("transit-part");
+    expect(parts).toHaveLength(4);
+    expect(parts[0]).toHaveTextContent("Walk 5 min");
+    expect(parts[0]).toHaveTextContent("400 m");
+    expect(parts[1]).toHaveTextContent("Subway");
+    expect(parts[1]).toHaveTextContent("G");
+    expect(parts[1]).toHaveTextContent("Ginza Line");
+    expect(parts[1]).toHaveTextContent("Shibuya");
+    expect(parts[1]).toHaveTextContent("Asakusa Station");
+    expect(parts[1]).toHaveTextContent("Ueno");
+    expect(parts[1]).toHaveTextContent(/09:12/);
+    expect(parts[2]).toHaveTextContent("Train");
+    expect(parts[2]).toHaveTextContent("JY");
+    expect(parts[3]).toHaveTextContent("Walk 2 min");
+  });
+
+  it("says no transfers", async () => {
+    const { user } = setup({ respond: () => Response.json({ ...okPlan, transfers: 0 }) });
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    expect(await screen.findByTestId("transit-summary")).toHaveTextContent("No transfers");
+  });
+
+  it("links the data source and OpenStreetMap under a plan", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    const source = await screen.findByRole("link", { name: "Transit data: Transitous" });
+    expect(source).toHaveAttribute("href", SOURCES);
+    expect(source).toHaveAttribute("rel", "noopener noreferrer");
+    const osm = screen.getByRole("link", { name: "© OpenStreetMap contributors" });
+    expect(osm).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+  });
+
+  it("says no connection found and keeps the take-transit link", async () => {
+    const { user } = setup({ respond: () => Response.json({ status: "no_plan", sources_url: SOURCES }) });
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    expect(await screen.findByText("No connection found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Take transit to Shibuya/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [429, "rate_limited", "Try again in a minute"],
+    [429, "transit_daily_limit", "daily limit"],
+    [503, "transit_not_configured", "not available right now"],
+    [502, "transit_unavailable", "Couldn't load the plan"],
+    [422, "validation_error", "Couldn't load the plan"],
+  ])("maps a %i %s to a translated text and keeps the picker usable", async (status, code, text) => {
+    const { urls, user } = setup({ respond: err(status, code) });
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(text, "i"));
+    expect(screen.getByLabelText(/Departure time/)).toBeEnabled();
+    const before = planUrls(urls).length;
+    await user.click(screen.getByRole("button", { name: "Load plan" }));
+    await waitFor(() => expect(planUrls(urls).length).toBe(before + 1));
+  });
+
+  it("shows an offline hint when the network fails and nothing is stored", async () => {
+    const { user } = setup({
+      respond: () => {
+        throw new TypeError("offline");
+      },
+    });
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No connection and no saved plan");
+  });
+
+  it("offline: shows the stored plan with its own time and outdated hint, load disabled", async () => {
+    const stored: CachedTransitPlan = { ...okPlan, at: "2026-11-25T18:20:00+09:00", fetchedAt: "2026-11-24T10:00:00Z" };
+    await db.setMeta(transitMetaKey("t1", "a", "b"), stored);
+    vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    const { user } = setup({
+      respond: () => {
+        throw new TypeError("offline");
+      },
+    });
+    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    const saved = await screen.findByTestId("transit-saved");
+    expect(saved).toHaveTextContent("Saved plan, may be outdated");
+    expect(saved).toHaveTextContent(/6:20|18:20/);
+    expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toHaveAttribute("href", SOURCES);
+    expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load plan" })).toBeDisabled();
+    expect(screen.getByText("Needs a connection")).toBeInTheDocument();
+    expect(within(screen.getByTestId("leg-connector")).getAllByTestId("transit-part")).toHaveLength(4);
+  });
+
+  it("renders in German", async () => {
+    const { user } = setup({ language: "de" });
+    await user.click(screen.getByRole("button", { name: /ÖPNV-Verbindung/ }));
+    const summary = await screen.findByTestId("transit-summary");
+    expect(summary).toHaveTextContent("1 Umstieg");
+    expect(screen.getByLabelText(/Abfahrt.*Asakusa/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ÖPNV-Daten: Transitous" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("transit-part")[0]).toHaveTextContent("5 Min. zu Fuß");
+    expect(screen.getAllByTestId("transit-part")[1]).toHaveTextContent("U-Bahn");
+  });
+});
