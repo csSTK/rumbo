@@ -58,7 +58,7 @@ uv run ruff check . && uv run mypy src    # Lint and type-check
 pnpm test                                 # Vitest
 pnpm lint && pnpm build                   # Lint and production build
 pnpm e2e                                  # Playwright (one-time: pnpm exec playwright install chromium)
-pnpm e2e:visual                           # Screenshot tests against the committed baselines (Docker)
+pnpm e2e:visual                           # Screenshot tests against the committed baselines (Docker; none needed in the Taskpod sandbox)
 pnpm e2e:visual:update                    # Re-generate the baselines (Docker), after a deliberate UI change
 ```
 

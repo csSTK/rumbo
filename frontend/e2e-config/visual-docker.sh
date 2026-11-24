@@ -4,6 +4,13 @@
 # (pnpm e2e:visual:update passes --update-snapshots).
 set -eu
 cd "$(dirname "$0")/.."
+# The Taskpod sandbox (sets TASKPOD_TASK_ID) has no Docker, but the same Ubuntu 24.04 libraries and
+# fonts as the Playwright image: run directly there, with the browser of the installed version.
+if [ -n "${TASKPOD_TASK_ID:-}" ] && ! command -v docker >/dev/null 2>&1; then
+  pnpm exec playwright install chromium
+  export E2E_VISUAL=1 E2E_PORT=5199
+  exec pnpm exec playwright test --project=visual-phone --project=visual-desktop --workers=2 "$@"
+fi
 VERSION=$(node -p "require('@playwright/test/package.json').version")
 IMAGE="mcr.microsoft.com/playwright:v${VERSION}-noble"
 PNPM=$(node -p "require('./package.json').packageManager.split('@')[1]")
