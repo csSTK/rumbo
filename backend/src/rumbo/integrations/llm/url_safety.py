@@ -32,6 +32,7 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")  # deprecated
 _SIIT = ipaddress.ip_network("::ffff:0:0:0/96")
+_TEREDO = ipaddress.ip_network("2001::/32")
 _ALWAYS_BLOCKED_V6 = (
     _IPV4_COMPATIBLE,
     _SIIT,
@@ -82,13 +83,16 @@ def _parse_ip(host: str) -> IPAddress | None:
 
 
 def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
-    """The IPv4 address carried by a v6 literal: mapped, 6to4, NAT64, IPv4-compatible, SIIT."""
+    """The IPv4 address in a v6 literal: mapped, 6to4, NAT64, compatible, SIIT, Teredo."""
     if ip.ipv4_mapped is not None:
         return ip.ipv4_mapped
     if ip.sixtofour is not None:
         return ip.sixtofour
     if ip in _NAT64 or ip in _IPV4_COMPATIBLE or ip in _SIIT:
         return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if ip in _TEREDO:
+        # Teredo stores the client IPv4 obfuscated as the bitwise NOT of the last 32 bits.
+        return ipaddress.IPv4Address(~int(ip) & 0xFFFFFFFF)
     return None
 
 
@@ -109,7 +113,7 @@ def _is_forbidden_target(ip: IPAddress) -> bool:
     """Targets that neither http nor https reach, even with the flag.
 
     Link-local (169.254/16, fe80::/10) and the explicit cloud metadata addresses, also
-    when wrapped in IPv4-mapped, 6to4, NAT64, IPv4-compatible or SIIT form.
+    when wrapped in IPv4-mapped, 6to4, NAT64, IPv4-compatible, SIIT or Teredo form.
     """
     if isinstance(ip, ipaddress.IPv6Address):
         embedded = _embedded_ipv4(ip)
