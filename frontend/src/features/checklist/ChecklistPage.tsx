@@ -477,7 +477,8 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                         >
                           <Pencil size={20} strokeWidth={2} />
                         </button>
-                        {canEdit && (
+                        {/* Making an item private reassigns it to me, so it is not offered on items assigned to someone else. */}
+                        {canEdit && (item.private_user_id !== null || item.assignee_user_id === null || item.assignee_user_id === me?.id) && (
                           <button
                             type="button"
                             className="checklist__icon"

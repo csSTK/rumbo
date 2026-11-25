@@ -465,6 +465,18 @@ describe('checklist page', () => {
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toEqual({ private: true }))
     })
 
+    it('offers Make private only on unassigned items and items assigned to me', async () => {
+      await setup('owner', [
+        item('Tent', 0, { assignee_user_id: 'u2' }),
+        item('Stove', 1, { assignee_user_id: 'u1' }),
+        item('Map', 2),
+      ])
+      renderPage()
+      expect(await screen.findByRole('button', { name: 'Make private, Stove' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Make private, Map' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Make private, Tent' })).not.toBeInTheDocument()
+    })
+
     it('explains how to add items for yourself in an empty Mine view', async () => {
       await setup('editor', [item('Tent', 0, { assignee_user_id: 'u2' })])
       renderPage()
