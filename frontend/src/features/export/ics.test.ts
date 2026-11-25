@@ -97,6 +97,81 @@ describe('buildIcs', () => {
     expect(ics).not.toContain('UID:b3@rumbo')
   })
 
+  describe('time zones', () => {
+    const zoned = (name: string, timezone: string | null): PlaceBrief => ({ ...place(name), timezone })
+    const places = new Map([
+      ['p-lis', zoned('Lisbon', 'Europe/Lisbon')],
+      ['p-nyc', zoned('New York', 'America/New_York')],
+      ['p-tyo', zoned('Tokyo', 'Asia/Tokyo')],
+      ['p-none', zoned('Nowhere', null)],
+    ])
+    const count = (ics: string, s: string) => ics.split(s).length - 1
+
+    it('writes Lisbon bookings in local summer and winter time with one VTIMEZONE', () => {
+      const ics = buildIcs(trip(), [], [
+        booking({ id: 'sum', starts_at: '2027-07-01T10:00:00Z', ends_at: '2027-07-01T11:00:00Z', start_place_id: 'p-lis' }),
+        booking({ id: 'win', starts_at: '2027-01-15T10:00:00Z', ends_at: '2027-01-15T11:00:00Z', start_place_id: 'p-lis' }),
+      ], { places })
+      expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20270701T110000')
+      expect(ics).toContain('DTEND;TZID=Europe/Lisbon:20270701T120000')
+      expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20270115T100000')
+      expect(count(ics, 'BEGIN:VTIMEZONE')).toBe(1)
+      expect(count(ics, 'TZID:Europe/Lisbon\r\n')).toBe(1)
+      expect(ics).toContain('BEGIN:DAYLIGHT\r\nDTSTART:20270328T010000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0100')
+      expect(ics).toContain('BEGIN:STANDARD\r\nDTSTART:20271031T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0000')
+    })
+
+    it('writes New York in daylight time', () => {
+      const ics = buildIcs(trip(), [], [
+        booking({ starts_at: '2027-07-01T14:00:00Z', ends_at: '2027-07-01T15:00:00Z', start_place_id: 'p-nyc' }),
+      ], { places })
+      expect(ics).toContain('DTSTART;TZID=America/New_York:20270701T100000')
+      expect(ics).toContain('TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400')
+    })
+
+    it('gives a zone without DST one STANDARD component', () => {
+      const ics = buildIcs(trip(), [], [
+        booking({ starts_at: '2027-05-01T03:00:00Z', ends_at: '2027-05-01T04:00:00Z', start_place_id: 'p-tyo' }),
+      ], { places })
+      expect(ics).toContain('DTSTART;TZID=Asia/Tokyo:20270501T120000')
+      expect(count(ics, 'BEGIN:STANDARD')).toBe(1)
+      expect(count(ics, 'BEGIN:DAYLIGHT')).toBe(0)
+      expect(ics).toContain('TZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900')
+    })
+
+    it('uses the end place zone for the end of a flight', () => {
+      const ics = buildIcs(trip(), [], [
+        booking({ starts_at: '2027-07-01T10:00:00Z', ends_at: '2027-07-01T18:00:00Z', start_place_id: 'p-lis', end_place_id: 'p-nyc' }),
+      ], { places })
+      expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20270701T110000')
+      expect(ics).toContain('DTEND;TZID=America/New_York:20270701T140000')
+      expect(count(ics, 'BEGIN:VTIMEZONE')).toBe(2)
+    })
+
+    it('keeps the start in UTC when only the end place has a zone, and the end follows the start zone when it has none', () => {
+      const onlyEnd = buildIcs(trip(), [], [
+        booking({ starts_at: '2027-07-01T10:00:00Z', ends_at: '2027-07-01T18:00:00Z', start_place_id: 'p-none', end_place_id: 'p-nyc' }),
+      ], { places })
+      expect(onlyEnd).toContain('DTSTART:20270701T100000Z')
+      expect(onlyEnd).toContain('DTEND;TZID=America/New_York:20270701T140000')
+      const onlyStart = buildIcs(trip(), [], [
+        booking({ starts_at: '2027-07-01T10:00:00Z', ends_at: '2027-07-01T18:00:00Z', start_place_id: 'p-lis', end_place_id: 'p-none' }),
+      ], { places })
+      expect(onlyStart).toContain('DTSTART;TZID=Europe/Lisbon:20270701T110000')
+      expect(onlyStart).toContain('DTEND;TZID=Europe/Lisbon:20270701T190000')
+    })
+
+    it('falls back to UTC without a place time zone and writes no VTIMEZONE', () => {
+      const ics = buildIcs(trip(), [], [
+        booking({ start_place_id: 'p-none' }),
+        booking({ id: 'b2', start_place_id: null }),
+      ], { places })
+      expect(count(ics, 'DTSTART:20270501T083000Z')).toBe(2)
+      expect(ics).not.toContain('VTIMEZONE')
+      expect(ics).not.toContain('TZID')
+    })
+  })
+
   it('has stable UIDs across runs', () => {
     const uids = (s: string) => lines(s).filter((l) => l.startsWith('UID:'))
     expect(uids(buildIcs(trip(), [day()], [booking()]))).toEqual(uids(buildIcs(trip(), [day()], [booking()])))

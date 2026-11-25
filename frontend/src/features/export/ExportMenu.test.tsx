@@ -176,6 +176,20 @@ describe('ExportMenu', () => {
     expect(await blobs[0].text()).toContain('BEGIN:VCALENDAR')
   })
 
+  it('writes a booking from the trip origin in the origin place time zone', async () => {
+    await seed('Portugal')
+    await db.places.put({
+      id: 'p-home', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT', timezone: 'Europe/Lisbon',
+    })
+    await db.trips.update(TRIP_ID, { origin_place_id: 'p-home' })
+    await db.bookings.update('b1', { start_place_id: 'p-home', starts_at: '2027-07-01T10:00:00Z' })
+    const { blobs } = captureDownloads()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    expect(await blobs[0].text()).toContain('DTSTART;TZID=Europe/Lisbon:20270701T110000')
+  })
+
   it('sanitises the file name and falls back to the catalog name for a blank title', async () => {
     await seed('Tour: Iberia/2027? "x"')
     const first = captureDownloads()

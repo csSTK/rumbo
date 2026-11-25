@@ -3,8 +3,9 @@ import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
+import type { Booking } from '../bookings/api'
 import { readBookings } from '../bookings/local'
-import type { Day, PlaceBrief, Stay } from '../trips/api'
+import type { Day, Lodging, PlaceBrief, Stay, Trip } from '../trips/api'
 import { readDays, readLegs, readLodgings, readStays, readTrip } from '../trips/local'
 import { buildGpx } from './gpx'
 import { buildIcs, hasCalendarEvents } from './ics'
@@ -41,11 +42,30 @@ function fileStem(title: string): string {
   return name || i18n.t('export:gpx.tripFallback')
 }
 
-/** Booking places (LOCATION) by place id, from the stops and stays of the trip. */
-function placesOf(days: Day[], stays: Stay[]): Map<string, PlaceBrief> {
+/**
+ * Booking places (LOCATION, time zone) by place id: the stops, stays, lodgings and the trip's origin and
+ * destination, plus any place a booking points to that the local store holds.
+ */
+async function placesOf(trip: Trip, days: Day[], stays: Stay[], lodgings: Lodging[], bookings: Booking[]): Promise<Map<string, PlaceBrief>> {
   const places = new Map<string, PlaceBrief>()
   for (const d of days) for (const s of d.stops) places.set(s.place.id, s.place)
   for (const s of stays) places.set(s.place.id, s.place)
+  for (const l of lodgings) places.set(l.place.id, l.place)
+  for (const p of [trip.origin, trip.destination]) if (p) places.set(p.id, p)
+  const missing = new Set<string>()
+  for (const b of bookings) for (const id of [b.start_place_id, b.end_place_id]) if (id && !places.has(id)) missing.add(id)
+  const rows = await db.places.bulkGet([...missing])
+  for (const r of rows) {
+    if (!r || r.deleted_at) continue
+    places.set(r.id, {
+      id: r.id,
+      name: r.name as string,
+      longitude: r.longitude as number,
+      latitude: r.latitude as number,
+      country_code: r.country_code as string,
+      timezone: (r.timezone as string | null | undefined) ?? null,
+    })
+  }
   return places
 }
 
@@ -150,7 +170,7 @@ export function ExportMenu({
     if (kind === 'ics') {
       const bookings = await readBookings(db, tripId)
       if (!hasCalendarEvents(trip, days, bookings)) return
-      const ics = buildIcs(trip, days, bookings, { places: placesOf(days, stays), stays, lodgings })
+      const ics = buildIcs(trip, days, bookings, { places: await placesOf(trip, days, stays, lodgings, bookings), stays, lodgings })
       download(`${base}.ics`, 'text/calendar', ics)
       return
     }
