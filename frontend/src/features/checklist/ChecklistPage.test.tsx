@@ -244,6 +244,68 @@ describe('checklist page', () => {
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true))
   })
 
+  describe('rename', () => {
+    it('lets an editor rename a shared item, keeping it checked', async () => {
+      await setup('editor', [item('Tnt', 0, { checked_at: '2026-11-10T08:00:00Z' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tnt' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, ' Tent {Enter}')
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Tnt'))?.data).toEqual({ title: 'Tent' }))
+      expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+    })
+
+    it('queues nothing when the title is unchanged and returns focus on save, cancel and Escape', async () => {
+      await setup('owner', [item('Tent', 0)])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Item name' }), '{Enter}')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel renaming' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+    })
+
+    it('lets a viewer rename their own private item but not a shared one', async () => {
+      await setup('viewer', [
+        item('Bok', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }),
+        item('Tent', 1),
+      ])
+      renderPage()
+      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Bok' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Book')
+      await userEvent.click(screen.getByRole('button', { name: 'Save name' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Bok'))?.data).toEqual({ title: 'Book' }))
+      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
+    })
+
+    it('refuses a blank name and cancels with Escape', async () => {
+      await setup('owner', [item('Tent', 0)])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, '   ')
+      expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled()
+      await userEvent.type(input, '{Enter}')
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+    })
+  })
+
   it('reorders with the arrow keys on the handle', async () => {
     await setup('owner', [item('A', 0), item('B', 1)])
     renderPage()

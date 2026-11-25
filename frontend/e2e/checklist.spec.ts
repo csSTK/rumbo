@@ -136,6 +136,44 @@ test('sets and clears a quantity with the stepper', async ({ page, api }) => {
   await expect.poll(() => server.checklist_items[0].quantity).toBeNull()
 })
 
+test('renames an item inline and syncs the new title', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByRole('button', { name: 'Rename Tent' }).click()
+  const input = page.getByRole('textbox', { name: 'Item name' })
+  await input.fill('   ')
+  await expect(page.getByRole('button', { name: 'Save name' })).toBeDisabled()
+  await input.fill('Tarp')
+  await input.press('Enter')
+  await expect(page.getByRole('checkbox', { name: 'Tarp' })).toBeVisible()
+  await expect.poll(() => server.checklist_items[0].title).toBe('Tarp')
+  await expect.poll(() => server.checklist_items[0].assignee_user_id).toBe('u2')
+})
+
+for (const [lang, rename, width] of [['en', 'Rename Tent', 320], ['en', 'Rename Tent', 375], ['de', 'Tent umbenennen', 320], ['de', 'Tent umbenennen', 375]] as const) {
+  test(`the item actions row does not overflow at ${width}px in ${lang}`, async ({ page, api }) => {
+    api.signedIn()
+    backend(api)
+    if (lang === 'de') {
+      api.mock('GET', '/api/auth/me', {
+        body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'de', theme: 'system' },
+      })
+    }
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/trips/${TRIP_ID}/checklist`)
+    const actions = page.locator('.checklist__actions').first()
+    await expect(page.getByRole('button', { name: rename })).toBeVisible()
+    const m = await actions.evaluate((el) => ({
+      scroll: el.scrollWidth, client: el.clientWidth, card: el.closest('li')!.scrollWidth, cardClient: el.closest('li')!.clientWidth,
+      doc: document.documentElement.scrollWidth,
+    }))
+    expect(m.scroll).toBeLessThanOrEqual(m.client)
+    expect(m.card).toBeLessThanOrEqual(m.cardClient)
+    expect(m.doc).toBeLessThanOrEqual(width)
+  })
+}
+
 test('viewers see the list read-only', async ({ page, api }) => {
   api.signedIn()
   backend(api, 'viewer')
