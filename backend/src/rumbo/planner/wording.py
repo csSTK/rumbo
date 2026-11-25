@@ -123,6 +123,38 @@ _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
 _GROUP_SPACE = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3}(?!\d))")  # "1 200" with a no-break space
 
 
+_DE_DATE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")  # 14.11.2026
+_DE_TIME = re.compile(r"\b(\d{1,2})[.:](\d{2})(?=\s*Uhr\b)")  # 14.30 Uhr, 14:30 Uhr
+_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")  # 2026-11-14
+_CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b")  # 14:30
+
+
+def _date_unit(y: str, m: str, d: str) -> str:
+    return f"date:{int(y)}-{int(m)}-{int(d)}"
+
+
+def _time_unit(h: str, m: str) -> str:
+    return f"time:{int(h)}:{m}"
+
+
+def _plain_units(text: str) -> set[str]:
+    """Whole dates and times in the plain text (ISO or German form), compared as units."""
+    return (
+        {_date_unit(*m.groups()) for m in _ISO_DATE.finditer(text)}
+        | {_date_unit(m[3], m[2], m[1]) for m in _DE_DATE.finditer(text)}
+        | {_time_unit(*m.groups()) for m in _CLOCK.finditer(text)}
+        | {_time_unit(*m.groups()) for m in _DE_TIME.finditer(text)}
+    )
+
+
+def _german_units(text: str) -> tuple[str, set[str]]:
+    """German dates (14.11.2026) and times (14.30 Uhr) in a wording become one unit each, which
+    must equal a whole date or time of the plain text; they are removed from the text."""
+    units = {_date_unit(m[3], m[2], m[1]) for m in _DE_DATE.finditer(text)}
+    units |= {_time_unit(*m.groups()) for m in _DE_TIME.finditer(text)}
+    return _DE_TIME.sub(" ", _DE_DATE.sub(" ", text)), units
+
+
 def _readings(token: str) -> set[str]:
     """The values a number token can mean: a decimal comma or point ("2,5" = "2.5"), or, when
     it is grouped in threes, thousands separators ("1.200" in German = "1,200" = 1200)."""
@@ -142,7 +174,8 @@ def numbers_subset(plain: str, wording: str, extra: Iterable[int] = ()) -> bool:
     convention (English or German) are treated alike. `extra` adds allowed whole numbers (the
     trip's day numbers, for suggestions only)."""
     known = {r for t in _tokens(plain) for r in _readings(t)} | {str(n) for n in extra}
-    return all(_readings(t) & known for t in _tokens(wording))
+    rest, units = _german_units(wording)
+    return units <= _plain_units(plain) and all(_readings(t) & known for t in _tokens(rest))
 
 
 async def ask[T: BaseModel](client: MeteredClient, request: LlmRequest, schema: type[T]) -> T:

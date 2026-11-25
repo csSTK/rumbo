@@ -111,6 +111,27 @@ def test_numbers_guard_accepts_german_formats() -> None:
     assert not numbers_subset("Budget 12 EUR", "Das Budget von 1.200 EUR")
 
 
+def test_numbers_guard_accepts_german_dates_and_times() -> None:
+    plain = "Arrival on 2026-11-14 at 14:30 is after closing."
+    assert numbers_subset(plain, "Die Ankunft am 14.11.2026 um 14.30 Uhr ist nach Ladenschluss.")
+    assert numbers_subset(plain, "Ankunft am 14.11.2026 um 14:30 Uhr")
+    assert numbers_subset("Arrival on 2026-11-04", "Ankunft am 4.11.2026")
+    assert numbers_subset("Arrival on 2026-11-04 at 09:05", "Ankunft am 04.11.2026 um 9.05 Uhr")
+    # an invented date or time is still dropped
+    assert not numbers_subset(plain, "Die Ankunft am 15.11.2026 um 14.30 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft am 14.12.2026 um 14.30 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft am 14.11.2027 um 14.30 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft am 14.11.2026 um 15.30 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft am 14.11.2026 um 14.45 Uhr")
+    # parts that occur in the plain text do not make an invented whole date or time pass
+    assert not numbers_subset(plain, "Die Ankunft am 30.11.2026")
+    assert not numbers_subset(plain, "Die Ankunft um 11.30 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft um 14.11 Uhr")
+    assert not numbers_subset(plain, "Die Ankunft um 11:14 Uhr")
+    # English wording that repeats the ISO date and time still passes
+    assert numbers_subset(plain, "You arrive on 2026-11-14 at 14:30, after closing.")
+
+
 async def test_german_wording_with_invented_number_is_dropped(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     await save_key(a)
