@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from rumbo.integrations.routing.base import RoutingNotConfiguredError
+
 _STATUS_CODES = {
     400: "bad_request",
     401: "unauthorized",
@@ -23,8 +25,10 @@ _STATUS_CODES = {
 class CodedHTTPException(HTTPException):
     """HTTP error that carries its own machine-readable code (e.g. AI_KEY_REQUIRED)."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(status_code=status_code, detail=message)
+    def __init__(
+        self, status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(status_code=status_code, detail=message, headers=headers)
         self.code = code
 
 
@@ -71,6 +75,11 @@ async def _validation_handler(_: Request, error: Exception) -> JSONResponse:
     return _error(422, "validation_error", message)
 
 
+async def _routing_not_configured_handler(_: Request, __: Exception) -> JSONResponse:
+    # Only `get_transit_router` raises this outside a service call (the others are caught there).
+    return _error(503, "transit_not_configured", "Transit planning is not configured")
+
+
 async def _unhandled_handler(_: Request, __: Exception) -> JSONResponse:
     return _error(500, "internal_error", "Internal server error")
 
@@ -78,4 +87,5 @@ async def _unhandled_handler(_: Request, __: Exception) -> JSONResponse:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
     app.add_exception_handler(RequestValidationError, _validation_handler)
+    app.add_exception_handler(RoutingNotConfiguredError, _routing_not_configured_handler)
     app.add_exception_handler(Exception, _unhandled_handler)

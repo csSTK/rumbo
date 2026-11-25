@@ -76,7 +76,11 @@ async def verify(
 
 @router.get("/config")
 async def auth_config(settings: Annotated[Settings, Depends(get_settings)]) -> AuthConfig:
-    return AuthConfig(dev_login=settings.dev_login)
+    return AuthConfig(
+        dev_login=settings.dev_login,
+        transit_plans=bool(settings.transit_contact),
+        transit_sources_url=settings.transit_sources_url,
+    )
 
 
 def require_dev_login(settings: Annotated[Settings, Depends(get_settings)]) -> None:

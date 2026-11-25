@@ -27,6 +27,12 @@
   "timeMissingWalking": "Gehzeit noch nicht verfügbar",
   "timeMissingDriving": "Fahrzeit noch nicht verfügbar",
   "openMaps": "In Karten öffnen",
+  "takeTransit": "Mit ÖPNV fahren",
+  "transit": {
+    "now": "ÖPNV jetzt",
+    "refresh": "Aktualisieren",
+    "departed": "Diese Verbindung ist schon abgefahren."
+  },
   "allDone": "Für heute ist alles erledigt.",
   "stops": "Stopps heute",
   "lodging": {

@@ -32,7 +32,7 @@ const day = (id: string, position: number, stops: SeedStop[]): SeedDay => ({
   id, trip_id: TRIP_ID, position, title: null, notes: null, overnight_stop_id: null, version: 1, stops,
 })
 
-async function render(days: SeedDay[], selectedId: string | null, opts: { stay?: { nights: number; dayIds: string[] } } = {}) {
+async function render(days: SeedDay[], selectedId: string | null, opts: { stay?: { nights: number; dayIds: string[] }; style?: 'road_trip' | 'city_trip' } = {}) {
   await seedItinerary(trip, 'owner', structuredClone(days))
   if (opts.stay) {
     await db.places.put({
@@ -56,7 +56,7 @@ async function render(days: SeedDay[], selectedId: string | null, opts: { stay?:
         canEdit
         role="owner"
         legs={await readLegs(db, TRIP_ID)}
-        travelStyle="road_trip"
+        travelStyle={opts.style ?? 'road_trip'}
         issues={[]}
         dailyBudget={null}
         onRetryLegs={vi.fn()}
@@ -72,6 +72,12 @@ async function render(days: SeedDay[], selectedId: string | null, opts: { stay?:
 }
 
 describe('DaySheet (de)', () => {
+  it('labels the leg connector in German on a city trip', async () => {
+    await render([day('d1', 0, [stop('a', 'Lissabon', 0), stop('b', 'Sintra', 1)])], 'd1', { style: 'city_trip' })
+    expect(await screen.findByRole('link', { name: /Mit ÖPNV fahren/ })).toBeInTheDocument()
+    expect(screen.getByTestId('leg-connector')).toHaveTextContent('Gehzeit unbekannt')
+  })
+
   it('labels the sheet, pills and the trip overview in German, with nights plurals', async () => {
     await render([day('d1', 0, []), day('d2', 1, []), day('d3', 2, [])], null, { stay: { nights: 3, dayIds: ['d1', 'd2', 'd3'] } })
     expect(await screen.findByRole('group', { name: 'Tage' })).toBeInTheDocument()

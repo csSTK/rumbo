@@ -804,7 +804,7 @@ describe('route lines, stats and warnings', () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Walking time unknown')).toBeInTheDocument()
+    expect((await screen.findAllByText('Walking time unknown')).length).toBeGreaterThan(0)
     expect(screen.queryByText(/Add a vehicle/)).not.toBeInTheDocument()
     expect(screen.queryByText('Drive time unknown')).not.toBeInTheDocument()
   })

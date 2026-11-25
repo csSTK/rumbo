@@ -87,17 +87,18 @@ async function seedStay(dayIds: string[], bbox: BoxArg = null) {
 async function setup(
   days: SeedDay[],
   destination: { lng: number; lat: number } | null,
-  style: "city_trip" | "road_trip" = "city_trip",
+  style: "city_trip" | "road_trip" | "backpacking" = "city_trip",
   stayDayIds: string[] | null = null,
   opts: {
     selectedId?: string | null;
     role?: "owner" | "editor" | "viewer";
     destinationBbox?: BoxArg;
     stayBbox?: BoxArg;
+    legs?: Record<string, unknown>[];
   } = {},
 ) {
   const role = opts.role ?? "owner";
-  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days));
+  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days), opts.legs ?? []);
   if (destination) {
     await db.places.put({
       id: "p-dest",
@@ -406,5 +407,59 @@ describe("DaySheet overview with stays", () => {
     expect(screen.getByRole("button", { name: "Day 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Day 2" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /^Stay / })).not.toBeInTheDocument();
+  });
+});
+
+describe("DaySheet leg connectors", () => {
+  const walk = (from: string, to: string, duration_s: number) => ({
+    from_stop_id: from, to_stop_id: to, status: "computed", mode: "walk",
+    distance_m: 900, duration_s, geometry: null, toll_countries: [],
+  });
+  const three = () => [day("d1", 0, [stop("a", "Alfama", -9.13, 38.71, 0), stop("b", "Belem", -9.2, 38.69, 1), stop("c", "Chiado", -9.14, 38.7, 2)])];
+
+  it("shows one connector per consecutive stop pair with walking time and a transit link on a city trip", async () => {
+    await setup(three(), null, "city_trip", null, { legs: [walk("a", "b", 600), walk("b", "c", 1500)] });
+    const links = await screen.findAllByRole("link", { name: /Take transit/ });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/dir/?api=1&origin=38.71%2C-9.13&destination=38.69%2C-9.2&travelmode=transit",
+    );
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
+    const connectors = screen.getAllByTestId("leg-connector");
+    expect(connectors[0]).toHaveTextContent("10 min");
+    expect(connectors[1]).toHaveTextContent("25 min");
+  });
+
+  it("says the walking time is unknown when the leg is not computed", async () => {
+    await setup(three(), null, "city_trip", null, { legs: [] });
+    expect((await screen.findAllByTestId("leg-connector"))[0]).toHaveTextContent("Walking time unknown");
+  });
+
+  it("also shows the link to a viewer", async () => {
+    await setup(three(), null, "city_trip", null, { role: "viewer" });
+    expect(await screen.findAllByRole("link", { name: /Take transit/ })).toHaveLength(2);
+  });
+
+  it("shows no connector on a road trip", async () => {
+    await setup(three(), null, "road_trip");
+    await screen.findByText("Chiado");
+    expect(screen.queryByTestId("leg-connector")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Take transit/ })).not.toBeInTheDocument();
+  });
+
+  it("shows no connector on a backpacking trip", async () => {
+    await setup(three(), null, "backpacking");
+    await screen.findByText("Chiado");
+    expect(screen.queryByTestId("leg-connector")).not.toBeInTheDocument();
+  });
+
+  it("gives a stop without coordinates no transit link", async () => {
+    const days = three();
+    days[0].stops[1].place.latitude = NaN;
+    await setup(days, null, "city_trip");
+    await screen.findAllByTestId("leg-connector");
+    expect(screen.queryByRole("link", { name: /Take transit/ })).not.toBeInTheDocument();
   });
 });

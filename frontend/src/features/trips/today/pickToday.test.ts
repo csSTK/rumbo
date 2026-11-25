@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Day, Stop } from '../api'
-import { localClock, localDate, mapsUrl, nextStopIndex, pickToday } from './pickToday'
+import { localClock, localDate, mapsUrl, transitUrl, nextStopIndex, pickToday } from './pickToday'
 
 function stop(id: string, placeId: string): Stop {
   return {
@@ -163,5 +163,22 @@ describe('pickToday on a travel day', () => {
   it('keeps the device zone before the arrival', () => {
     const r = pickToday(trip('2027-06-01', '2027-06-04'), [day(0), day(1)], at('2027-06-01T12:00:00Z'), new Map(), [arrival])
     expect(r).toMatchObject({ status: 'today', timeZone: null })
+  })
+})
+
+describe('transitUrl', () => {
+  it('builds a transit directions link from two points', () => {
+    expect(transitUrl({ latitude: 38.7, longitude: -9.1 }, { latitude: 38.8, longitude: -9.2 })).toBe(
+      'https://www.google.com/maps/dir/?api=1&origin=38.7%2C-9.1&destination=38.8%2C-9.2&travelmode=transit',
+    )
+  })
+  it('refuses missing, non-finite or out-of-range points', () => {
+    const ok = { latitude: 1, longitude: 2 }
+    expect(transitUrl(null, ok)).toBeNull()
+    expect(transitUrl(ok, undefined)).toBeNull()
+    expect(transitUrl({ latitude: NaN, longitude: 0 }, ok)).toBeNull()
+    expect(transitUrl(ok, { latitude: 0, longitude: 181 })).toBeNull()
+    expect(transitUrl({ latitude: 91, longitude: 0 }, ok)).toBeNull()
+    expect(transitUrl({ latitude: '1' as unknown as number, longitude: 0 }, ok)).toBeNull()
   })
 })

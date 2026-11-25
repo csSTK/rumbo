@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { Link } from "@tanstack/react-router";
@@ -27,6 +27,7 @@ import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { DayParticipants } from "./DayParticipants";
 import { DayStats } from "./DayStats";
+import { LegConnector } from "./LegConnector";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -36,7 +37,8 @@ import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { StayList } from "./StayList";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { usePlaceZones } from "../today/usePlaceZones";
 import { StopRow } from "./StopRow";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
@@ -144,6 +146,7 @@ export function DaySheet({
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
+  const zones = usePlaceZones(days);
   const stays = useStays(tripId);
   const lodgings = useLodgings(tripId) ?? [];
   const bookings = useBookings(tripId);
@@ -423,8 +426,8 @@ export function DaySheet({
           </p>
           <ul className="day-sheet__stops">
             {selected.stops.map((s, i) => (
+              <Fragment key={s.id}>
               <StopRow
-                key={s.id}
                 stop={s}
                 eta={etas.get(s.id)}
                 index={i}
@@ -441,6 +444,17 @@ export function DaySheet({
                 onRemove={() => void edits.remove(s.id)}
                 onOpen={() => setOpenStopId(s.id)}
               />
+              {walking && i < selected.stops.length - 1 && (
+                <LegConnector
+                  tripId={tripId}
+                  date={dateOfPosition(tripData?.start_date ?? null, selected.position)}
+                  zone={zones?.get(s.place_id) ?? null}
+                  from={s}
+                  to={selected.stops[i + 1]}
+                  leg={legs.find((l) => l.from_stop_id === s.id && l.to_stop_id === selected.stops[i + 1].id)}
+                />
+              )}
+              </Fragment>
             ))}
           </ul>
           <FixDay key={selected.id} tripId={tripId} dayId={selected.id} role={role} />

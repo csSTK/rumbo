@@ -49,12 +49,16 @@ async def test_config_reports_flag_off_by_default(
 ) -> None:
     r = await auth_client.get("/api/auth/config")
     assert r.status_code == 200
-    assert r.json() == {"dev_login": False}
+    assert r.json() == {
+        "dev_login": False,
+        "transit_plans": False,
+        "transit_sources_url": "https://transitous.org/sources",
+    }
 
 
 async def test_config_reports_flag_on(dev_client: AsyncClient) -> None:
     r = await dev_client.get("/api/auth/config")
-    assert r.json() == {"dev_login": True}
+    assert r.json()["dev_login"] is True
 
 
 async def test_dev_login_creates_user_sets_cookies_and_me_works(
@@ -91,3 +95,15 @@ async def test_dev_login_is_404_for_bad_bodies_when_disabled(auth_client: AsyncC
     empty = await auth_client.post("/api/auth/dev-login", json={})
     assert bad.status_code == 404
     assert empty.status_code == 404
+
+
+async def test_config_reports_transit_plans_with_contact_and_sources_url(
+    auth_client: AsyncClient, settings: Settings
+) -> None:
+    app = auth_client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"transit_contact": "ops@example.org", "transit_sources_url": "https://t.test/s"}
+    )
+    r = await auth_client.get("/api/auth/config")
+    assert r.json()["transit_plans"] is True
+    assert r.json()["transit_sources_url"] == "https://t.test/s"

@@ -166,3 +166,32 @@ class InvitationOut(BaseModel):
     role: Role
     invited_by_name: str | None
     created_at: datetime
+
+
+class TransitPartOut(BaseModel):
+    """One walking or public-transport section of a transit plan (never stored)."""
+
+    mode: Literal["walk", "transit"]
+    from_name: str | None
+    to_name: str | None
+    departure: datetime
+    arrival: datetime
+    duration_s: int
+    distance_m: int | None = None
+    line_short_name: str | None = None
+    line_name: str | None = None
+    transit_mode: Literal["bus", "tram", "subway", "rail", "ferry", "other"] | None = None
+    headsign: str | None = None
+
+
+class TransitPlanOut(BaseModel):
+    """A public-transport plan between two stops of a city trip. Computed per request and
+    cached in memory only: never stored, synced or exported. `no_plan`: no connection found."""
+
+    status: Literal["ok", "no_plan"]
+    departure: datetime | None = None
+    arrival: datetime | None = None
+    duration_s: int | None = None
+    transfers: int | None = None
+    parts: list[TransitPartOut] | None = None
+    sources_url: str

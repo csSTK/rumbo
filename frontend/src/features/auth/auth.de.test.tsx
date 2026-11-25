@@ -7,7 +7,7 @@ import { LoginPage } from './LoginPage'
 import { SignOutButton } from './SignOutButton'
 
 function wrap(ui: React.ReactElement) {
-  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: false })
+  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: false, transit_plans: false, transit_sources_url: '' })
   return renderWithI18n(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>, {
     language: 'de',
   })

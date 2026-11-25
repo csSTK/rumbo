@@ -133,3 +133,53 @@ test('Today shows tonight\'s lodging with night number and opens it in maps', as
   await expect(lodging).toContainText('Night 2 of 2')
   await expect(lodging.getByRole('link', { name: /Cascais/ })).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\//)
 })
+
+test('Today offers a transit plan for now on a city trip next leg', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/config', {
+    body: { dev_login: false, transit_plans: true, transit_sources_url: 'https://transitous.org/sources' },
+  })
+  const requested: string[] = []
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, {
+    respond: (request) => {
+      requested.push(new URL(request.url()).searchParams.get('at') ?? '')
+      return {
+        status: 'ok',
+        departure: '2027-07-13T08:05:00+00:00',
+        arrival: '2027-07-13T08:40:00+00:00',
+        duration_s: 2100,
+        transfers: 0,
+        sources_url: 'https://transitous.org/sources',
+        parts: [
+          { mode: 'transit', from_name: 'Lisbon', to_name: 'Sintra', departure: '2027-07-13T08:05:00+00:00', arrival: '2027-07-13T08:40:00+00:00', duration_s: 2100, line_short_name: '15E', line_name: null, transit_mode: 'tram', headsign: 'Algés' },
+        ],
+      }
+    },
+  })
+  const server = new FakeSyncServer({ trip: { ...trip, travel_style: 'city_trip', vehicle_profile: null }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addStop('s1', 'd1', 0, 'p-s1', { planned_arrival: '09:00:00' })
+  server.addStop('s2', 'd2', 0, 'p-s2', { planned_arrival: '09:30:00' })
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, { body: [] })
+  api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
+  api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
+  })
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-13T08:03:00Z')
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  const next = page.getByRole('region', { name: 'Next leg' })
+  await next.getByRole('button', { name: 'Transit now' }).click()
+  await expect(next.getByTestId('transit-summary')).toContainText('35 min')
+  await expect(next.getByTestId('transit-part')).toContainText('Tram 15E')
+  await expect(next.getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', 'https://transitous.org/sources')
+  await expect(next.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
+  expect(requested[0]).toBe('2027-07-13T08:00:00.000Z')
+  await expect(next.getByRole('button', { name: 'Refresh' })).toBeVisible()
+})

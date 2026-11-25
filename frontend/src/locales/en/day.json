@@ -24,6 +24,11 @@
     "timesOutdated": "Times may be outdated until you are online and synced.",
     "resize": "Resize sheet"
   },
+  "leg": {
+    "walk": "Walk {{duration}}",
+    "takeTransit": "Take transit",
+    "takeTransitTo": "Take transit to {{place}}"
+  },
   "stats": {
     "day": "Day stats",
     "trip": "Trip stats",
@@ -295,5 +300,37 @@
     },
     "cancel": "Cancel",
     "save": "Add transport"
+  },
+  "transit": {
+    "plan": "Transit plan",
+    "planTo": "Transit plan to {{place}}",
+    "timeLabel": "Departure time, local at {{place}}",
+    "load": "Load plan",
+    "needsConnection": "Needs a connection",
+    "loading": "Loading plan…",
+    "noPlan": "No connection found",
+    "saved": "Saved plan, may be outdated.",
+    "savedFor": "For {{date}}, {{time}}.",
+    "transfersNone": "No transfers",
+    "transfers_one": "{{count}} transfer",
+    "transfers_other": "{{count}} transfers",
+    "headsign": "to {{headsign}}",
+    "dataSource": "Transit data: Transitous",
+    "osm": "© OpenStreetMap contributors",
+    "modes": {
+      "bus": "Bus",
+      "tram": "Tram",
+      "subway": "Subway",
+      "rail": "Train",
+      "ferry": "Ferry",
+      "other": "Transit"
+    },
+    "errors": {
+      "rateLimited": "Try again in a minute.",
+      "dailyLimit": "The daily limit for transit plans is reached. Try again tomorrow.",
+      "unavailable": "Transit plans are not available right now.",
+      "loadFailed": "Couldn't load the plan. Try again.",
+      "offline": "No connection and no saved plan."
+    }
   }
 }

@@ -9,7 +9,7 @@ import { LoginPage } from './LoginPage'
 afterEach(() => vi.restoreAllMocks())
 
 function setup(invalidLink = false, devLogin = false, onSignedIn?: () => void) {
-  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: devLogin })
+  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: devLogin, transit_plans: false, transit_sources_url: '' })
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   render(
     <QueryClientProvider client={client}>

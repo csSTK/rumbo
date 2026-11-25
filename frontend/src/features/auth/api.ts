@@ -82,12 +82,22 @@ export function requestLink(email: string): Promise<void> {
 
 export interface AuthConfig {
   dev_login: boolean
+  transit_plans: boolean
+  transit_sources_url: string
 }
 
 /** Public sign-in options; dev_login is true only on a local backend with RUMBO_DEV_LOGIN. */
 export function fetchAuthConfig(): Promise<AuthConfig> {
   return apiFetch<AuthConfig>('/auth/config')
 }
+
+/** The auth config as a shared query entry (login page and transit availability read the same one). */
+export const authConfigQuery = queryOptions({
+  queryKey: ['auth', 'config'],
+  queryFn: fetchAuthConfig,
+  retry: false,
+  staleTime: Infinity,
+})
 
 /** Dev only: sign in with any email, no magic link (404 unless the backend enables it). */
 export function devLogin(email: string): Promise<void> {

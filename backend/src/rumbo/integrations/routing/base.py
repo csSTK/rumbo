@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, Protocol
 
 Profile = Literal["car", "camper", "ev", "motorbike", "foot"]
@@ -19,6 +20,10 @@ class RoutingQuotaError(RoutingError):
     """The provider's rate limit or quota is exhausted."""
 
     http_status = 429
+
+    def __init__(self, message: str = "", retry_after: int | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after  # seconds, from the provider's Retry-After when present
 
 
 @dataclass(frozen=True)
@@ -42,4 +47,42 @@ class Router(Protocol):
         self, origin: LonLat, destination: LonLat, profile: Profile
     ) -> RoutedLeg | Unroutable:
         """Route between two (longitude, latitude) points."""
+        ...
+
+
+TransitMode = Literal["bus", "tram", "subway", "rail", "ferry", "other"]
+
+
+@dataclass(frozen=True)
+class TransitPart:
+    """One walking or public-transport section of a transit plan."""
+
+    mode: Literal["walk", "transit"]
+    from_name: str | None
+    to_name: str | None
+    departure: datetime  # aware
+    arrival: datetime  # aware
+    duration_s: int
+    distance_m: int | None = None
+    # Transit parts only:
+    line_short_name: str | None = None
+    line_name: str | None = None
+    transit_mode: TransitMode | None = None
+    headsign: str | None = None
+
+
+@dataclass(frozen=True)
+class TransitPlan:
+    departure: datetime  # aware
+    arrival: datetime  # aware
+    duration_s: int
+    transfers: int
+    parts: tuple[TransitPart, ...]
+
+
+class TransitRouter(Protocol):
+    async def plan(
+        self, origin: LonLat, destination: LonLat, depart_at: datetime
+    ) -> TransitPlan | Unroutable:
+        """Plan a public-transport trip between two (longitude, latitude) points."""
         ...
