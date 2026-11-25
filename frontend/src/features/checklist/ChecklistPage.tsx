@@ -16,7 +16,7 @@ import { aiSettingsQuery } from '../settings/ai/api'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
-import { categoryLabel, compareCategories, isPreset, PRESET_CATEGORIES } from './categories'
+import { categoryLabel, compareCategories, isPreset, normalizeCategory, PRESET_CATEGORIES } from './categories'
 import { useChecklist } from './hooks'
 import { SuggestSheet } from './SuggestSheet'
 import {
@@ -98,7 +98,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   function add(event: FormEvent) {
     event.preventDefault()
     if (!title.trim()) return
-    const chosen = category.trim()
+    const chosen = normalizeCategory(category.trim()) ?? ''
     void writeAddItem(
       db,
       tripId,

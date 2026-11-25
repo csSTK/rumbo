@@ -1,6 +1,7 @@
 import type { RumboDb, SyncedRow } from '../../shared/offline/db'
 import { enqueueChange } from '../../shared/offline/outbox'
 import { CATEGORY_MAX, QUANTITY_MAX, TITLE_MAX, type ChecklistItem } from './api'
+import { normalizeCategory } from './categories'
 
 /**
  * The packing list as the UI sees it: read from Dexie, written to Dexie plus the outbox (same
@@ -64,7 +65,8 @@ export async function writeAddItem(
   if (input.private && userId === null) return null
   const title = input.title.trim().slice(0, TITLE_MAX)
   if (!title) return null
-  const category = input.category?.trim().slice(0, CATEGORY_MAX) || null
+  // Same mapping as the server: a typed preset label is stored as its key.
+  const category = normalizeCategory(input.category?.trim().slice(0, CATEGORY_MAX) ?? null) || null
   const quantity = input.quantity == null ? null : Math.max(1, Math.min(QUANTITY_MAX, Math.round(input.quantity)))
   const id = crypto.randomUUID()
   await enqueueChange(db, 'checklist_items', id, {

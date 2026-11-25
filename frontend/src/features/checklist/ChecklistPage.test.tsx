@@ -98,6 +98,22 @@ describe('checklist page', () => {
     })
   })
 
+  it('groups a typed preset label under its preset immediately', async () => {
+    await setup('editor', [item('Tent', 0, { category: 'Gear' })])
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Jacket')
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom…' }))
+    await userEvent.type(screen.getByLabelText('Custom category'), 'Kleidung')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    const clothes = await screen.findByRole('region', { name: 'Clothes' })
+    expect(within(clothes).getByRole('checkbox', { name: 'Jacket' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Kleidung' })).not.toBeInTheDocument()
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Jacket', category: 'clothes' })
+    })
+  })
+
   it('stores the key of a picked preset category and groups under its label', async () => {
     await setup('editor')
     renderPage()
