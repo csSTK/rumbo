@@ -80,9 +80,9 @@ export const test = base.extend<{ api: ApiMock }>({
       // The day view lists the day's journal photos and its imported track; by default there are none.
       const photos = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/photos$/.test(url.pathname)
       const track = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/track$/.test(url.pathname)
-      // The plan view recomputes missing legs when it mounts (useAutoRecomputeLegs); by default nothing is routed.
       // Every trip screen loads the member list (TripShell stores it for offline use); by default a trip has no members.
       const members = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members$/.test(url.pathname)
+      // The plan view recomputes missing legs when it mounts (useAutoRecomputeLegs); by default nothing is routed.
       const recompute = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/legs\/recompute$/.test(url.pathname)
       if (!mocked && members) {
         await route.fulfill({ json: [] })

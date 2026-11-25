@@ -34,6 +34,12 @@ describe('wipeLocalData', () => {
     expect(getUploads('t', 'd')).toHaveLength(0)
   })
 
+  it('removes the stored trip member lists (names and emails of other members)', async () => {
+    await db.setMeta('members:t1', [{ user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' }])
+    await wipeLocalData()
+    expect(await db.getMeta('members:t1')).toBeUndefined()
+  })
+
   it('removes offline document and ticket copies, the user marker and the map tiles', async () => {
     await db.setMeta('userId', 'u1')
     await db.document_files.put({ id: 'passport', data: new ArrayBuffer(8) } as never)

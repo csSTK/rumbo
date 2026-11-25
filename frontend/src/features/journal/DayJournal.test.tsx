@@ -149,6 +149,24 @@ describe('note autosave', () => {
     expect(await screen.findByText('Bo')).toBeInTheDocument()
   })
 
+  it('shows the author names of others from the stored member list while offline', async () => {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.setMeta(`members:${TRIP}`, MEMBERS)
+    await db.journal_entries.put({ id: 'e2', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u2', text: 'From Bo', created_at: '2026-11-10T11:00:00Z' } as never)
+    stubApi({})
+    setOnline(false)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role="editor" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('From Bo')).toBeInTheDocument()
+    expect(await screen.findByText('Bo')).toBeInTheDocument()
+  })
+
   it('viewers get no editor, upload or GPX import, only the notes', async () => {
     await db.clearAll()
     await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)

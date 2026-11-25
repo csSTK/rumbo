@@ -15,10 +15,37 @@ export const membersKey = (tripId: string) => `members:${tripId}`
 export function useStoreMembers(tripId: string): Member[] | undefined {
   const online = useOnlineStatus()
   const fetched = useQuery({ ...membersQuery(tripId), enabled: online }).data
+  // The list is only kept while the trip is on the device: a response that lands after wipeLocalData or after
+  // sync dropped the trip must not write other members' names and emails back. The membership row is a
+  // dependency, so a list fetched before the row arrived is stored once it does.
+  // Only its existence matters: every pull re-puts the row (a new object), which must not rewrite the list.
+  const onDevice = useLive(async () => (await db.memberships.get(tripId)) !== undefined, [tripId]) === true
   useEffect(() => {
-    if (fetched) void db.setMeta(membersKey(tripId), fetched)
-  }, [fetched, tripId])
+    if (!fetched || !onDevice) return
+    db.transaction('rw', db.memberships, db.meta, async () => {
+      if (await db.memberships.get(tripId)) await db.setMeta(membersKey(tripId), fetched)
+    }).catch((error: unknown) => {
+      // The database is closed while a wipe is under way: nothing to store then. Anything else is a real error.
+      if (!(error instanceof Error && error.name === 'DatabaseClosedError')) throw error
+    })
+  }, [fetched, onDevice, tripId])
   return fetched
+}
+
+/**
+ * The trip's members: fresh from the network while online (the cache TripShell fills), else the list stored
+ * on the device. `enabled: false` skips the fetch (the stored list is still returned).
+ */
+export function useTripMembers(tripId: string, enabled = true): Member[] | undefined {
+  return useTripMembersSource(tripId, enabled).members
+}
+
+/** Like `useTripMembers`, plus whether the list may be stale (the stored one, or a cached fetch while offline) rather than fresh from the server. */
+export function useTripMembersSource(tripId: string, enabled = true): { members: Member[] | undefined; fromStore: boolean } {
+  const online = useOnlineStatus()
+  const fetched = useQuery({ ...membersQuery(tripId), enabled: online && enabled }).data
+  const stored = useStoredMembers(tripId)
+  return { members: fetched ?? stored, fromStore: !online || fetched === undefined }
 }
 
 /** Renders nothing; only runs `useStoreMembers`. */

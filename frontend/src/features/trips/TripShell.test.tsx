@@ -178,11 +178,12 @@ describe('TripShell', () => {
     const user = userEvent.setup()
     renderAt('/trips/t1')
     await screen.findByRole('heading', { name: 'Plan screen' })
-    expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan')
+    // The Plan screen publishes its markers from an effect after it renders, so wait for them.
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan'))
     expect(mapMounts.last?.inset.left).toBe(100)
     await user.click(screen.getByRole('link', { name: 'go budget' }))
     await screen.findByRole('heading', { name: 'Budget screen' })
-    expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview')
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview'))
   })
 
   it('puts non-Plan sections in the panel slot and leaves Plan outside it', async () => {
@@ -225,6 +226,7 @@ describe('TripShell', () => {
   ])('stores the member list when the trip loads on the %s, without opening a day', async (_name, desktop) => {
     stubDesktop(desktop)
     const fetchMock = stubMembersApi()
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
     renderAt('/trips/t1/budget')
     await screen.findByRole('heading', { name: 'Budget screen' })
     await waitFor(() => expect(db.getMeta('members:t1')).resolves.toEqual(MEMBERS))
@@ -234,6 +236,7 @@ describe('TripShell', () => {
   it('shows the participation row offline for a day never opened before, from the list stored at trip load', async () => {
     stubDesktop(false)
     stubMembersApi()
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
     renderAt('/trips/t1/budget')
     await screen.findByRole('heading', { name: 'Budget screen' })
     await waitFor(() => expect(db.getMeta('members:t1')).resolves.toEqual(MEMBERS))

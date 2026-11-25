@@ -1,5 +1,4 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
@@ -7,7 +6,7 @@ import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { useDays, useLodgings, useTrip } from '../trips/hooks'
-import { membersQuery } from '../trips/members/api'
+import { useTripMembers } from '../trips/members/storedMembers'
 import {
   deleteAttachment,
   fetchBooking,
@@ -52,7 +51,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
   const lodgings = useLodgings(tripId)
-  const members = useQuery(membersQuery(tripId)).data
+  const members = useTripMembers(tripId)
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
   const [editing, setEditing] = useState(false)

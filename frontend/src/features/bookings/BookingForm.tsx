@@ -1,8 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
 import { useDays } from '../trips/hooks'
-import { membersQuery } from '../trips/members/api'
+import { useTripMembersSource } from '../trips/members/storedMembers'
 import {
   BOOKING_TYPES,
   DETAIL_FIELDS,
@@ -88,7 +87,7 @@ export function BookingForm({
   const [details, setDetails] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(initial?.details ?? {}).map(([k, v]) => [k, String(v ?? '')])),
   )
-  const members = useQuery({ ...membersQuery(tripId), enabled: !hideTravellers }).data
+  const { members, fromStore } = useTripMembersSource(tripId, !hideTravellers)
   const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
   const [error, setError] = useState<string | null>(null)
 
@@ -96,6 +95,15 @@ export function BookingForm({
   const fields = DETAIL_FIELDS[type]
   // details the chosen type has no field for: kept in state but never sent, so say so
   const unsaved = Object.keys(details).filter((k) => !fields.some((f) => f.key === k))
+
+  /**
+   * The ticked members. From the stored (maybe stale) list, travellers it doesn't know stay: the user could not see
+   * or untick them. From the server's fresh list they are dropped (the member was removed).
+   */
+  function travellerIds(known: string[]): string[] {
+    const ticked = known.filter((id) => travellers.includes(id))
+    return fromStore ? [...ticked, ...travellers.filter((id) => !known.includes(id))] : ticked
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -139,7 +147,7 @@ export function BookingForm({
       details: cleaned,
       ...bookingZone(initial, stopId),
       // only sent when the picker was shown, so an offline edit keeps what the server has
-      ...(members && !hideTravellers ? { traveller_ids: members.map((m) => m.user_id).filter((id) => travellers.includes(id)) } : {}),
+      ...(members && !hideTravellers ? { traveller_ids: travellerIds(members.map((m) => m.user_id)) } : {}),
     })
   }
 
