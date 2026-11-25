@@ -3,6 +3,7 @@ from datetime import date, datetime, time
 from typing import Any, cast
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -426,6 +427,9 @@ class TripShareLink(IdTimestampMixin, Base):
         default=None,
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    include_origin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
 
 class TripInvite(IdTimestampMixin, Base):
