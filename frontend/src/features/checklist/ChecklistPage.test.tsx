@@ -762,6 +762,8 @@ describe('checklist page', () => {
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       expect(bodies).toEqual([{ for_me: true }])
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
+      // The status is set after writeAddItems resolved, so no write is still in flight when the test ends.
+      expect(await screen.findByRole('status')).toHaveTextContent('4 items added')
       await waitFor(async () => {
         const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
         expect(rows).toHaveLength(4)
@@ -776,6 +778,8 @@ describe('checklist page', () => {
       const dialog = await openSuggestions()
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
+      // The status is set after writeAddItems resolved, so no write is still in flight when the test ends.
+      expect(await screen.findByRole('status')).toHaveTextContent('4 items added')
       await waitFor(async () => {
         const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
         expect(rows).toHaveLength(4)
