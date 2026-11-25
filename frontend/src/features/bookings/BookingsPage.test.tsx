@@ -51,7 +51,7 @@ async function setup(role: Role, rows: Record<string, unknown>[] = [], attachmen
     if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
     if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
     if (method === 'GET' && url.endsWith('/attachment') && attachment)
-      return Promise.resolve(new Response(new Blob(['x'], { type: attachment.type }), { headers: { 'Content-Type': attachment.type } }))
+      return Promise.resolve(new Response(new Uint8Array([120]), { headers: { 'Content-Type': attachment.type } }))
     calls.push({ method, url, body: init?.body })
     if (method === 'GET' && serverRow && url === `/api/trips/${TRIP}/bookings/${serverRow.id}`) return Promise.resolve(Response.json(serverRow))
     if (method === 'POST' && url.endsWith('/attachment')) {
