@@ -72,6 +72,23 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
   await expect(page.getByText('Checked by Ada')).toBeVisible()
 })
 
+test('a typed preset label groups under its preset offline, before any pull', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await context.setOffline(true)
+  await page.getByLabel('New item').fill('Rain jacket')
+  await page.getByRole('radio', { name: 'Custom…' }).check({ force: true })
+  await page.getByLabel('Custom category').fill('Kleidung')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  const clothes = page.getByRole('region', { name: 'Clothes' })
+  await expect(clothes.getByRole('checkbox', { name: 'Rain jacket' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Kleidung' })).toHaveCount(0)
+  await context.setOffline(false)
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Rain jacket')?.category).toBe('clothes')
+})
+
 test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)
@@ -156,7 +173,7 @@ test('copies items from another trip while offline, then syncs them', async ({ p
   offline = false
   await context.setOffline(false)
   const copied = () => server.checklist_items.find((i) => i.trip_id === TRIP_ID && i.title === 'Boots')
-  await expect.poll(copied).toMatchObject({ category: 'Clothes', quantity: 2 })
+  await expect.poll(copied).toMatchObject({ category: 'clothes', quantity: 2 })
   const order = () =>
     server.checklist_items
       .filter((i) => i.trip_id === TRIP_ID && !i.deleted_at)
