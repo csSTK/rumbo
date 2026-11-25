@@ -306,3 +306,41 @@ describe('ExportMenu', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('ExportMenu origin', () => {
+  async function seedOrigin(role: 'owner' | 'viewer') {
+    await seedItinerary(trip('Portugal', { origin_place_id: 'home' }), role, days, [
+      { origin_end: 'start', to_stop_id: 's1', from_stop_id: null, geometry: [[-8, 40], [-9, 38]], mode: 'drive' },
+    ])
+    await db.places.put({
+      id: 'home', version: 1, deleted_at: null, name: 'Home Base', longitude: -8, latitude: 40, country_code: 'PT',
+    } as never)
+  }
+
+  it('puts the origin and its legs into the GPX for a viewer', async () => {
+    await seedOrigin('viewer')
+    const { blobs } = captureDownloads()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    const text = await blobs[0].text()
+    expect(text).toContain('<type>home</type>')
+    expect(text).toContain('Home Base → Sintra')
+  })
+
+  it('puts the origin into the day GPX and the calendar while offline', async () => {
+    await seedOrigin('owner')
+    const { blobs } = captureDownloads()
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (this day)' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    expect(await blobs[0].text()).toContain('Home Base → Sintra')
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
+    await waitFor(() => expect(blobs).toHaveLength(2))
+    expect(await blobs[1].text()).toContain('DESCRIPTION:Start: Home Base')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})

@@ -177,3 +177,45 @@ describe('buildIcs lodgings', () => {
     expect(ics).toContain('SUMMARY:Unterkunft: Hotel Sol')
   })
 })
+
+describe('buildIcs origin', () => {
+  const home = place('Home, Base; 1')
+  const three = [
+    day({ id: 'd1', position: 0 }),
+    day({ id: 'd2', position: 1, stops: [] }),
+    day({ id: 'd3', position: 2, stops: [stop('s9', 'Last', 0)] }),
+  ]
+  const event = (ics: string, uid: string) => unfold(ics).split('BEGIN:VEVENT').find((e) => e.includes(`UID:${uid}@rumbo`)) ?? ''
+
+  it('starts the first day description with Start and ends the last day with Back', () => {
+    const ics = buildIcs(trip({ origin: home }), three, [])
+    expect(event(ics, 'd1')).toContain(String.raw`DESCRIPTION:Start: Home\, Base\; 1\nSagrada Familia\nPark Güell`)
+    expect(event(ics, 'd2')).not.toContain('Start:')
+    expect(event(ics, 'd2')).not.toContain('Back:')
+    expect(event(ics, 'd3')).toContain(String.raw`DESCRIPTION:Last\nBack: Home\, Base\; 1`)
+  })
+
+  it('a one-day trip has both, and no extra event', () => {
+    const ics = buildIcs(trip({ origin: home }), [day()], [])
+    expect(unfold(ics)).toContain(String.raw`DESCRIPTION:Start: Home\, Base\; 1\nSagrada Familia\nPark Güell\nBack: Home\, Base\; 1`)
+    expect(ics.split('BEGIN:VEVENT')).toHaveLength(2)
+  })
+
+  it('writes Start and Back even for a day without stops', () => {
+    const ics = buildIcs(trip({ origin: home }), [day({ stops: [] })], [])
+    expect(unfold(ics)).toContain(String.raw`DESCRIPTION:Start: Home\, Base\; 1\nBack: Home\, Base\; 1`)
+  })
+
+  it('writes the labels in German', async () => {
+    await i18n.changeLanguage('de')
+    const ics = unfold(buildIcs(trip({ origin: place('Zuhause') }), three, []))
+    expect(ics).toContain('DESCRIPTION:Start: Zuhause\\nSagrada')
+    expect(ics).toContain('Zurück: Zuhause')
+  })
+
+  it('is unchanged for a trip without an origin', () => {
+    const now = new Date('2027-01-01T00:00:00Z')
+    expect(buildIcs(trip({ origin: null }), three, [], { now })).toBe(buildIcs(trip(), three, [], { now }))
+    expect(buildIcs(trip(), three, [], { now })).not.toContain('Start:')
+  })
+})

@@ -2,7 +2,8 @@
   "gpx": {
     "tripFallback": "Trip",
     "stopFallback": "Stop",
-    "lodgingFallback": "Lodging"
+    "lodgingFallback": "Lodging",
+    "originFallback": "Start"
   },
   "menu": {
     "trigger": "Export",
