@@ -31,6 +31,7 @@ from rumbo.trips.sharing_schemas import (
     SharedDay,
     SharedDestination,
     SharedLeg,
+    SharedOriginLeg,
     SharedPlace,
     SharedStop,
     SharedTripInfo,
@@ -46,7 +47,9 @@ def link_not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "Shared trip not found")
 
 
-async def create_link(db: AsyncSession, access: TripAccess) -> ShareLinkOut:
+async def create_link(
+    db: AsyncSession, access: TripAccess, include_origin: bool = False
+) -> ShareLinkOut:
     trip_id = access.trip.id
     await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
     now = datetime.now(UTC)
@@ -57,21 +60,46 @@ async def create_link(db: AsyncSession, access: TripAccess) -> ShareLinkOut:
     )
     token = secrets.token_urlsafe(32)
     link = TripShareLink(
-        trip_id=trip_id, token_hash=hash_token(token), created_by_user_id=access.user.id
+        trip_id=trip_id,
+        token_hash=hash_token(token),
+        created_by_user_id=access.user.id,
+        include_origin=include_origin,
     )
     db.add(link)
     await db.commit()
     await db.refresh(link)
-    return ShareLinkOut(token=token, created_at=link.created_at)
+    return ShareLinkOut(token=token, created_at=link.created_at, include_origin=include_origin)
+
+
+async def _active_link(db: AsyncSession, trip_id: uuid.UUID) -> TripShareLink | None:
+    return await db.scalar(
+        select(TripShareLink).where(
+            TripShareLink.trip_id == trip_id, TripShareLink.revoked_at.is_(None)
+        )
+    )
 
 
 async def link_status(db: AsyncSession, access: TripAccess) -> ShareLinkStatus:
-    created_at = await db.scalar(
-        select(TripShareLink.created_at).where(
-            TripShareLink.trip_id == access.trip.id, TripShareLink.revoked_at.is_(None)
-        )
+    link = await _active_link(db, access.trip.id)
+    if link is None:
+        return ShareLinkStatus(active=False, created_at=None, include_origin=False)
+    return ShareLinkStatus(
+        active=True, created_at=link.created_at, include_origin=link.include_origin
     )
-    return ShareLinkStatus(active=created_at is not None, created_at=created_at)
+
+
+async def set_include_origin(
+    db: AsyncSession, access: TripAccess, include_origin: bool
+) -> ShareLinkStatus:
+    """Change the flag on the active link; the token stays. 404 without an active link."""
+    await db.execute(select(Trip.id).where(Trip.id == access.trip.id).with_for_update())
+    link = await _active_link(db, access.trip.id)
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No active share link")
+    link.include_origin = include_origin
+    await db.commit()
+    await db.refresh(link)
+    return ShareLinkStatus(active=True, created_at=link.created_at, include_origin=include_origin)
 
 
 async def revoke_link(db: AsyncSession, access: TripAccess) -> None:
@@ -84,20 +112,23 @@ async def revoke_link(db: AsyncSession, access: TripAccess) -> None:
     await db.commit()
 
 
-async def resolve_trip(db: AsyncSession, token: str) -> Trip:
-    """The trip behind an active link, else 404 (same answer for every failure)."""
-    trip = await db.scalar(
-        select(Trip)
-        .join(TripShareLink, TripShareLink.trip_id == Trip.id)
-        .where(
-            TripShareLink.token_hash == hash_token(token),
-            TripShareLink.revoked_at.is_(None),
-            Trip.deleted_at.is_(None),
+async def resolve_link(db: AsyncSession, token: str) -> tuple[Trip, bool]:
+    """The trip behind an active link and whether the link shows its origin, else 404 (same
+    answer for every failure)."""
+    row = (
+        await db.execute(
+            select(Trip, TripShareLink.include_origin)
+            .join(TripShareLink, TripShareLink.trip_id == Trip.id)
+            .where(
+                TripShareLink.token_hash == hash_token(token),
+                TripShareLink.revoked_at.is_(None),
+                Trip.deleted_at.is_(None),
+            )
         )
-    )
-    if trip is None:
+    ).first()
+    if row is None:
         raise link_not_found()
-    return trip
+    return row[0], row[1]
 
 
 async def _live_itinerary(
@@ -132,15 +163,38 @@ async def _live_lodging_places(db: AsyncSession, trip_id: uuid.UUID) -> dict[uui
     return {lodging_id: place for lodging_id, place in rows.all()}
 
 
-async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
+async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False) -> SharedTripOut:
     itinerary = await _live_itinerary(db, trip.id)
     lodging_places = await _live_lodging_places(db, trip.id)
-    # The trip origin stays off the public page: no origin legs.
-    computed = [
-        leg
-        for leg in await legs.list_legs(db, trip)
-        if leg.status == "computed" and leg.origin_end is None
-    ]
+    # The origin (home) is shown only when the owner opted in on this link. A soft-deleted
+    # origin place yields no origin legs (`legs.origin_pairs` skips it).
+    all_legs = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
+    computed = [leg for leg in all_legs if leg.origin_end is None]
+    origin = (
+        await db.get(Place, trip.origin_place_id)
+        if include_origin and trip.origin_place_id is not None
+        else None
+    )
+    if origin is not None and origin.deleted_at is not None:
+        origin = None
+    origin_legs = (
+        [
+            SharedOriginLeg(
+                origin_end=leg.origin_end,
+                stop_id=stop_id,
+                mode=leg.mode or "drive",
+                distance_m=leg.distance_m or 0,
+                duration_s=leg.duration_s or 0,
+                geometry=leg.geometry,
+            )
+            for leg in all_legs
+            if leg.origin_end is not None
+            and (stop_id := leg.to_stop_id if leg.origin_end == "start" else leg.from_stop_id)
+            is not None
+        ]
+        if origin is not None
+        else []
+    )
     destination = (
         await db.get(Place, trip.destination_place_id)
         if trip.destination_place_id is not None
@@ -160,6 +214,13 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
                     bbox=destination.bbox,
                 )
                 if destination is not None and destination.deleted_at is None
+                else None
+            ),
+            origin=(
+                SharedPlace(
+                    name=origin.name, longitude=origin.location[0], latitude=origin.location[1]
+                )
+                if origin is not None
                 else None
             ),
         ),
@@ -207,6 +268,7 @@ async def shared_view(db: AsyncSession, trip: Trip) -> SharedTripOut:
             )
             for leg in computed
         ],
+        origin_legs=origin_legs,
     )
 
 
@@ -233,7 +295,7 @@ async def _place_for_copy(db: AsyncSession, place: Place) -> uuid.UUID:
 async def copy_trip(
     db: AsyncSession, user: User, routing: Router, token: str, start_date: date
 ) -> TripOut:
-    source = await resolve_trip(db, token)
+    source, include_origin = await resolve_link(db, token)
     itinerary = await _live_itinerary(db, source.id)
     if source.start_date is not None and source.end_date is not None:
         span = source.end_date - source.start_date
@@ -263,7 +325,7 @@ async def copy_trip(
             trip.destination_place_id = place_map[source_destination.id]
         source_origin = (
             await db.get(Place, source.origin_place_id)
-            if source.origin_place_id is not None
+            if include_origin and source.origin_place_id is not None
             else None
         )
         if source_origin is not None and source_origin.deleted_at is None:

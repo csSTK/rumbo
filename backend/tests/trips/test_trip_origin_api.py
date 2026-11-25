@@ -91,6 +91,9 @@ async def test_copy_keeps_origin(make_actor, db_session) -> None:  # type: ignor
     place = await _cached(db_session)
     tid = await _trip(a, origin_place_id=str(place.id))
     token = await _share(a, tid)
+    assert (
+        await a.patch(f"/api/trips/{tid}/share-link", {"include_origin": True})
+    ).status_code == 200
     c = await make_actor("c@example.com")
     c.app.dependency_overrides[get_router] = lambda: FakeRouter()
     r = await c.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
@@ -108,6 +111,9 @@ async def test_copy_clones_private_origin(make_actor, db_session) -> None:  # ty
     await _stop(a, tid, day["id"], mine)
     assert (await a.patch(f"/api/trips/{tid}", {"origin_place_id": mine})).status_code == 200
     token = await _share(a, tid)
+    assert (
+        await a.patch(f"/api/trips/{tid}/share-link", {"include_origin": True})
+    ).status_code == 200
     c = await make_actor("c@example.com")
     c.app.dependency_overrides[get_router] = lambda: FakeRouter()
     r = await c.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
