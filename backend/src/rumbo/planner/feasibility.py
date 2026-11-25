@@ -392,6 +392,8 @@ def check_budget(
     stops: Sequence[StopData],
     extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
 ) -> list[Issue]:
+    """Stop price hints are per person, so they are compared with the per-person daily budget
+    (`trips.daily_budget_minor`), not with budget x participants."""
     if trip.daily_budget_minor is None or trip.daily_budget_currency is None:
         return []  # no budget, or no currency to compare hints against
     extra = extra_costs_minor or {}

@@ -178,8 +178,9 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "vehicle_profile": trip.vehicle_profile,
             "max_drive_minutes_per_day": trip.max_drive_minutes_per_day,
             "ev_range_km": trip.ev_range_km,
-            "daily_budget_minor": trip.daily_budget_minor,
-            "daily_budget_currency": trip.daily_budget_currency,
+            # The daily budget is per person, not for the whole group.
+            "daily_budget_per_person_minor": trip.daily_budget_minor,
+            "daily_budget_per_person_currency": trip.daily_budget_currency,
             "your_role": ctx.role,
             "origin": await _origin_name(ctx),
             "stays": await stays_overview(ctx.db, trip.id, days),

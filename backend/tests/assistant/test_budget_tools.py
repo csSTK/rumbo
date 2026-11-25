@@ -1,3 +1,4 @@
+import json
 import uuid
 
 from sqlalchemy import select
@@ -214,3 +215,102 @@ async def test_budget_summary_not_reachable_cross_trip(make_actor, db_session) -
     assert not r.is_error and r.proposal is None
     r = await run_tool(ctx, "propose_expense", {})
     assert r.is_error
+
+
+async def _tool_ctx(make_actor, db_session):  # type: ignore[no-untyped-def]
+    from rumbo.assistant.tools import ToolContext
+    from rumbo.trips.access import TripAccess
+    from rumbo.trips.models import Trip
+
+    a, tid, d1, d2, *_ = await setup_chat(make_actor, db_session, ai=False)
+    trip = await db_session.get(Trip, uuid.UUID(tid))
+    assert trip is not None
+    me = await db_session.scalar(
+        select(User)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == trip.id)
+    )
+    assert me is not None
+    ctx = ToolContext(
+        db=db_session,
+        access=TripAccess(trip=trip, user=me, role="owner"),
+        geocoder=None,  # type: ignore[arg-type]
+    )
+    return ctx, trip, me, d1, d2
+
+
+def _expense(trip, payer, day_id, amount):  # type: ignore[no-untyped-def]
+    from datetime import date
+    from decimal import Decimal
+
+    return Expense(
+        trip_id=trip.id,
+        day_id=uuid.UUID(day_id),
+        paid_by_user_id=payer.id,
+        category="food",
+        amount_minor=amount,
+        currency=trip.currency,
+        amount_trip_minor=amount,
+        fx_rate=Decimal(1),
+        spent_on=date(2026, 11, 10),
+        split_method="equal",
+    )
+
+
+async def test_daily_budget_is_labelled_per_person(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.assistant.tools import run_tool
+
+    ctx, trip, _me, _d1, _d2 = await _tool_ctx(make_actor, db_session)
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, trip.currency
+    await db_session.flush()
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    assert r["daily_budget"]["per"] == "person"
+    t = json.loads((await run_tool(ctx, "get_trip", {})).content)
+    assert t["daily_budget_per_person_minor"] == 5000
+    assert "daily_budget_minor" not in t
+
+
+async def test_group_spend_is_compared_with_budget_times_day_participants(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.assistant.tools import run_tool
+    from rumbo.trips.models import DayAbsence
+
+    ctx, trip, me, d1, d2 = await _tool_ctx(make_actor, db_session)
+    other = await _member(db_session, str(trip.id), "editor")
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, trip.currency
+    # day 1: two participants -> 10000 allowed, 9000 spent; day 2: one is absent -> 5000
+    # allowed, 7000 spent
+    db_session.add_all(
+        [
+            _expense(trip, me, d1["id"], 9000),
+            _expense(trip, me, d2["id"], 7000),
+            DayAbsence(trip_id=trip.id, day_id=uuid.UUID(d2["id"]), user_id=other.id),
+        ]
+    )
+    await db_session.flush()
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    by_day = {x["day_id"]: x for x in r["daily_group"]}
+    assert by_day[d1["id"]]["participants"] == 2
+    assert by_day[d1["id"]]["budget_minor"] == 10000 and by_day[d1["id"]]["over_budget"] is False
+    assert by_day[d2["id"]]["participants"] == 1
+    assert by_day[d2["id"]]["budget_minor"] == 5000 and by_day[d2["id"]]["over_budget"] is True
+    assert by_day[d2["id"]]["spent_minor"] == 7000
+
+
+async def test_group_spend_skips_expenses_of_deleted_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    """Soft-deleting a day leaves its expenses; they get no (misleading 'day 1') entry."""
+    from sqlalchemy import func
+
+    from rumbo.assistant.tools import run_tool
+    from rumbo.trips.models import Day
+
+    ctx, trip, me, d1, d2 = await _tool_ctx(make_actor, db_session)
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, trip.currency
+    day = await db_session.get(Day, uuid.UUID(d2["id"]))
+    assert day is not None
+    day.deleted_at = func.now()
+    db_session.add_all([_expense(trip, me, d1["id"], 1000), _expense(trip, me, d2["id"], 9000)])
+    await db_session.flush()
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    assert [x["day_id"] for x in r["daily_group"]] == [d1["id"]]

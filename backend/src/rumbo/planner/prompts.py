@@ -31,8 +31,9 @@ about: our code looks each one up and drops those it cannot find.
 - assumptions: short notes about choices you made that the user did not state.
 
 Rules:
-- Respect the trip data: travel style, vehicle, maximum drive time per day, daily budget and \
-dates. Keep the daily driving realistic. Our code computes drive times and checks opening \
+- Respect the trip data: travel style, vehicle, maximum drive time per day, daily \
+budget (per person, not for the whole group) \
+and dates. Keep the daily driving realistic. Our code computes drive times and checks opening \
 hours afterwards, so do not state them.
 - Use real, specific, searchable places. If you are unsure a place exists, choose another.
 - The trip data may list a trip origin (where the traveller starts and returns) and transport \
@@ -139,7 +140,8 @@ sleeps (kind "sleep") unless the day clearly ends elsewhere.
 - assumptions: short notes about choices you made that the user did not state.
 - The day may list absent_members (display names). They are not part of this day's plan: plan \
 it for the remaining travellers and do not schedule things for the absent ones.
-- Respect the trip data (vehicle, maximum drive time per day, daily budget). Our code computes \
+- Respect the trip data (vehicle, maximum drive time per day, daily budget per \
+person). Our code computes \
 drive times and checks opening hours afterwards, so do not state them.
 - The day may list transport (a booked flight, train, bus or ferry with local times and the \
 time ranges the traveller is travelling today). It is fixed: plan no stop while travelling, \

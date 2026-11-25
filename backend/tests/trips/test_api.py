@@ -270,3 +270,11 @@ async def test_patch_accepts_single_date_inside_stored_range(make_actor) -> None
     tid = (await _create(a, start_date="2027-05-01", end_date="2027-05-10"))["id"]
     r = await a.patch(f"/api/trips/{tid}", {"end_date": "2027-05-01"})
     assert r.status_code == 200 and r.json()["end_date"] == "2027-05-01", r.text
+
+
+def test_trip_schema_describes_daily_budget_as_per_person() -> None:
+    from rumbo.trips.schemas import TripCreate, TripOut, TripUpdate
+
+    for model in (TripCreate, TripUpdate, TripOut):
+        desc = model.model_json_schema()["properties"]["daily_budget_minor"]["description"]
+        assert "per person" in desc
