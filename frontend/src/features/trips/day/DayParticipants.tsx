@@ -1,14 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { db } from "../../../shared/offline/db";
-import { useLive } from "../../../shared/offline/useLive";
-import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useAbsences } from "../hooks";
 import { writeSetAbsent } from "../local";
-import { type Member, membersQuery } from "../members/api";
-
-const membersKey = (tripId: string) => `members:${tripId}`;
+import { useStoredMembers, useStoreMembers } from "../members/storedMembers";
 
 export interface Participant {
   userId: string;
@@ -22,14 +16,9 @@ export interface Participant {
  * the member list from the server (cached for the session).
  */
 export function useParticipants(tripId: string, dayId: string): Participant[] | null {
-  const online = useOnlineStatus();
-  // Offline there is nothing to fetch; a list loaded earlier in the session stays in the cache.
-  const fetched = useQuery({ ...membersQuery(tripId), enabled: online }).data;
-  // Keep the last known list on the device so the row also shows after an offline start.
-  useEffect(() => {
-    if (fetched) void db.setMeta(membersKey(tripId), fetched);
-  }, [fetched, tripId]);
-  const stored = useLive(() => db.getMeta<Member[]>(membersKey(tripId)), [tripId]);
+  // Also stored when the trip loads (TripShell); this keeps the list fresh where no shell is mounted.
+  const fetched = useStoreMembers(tripId);
+  const stored = useStoredMembers(tripId);
   const members = fetched ?? stored;
   const absences = useAbsences(tripId);
   if (!members || members.length < 2 || !absences) return null;

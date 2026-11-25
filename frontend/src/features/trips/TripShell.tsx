@@ -2,6 +2,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import LazyTripMap from '../map/LazyTripMap'
+import { StoredMembersSync } from './members/storedMembers'
 import { TripRail } from './TripRail'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
 import { useOverviewMap } from './useOverviewMap'
@@ -16,8 +17,12 @@ import './trip-shell.css'
  */
 export function TripShell({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
-  if (!desktop) return <Outlet />
-  return <DesktopShell tripId={tripId} />
+  return (
+    <>
+      <StoredMembersSync tripId={tripId} />
+      {desktop ? <DesktopShell tripId={tripId} /> : <Outlet />}
+    </>
+  )
 }
 
 type Section = 'plan' | 'story' | 'panel'
