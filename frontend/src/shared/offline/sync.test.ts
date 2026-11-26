@@ -187,6 +187,44 @@ describe('pull', () => {
     expect(await db.checklist_items.count()).toBe(0)
   })
 
+  it('pulls wishlist items with their place, pushes a local create and drops them with their trip', async () => {
+    const place = { id: 'p1', version: 1, deleted_at: null, name: 'Cafe', longitude: 1, latitude: 2, country_code: 'ES' }
+    const item = { id: 'w1', trip_id: T1, place_id: 'p1', version: 1, deleted_at: null, note: 'try', position: 0 }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], places: [place], wishlist_items: [item] })) })
+    await engine.syncNow()
+    expect(await db.wishlist_items.get('w1')).toMatchObject({ note: 'try' })
+    expect(await db.places.get('p1')).toMatchObject({ name: 'Cafe' })
+
+    await enqueueChange(db, 'wishlist_items', 'w2', { trip_id: T1, place_id: 'p1', note: null, category: null })
+    const pushed: { table: string; id: string }[] = []
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow()] })),
+      post: (body) => {
+        pushed.push(...body.changes.map((c) => ({ table: c.table as string, id: c.id as string })))
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(pushed).toEqual([{ table: 'wishlist_items', id: 'w2' }])
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.wishlist_items.get('w2')).toMatchObject({ version: 1, place_id: 'p1' })
+
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.wishlist_items.count()).toBe(0)
+  })
+
+  it('keeps a pending wishlist create of an unsynced trip (its trip is not in memberships yet)', async () => {
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'wishlist_items', 'w3', { trip_id: T1, place_id: 'p1' })
+    await db.outbox.update('wishlist_items:w3', { quarantined: true })
+    route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
+    await engine.syncNow()
+    expect(await db.wishlist_items.get('w3')).toBeDefined()
+  })
+
   it('stores pulled journal entries, round-trips a local entry and drops entries with their trip', async () => {
     const day = { id: D1, trip_id: T1, version: 1, deleted_at: null, position: 0 }
     const entry = { id: 'j1', day_id: D1, version: 1, deleted_at: null, author_user_id: 'u1', text: 'Sunny' }
