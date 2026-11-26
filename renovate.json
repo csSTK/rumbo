@@ -11,6 +11,7 @@
 	"minimumReleaseAge": "3 days",
 	"prHourlyLimit": 5,
 	"prConcurrentLimit": 5,
+	"rebaseWhen": "conflicted",
 	"platformAutomerge": false,
 	"automergeStrategy": "squash",
 	"packageRules": [

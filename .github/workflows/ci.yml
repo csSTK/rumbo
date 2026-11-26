@@ -6,6 +6,11 @@ name: CI
 # Docs-only pushes to dev start no run at all (the same ignore list as pull requests): a run whose only job is
 # `changes` deciding there is nothing to test still bills a full minute. The `changes` job itself stays separate
 # because `tests` is a reusable-workflow call (`uses:`), which cannot carry the path-filter step.
+# Renovate (github.actor `renovate[bot]`: its PRs, rebases and own merges; or a push to dev whose head commit
+# author is renovate[bot], i.e. the squash merge of its PR, whoever clicks merge) gets
+# smoke checks only (see `smoke` in tests.yml); the full suite still runs on the prd release. A push to dev
+# whose head commit is a "Merge pull request #N" commit runs nothing: the pull request already ran the same
+# checks (github.event.head_commit exists on push events only). Direct pushes keep the affected-tests run.
 on:
   push:
     branches: [dev]
@@ -25,6 +30,9 @@ permissions:
 
 jobs:
   changes:
+    # On pull_request events github.event.head_commit is null, so the startsWith is false and the job runs.
+    # Quoted: an unquoted ` #` would start a YAML comment.
+    if: "${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -65,6 +73,7 @@ jobs:
       backend: ${{ needs.changes.outputs.backend == 'true' }}
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       e2e: false
+      smoke: ${{ github.actor == 'renovate[bot]' || (github.event_name == 'push' && github.event.head_commit.author.name == 'renovate[bot]') }}
       # Empty or all zeros (new branch) means: no base, run everything of the area.
       base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 

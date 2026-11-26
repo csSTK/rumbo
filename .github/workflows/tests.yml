@@ -2,6 +2,8 @@ name: Tests
 
 # Reusable test jobs. `base` set (a commit SHA): only the tests affected by BASE...HEAD run.
 # `base` empty or all zeros: the full suite of every enabled area (release, manual runs).
+# `smoke` (Renovate updates, see ci.yml) replaces the affected/full selection: backend lint, types and a
+# fixed set of adapter/startup tests, frontend lint, types and the production build, no vitest run.
 # workflow_dispatch has no `base` input, so manual runs are always full. The production build runs
 # only in the e2e job (release), so a manual run with frontend=true and e2e=false does not build.
 
@@ -24,6 +26,10 @@ on:
         description: Base commit for affected-only tests; empty runs everything
         type: string
         default: ''
+      smoke:
+        description: Dependency-update smoke checks instead of the affected or full tests
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       backend:
@@ -36,6 +42,10 @@ on:
         default: false
       e2e:
         description: Run Playwright e2e and visual tests
+        type: boolean
+        default: false
+      smoke:
+        description: Dependency-update smoke checks instead of the affected or full tests
         type: boolean
         default: false
 
@@ -70,10 +80,15 @@ jobs:
         id: select
         env:
           BASE: ${{ inputs.base }}
+          SMOKE: ${{ inputs.smoke }}
         run: |
           set -u
           targets=FULL
-          if [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
+          if [ "$SMOKE" = "true" ]; then
+            # Dependency bumps break the SDK adapters and app startup; the full suite runs on the prd release.
+            targets="tests/integrations tests/ai_settings tests/test_health.py tests/test_main_lifespan.py tests/test_config.py"
+            echo "smoke run: fixed smoke tests" >&2
+          elif [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
             if changed=$(git diff --name-only --no-renames "$BASE...HEAD"); then
               if printf '%s\n' "$changed" | grep -q '^\.github/workflows/'; then
                 echo "workflow files changed: full suite" >&2
@@ -134,7 +149,13 @@ jobs:
       # reruns everything when the vitest config changes. Tests that read sources via fs are added by
       # scripts/fsTests.mjs, because --changed cannot see them. Dependency, build-config and workflow
       # changes, a missing base or a failed diff run the full suite.
+      # Smoke (Renovate) runs no vitest; the production build catches bundler and plugin breaks.
+      - name: Production build (smoke)
+        if: ${{ inputs.smoke }}
+        run: pnpm build
+
       - name: Unit tests
+        if: ${{ !inputs.smoke }}
         env:
           BASE: ${{ inputs.base }}
         run: |
