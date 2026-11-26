@@ -1,16 +1,18 @@
-"""Keep secret URL tokens (share links, magic links) out of access logs."""
+"""Keep secret URL tokens (share links, calendar feeds, magic links) out of access logs."""
 
 import logging
 import re
 
 # Matches after any prefix (uvicorn --root-path, path-prefixing proxies): /x/api/shared/TOKEN
 _PATH_TOKEN = re.compile(r"(/(?:[^/?#\s]+/)*?(?:api/)?shared/)[^/?#\s]+")
+_CALENDAR_TOKEN = re.compile(r"(/(?:[^/?#\s]+/)*?(?:api/)?calendar/)[^/?#\s]+")
 _QUERY_TOKEN = re.compile(r"([?&]token=)[^&#\s]*")
 _REDACTED = "[redacted]"
 
 
 def redact_path(path: str) -> str:
     path = _PATH_TOKEN.sub(rf"\g<1>{_REDACTED}", path)
+    path = _CALENDAR_TOKEN.sub(rf"\g<1>{_REDACTED}", path)
     return _QUERY_TOKEN.sub(rf"\g<1>{_REDACTED}", path)
 
 

@@ -132,6 +132,10 @@ class Settings(BaseSettings):
         default=60, gt=0, validation_alias="PLACE_SEARCH_RATE_LIMIT"
     )
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
+    # Public calendar-feed requests per client IP per minute (unknown tokens count too).
+    calendar_feed_rate_limit: int = Field(
+        default=60, gt=0, validation_alias="CALENDAR_FEED_RATE_LIMIT"
+    )
     # Trip invites per hour: per inviting user, and per invited address (across all trips).
     invite_rate_limit: int = Field(default=20, gt=0, validation_alias="INVITE_RATE_LIMIT")
     invite_email_rate_limit: int = Field(
