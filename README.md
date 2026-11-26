@@ -90,7 +90,40 @@ Per-IP rate limits (magic-link requests, public share links) use the direct peer
 
 The production image runs uvicorn with `--no-proxy-headers`, so in a container the client-IP trust comes only from `RUMBO_TRUSTED_PROXIES`. The production compose file already sets it for its own two-hop chain (outer proxy, then the `web` container), see [Production deployment](#production-deployment). Outside the image (`fastapi dev` or `fastapi run` on the host), uvicorn's own `--proxy-headers` applies with `--forwarded-allow-ips` (default `127.0.0.1` / `$FORWARDED_ALLOW_IPS`) and rewrites the peer address itself. There configure trust in one place only, either there or in `RUMBO_TRUSTED_PROXIES`, and never use `*` for `--forwarded-allow-ips`.
 
-The public share page `/shared/<token>` is served by whatever serves the frontend, so your proxy's access logs must redact or drop the `/shared/<token>` and `/api/shared/<token>` path segments (the app already redacts its own uvicorn access log). Send `Referrer-Policy: no-referrer` on the frontend responses so the token does not leak in the `Referer` header to third-party assets or links (the app sets it on API responses).
+The public share page `/shared/<token>` is served by whatever serves the frontend, so your proxy's access logs must redact or drop the `/shared/<token>`, `/api/shared/<token>` and `/api/calendar/<token>.ics` path segments (the app already redacts its own uvicorn access log). The calendar token is a bearer secret for a member's trip calendar. Send `Referrer-Policy: no-referrer` on the frontend responses so the token does not leak in the `Referer` header to third-party assets or links (the app sets it on API responses).
+
+Never log `$request`, `$request_uri`, `$args` or `$http_referer`: magic-link URLs (`/api/auth/verify?token=...`) carry a bearer token in the query string too, and a share page URL comes back in the `Referer` header. Log `$uri` or the redacted `$log_uri` only. nginx also writes the full request line into its error log when an upstream fails, so the share, calendar and magic-link URLs get their own location with `error_log ... crit`. For nginx, this is the redaction the `web` container uses:
+
+```nginx
+# http context
+map $uri $log_uri {
+    ~^/shared/                    /shared/[redacted];
+    ~^/api/shared/.+/copy/?$      /api/shared/[redacted]/copy;
+    ~^/api/shared/                /api/shared/[redacted];
+    ~^/api/calendar/              /api/calendar/[redacted].ics;
+    default                       $uri;
+}
+
+log_format rumbo_redacted '$remote_addr - [$time_local] "$request_method $log_uri $server_protocol" '
+                          '$status $body_bytes_sent "$http_user_agent"';
+
+server {
+    # ... your TLS server for Rumbo ...
+    access_log /var/log/nginx/rumbo.access.log rumbo_redacted;
+
+    # Token routes: upstream error lines (which carry the request line) stay out of the error log.
+    location ~ ^/api/(shared/|calendar/|auth/verify) {
+        error_log /var/log/nginx/rumbo.error.log crit;
+        proxy_pass http://127.0.0.1:8080;
+        # ... the proxy headers and buffering from section 4 ...
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        # ... the proxy headers from section 4 ...
+    }
+}
+```
 
 ## Email booking import
 
@@ -247,7 +280,7 @@ server {
 }
 ```
 
-Keep the access-log and `Referrer-Policy` rules from [Behind a reverse proxy](#behind-a-reverse-proxy) in mind for the share links. Because the cookies are `Secure`, sign-in only works through HTTPS.
+Keep the access-log and `Referrer-Policy` rules from [Behind a reverse proxy](#behind-a-reverse-proxy) in mind for the share, calendar and magic-link URLs. Because the cookies are `Secure`, sign-in only works through HTTPS.
 
 ### 5. Trusted proxies
 
