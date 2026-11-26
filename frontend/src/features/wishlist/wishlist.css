@@ -1,0 +1,430 @@
+.wishlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  width: 100%;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: calc(var(--size-touch) + var(--space-10)) var(--space-7) var(--space-10);
+}
+
+/* Phone tab bar below the page: leave its space free. */
+.wishlist[data-bar='true'] {
+  padding-bottom: calc(var(--space-10) + var(--size-bar-clearance));
+}
+
+/* Desktop: the routed screen sits in the shell's panel, not in a centered page column. */
+.wishlist[data-layout='desktop'] {
+  max-width: none;
+  margin: 0;
+  padding: var(--space-7);
+  gap: var(--space-6);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wishlist__back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
+}
+
+.wishlist__title {
+  margin: 0;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  letter-spacing: var(--text-display-tracking);
+  line-height: var(--text-display-leading);
+  color: var(--color-ink);
+}
+
+.wishlist__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wishlist__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+.wishlist__card[data-dragging='true'] {
+  transform: scale(var(--press-scale));
+}
+
+.wishlist__card[data-over='true'] {
+  box-shadow: 0 calc(var(--space-2) * -1) 0 var(--color-accent);
+}
+
+.wishlist__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wishlist__name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  overflow-wrap: break-word;
+}
+
+.wishlist__meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.wishlist__chip {
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+}
+
+.wishlist__note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  color: var(--color-ink);
+  white-space: pre-line;
+}
+
+.wishlist__meta,
+.wishlist__empty {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.wishlist__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.wishlist__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.wishlist__icon:active {
+  transform: scale(var(--press-scale));
+}
+
+.wishlist__icon:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.wishlist__handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.wishlist__textarea {
+  width: 100%;
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  resize: vertical;
+}
+
+.wishlist__textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.wishlist__notice {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+
+/* "On Day N" badge in the list. */
+.wishlist__chip--day {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* The day picker of the Add to day sheet. */
+.wishlist__days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wishlist__day {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.wishlist__day:active {
+  transform: scale(var(--press-scale));
+}
+
+.wishlist__day:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.wishlist__day-name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+}
+
+/* The small glass card of a tapped map pin, floating above the day sheet. */
+.wishlist-pin {
+  position: fixed;
+  z-index: var(--z-toast);
+  right: var(--space-7);
+  bottom: calc(var(--size-bar-clearance) + var(--space-7));
+  left: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+}
+
+.wishlist-pin[data-layout='desktop'] {
+  left: auto;
+  bottom: var(--space-7);
+  width: var(--content-form);
+  max-width: calc(100vw - var(--space-7) * 2);
+}
+
+.wishlist-pin__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.wishlist-pin__name {
+  margin: 0;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.wishlist-pin__badge {
+  align-self: flex-start;
+}
+
+.wishlist-pin__actions {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.wishlist-pin__button {
+  flex: 1;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.wishlist-pin__button--primary {
+  border: 0;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.wishlist-pin__button:active {
+  transform: scale(var(--press-scale));
+}
+
+.wishlist-pin__button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist__card,
+  .wishlist__icon,
+  .wishlist__day,
+  .wishlist-pin__button {
+    transition: none;
+  }
+
+  .wishlist__icon:active,
+  .wishlist__day:active,
+  .wishlist-pin__button:active,
+  .wishlist__card[data-dragging='true'] {
+    transform: none;
+  }
+}
+
+/* Import from Google Maps: entry, file step and the review list inside the sheet. */
+.wishlist__import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.wishlist-import__file {
+  display: none;
+}
+
+.wishlist-import__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wishlist-import__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.wishlist-import__row[data-status='unmatched'] {
+  border-color: var(--color-danger-ink);
+}
+
+.wishlist-import__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.wishlist-import__check {
+  flex: none;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.wishlist-import__check:disabled {
+  cursor: not-allowed;
+}
+
+.wishlist-import__check:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.wishlist-import__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.wishlist-import__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.wishlist-import__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.wishlist-import__chip--warn {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
+.wishlist-import__find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

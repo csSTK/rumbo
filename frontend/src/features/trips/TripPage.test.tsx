@@ -341,6 +341,12 @@ describe('TripPage opens Today', () => {
   })
 })
 
+it('links to the wishlist from the phone trip navigation', async () => {
+  await setup([])
+  renderPage()
+  expect(await screen.findByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
+})
+
 describe('TripPage tab bar', () => {
   it('moves Budget and Bookings from the header into the tab bar on phones', async () => {
     await setup([])
@@ -357,7 +363,7 @@ describe('TripPage tab bar', () => {
     await setup([])
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    for (const name of ['All trips', 'Today', 'Members', 'Packing list', 'Trip story', 'Bookings', 'Budget']) {
+    for (const name of ['All trips', 'Today', 'Members', 'Packing list', 'Wishlist', 'Trip story', 'Bookings', 'Budget']) {
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
@@ -1362,3 +1368,45 @@ describe('TripPage transport on the map', () => {
   })
 })
 
+
+describe('TripPage wishlist pins', () => {
+  const seedWish = async () => {
+    await db.places.put({ id: 'p-wish', version: 1, deleted_at: null, name: 'Pasteis de Belem', longitude: -9.2, latitude: 38.69, country_code: 'PT' } as never)
+    await db.wishlist_items.put({
+      id: 'w1', version: 1, deleted_at: null, trip_id: TRIP_ID, place_id: 'p-wish', note: 'Try the pasteis',
+      category: null, added_by_user_id: null, position: 0,
+    } as never)
+  }
+
+  it('shows a pin that opens a card with Add to day, and adds the stop to the chosen day', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)]), day('d2', 1, [])])
+    await seedWish()
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Pasteis de Belem' }))
+    expect(screen.getByText('Try the pasteis')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add to day' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Day 2\b/ }))
+    await waitFor(async () => expect((await db.stops.toArray()).some((s) => s.place_id === 'p-wish' && s.day_id === 'd2')).toBe(true))
+    expect((await db.wishlist_items.get('w1'))?.deleted_at).toBeNull()
+  })
+
+  it('shows viewers the card without actions', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)])], 'viewer')
+    await seedWish()
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Pasteis de Belem' }))
+    expect(screen.getByText('Try the pasteis')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add to day' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+  })
+
+  it('removes the item from the card after confirming', async () => {
+    await setup([day('d1', 0, [stop('s1', 'Lisbon', -9.1, 38.7, 0)])])
+    await seedWish()
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Pasteis de Belem' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    await waitFor(async () => expect((await db.wishlist_items.get('w1'))?.deleted_at).not.toBeNull())
+  })
+})

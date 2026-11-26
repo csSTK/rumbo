@@ -19,6 +19,8 @@ export interface CityExploreProps {
   onAdd: (poi: Poi, category: CityPoiCategory) => void;
   /** Collects a result as a candidate for a vote (editors). */
   onAddToVote?: (poi: Poi) => void;
+  /** Saves a result to the trip wishlist (editors). */
+  onSaveToWishlist?: (poi: Poi) => void;
   /** Result markers for the map; an empty list when cleared or unmounted. */
   onMarkers: (markers: MapMarker[]) => void;
 }
@@ -30,7 +32,7 @@ const isCityCategory = (value: string | null): value is CityPoiCategory =>
 const CITY_RADIUS_KM = 1.5;
 
 /** City trips: category chips, results around the anchor as list and map markers; tap to add. Online only. */
-export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, onMarkers }: CityExploreProps) {
+export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, onSaveToWishlist, onMarkers }: CityExploreProps) {
   const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
@@ -65,6 +67,11 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
     setAdded(null);
     setHighlightId(null);
     setCategories((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
+  }
+
+  function save(poi: Poi) {
+    onSaveToWishlist?.(poi);
+    setAdded(t("wishlist:savedToWishlist", { name: poi.name }));
   }
 
   function add(poi: Poi) {
@@ -125,6 +132,16 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
               <div className="add-stop__result">
                 <PoiText poi={p} />
               </div>
+            )}
+            {canEdit && onSaveToWishlist && (
+              <button
+                type="button"
+                className="day-sheet__secondary"
+                aria-label={t("wishlist:saveNamed", { name: p.name })}
+                onClick={() => save(p)}
+              >
+                {t("wishlist:saveToWishlist")}
+              </button>
             )}
             {canEdit && onAddToVote && (
               <button

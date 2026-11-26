@@ -173,6 +173,7 @@ describe('trip routes', () => {
     '/trips/abc/today',
     '/trips/abc/budget',
     '/trips/abc/checklist',
+    '/trips/abc/wishlist',
     '/trips/abc/story',
     '/trips/abc/bookings',
     '/trips/abc/bookings/new',

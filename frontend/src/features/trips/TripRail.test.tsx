@@ -29,12 +29,12 @@ function stubDesktop(desktop: boolean) {
 }
 
 describe('TripRail', () => {
-  it('lists All trips and the six sections in order with icons and labels', () => {
+  it('lists All trips and the seven sections in order with icons and labels', () => {
     stubDesktop(true)
     render(<TripRail tripId="t1" />)
     const nav = screen.getByRole('navigation', { name: 'Trip sections' })
     const links = [...nav.querySelectorAll('a')]
-    expect(links.map((el) => el.textContent)).toEqual(['All trips', 'Plan', 'Today', 'Bookings', 'Budget', 'Packing', 'Story'])
+    expect(links.map((el) => el.textContent)).toEqual(['All trips', 'Plan', 'Today', 'Bookings', 'Budget', 'Packing', 'Wishlist', 'Story'])
     expect(links.map((el) => el.getAttribute('href'))).toEqual([
       '/',
       '/trips/t1',
@@ -42,6 +42,7 @@ describe('TripRail', () => {
       '/trips/t1/bookings',
       '/trips/t1/budget',
       '/trips/t1/checklist',
+      '/trips/t1/wishlist',
       '/trips/t1/story',
     ])
     for (const a of links) expect(a.querySelector('svg')).not.toBeNull()
@@ -62,6 +63,7 @@ describe('TripRail', () => {
     ['/trips/t1/bookings/b9', 'Bookings'],
     ['/trips/t1/budget', 'Budget'],
     ['/trips/t1/checklist', 'Packing'],
+    ['/trips/t1/wishlist', 'Wishlist'],
     ['/trips/t1/story', 'Story'],
   ])('marks only the item for %s as current', (path, label) => {
     stubDesktop(true)
@@ -81,7 +83,7 @@ describe('TripRail', () => {
   it('reaches every item by Tab', async () => {
     stubDesktop(true)
     render(<TripRail tripId="t1" />)
-    for (const name of ['All trips', 'Plan', 'Today', 'Bookings', 'Budget', 'Packing', 'Story']) {
+    for (const name of ['All trips', 'Plan', 'Today', 'Bookings', 'Budget', 'Packing', 'Wishlist', 'Story']) {
       await userEvent.tab()
       expect(screen.getByRole('link', { name })).toHaveFocus()
     }

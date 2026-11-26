@@ -1,11 +1,11 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Backpack, BookOpen, CalendarCheck, LayoutGrid, Route, Ticket, Wallet } from 'lucide-react'
+import { Backpack, BookOpen, Bookmark, CalendarCheck, LayoutGrid, Route, Ticket, Wallet } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import './trip-rail.css'
 
-type Section = 'plan' | 'today' | 'bookings' | 'budget' | 'checklist' | 'story'
+type Section = 'plan' | 'today' | 'bookings' | 'budget' | 'checklist' | 'wishlist' | 'story'
 
 // Lucide per docs/DESIGN.md: 2px stroke, 20px, decorative (aria-hidden by default).
 const glyph = (Icon: typeof Route) => <Icon size={20} strokeWidth={2} />
@@ -17,7 +17,7 @@ function sectionOf(pathname: string, tripId: string): Section | null {
   if (rest === base) return 'plan'
   if (!rest.startsWith(`${base}/`)) return null
   const first = rest.slice(base.length + 1).split('/')[0]
-  return ['today', 'bookings', 'budget', 'checklist', 'story'].includes(first) ? (first as Section) : null
+  return ['today', 'bookings', 'budget', 'checklist', 'wishlist', 'story'].includes(first) ? (first as Section) : null
 }
 
 /**
@@ -77,6 +77,14 @@ export function TripRail({ tripId }: { tripId: string }) {
         aria-current={current('checklist')}
       >
         {item(t('rail.packing'), glyph(Backpack))}
+      </Link>
+      <Link
+        to="/trips/$tripId/wishlist"
+        params={{ tripId }}
+        className="trip-rail__item"
+        aria-current={current('wishlist')}
+      >
+        {item(t('rail.wishlist'), glyph(Bookmark))}
       </Link>
       <Link to="/trips/$tripId/story" params={{ tripId }} className="trip-rail__item" aria-current={current('story')}>
         {item(t('rail.story'), glyph(BookOpen))}

@@ -28,6 +28,8 @@ export interface PoiSearchProps {
   onAdd: (dayId: string, poi: Poi, category: PoiCategory) => void;
   /** Collects a result as a candidate for a vote (editors). */
   onAddToVote?: (poi: Poi) => void;
+  /** Saves a result to the trip wishlist (editors). */
+  onSaveToWishlist?: (poi: Poi) => void;
   /** Result markers for the map; an empty list when the search is cleared or unmounted. */
   onMarkers: (markers: MapMarker[]) => void;
 }
@@ -38,7 +40,7 @@ const isCategory = (value: string | null): value is PoiCategory =>
   POI_CATEGORIES.includes(value as PoiCategory);
 
 /** Category chips, "near the last stop" or "along a leg", results as list and map markers. Online only. */
-export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddToVote, onMarkers }: PoiSearchProps) {
+export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddToVote, onSaveToWishlist, onMarkers }: PoiSearchProps) {
   const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const scopeName = useId();
@@ -212,6 +214,19 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, onAdd, onAddT
               <button type="button" className="day-sheet__primary" onClick={() => add(opened)}>
                 {t("search.addAsStop")}
               </button>
+              {onSaveToWishlist && (
+                <button
+                  type="button"
+                  className="day-sheet__secondary"
+                  aria-label={t("wishlist:saveNamed", { name: opened.name })}
+                  onClick={() => {
+                    onSaveToWishlist(opened);
+                    setAdded(t("wishlist:savedToWishlist", { name: opened.name }));
+                  }}
+                >
+                  {t("wishlist:saveToWishlist")}
+                </button>
+              )}
               {onAddToVote && (
                 <button type="button" className="day-sheet__secondary" onClick={() => onAddToVote(opened)}>
                   {t("addToVote")}

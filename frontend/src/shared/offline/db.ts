@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
-export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
+export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'wishlist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
@@ -88,6 +88,8 @@ export class RumboDb extends Dexie {
   expenses!: EntityTable<SyncedRow, 'id'>
   settlements!: EntityTable<SyncedRow, 'id'>
   checklist_items!: EntityTable<SyncedRow, 'id'>
+  /** Saved places wishlist of a trip (place, note, category, position). Scoped by `trip_id`. */
+  wishlist_items!: EntityTable<SyncedRow, 'id'>
   /** Per-day journal notes (text only; photos and tracks are online-only lists). Scoped by `day_id`. */
   journal_entries!: EntityTable<SyncedRow, 'id'>
   /** My private notes (trip, day or stop; the server only ever sends the signed-in user's own). Scoped by `trip_id`. */
@@ -165,6 +167,10 @@ export class RumboDb extends Dexie {
     // `trips.currency` is new and the backfill leaves updated_at alone: same, so old trips are pulled again.
     this.version(14)
       .stores({})
+      .upgrade((tx) => tx.table('meta').delete('cursor'))
+    // Wishlist items never synced before: same, so earlier ones (and their places) are pulled.
+    this.version(15)
+      .stores({ wishlist_items: 'id, trip_id, [trip_id+position]' })
       .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 

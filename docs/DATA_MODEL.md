@@ -1,6 +1,6 @@
 # Rumbo data model (MVP draft)
 
-_Status: approved 2026-11-08; updated 2026-11-21 to match the migrations and models (polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
+_Status: approved 2026-11-08; updated 2026-11-26 to match the migrations and models (trip wishlist, migration 0049; earlier: polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
 
 PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineString, 4326)`.
 
@@ -19,6 +19,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         │      └─< RouteLeg (between consecutive stops)
                         ├─< Stay >── Place (Day >── optional Stay)
                         ├─< Lodging >── Place, (optional) Booking (Day >── optional Lodging)
+                        ├─< WishlistItem >── Place, (optional) User (added_by)
                         ├─< Booking >── (optional) Stop
                         │      └─< TransportStatus
                         ├─< Expense >── (optional) Booking
@@ -334,6 +335,24 @@ Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip
 
 Checked items are shared state: removing the member who checked an item does not un-check it. `checked_by_user_id` is a plain FK to users with ON DELETE SET NULL, so the item stays checked with no checker.
 
+### WishlistItem (`wishlist_items`)
+
+Places a trip has saved for later, not yet planned into a day. Shared by the trip's members (editors and owners write, viewers read). Migration 0049.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade, indexed |
+| place_id | uuid | FK places, NO ACTION (restricted, like lodgings): a saved place is kept by the orphan purge while any item (soft-deleted too) references it. Fixed after creation: a sync update cannot change it |
+| note | text, nullable (max 2000) | CHECK `note_length` |
+| category | text, nullable (max 50) | free text, no preset keys (CHECK `category_length`) |
+| added_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL; set by the server from the session on create (ignored from clients), so the item stays on the list when its adder is deleted |
+| position | int | `>= 0` (CHECK `position`); unique per trip among live rows (a soft-deleted item frees its position); the service keeps positions contiguous |
+
+Also `version` and `deleted_at` (SyncMixin). A plain FK to `places`, not a composite one: items have no travellers or assignees.
+
+Places are shared cache places (from search or the geocoder) or, for Google Takeout KML rows with coordinates only, a user place created at commit. Duplicates are not rejected by the API: the import review flags rows whose place is already listed (same place, or within about 30 m) and leaves them unselected, and the add search shows a status line for a place already listed. The import preview writes no wishlist items (geocoded matches are stored as shared-cache places, as place search does); the commit appends the selected items in order, all or nothing. Never part of AI context, share links, trip copies, GPX/.ics export or the story.
+
 ### PrivateNote
 
 A planning note only its author sees. Targets the trip (`day_id` and `stop_id` both null), a day or a stop. Synced; pulls and writes are scoped to the author, so another member's note is invisible (a push for it is rejected like an unknown id). Every trip member, viewers included, writes their own. Never part of share links, trip copies, assistant/planner context or the story.
@@ -571,6 +590,7 @@ Unique `(poll_id, user_id)`: one vote per user per poll. Closing a poll can add 
 - Not synced: InboundEmail, Poll, PollOption, PollVote, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
+- WishlistItem syncs like ChecklistItem: the server places each row at its `position` and shifts the others; members of live trips read, editors and owners write, viewers are rejected per row. Places of live wishlist items reach the trip's members with the items (full and delta pulls); a soft-deleted trip's items are not sent. The import (review, geocoding, commit) is online only; the items it saves then sync like any other row.
 - Notification and PushSubscription are online only (never in the sync registry). CalendarFeed is online only too.
 - JournalEntry is a synced row (editors write, viewers read; registered in the sync registry; the author is set by the server on create and never changed, pull visibility goes via day -> trip, text is trimmed and capped at 20000 chars). JournalPhoto and TripTrack are online only.
 
@@ -580,7 +600,7 @@ Templates and marketplace (shareable or copyable itinerary templates), live tran
 
 ## Open questions
 
-None open.
+- Wishlist import quota (rumbo-11y.185): each coordinate item of a KML commit counts against the per-user daily place quota (200), so a file with more than 200 located rows cannot be committed in one go (429 `place_quota`). Undecided: raise or separate the import quota, cap the preview at 200 coordinate rows, or commit in batches.
 
 ## Decisions
 

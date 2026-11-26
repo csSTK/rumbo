@@ -8,7 +8,7 @@ import type { ApiMock } from './api'
 type Row = Record<string, unknown> & { id: string; version: number }
 
 export interface Change {
-  table: 'trips' | 'stays' | 'lodgings' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'journal_entries' | 'private_notes' | 'day_absences'
+  table: 'trips' | 'stays' | 'lodgings' | 'days' | 'stops' | 'places' | 'bookings' | 'expenses' | 'settlements' | 'checklist_items' | 'wishlist_items' | 'journal_entries' | 'private_notes' | 'day_absences'
   id: string
   base_version: number | null
   deleted: boolean
@@ -28,6 +28,7 @@ export class FakeSyncServer {
   expenses: Row[] = []
   settlements: Row[] = []
   checklist_items: Row[] = []
+  wishlist_items: Row[] = []
   journal_entries: Row[] = []
   private_notes: Row[] = []
   day_absences: Row[] = []
@@ -121,6 +122,7 @@ export class FakeSyncServer {
       expenses: this.expenses,
       settlements: this.settlements,
       checklist_items: this.checklist_items.map((r) => this.visibleChecklist(r)),
+      wishlist_items: this.wishlist_items,
       journal_entries: this.journal_entries,
       private_notes: this.private_notes,
       day_absences: this.day_absences,
@@ -210,6 +212,11 @@ export class FakeSyncServer {
         row.private_user_id = priv ? 'u1' : null
         if (priv) row.assignee_user_id = 'u1'
         row.private = priv
+      }
+      if (c.table === 'wishlist_items') {
+        // Appends; the server stamps the caller as the one who added it.
+        row.position = this.wishlist_items.filter((r) => !r.deleted_at).length
+        row.added_by_user_id = 'u1'
       }
       if (c.table === 'day_absences' || c.table === 'lodgings') delete row.position
       if (c.table === 'journal_entries') {

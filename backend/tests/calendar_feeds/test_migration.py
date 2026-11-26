@@ -35,7 +35,7 @@ def test_calendar_feeds_migration_upgrades_and_downgrades(database_url: str) -> 
     command.upgrade(config, "head")
     assert "calendar_feeds" in _tables(url)
 
-    command.downgrade(config, "0049")
+    command.downgrade(config, "0050")
     assert "calendar_feeds" not in _tables(url)
     assert "trip_share_links" in _tables(url)
 

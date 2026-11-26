@@ -284,6 +284,33 @@ describe('RumboDb upgrade from v6', () => {
   })
 })
 
+describe('RumboDb wishlist upgrade', () => {
+  it('adds the wishlist_items table (trip and position index), drops the cursor and keeps existing data', async () => {
+    const name = `upgrade15-${crypto.randomUUID()}`
+    const old = new Dexie(name)
+    old.version(1).stores({
+      trips: 'id', days: 'id, trip_id', stops: 'id, day_id', places: 'id', route_legs: 'id, trip_id',
+      memberships: 'trip_id', outbox: 'key, table', meta: 'key',
+    })
+    old.version(14).stores({ lodgings: 'id, trip_id' })
+    await old.table('meta').put({ key: 'cursor', value: 'c14' })
+    await old.table('trips').put({ id: 't1', version: 1 })
+    await old.table('lodgings').put({ id: 'l1', trip_id: 't1', version: 1 })
+    old.close()
+
+    const db = new RumboDb(name)
+    expect(await db.trips.count()).toBe(1)
+    expect(await db.lodgings.count()).toBe(1)
+    expect(await db.wishlist_items.count()).toBe(0)
+    expect(await db.getMeta('cursor')).toBeUndefined()
+    await db.wishlist_items.put({ id: 'w1', version: 1, trip_id: 't1', position: 0 })
+    expect(await db.wishlist_items.where('[trip_id+position]').equals(['t1', 0]).count()).toBe(1)
+    await db.clearAll()
+    expect(await db.wishlist_items.count()).toBe(0)
+    await db.delete()
+  })
+})
+
 describe('RumboDb transit meta', () => {
   it('clearAll wipes stored transit plans and picked times', async () => {
     const db = new RumboDb(`transit-${crypto.randomUUID()}`)

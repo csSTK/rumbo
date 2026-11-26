@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MapMarker } from '../map/TripMap'
 import type { Lodging, Stay } from './api'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { lodgingMarkers, mergeMarkers, stayMarkers } from './mergeMarkers'
+import { wishlistMarkers } from '../wishlist/wishlistMarkers'
+import type { WishlistItem } from '../wishlist/api'
 
 const marker = (id: string, name = id, extra: Partial<MapMarker> = {}): MapMarker => ({
   id,
@@ -75,5 +77,33 @@ describe('lodgingMarkers', () => {
     const stay = stayMarkers([{ id: 'A', nights: 2, place } as unknown as Stay])[0]
     const lodging = lodgingMarkers([{ id: 'A', place } as unknown as Lodging])[0]
     expect(mergeMarkers([stay], [lodging]).map((m) => m.id)).toEqual(['stay-A', 'lodging-A'])
+  })
+})
+
+const wish = (id: string, lng: number, lat: number): WishlistItem => ({
+  id, trip_id: 't', place_id: `p-${id}`, note: null, category: null, added_by_user_id: null, position: 0, version: 1,
+  place: { id: `p-${id}`, name: `Place ${id}`, longitude: lng, latitude: lat, country_code: 'PT', timezone: null },
+})
+
+describe('wishlistMarkers', () => {
+  it('makes one wish marker per item with a wish- id, skipping items without a place', () => {
+    const onSelect = vi.fn()
+    const markers = wishlistMarkers([wish('a', -9.1, 38.7), { ...wish('b', 0, 0), place: null }], onSelect)
+    expect(markers).toHaveLength(1)
+    expect(markers[0]).toMatchObject({ id: 'wish-a', name: 'Place a', lngLat: [-9.1, 38.7], wish: true, destination: false })
+    markers[0].onSelect?.()
+    expect(onSelect).toHaveBeenCalledWith('a')
+  })
+
+  it('lets an itinerary marker win at the same place', () => {
+    const stop = marker('s1', 'Place a', { lngLat: [-9.1, 38.7] })
+    const merged = mergeMarkers(wishlistMarkers([wish('a', -9.1, 38.7), wish('b', -8, 39)]), [stop])
+    expect(merged.map((m) => m.id)).toEqual(['wish-b', 's1'])
+  })
+
+  it('keeps a wishlist pin next to a poi marker elsewhere and drops a repeated wish id', () => {
+    const pins = wishlistMarkers([wish('a', -9.1, 38.7)])
+    const merged = mergeMarkers(pins, [marker('poi-1', 'X', { poi: true })], pins)
+    expect(merged.map((m) => m.id)).toEqual(['wish-a', 'poi-1'])
   })
 })

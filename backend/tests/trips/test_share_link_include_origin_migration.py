@@ -25,7 +25,7 @@ def test_include_origin_is_added_not_null_false_and_dropped_on_downgrade(
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0048")
+    command.upgrade(config, "0049")
     assert asyncio.run(_run(url, COLUMN_SQL)) == []
     trip_id = uuid.uuid4()
     asyncio.run(
@@ -46,5 +46,5 @@ def test_include_origin_is_added_not_null_false_and_dropped_on_downgrade(
     assert asyncio.run(_run(url, COLUMN_SQL)) == ["NO boolean false"]
     assert asyncio.run(_run(url, "SELECT include_origin FROM trip_share_links")) == ["False"]
 
-    command.downgrade(config, "0048")
+    command.downgrade(config, "0049")
     assert asyncio.run(_run(url, COLUMN_SQL)) == []
