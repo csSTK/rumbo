@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Saved</name>
+    <Folder>
+      <name>Lisbon</name>
+      <Folder>
+        <Placemark>
+          <name>Miradouro da Senhora do Monte</name>
+          <description><![CDATA[<b>Great</b> view<br>at sunset &amp; more]]></description>
+          <Point><coordinates>-9.1327,38.7189,0</coordinates></Point>
+        </Placemark>
+      </Folder>
+      <Placemark>
+        <name>Pasteis de Belem</name>
+        <Point><coordinates> -9.2033,38.6975 </coordinates></Point>
+      </Placemark>
+    </Folder>
+    <Placemark>
+      <name>Some area</name>
+      <description>no point here</description>
+    </Placemark>
+    <Placemark>
+      <description>nameless</description>
+      <Point><coordinates>1,2</coordinates></Point>
+    </Placemark>
+  </Document>
+</kml>
