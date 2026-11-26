@@ -51,7 +51,7 @@ The default image `postgis/postgis:16-3.5` is amd64-only; on arm64 set `DB_IMAGE
 
 ```bash
 # Backend (from backend/)
-uv run pytest                             # Tests
+uv run pytest -n auto                     # Tests in parallel (pytest-xdist); plain `uv run pytest` runs serially
 uv run ruff check . && uv run mypy src    # Lint and type-check
 
 # Frontend (from frontend/)
