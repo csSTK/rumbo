@@ -236,6 +236,8 @@ Without `--profile db` only `migrate`, `api`, `worker` and `web` start; they use
 
 Your proxy terminates HTTPS and forwards to `127.0.0.1:8080`. It must set `X-Forwarded-For` to the client address and `X-Forwarded-Proto` to the scheme. Overwrite `X-Forwarded-For` with the address it sees; do not pass a client-supplied value through unchanged.
 
+Apply the log rules from [Behind a reverse proxy](#behind-a-reverse-proxy) to either proxy: share, calendar and magic-link URLs carry tokens (for nginx: the redacting `access_log` and the token-route location with `error_log ... crit` shown there).
+
 Caddy:
 
 ```caddy
