@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../shared/i18n'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { db } from '../../shared/offline/db'
 import { readBookings } from '../bookings/local'
 import type { Day, PlaceBrief, Stay } from '../trips/api'
 import { readDays, readLegs, readLodgings, readOriginLegs, readStays, readTrip } from '../trips/local'
+import { CalendarFeedSheet } from './CalendarFeedSheet'
 import { buildGpx } from './gpx'
 import { buildIcs, hasCalendarEvents } from './ics'
 import './export.css'
@@ -63,8 +65,8 @@ export function ExportMenu({
   selectedDayId: string | null
   /** Phone header: an icon-only 44 px trigger (the text stays its accessible name). */
   compact?: boolean
-  /** Inside another menu (the desktop header overflow menu): renders only the items, which call `onDone` after running. */
-  embedded?: { onDone: () => void }
+  /** Inside another menu (the desktop header overflow menu): renders only the items, which call `onDone` after running; the host shows the subscribe sheet (`onSubscribe`) so it outlives the menu. */
+  embedded?: { onDone: () => void; onSubscribe: () => void }
 }) {
   const { t } = useTranslation('export')
   const [open, setOpen] = useState(false)
@@ -73,6 +75,9 @@ export function ExportMenu({
   const panelRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
   const hintId = useId()
+  const feedHintId = useId()
+  const online = useOnlineStatus()
+  const [feedOpen, setFeedOpen] = useState(false)
   // What the local store can export right now; null until it has been read (items stay enabled meanwhile).
   const [available, setAvailable] = useState<{ calendar: boolean; day: boolean } | null>(null)
 
@@ -137,6 +142,16 @@ export function ExportMenu({
     e.preventDefault()
   }
 
+  function subscribe() {
+    if (embedded) {
+      embedded.onSubscribe()
+      embedded.onDone()
+      return
+    }
+    setOpen(false)
+    setFeedOpen(true)
+  }
+
   async function run(kind: ExportKind) {
     close()
     const { trip } = await readTrip(db, tripId)
@@ -185,13 +200,32 @@ export function ExportMenu({
       >
         {t('items.ics')}
       </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="export-menu__item"
+        disabled={!online}
+        aria-describedby={online ? undefined : feedHintId}
+        onClick={subscribe}
+      >
+        {t('items.calendarFeed')}
+      </button>
     </>
   )
   const hintNode =
-    available?.calendar === false ? (
-      <p id={hintId} className="export-menu__hint">
-        {t('hint.noCalendarEvents')}
-      </p>
+    available?.calendar === false || !online ? (
+      <>
+        {available?.calendar === false && (
+          <p id={hintId} className="export-menu__hint">
+            {t('hint.noCalendarEvents')}
+          </p>
+        )}
+        {!online && (
+          <p id={feedHintId} className="export-menu__hint">
+            {t('hint.calendarFeedOffline')}
+          </p>
+        )}
+      </>
     ) : null
 
   if (embedded) {
@@ -236,6 +270,15 @@ export function ExportMenu({
           </div>
           {hintNode}
         </div>
+      )}
+      {feedOpen && (
+        <CalendarFeedSheet
+          tripId={tripId}
+          onClose={() => {
+            setFeedOpen(false)
+            triggerRef.current?.focus()
+          }}
+        />
       )}
     </div>
   )

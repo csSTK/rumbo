@@ -12,15 +12,43 @@
   "items": {
     "gpxTrip": "GPX (ganze Reise)",
     "gpxDay": "GPX (dieser Tag)",
-    "ics": "Zum Kalender hinzufügen (.ics)"
+    "ics": "Zum Kalender hinzufügen (.ics)",
+    "calendarFeed": "Kalender abonnieren"
   },
   "hint": {
-    "noCalendarEvents": "Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu."
+    "noCalendarEvents": "Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu.",
+    "calendarFeedOffline": "Zum Abonnieren des Kalenders brauchst du eine Verbindung."
   },
   "file": {
     "day": "Tag"
   },
   "ics": {
     "lodging": "Unterkunft: {{place}}"
+  },
+  "feed": {
+    "title": "Kalender abonnieren",
+    "intro": "Füge diese Reise als Abo zu deiner Kalender-App hinzu. Sie bleibt aktuell, wenn sich der Plan ändert.",
+    "anyone": "Jeder mit dem Link kann diesen Kalender lesen. Behalte ihn für dich.",
+    "refresh": "Kalender-Apps aktualisieren in ihrem eigenen Takt; bei Google Kalender kann es bis zu einen Tag dauern.",
+    "loadFailed": "Der Kalenderlink konnte nicht geladen werden.",
+    "inactive": "Du hast für diese Reise noch keinen Kalenderlink.",
+    "active": "Dein Kalenderlink ist aktiv. Aus Sicherheitsgründen kann er nicht noch einmal angezeigt werden.",
+    "activeSince": "Dein Kalenderlink ist seit {{date}} aktiv. Aus Sicherheitsgründen kann er nicht noch einmal angezeigt werden.",
+    "create": "Kalenderlink erstellen",
+    "linkLabel": "Kalenderlink",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "open": "Im Kalender öffnen",
+    "onlyOnce": "Dieser Link wird nur einmal angezeigt. Kopiere ihn jetzt.",
+    "httpsHint": "Dieser Link nutzt kein https. Die meisten Kalenderdienste akzeptieren nur https-Links.",
+    "replace": "Link ersetzen",
+    "revoke": "Link widerrufen",
+    "confirmReplace": "Link ersetzen? Der alte Link funktioniert dann nicht mehr und Kalender, die ihn nutzen, werden nicht mehr aktualisiert.",
+    "confirmRevoke": "Link widerrufen? Kalender, die ihn nutzen, werden nicht mehr aktualisiert.",
+    "confirm": "Ja, weiter",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "copiedNote": "In die Zwischenablage kopiert.",
+    "copyFailed": "Kopieren nicht möglich. Der Link ist markiert: Kopiere ihn von Hand."
   }
 }

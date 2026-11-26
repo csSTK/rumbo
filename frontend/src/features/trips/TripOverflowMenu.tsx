@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CalendarFeedSheet } from '../export/CalendarFeedSheet'
 import { ExportMenu } from '../export/ExportMenu'
 import './trip-overflow-menu.css'
 
@@ -29,6 +30,7 @@ export function TripOverflowMenu({
 }) {
   const { t } = useTranslation('trips')
   const [open, setOpen] = useState(false)
+  const [feedOpen, setFeedOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -123,13 +125,14 @@ export function TripOverflowMenu({
               <ExportMenu
                 tripId={tripId}
                 selectedDayId={selectedDayId}
-                embedded={{ onDone: () => close() }}
+                embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
               />
             </div>
           </div>
         )}
         {children && <div className="trip-overflow__offline">{children}</div>}
       </div>
+      {feedOpen && <CalendarFeedSheet tripId={tripId} onClose={() => setFeedOpen(false)} />}
     </div>
   )
 }

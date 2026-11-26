@@ -12,15 +12,43 @@
   "items": {
     "gpxTrip": "GPX (whole trip)",
     "gpxDay": "GPX (this day)",
-    "ics": "Add to calendar (.ics)"
+    "ics": "Add to calendar (.ics)",
+    "calendarFeed": "Subscribe to calendar"
   },
   "hint": {
-    "noCalendarEvents": "Nothing to add yet: set a start date or add a booking with a time."
+    "noCalendarEvents": "Nothing to add yet: set a start date or add a booking with a time.",
+    "calendarFeedOffline": "Subscribing to the calendar needs a connection."
   },
   "file": {
     "day": "day"
   },
   "ics": {
     "lodging": "Stay: {{place}}"
+  },
+  "feed": {
+    "title": "Subscribe to calendar",
+    "intro": "Add this trip to your calendar app as a subscription. It stays up to date when the plan changes.",
+    "anyone": "Anyone with the link can read this calendar. Keep it private.",
+    "refresh": "Calendar apps refresh on their own schedule; Google Calendar can take up to a day.",
+    "loadFailed": "Could not load the calendar link.",
+    "inactive": "You have no calendar link for this trip yet.",
+    "active": "Your calendar link is active. For safety it cannot be shown again.",
+    "activeSince": "Your calendar link has been active since {{date}}. For safety it cannot be shown again.",
+    "create": "Create calendar link",
+    "linkLabel": "Calendar link",
+    "copy": "Copy",
+    "copied": "Copied",
+    "open": "Open in calendar",
+    "onlyOnce": "This link is shown only once. Copy it now.",
+    "httpsHint": "This link does not use https. Most calendar services only accept https links.",
+    "replace": "Replace link",
+    "revoke": "Revoke link",
+    "confirmReplace": "Replace the link? The old link stops working and calendars using it stop updating.",
+    "confirmRevoke": "Revoke the link? Calendars using it stop updating.",
+    "confirm": "Yes, continue",
+    "cancel": "Cancel",
+    "close": "Close",
+    "copiedNote": "Copied to the clipboard.",
+    "copyFailed": "Could not copy. The link is selected: copy it by hand."
   }
 }

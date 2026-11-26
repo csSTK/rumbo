@@ -114,3 +114,42 @@
     transform: translateY(calc(var(--enter-offset) * -1));
   }
 }
+
+/* Subscribe to calendar sheet: the URL row, the webcal link and the confirm block. */
+.feed__link,
+.feed__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.feed__row {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.feed__row .sheet__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.feed__copy {
+  flex: none;
+}
+
+.feed__open {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  text-decoration: none;
+}
+
+.feed__open:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  border-radius: var(--radius-chip);
+}

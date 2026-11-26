@@ -90,9 +90,11 @@ describe('TripOverflowMenu', () => {
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}') // the disabled calendar item is skipped
+    expect(screen.getByRole('menuitem', { name: 'Subscribe to calendar' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
     expect(members).toHaveFocus()
     await userEvent.keyboard('{ArrowUp}')
-    expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Subscribe to calendar' })).toHaveFocus()
   })
 
   it('closes on Escape and returns focus to the trigger', async () => {
