@@ -14,6 +14,8 @@ interface Props {
   onPick: (place: PlaceResult) => void;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
+  /** Saves a result to the trip wishlist (editors; not offered on the wishlist page itself). */
+  onSaveToWishlist?: (place: PlaceResult) => void;
   /** Visible label of the search field; defaults to the stop wording. */
   label?: string;
   /** Accessible name of a result's add button; defaults to the stop wording. */
@@ -21,10 +23,11 @@ interface Props {
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, onAddToVote, label, resultLabel }: Props) {
+export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishlist, label, resultLabel }: Props) {
   const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
+  const [saved, setSaved] = useState<string | null>(null);
   const id = useId();
   const online = useOnlineStatus();
 
@@ -67,6 +70,11 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, label, resultL
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}
       <div className="add-stop__results">
+        {saved && (
+          <p role="status" className="day-sheet__hint">
+            {t("wishlist:savedToWishlist", { name: saved })}
+          </p>
+        )}
         {enabled &&
           results.data?.map((p) => (
             <div key={p.id} className="add-stop__row">
@@ -86,6 +94,19 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, label, resultL
                 </span>
                 <PlusIcon />
               </button>
+              {onSaveToWishlist && (
+                <button
+                  type="button"
+                  className="day-sheet__text-button"
+                  aria-label={t("wishlist:saveNamed", { name: p.name })}
+                  onClick={() => {
+                    onSaveToWishlist(p);
+                    setSaved(p.name);
+                  }}
+                >
+                  {t("wishlist:saveToWishlist")}
+                </button>
+              )}
               {onAddToVote && (
                 <button
                   type="button"

@@ -22,6 +22,8 @@ export interface MapMarker {
   stay?: boolean
   /** Where the traveller sleeps (a hotel, hostel or campsite), drawn as a sleep marker; does not drive the fit. */
   lodging?: boolean
+  /** A saved place from the trip wishlist, drawn as a ringed pin; it never drives the fit. */
+  wish?: boolean
   /** The trip origin ("Start and end", home), drawn as a home pin; it always joins the overview fit. */
   home?: boolean
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
@@ -95,7 +97,7 @@ const NO_INSET: MapInset = { bottom: 0, left: 0 }
 
 /** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 function fitMarkers(markers: MapMarker[]): MapMarker[] {
-  const placed = markers.filter((m) => !m.poi)
+  const placed = markers.filter((m) => !m.poi && !m.wish)
   const stops = placed.filter((m) => !m.stay && !m.lodging && !m.home)
   return stops.length > 0 ? stops : placed.filter((m) => !m.home)
 }
@@ -214,6 +216,7 @@ export default function TripMap({
       if (m.stay) element.setAttribute('data-stay', '')
       if (m.lodging) element.setAttribute('data-lodging', '')
       if (m.home) element.setAttribute('data-home', '')
+      if (m.wish) element.setAttribute('data-wish', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     return () => placed.forEach((m) => m.remove())
@@ -225,7 +228,7 @@ export default function TripMap({
   markersRef.current = markers
   const transportRefFit = useRef(transport)
   transportRefFit.current = transport
-  const hasStops = markers.some((m) => !m.poi && !m.stay && !m.lodging && !m.home) || transport.length > 0
+  const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
   const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
     fitPoints(markers, transport)
@@ -236,7 +239,7 @@ export default function TripMap({
     const map = mapRef.current
     const stops = fitPoints(markersRef.current, transportRefFit.current)
     const area =
-      fitBbox && !markersRef.current.some((m) => !m.poi && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
+      fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
         ? fitBbox
         : null
     if (!map || (stops.length === 0 && !area)) return

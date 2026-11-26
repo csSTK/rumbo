@@ -63,7 +63,43 @@ afterEach(() => {
 
 const names = () => screen.getAllByRole('listitem').map((li) => li.querySelector('.wishlist__name')?.textContent)
 
+async function seedDays() {
+  for (const [i, id] of ['d1', 'd2'].entries()) {
+    await db.days.put({ id, version: 1, deleted_at: null, trip_id: TRIP, position: i, title: null, notes: null, overnight_stop_id: null } as never)
+  }
+  await db.stops.put({
+    id: 's1', version: 1, deleted_at: null, day_id: 'd2', place_id: 'p-Cafe', position: 0, kind: 'food', planned_arrival: null,
+    planned_departure: null, duration_minutes: null, notes: null, source: 'manual',
+  } as never)
+}
+
 describe('wishlist page', () => {
+  it('shows On Day N when the place is a live stop', async () => {
+    await setup('owner', [{ id: 'Cafe', position: 0 }, { id: 'Castle', position: 1 }])
+    await seedDays()
+    renderPage()
+    const cafe = (await screen.findByText('Cafe')).closest('li') as HTMLElement
+    expect(await within(cafe).findByText('On Day 2')).toBeInTheDocument()
+    expect(within(screen.getByText('Castle').closest('li') as HTMLElement).queryByText(/On Day/)).toBeNull()
+  })
+
+  it('adds the place to a chosen day and keeps the item', async () => {
+    await setup('owner', [{ id: 'Castle', position: 0 }])
+    await seedDays()
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Castle to a day' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Day 1\b/ }))
+    expect(await screen.findByText('On Day 1')).toBeInTheDocument()
+    expect(names()).toEqual(['Castle'])
+  })
+
+  it('has no Add to day for viewers', async () => {
+    await setup('viewer', [{ id: 'Castle', position: 0 }])
+    renderPage()
+    await screen.findByText('Castle')
+    expect(screen.queryByRole('button', { name: /to a day/ })).toBeNull()
+  })
+
   it('renders the items in order with category, note and who added them', async () => {
     await setup('owner', [
       { id: 'Cafe', position: 1, over: { category: 'food', note: 'Try the pasteis' } },

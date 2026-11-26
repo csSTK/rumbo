@@ -20,6 +20,9 @@ import {
 } from "./api";
 import { useDays, useLegs, useOriginLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { lodgingMarkers, mergeMarkers, stayMarkers } from "./mergeMarkers";
+import { useWishlist } from "../wishlist/hooks";
+import { wishlistMarkers } from "../wishlist/wishlistMarkers";
+import { WishlistPinLayer } from "../wishlist/WishlistPinLayer";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones, usePlacesSynced } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
@@ -93,6 +96,8 @@ export function TripPage({
   const [poiMarkers, setPoiMarkers] = useState<MapMarker[]>([]);
   const [pollMarkers, setPollMarkers] = useState<MapMarker[]>([]);
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
+  const wishlist = useWishlist(tripId);
+  const [wishId, setWishId] = useState<string | null>(null);
   // Warnings are computed by the server, so they are fetched online only (offline: last result).
   const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
   const syncedLegs = useLegs(tripId);
@@ -170,9 +175,13 @@ export function TripPage({
         : [],
     [lodgingList, selected],
   );
+  const wishPins = useMemo(
+    () => wishlistMarkers(wishlist ?? [], setWishId),
+    [wishlist],
+  );
   const markers = useMemo(
-    () => mergeMarkers(stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
-    [stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
+    () => mergeMarkers(wishPins, stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
+    [wishPins, stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
   // The offline corridor covers the whole trip, whichever day is selected.
   const tripRoutes = useMemo(
@@ -344,6 +353,17 @@ export function TripPage({
           hidden={chatOpen}
           onOpenChange={setPlannerOpen}
           onPreview={setProposed}
+        />
+      )}
+      {data && !chatOpen && !plannerOpen && (
+        <WishlistPinLayer
+          itemId={wishId}
+          items={wishlist ?? []}
+          days={dayList ?? []}
+          stays={stayList ?? []}
+          startDate={data.start_date}
+          canEdit={data.role !== "viewer"}
+          onClose={() => setWishId(null)}
         />
       )}
       {dayList && data && !chatOpen && !plannerOpen && (

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { GripVertical, Pencil, Trash2 } from 'lucide-react'
+import { CalendarPlus, GripVertical, Pencil, Trash2 } from 'lucide-react'
 import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
@@ -11,13 +11,15 @@ import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
 import { membersQuery } from '../trips/members/api'
 import { AddStop } from '../trips/day/AddStop'
-import { useStays, useTrip } from '../trips/hooks'
+import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PlaceResult } from '../trips/api'
 import '../trips/create-trip-sheet.css'
 import '../trips/day/day.css'
 import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
+import { AddToDaySheet } from './AddToDaySheet'
 import { useWishlist } from './hooks'
 import { writeAddItem, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
+import { wishlistDayNumbers } from './wishlistMarkers'
 import './wishlist.css'
 
 /** The trip's saved places: search to add, edit note and category, remove, reorder. Viewers read only. */
@@ -26,12 +28,14 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const stays = useStays(tripId)
+  const days = useDays(tripId)
   const items = useWishlist(tripId)
   const me = useQuery(meQuery).data
   const members = useQuery(membersQuery(tripId)).data
   const [editing, setEditing] = useState<{ item: WishlistItem; note: string; category: string } | null>(null)
   const [removing, setRemoving] = useState<WishlistItem | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
+  const [planning, setPlanning] = useState<WishlistItem | null>(null)
   const [already, setAlready] = useState<string | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
@@ -39,6 +43,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   if (me && !names.has(me.id)) names.set(me.id, me.display_name || me.email)
 
   const all = items ?? []
+  const dayNumbers = wishlistDayNumbers(all, days ?? [])
   // Search is biased like the add-stop search: the trip destination, else the first stay; city trips also to its area.
   const anchor = trip.data?.destination ?? stays?.[0]?.place ?? null
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null
@@ -133,6 +138,9 @@ export function WishlistPage({ tripId }: { tripId: string }) {
                 <div className="wishlist__body">
                   <span className="wishlist__name">{name}</span>
                   <div className="wishlist__meta-row">
+                    {dayNumbers.has(item.id) && (
+                      <span className="wishlist__chip wishlist__chip--day">{t('onDay', { n: dayNumbers.get(item.id) })}</span>
+                    )}
                     {item.category && <span className="wishlist__chip">{item.category}</span>}
                     {adder && <span className="wishlist__meta">{t('addedBy', { name: adder })}</span>}
                   </div>
@@ -140,6 +148,14 @@ export function WishlistPage({ tripId }: { tripId: string }) {
                 </div>
                 {canEdit && (
                   <div className="wishlist__actions">
+                    <button
+                      type="button"
+                      className="wishlist__icon"
+                      aria-label={t('addToDay.action', { name })}
+                      onClick={() => setPlanning(item)}
+                    >
+                      <CalendarPlus size={20} strokeWidth={2} />
+                    </button>
                     <button
                       type="button"
                       className="wishlist__icon"
@@ -215,6 +231,15 @@ export function WishlistPage({ tripId }: { tripId: string }) {
             </div>
           </form>
         </Sheet>
+      )}
+      {planning && (
+        <AddToDaySheet
+          item={planning}
+          days={days ?? []}
+          stays={stays ?? []}
+          startDate={trip.data?.start_date ?? null}
+          onClose={() => setPlanning(null)}
+        />
       )}
       {removing && (
         <ConfirmDialog

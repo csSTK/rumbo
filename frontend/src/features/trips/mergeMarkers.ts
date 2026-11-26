@@ -4,13 +4,16 @@ import type { Lodging, Stay } from "./api";
 
 /**
  * Merges marker lists for the map. Markers are keyed by their id (the place id for search and
- * charger results, the stop id for itinerary stops); a repeated id is dropped, the first list wins.
+ * charger results, the stop id for itinerary stops); a repeated id is dropped, the first list wins. A wishlist
+ * pin is also dropped when another marker sits at its place: the itinerary (or a search result) wins.
  */
 export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
   const seen = new Set<string>();
   const merged: MapMarker[] = [];
-  for (const marker of lists.flat()) {
-    if (seen.has(marker.id)) continue;
+  const all = lists.flat();
+  const taken = new Set(all.filter((m) => !m.wish).map((m) => m.lngLat.join(",")));
+  for (const marker of all) {
+    if (seen.has(marker.id) || (marker.wish && taken.has(marker.lngLat.join(",")))) continue;
     seen.add(marker.id);
     merged.push(marker);
   }

@@ -9,6 +9,8 @@ import { coversNight, isTravelDay } from "../../bookings/transport";
 import { DayTransport, overnightLabel } from "./DayTransport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
+import { db } from "../../../shared/offline/db";
+import { writeAddItem } from "../../wishlist/local";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
@@ -464,6 +466,7 @@ export function DaySheet({
               bbox={bbox}
               onPick={(place) => void edits.add(selected.id, place)}
               onAddToVote={tray.add}
+              onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
             />
           )}
           <BudgetIdeas
@@ -481,6 +484,7 @@ export function DaySheet({
               canEdit={canEdit}
               onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
               onAddToVote={tray.add}
+              onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
               onMarkers={onPoiMarkers}
             />
           ) : (
@@ -493,6 +497,7 @@ export function DaySheet({
               canEdit={canEdit}
               onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
               onAddToVote={tray.add}
+              onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
               onMarkers={onPoiMarkers}
             />
           )}

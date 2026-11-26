@@ -50,6 +50,14 @@
   background: var(--color-ink);
 }
 
+/* A saved place (wishlist): a glass-filled pin with a solid accent ring, so it reads as wanted but not planned. */
+.trip-map__marker[data-wish] {
+  width: var(--space-8);
+  height: var(--space-8);
+  border: var(--space-1) solid var(--color-accent);
+  background: var(--color-surface-glass);
+}
+
 /* A drafted stop: hollow with a dashed ring, so it reads as not yet part of the plan. */
 .trip-map__marker[data-proposed] {
   border: thin dashed var(--color-accent);

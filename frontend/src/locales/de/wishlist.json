@@ -21,5 +21,22 @@
   "cancel": "Abbrechen",
   "removeTitle": "Von der Merkliste entfernen?",
   "removeMessage": "{{name}} wird für alle auf der Reise von der Merkliste entfernt.",
-  "removeConfirm": "Entfernen"
+  "removeConfirm": "Entfernen",
+  "onDay": "An Tag {{n}}",
+  "addToDay": {
+    "action": "{{name}} zu einem Tag hinzufügen",
+    "title": "{{name}} zu einem Tag hinzufügen",
+    "day": "Tag {{n}}",
+    "noDays": "Diese Reise hat noch keine Tage.",
+    "failed": "Der Stopp konnte nicht hinzugefügt werden. Versuch es noch einmal."
+  },
+  "pin": {
+    "label": "Gemerkter Ort {{name}}",
+    "close": "Schließen",
+    "addToDay": "Zu Tag hinzufügen",
+    "remove": "Entfernen"
+  },
+  "saveToWishlist": "Auf die Merkliste",
+  "saveNamed": "{{name}} auf die Merkliste setzen",
+  "savedToWishlist": "{{name}} steht jetzt auf der Merkliste."
 }

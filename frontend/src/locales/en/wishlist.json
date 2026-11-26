@@ -21,5 +21,22 @@
   "cancel": "Cancel",
   "removeTitle": "Remove from the wishlist?",
   "removeMessage": "{{name}} is removed from the wishlist for everyone on the trip.",
-  "removeConfirm": "Remove"
+  "removeConfirm": "Remove",
+  "onDay": "On Day {{n}}",
+  "addToDay": {
+    "action": "Add {{name}} to a day",
+    "title": "Add {{name}} to a day",
+    "day": "Day {{n}}",
+    "noDays": "This trip has no days yet.",
+    "failed": "Could not add the stop. Try again."
+  },
+  "pin": {
+    "label": "Saved place {{name}}",
+    "close": "Close",
+    "addToDay": "Add to day",
+    "remove": "Remove"
+  },
+  "saveToWishlist": "Save to wishlist",
+  "saveNamed": "Save {{name}} to wishlist",
+  "savedToWishlist": "{{name}} saved to the wishlist."
 }
