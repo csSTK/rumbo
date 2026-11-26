@@ -142,3 +142,26 @@ async def test_place_used_as_trip_origin_is_kept(db_session: AsyncSession) -> No
 
     assert await purge_orphan_places(db_session, NOW) == 1
     assert set(await db_session.scalars(select(Place.name))) == {"origin"}
+
+
+async def test_places_referenced_by_wishlist_items_are_kept(db_session: AsyncSession) -> None:
+    from rumbo.wishlist.models import WishlistItem
+
+    wished = _place("wished")
+    deleted_item = _place("wished then deleted")
+    orphan = _place("orphan")
+    trip = Trip(title="Alps", travel_style="road_trip")
+    db_session.add_all([wished, deleted_item, orphan, trip])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            WishlistItem(trip_id=trip.id, place_id=wished.id, position=0),
+            # soft-deleted rows still hold the foreign key
+            WishlistItem(trip_id=trip.id, place_id=deleted_item.id, position=1, deleted_at=NOW),
+        ]
+    )
+    await db_session.flush()
+
+    assert await purge_orphan_places(db_session, NOW) == 1
+    left = set(await db_session.scalars(select(Place.name)))
+    assert left == {"wished", "wished then deleted"}

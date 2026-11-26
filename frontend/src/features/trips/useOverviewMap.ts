@@ -7,6 +7,8 @@ import { withPlaceholderLegs } from './day/stats'
 import { cityFitBbox } from './cityFit'
 import { useDays, useLegs, useOriginLegs, useStays, useTrip } from './hooks'
 import { readLodgings } from './local'
+import { useWishlist } from '../wishlist/hooks'
+import { wishlistMarkers } from '../wishlist/wishlistMarkers'
 import { NO_LEGS, markersFor, routesFor } from './mapData'
 import { lodgingMarkers, mergeMarkers, stayMarkers } from './mergeMarkers'
 import { homeMarkers, originRoutes } from './originRoutes'
@@ -21,6 +23,7 @@ export function useOverviewMap(tripId: string): TripMapData {
   const days = useDays(tripId)
   const stays = useStays(tripId)
   const lodgings = useLive(() => readLodgings(db, tripId), [tripId])
+  const wishlist = useWishlist(tripId)
   const syncedLegs = useLegs(tripId)
   const originLegs = useOriginLegs(tripId)
   const transport = useTransportLines(tripId, trip, null)
@@ -39,6 +42,7 @@ export function useOverviewMap(tripId: string): TripMapData {
   const markers = useMemo(
     () =>
       mergeMarkers(
+        wishlist ? wishlistMarkers(wishlist) : [],
         stays ? stayMarkers(stays) : [],
         lodgings ? lodgingMarkers(lodgings) : [],
         days ? homeMarkers(origin, null, originLegs ?? []) : [],
@@ -49,7 +53,7 @@ export function useOverviewMap(tripId: string): TripMapData {
         [],
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
-    [stays, lodgings, days, origin, originLegs, i18n.language],
+    [wishlist, stays, lodgings, days, origin, originLegs, i18n.language],
   )
   const fitBbox = useMemo(
     () => (trip ? cityFitBbox(trip.travel_style, stays ?? [], null, trip.destination) : null),

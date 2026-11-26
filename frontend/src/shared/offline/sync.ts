@@ -42,6 +42,7 @@ interface PullResponse {
   expenses?: SyncedRow[]
   settlements?: SyncedRow[]
   checklist_items?: SyncedRow[]
+  wishlist_items?: SyncedRow[]
   journal_entries?: SyncedRow[]
   private_notes?: SyncedRow[]
   transport_status?: SyncedRow[]
@@ -58,12 +59,12 @@ interface ChangeResult {
 }
 
 /**
- * Within days, stays and checklist items the server places each row at its `position` and shifts the others, so a
+ * Within days, stays, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
  * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
  * changes without a position, then position writes ascending (each lands after the final prefix).
  */
 function positionRank(e: OutboxEntry): number {
-  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items') return 0
+  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
   if (e.deleted) return -2
   return typeof e.data.position === 'number' ? e.data.position : -1
 }
@@ -384,7 +385,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'lodgings' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
+        else if ((e.table === 'stays' || e.table === 'lodgings' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'wishlist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
           allowed.add(e.data.trip_id)
         else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
@@ -401,6 +402,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
         const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
         const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
+        const wishlistIds = await db.wishlist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
         const noteIds = await db.private_notes.where('trip_id').anyOf(goneTrips).primaryKeys()
         const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
         const lodgingIds = await db.lodgings.where('trip_id').anyOf(goneTrips).primaryKeys()
@@ -416,6 +418,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.expenses.bulkDelete(expenseIds)
         await db.settlements.bulkDelete(settlementIds)
         await db.checklist_items.bulkDelete(checklistIds)
+        await db.wishlist_items.bulkDelete(wishlistIds)
         await db.private_notes.bulkDelete(noteIds)
         await db.stays.bulkDelete(stayIds)
         await db.lodgings.bulkDelete(lodgingIds)
@@ -432,6 +435,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           ...expenseIds.map((id) => `expenses:${id}`),
           ...settlementIds.map((id) => `settlements:${id}`),
           ...checklistIds.map((id) => `checklist_items:${id}`),
+          ...wishlistIds.map((id) => `wishlist_items:${id}`),
           ...noteIds.map((id) => `private_notes:${id}`),
           ...stayIds.map((id) => `stays:${id}`),
           ...lodgingIds.map((id) => `lodgings:${id}`),

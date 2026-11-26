@@ -90,3 +90,23 @@ async def test_rejects_place_only_used_by_foreign_stay(make_actor, db_session) -
     d = await _day(b, t)
     r = await b.post(f"/api/trips/{t}/days/{d['id']}/stops", {"place_id": p})
     assert r.status_code == 422, r.text
+
+
+async def test_private_place_in_another_trips_wishlist_is_refused_for_a_stop(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.wishlist.models import WishlistItem
+
+    a = await make_actor("a@example.com")
+    ta = await _trip(a)
+    p = await _place(db_session, "Wished")
+    db_session.add(WishlistItem(trip_id=uuid.UUID(ta), place_id=uuid.UUID(p), position=0))
+    await db_session.commit()
+    b = await make_actor("b@example.com")
+    tb = await _trip(b)
+    d = await _day(b, tb)
+    r = await b.post(f"/api/trips/{tb}/days/{d['id']}/stops", {"place_id": p})
+    assert r.status_code == 422, r.text
+    d2 = await _day(a, ta)
+    r = await a.post(f"/api/trips/{ta}/days/{d2['id']}/stops", {"place_id": p})
+    assert r.status_code == 201, r.text

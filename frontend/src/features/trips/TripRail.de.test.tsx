@@ -27,6 +27,7 @@ describe('TripRail (de)', () => {
       'Buchungen',
       'Budget',
       'Packliste',
+      'Merkliste',
       'Story',
     ])
   })

@@ -14,13 +14,24 @@ interface Props {
   onPick: (place: PlaceResult) => void;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
+  /** Saves a result to the trip wishlist (editors; not offered on the wishlist page itself). */
+  onSaveToWishlist?: (place: PlaceResult) => void;
+  /** Visible label of the search field; defaults to the stop wording. */
+  label?: string;
+  /** Accessible name of a result's add button; defaults to the stop wording. */
+  resultLabel?: (name: string) => string;
+  /** Text the search field starts with (searched right away, e.g. a title to look up). */
+  initialText?: string;
+  /** Focus the search field when it mounts (after the user asked to search). */
+  autoFocus?: boolean;
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
+export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
   const { t } = useTranslation("day");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
+  const [saved, setSaved] = useState<string | null>(null);
   const id = useId();
   const online = useOnlineStatus();
 
@@ -42,7 +53,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
   return (
     <div className="add-stop">
       <label htmlFor={id} className="add-stop__label">
-        {t("add.label")}
+        {label ?? t("add.label")}
       </label>
       <input
         id={id}
@@ -54,6 +65,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
         onChange={(e) => setText(e.target.value)}
         autoComplete="off"
         disabled={!online}
+        autoFocus={autoFocus}
       />
       {!online && <p className="day-sheet__hint">{t("add.needsConnection")}</p>}
       {enabled && results.isError && (
@@ -63,13 +75,18 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}
       <div className="add-stop__results">
+        {saved && (
+          <p role="status" className="day-sheet__hint">
+            {t("wishlist:savedToWishlist", { name: saved })}
+          </p>
+        )}
         {enabled &&
           results.data?.map((p) => (
             <div key={p.id} className="add-stop__row">
               <button
                 type="button"
                 className="add-stop__result"
-                aria-label={t("add.addPlace", { name: p.name })}
+                aria-label={resultLabel ? resultLabel(p.name) : t("add.addPlace", { name: p.name })}
                 onClick={() => {
                   onPick(p);
                   setText("");
@@ -82,6 +99,19 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
                 </span>
                 <PlusIcon />
               </button>
+              {onSaveToWishlist && (
+                <button
+                  type="button"
+                  className="day-sheet__text-button"
+                  aria-label={t("wishlist:saveNamed", { name: p.name })}
+                  onClick={() => {
+                    onSaveToWishlist(p);
+                    setSaved(p.name);
+                  }}
+                >
+                  {t("wishlist:saveToWishlist")}
+                </button>
+              )}
               {onAddToVote && (
                 <button
                   type="button"

@@ -22,6 +22,7 @@ TableName = Literal[
     "expenses",
     "settlements",
     "checklist_items",
+    "wishlist_items",
     "journal_entries",
     "private_notes",
     "day_absences",
@@ -190,6 +191,18 @@ class ChecklistItemRow(SyncRow):
         return self.private_user_id is not None
 
 
+class WishlistItemRow(SyncRow):
+    """`added_by_user_id` is server-set (the creator), never changed by clients. The place reaches
+    members as a `places` row."""
+
+    trip_id: uuid.UUID
+    place_id: uuid.UUID
+    note: str | None
+    category: str | None
+    added_by_user_id: uuid.UUID | None
+    position: int
+
+
 class JournalEntryRow(SyncRow):
     """`author_user_id` is server-set (the creator) and never changed by clients."""
 
@@ -272,6 +285,7 @@ AnyRow = (
     | ExpenseRow
     | SettlementRow
     | ChecklistItemRow
+    | WishlistItemRow
     | JournalEntryRow
     | PrivateNoteRow
     | DayAbsenceRow
@@ -328,6 +342,7 @@ class SyncPullResponse(BaseModel):
     expenses: list[ExpenseRow]
     settlements: list[SettlementRow]
     checklist_items: list[ChecklistItemRow]
+    wishlist_items: list[WishlistItemRow]
     journal_entries: list[JournalEntryRow]
     private_notes: list[PrivateNoteRow]
     day_absences: list[DayAbsenceRow]

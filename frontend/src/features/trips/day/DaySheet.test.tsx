@@ -63,6 +63,7 @@ function day(id: string, position: number, stops: SeedStop[]): SeedDay {
 }
 
 let nearby: string[] = [];
+let nearbyResults: unknown[] = [];
 
 /** A stay at Porto (nights 3) that holds the given day ids. */
 const PORTO = { lng: -8.61, lat: 41.15 };
@@ -124,7 +125,7 @@ async function setup(
       }
       if (url.startsWith("/api/places/nearby")) {
         nearby.push(url);
-        return Promise.resolve(Response.json([]));
+        return Promise.resolve(Response.json(nearbyResults));
       }
       return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
     }),
@@ -461,5 +462,34 @@ describe("DaySheet leg connectors", () => {
     await setup(days, null, "city_trip");
     await screen.findAllByTestId("leg-connector");
     expect(screen.queryByRole("link", { name: /Take transit/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("DaySheet save to wishlist", () => {
+  const museum = {
+    id: "poi-1", name: "Gulbenkian", longitude: -9.15, latitude: 38.73, address: "Av. de Berna", country_code: "PT",
+    timezone: "Europe/Lisbon", category: "museum", opening_hours: null, details: {},
+  };
+
+  it("saves an Explore result to the wishlist as a synced item", async () => {
+    nearbyResults = [museum];
+    await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 });
+    await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save Gulbenkian to wishlist" }));
+    await vi.waitFor(async () => {
+      const items = await db.wishlist_items.toArray();
+      expect(items.map((i) => [i.trip_id, i.place_id])).toEqual([[TRIP_ID, "poi-1"]]);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Gulbenkian saved to the wishlist");
+    nearbyResults = [];
+  });
+
+  it("offers no save button to viewers", async () => {
+    nearbyResults = [museum];
+    await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, { role: "viewer" });
+    await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
+    expect(await screen.findByText("Gulbenkian")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /to wishlist/ })).toBeNull();
+    nearbyResults = [];
   });
 });

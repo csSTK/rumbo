@@ -21,6 +21,7 @@ from rumbo.notifications import models as _notifications_models  # noqa: F401  (
 from rumbo.planner import models as _planner_models  # noqa: F401  (registers tables)
 from rumbo.polls import models as _polls_models  # noqa: F401  (registers tables)
 from rumbo.trips import models as _trips_models  # noqa: F401  (registers tables)
+from rumbo.wishlist import models as _wishlist_models  # noqa: F401  (registers tables)
 
 config = context.config
 if config.config_file_name is not None:
