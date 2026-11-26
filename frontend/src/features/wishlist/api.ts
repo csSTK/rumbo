@@ -72,7 +72,7 @@ export interface WishlistItemOut {
 
 const base = (tripId: string) => `/trips/${tripId}/wishlist`
 
-/** Uploads a Google Takeout export (CSV, KML or GeoJSON) as multipart `file`; nothing is saved. Online only. */
+/** Uploads a Google Takeout export (CSV or KML) as multipart `file`; nothing is saved. Online only. */
 export function importPreview(tripId: string, file: File): Promise<ImportPreviewRow[]> {
   const body = new FormData()
   body.append('file', file)
