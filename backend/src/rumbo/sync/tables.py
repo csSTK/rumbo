@@ -60,6 +60,7 @@ from rumbo.sync.schemas import (
     StopRow,
     TransportStatusRow,
     TripRow,
+    WishlistItemRow,
 )
 from rumbo.trips import absences
 from rumbo.trips import itinerary_service as itinerary
@@ -88,6 +89,9 @@ from rumbo.trips.models import (
     TripMember,
 )
 from rumbo.trips.schemas import TripCreate, TripUpdate
+from rumbo.wishlist import service as wishlist
+from rumbo.wishlist.models import WishlistItem
+from rumbo.wishlist.schemas import WishlistItemCreate, WishlistItemUpdate
 
 
 class SyncRejected(CodedHTTPException):
@@ -156,6 +160,15 @@ def _uuid(data: Data, key: str) -> uuid.UUID:
 
 def _member_trips(user_id: uuid.UUID) -> Select[Any]:
     return select(TripMember.trip_id).where(TripMember.user_id == user_id)
+
+
+def _live_member_trips(user_id: uuid.UUID) -> Select[Any]:
+    """Trips of the user that are not soft-deleted (a deleted trip's wishlist is not sent)."""
+    return (
+        select(TripMember.trip_id)
+        .join(Trip, Trip.id == TripMember.trip_id)
+        .where(TripMember.user_id == user_id, Trip.deleted_at.is_(None))
+    )
 
 
 def _days_of(trips: Select[Any] | set[uuid.UUID]) -> Select[Any]:
@@ -375,6 +388,10 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
     )
     in_stays = select(Stay.place_id).where(Stay.trip_id.in_(_member_trips(uid)))
     in_lodgings = select(Lodging.place_id).where(Lodging.trip_id.in_(_member_trips(uid)))
+    # Places of live wishlist items travel with the trip.
+    in_wishlist = select(WishlistItem.place_id).where(
+        WishlistItem.trip_id.in_(_live_member_trips(uid)), WishlistItem.deleted_at.is_(None)
+    )
     # Places of a transport booking (airports, stations) travel with the booking.
     live_bookings = and_(Booking.trip_id.in_(_member_trips(uid)), Booking.deleted_at.is_(None))
     in_bookings_start = select(Booking.start_place_id).where(
@@ -391,6 +408,7 @@ def _place_visible(uid: uuid.UUID) -> ColumnElement[bool]:
         Place.id.in_(origin),
         Place.id.in_(in_stays),
         Place.id.in_(in_lodgings),
+        Place.id.in_(in_wishlist),
     )
 
 
@@ -416,6 +434,13 @@ def _place_changed(
     newly_lodged = select(Lodging.place_id).where(
         or_(Lodging.updated_at > lo if lo is not None else true(), Lodging.trip_id.in_(full))
     )
+    newly_wished = select(WishlistItem.place_id).where(
+        or_(
+            WishlistItem.updated_at > lo if lo is not None else true(),
+            WishlistItem.trip_id.in_(full),
+        ),
+        WishlistItem.deleted_at.is_(None),
+    )
     booking_fresh = and_(
         or_(Booking.updated_at > lo if lo is not None else true(), Booking.trip_id.in_(full)),
         Booking.deleted_at.is_(None),
@@ -439,6 +464,7 @@ def _place_changed(
                 Place.id.in_(newly_origin),
                 Place.id.in_(newly_stayed),
                 Place.id.in_(newly_lodged),
+                Place.id.in_(newly_wished),
             ),
         ),
     )
@@ -741,6 +767,41 @@ async def _delete_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess) ->
     await checklist.delete_item(ctx.db, access, row.id)
 
 
+# --- wishlist items (added_by is the creator, set by the server; the place is fixed) ---
+
+
+def _wishlist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
+    return WishlistItem.trip_id.in_(_live_member_trips(uid))
+
+
+def _wishlist_changed(
+    uid: uuid.UUID, lo: datetime | None, full: set[uuid.UUID]
+) -> ColumnElement[bool]:
+    return and_(_wishlist_visible(uid), _fresh(WishlistItem, lo, WishlistItem.trip_id.in_(full)))
+
+
+async def _trip_id_of_wishlist(ctx: Ctx, row: WishlistItem) -> uuid.UUID:
+    return row.trip_id
+
+
+async def _create_wishlist(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
+    trip_id = _uuid(data, "trip_id")
+    access = await _access(ctx, trip_id, "editor")
+    await wishlist.create_item(ctx.db, access, WishlistItemCreate(id=id, **data))
+
+
+async def _update_wishlist(ctx: Ctx, row: WishlistItem, access: TripAccess, data: Data) -> None:
+    if "trip_id" in data:
+        raise SyncRejected(422, "invalid", "A wishlist item cannot move to another trip")
+    if "place_id" in data:
+        raise SyncRejected(422, "invalid", "The place of a wishlist item cannot change")
+    await wishlist.update_item(ctx.db, access, row.id, WishlistItemUpdate(**data))
+
+
+async def _delete_wishlist(ctx: Ctx, row: WishlistItem, access: TripAccess) -> None:
+    await wishlist.delete_item(ctx.db, access, row.id)
+
+
 # --- journal entries (author = creator, set by the server; text only) ---
 
 
@@ -1009,6 +1070,18 @@ TABLES: dict[str, SyncTable] = {
             create=_create_checklist,
             update=_update_checklist,
             delete=_delete_checklist,
+        ),
+        SyncTable(
+            "wishlist_items",
+            WishlistItem,
+            WishlistItemRow.model_validate,
+            _wishlist_visible,
+            _wishlist_changed,
+            ignored=frozenset({"added_by_user_id"}),
+            trip_id_of=_trip_id_of_wishlist,
+            create=_create_wishlist,
+            update=_update_wishlist,
+            delete=_delete_wishlist,
         ),
         SyncTable(
             "journal_entries",
