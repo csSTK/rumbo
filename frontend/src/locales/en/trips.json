@@ -14,6 +14,7 @@
     "bookings": "Bookings",
     "budget": "Budget",
     "packing": "Packing",
+    "wishlist": "Wishlist",
     "story": "Story"
   },
   "confirm": {
@@ -28,6 +29,7 @@
     "bookings": "Bookings",
     "budget": "Budget",
     "checklist": "Packing list",
+    "wishlist": "Wishlist",
     "loadFailed": "Could not load this trip.",
     "warningsStale": "Warnings may be out of date until your edits sync.",
     "edit": "Edit trip",

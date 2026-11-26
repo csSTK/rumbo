@@ -14,10 +14,14 @@ interface Props {
   onPick: (place: PlaceResult) => void;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
+  /** Visible label of the search field; defaults to the stop wording. */
+  label?: string;
+  /** Accessible name of a result's add button; defaults to the stop wording. */
+  resultLabel?: (name: string) => string;
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
+export function AddStop({ near, bbox = null, onPick, onAddToVote, label, resultLabel }: Props) {
   const { t } = useTranslation("day");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -42,7 +46,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
   return (
     <div className="add-stop">
       <label htmlFor={id} className="add-stop__label">
-        {t("add.label")}
+        {label ?? t("add.label")}
       </label>
       <input
         id={id}
@@ -69,7 +73,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote }: Props) {
               <button
                 type="button"
                 className="add-stop__result"
-                aria-label={t("add.addPlace", { name: p.name })}
+                aria-label={resultLabel ? resultLabel(p.name) : t("add.addPlace", { name: p.name })}
                 onClick={() => {
                   onPick(p);
                   setText("");

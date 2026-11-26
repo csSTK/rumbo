@@ -14,6 +14,7 @@
     "bookings": "Buchungen",
     "budget": "Budget",
     "packing": "Packliste",
+    "wishlist": "Merkliste",
     "story": "Story"
   },
   "confirm": {
@@ -28,6 +29,7 @@
     "bookings": "Buchungen",
     "budget": "Budget",
     "checklist": "Packliste",
+    "wishlist": "Merkliste",
     "loadFailed": "Diese Reise konnte nicht geladen werden.",
     "warningsStale": "Warnungen sind evtl. veraltet, bis deine Änderungen synchronisiert sind.",
     "edit": "Reise bearbeiten",

@@ -341,6 +341,12 @@ describe('TripPage opens Today', () => {
   })
 })
 
+it('links to the wishlist from the phone trip navigation', async () => {
+  await setup([])
+  renderPage()
+  expect(await screen.findByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
+})
+
 describe('TripPage tab bar', () => {
   it('moves Budget and Bookings from the header into the tab bar on phones', async () => {
     await setup([])
@@ -357,7 +363,7 @@ describe('TripPage tab bar', () => {
     await setup([])
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    for (const name of ['All trips', 'Today', 'Members', 'Packing list', 'Trip story', 'Bookings', 'Budget']) {
+    for (const name of ['All trips', 'Today', 'Members', 'Packing list', 'Wishlist', 'Trip story', 'Bookings', 'Budget']) {
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()

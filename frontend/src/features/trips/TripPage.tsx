@@ -242,6 +242,13 @@ export function TripPage({
             {t("page.checklist")}
           </Link>
           <Link
+            to="/trips/$tripId/wishlist"
+            params={{ tripId }}
+            className="trip-page__back"
+          >
+            {t("page.wishlist")}
+          </Link>
+          <Link
             to="/trips/$tripId/story"
             params={{ tripId }}
             className="trip-page__back"
