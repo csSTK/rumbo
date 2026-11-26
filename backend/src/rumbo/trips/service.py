@@ -10,6 +10,7 @@ from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.bookings.service import clear_travellers
 from rumbo.budget.service import member_has_entries, trip_has_entries
+from rumbo.calendar_feeds.service import revoke_member_feed
 from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
@@ -251,5 +252,6 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     await clear_travellers(db, access.trip.id, user_id)
     await delete_member_notes(db, access.trip.id, user_id)
     await absences.clear_member(db, access.trip.id, user_id)
+    await revoke_member_feed(db, access.trip.id, user_id)
     await db.delete(member)
     await db.commit()
