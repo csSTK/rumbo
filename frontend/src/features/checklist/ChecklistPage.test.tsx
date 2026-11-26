@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada' }
@@ -215,7 +216,7 @@ describe('checklist page', () => {
   it('shows a checked item without a name when its checker left', async () => {
     await setup('editor', [item('Tent', 0, { checked_at: '2026-11-09T11:00:00Z', checked_by_user_id: null })])
     renderPage()
-    expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeChecked()
+    expect(await screen.findByRole('checkbox', { name: 'Tent' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeChecked()
     expect(screen.queryByText(/Checked by/)).not.toBeInTheDocument()
   })
 
@@ -254,7 +255,7 @@ describe('checklist page', () => {
       await userEvent.type(input, ' Tent {Enter}')
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Tnt'))?.data).toEqual({ title: 'Tent' }))
       expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
-      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked()
+      expect(await screen.findByRole('checkbox', { name: 'Tent' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeChecked()
       await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
     })
 

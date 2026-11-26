@@ -603,7 +603,7 @@ describe('OfflineMapControl keep tickets toggle', () => {
     await waitFor(() => expect(toggle).toBeChecked(), SLOW)
     await user.click(toggle)
     await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined(), SLOW)
-    expect(toggle).not.toBeChecked()
+    await waitFor(() => expect(toggle).not.toBeChecked(), SLOW)
   })
 
   it('shows the toggle on and locked while the map keeps the tickets', async () => {

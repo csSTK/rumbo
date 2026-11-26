@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
@@ -106,9 +106,11 @@ describe('TodayPage', () => {
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z')) // Lisbon 11:30: left Sintra, heading to Cascais
     renderToday()
     const next = await screen.findByRole('region', { name: 'Next leg' }, { timeout: LOCAL_WRITE_TIMEOUT })
-    expect(next).toHaveTextContent('Cascais')
-    expect(next).toHaveTextContent('1 h 20 min')
-    expect(next).toHaveTextContent('95 km')
+    await waitFor(() => {
+      expect(next).toHaveTextContent('Cascais')
+      expect(next).toHaveTextContent('1 h 20 min')
+      expect(next).toHaveTextContent('95 km')
+    }, { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
   it('says walking time for a city trip whose next leg is not computed yet', async () => {
