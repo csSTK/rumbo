@@ -17,6 +17,7 @@ import '../trips/create-trip-sheet.css'
 import '../trips/day/day.css'
 import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
 import { AddToDaySheet } from './AddToDaySheet'
+import { ImportButton } from './ImportSheet'
 import { useWishlist } from './hooks'
 import { writeAddItem, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
 import { wishlistDayNumbers } from './wishlistMarkers'
@@ -115,6 +116,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
         </p>
       )}
       {canEdit && <AddStop near={near} bbox={bbox} onPick={add} label={t('addLabel')} resultLabel={(name) => t('addResult', { name })} />}
+      {canEdit && <ImportButton tripId={tripId} near={near} bbox={bbox} />}
       {already && (
         <p role="status" className="wishlist__meta">
           {t('alreadySaved', { name: already })}

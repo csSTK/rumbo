@@ -337,3 +337,94 @@
     transform: none;
   }
 }
+
+/* Import from Google Maps: entry, file step and the review list inside the sheet. */
+.wishlist__import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.wishlist-import__file {
+  display: none;
+}
+
+.wishlist-import__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wishlist-import__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.wishlist-import__row[data-status='unmatched'] {
+  border-color: var(--color-danger-ink);
+}
+
+.wishlist-import__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.wishlist-import__check {
+  flex: none;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.wishlist-import__check:disabled {
+  cursor: not-allowed;
+}
+
+.wishlist-import__check:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.wishlist-import__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.wishlist-import__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.wishlist-import__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.wishlist-import__chip--warn {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
+.wishlist-import__find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

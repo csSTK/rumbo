@@ -38,5 +38,42 @@
   },
   "saveToWishlist": "Save to wishlist",
   "saveNamed": "Save {{name}} to wishlist",
-  "savedToWishlist": "{{name}} saved to the wishlist."
+  "savedToWishlist": "{{name}} saved to the wishlist.",
+  "import": {
+    "action": "Import from Google Maps",
+    "offline": "Importing needs a connection.",
+    "title": "Import from Google Maps",
+    "help": "In Google Takeout, export \"Saved\" (or one of your lists) and pick the CSV or KML file here. Nothing is saved until you confirm.",
+    "choose": "Choose a file",
+    "reading": "Reading the file…",
+    "reviewHint": "Tick the places to add. Places we could not find need a search first.",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "statusMatched": "Found",
+    "statusDuplicate": "Already saved",
+    "statusUnmatched": "Not found",
+    "noAddress": "Location from the file",
+    "select": "Add {{name}}",
+    "find": "Find",
+    "findFor": "Find a place for {{name}}",
+    "findResult": "Use {{name}}",
+    "skip": "Skip",
+    "closeFind": "Close search",
+    "confirm_one": "Add {{count}} place",
+    "confirm_other": "Add {{count}} places",
+    "cancel": "Cancel",
+    "adding": "Adding…",
+    "noRows": "Nothing left to add.",
+    "errors": {
+      "wishlist_import_unsupported_format": "This file type is not supported. Use the CSV or KML file from Google Takeout.",
+      "wishlist_import_malformed": "Could not read this file. Is it the export from Google Takeout?",
+      "wishlist_import_too_large": "This file is too large. The limit is 2 MB.",
+      "wishlist_import_too_many_rows": "This list has too many places. The limit is 300 per import.",
+      "wishlist_import_empty": "No places found in this file.",
+      "rate_limited": "Too many imports. Try again in a while.",
+      "place_quota": "The daily limit of new places is reached. Try again tomorrow.",
+      "network": "Could not reach the server. Check your connection and try again.",
+      "other": "The import failed. Try again."
+    }
+  }
 }

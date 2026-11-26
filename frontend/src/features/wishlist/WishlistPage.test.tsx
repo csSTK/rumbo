@@ -118,7 +118,8 @@ describe('wishlist page', () => {
     await setup('owner')
     renderPage()
     expect(await screen.findByText(/Nothing saved yet/)).toBeInTheDocument()
-    expect(screen.getByText(/import/i)).toBeInTheDocument()
+    expect(screen.getByText(/import a Google Maps list/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import from Google Maps' })).toBeEnabled()
   })
 
   it('adds a place from search into the local store and queues a create', async () => {
@@ -194,6 +195,7 @@ describe('wishlist page', () => {
     renderPage()
     expect(await screen.findByText('Good coffee')).toBeInTheDocument()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import from Google Maps' })).not.toBeInTheDocument()
     for (const name of ['Edit Cafe', 'Remove Cafe', 'Reorder Cafe']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }

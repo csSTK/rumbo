@@ -20,12 +20,16 @@ interface Props {
   label?: string;
   /** Accessible name of a result's add button; defaults to the stop wording. */
   resultLabel?: (name: string) => string;
+  /** Text the search field starts with (searched right away, e.g. a title to look up). */
+  initialText?: string;
+  /** Focus the search field when it mounts (after the user asked to search). */
+  autoFocus?: boolean;
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishlist, label, resultLabel }: Props) {
+export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
   const { t } = useTranslation("day");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
   const id = useId();
@@ -61,6 +65,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
         onChange={(e) => setText(e.target.value)}
         autoComplete="off"
         disabled={!online}
+        autoFocus={autoFocus}
       />
       {!online && <p className="day-sheet__hint">{t("add.needsConnection")}</p>}
       {enabled && results.isError && (

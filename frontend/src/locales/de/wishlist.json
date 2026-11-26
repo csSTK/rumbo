@@ -38,5 +38,42 @@
   },
   "saveToWishlist": "Auf die Merkliste",
   "saveNamed": "{{name}} auf die Merkliste setzen",
-  "savedToWishlist": "{{name}} steht jetzt auf der Merkliste."
+  "savedToWishlist": "{{name}} steht jetzt auf der Merkliste.",
+  "import": {
+    "action": "Aus Google Maps importieren",
+    "offline": "Zum Importieren brauchst du eine Verbindung.",
+    "title": "Aus Google Maps importieren",
+    "help": "Exportiere in Google Takeout „Gespeichert“ (oder eine deiner Listen) und wähle hier die CSV- oder KML-Datei aus. Gespeichert wird erst, wenn du bestätigst.",
+    "choose": "Datei wählen",
+    "reading": "Datei wird gelesen …",
+    "reviewHint": "Hak die Orte an, die du hinzufügen willst. Orte, die wir nicht gefunden haben, brauchen erst eine Suche.",
+    "selectAll": "Alle auswählen",
+    "selectNone": "Keine auswählen",
+    "statusMatched": "Gefunden",
+    "statusDuplicate": "Schon gemerkt",
+    "statusUnmatched": "Nicht gefunden",
+    "noAddress": "Position aus der Datei",
+    "select": "{{name}} hinzufügen",
+    "find": "Suchen",
+    "findFor": "Ort für {{name}} suchen",
+    "findResult": "{{name}} verwenden",
+    "skip": "Überspringen",
+    "closeFind": "Suche schließen",
+    "confirm_one": "{{count}} Ort hinzufügen",
+    "confirm_other": "{{count}} Orte hinzufügen",
+    "cancel": "Abbrechen",
+    "adding": "Wird hinzugefügt …",
+    "noRows": "Nichts mehr zum Hinzufügen.",
+    "errors": {
+      "wishlist_import_unsupported_format": "Dieser Dateityp wird nicht unterstützt. Nimm die CSV- oder KML-Datei aus Google Takeout.",
+      "wishlist_import_malformed": "Die Datei konnte nicht gelesen werden. Ist es der Export aus Google Takeout?",
+      "wishlist_import_too_large": "Die Datei ist zu groß. Das Limit liegt bei 2 MB.",
+      "wishlist_import_too_many_rows": "Die Liste hat zu viele Orte. Das Limit liegt bei 300 pro Import.",
+      "wishlist_import_empty": "In dieser Datei wurden keine Orte gefunden.",
+      "rate_limited": "Zu viele Importe. Versuch es in einer Weile noch einmal.",
+      "place_quota": "Das Tageslimit für neue Orte ist erreicht. Versuch es morgen noch einmal.",
+      "network": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
+      "other": "Der Import ist fehlgeschlagen. Versuch es noch einmal."
+    }
+  }
 }
