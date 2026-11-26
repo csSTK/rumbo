@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
-import { categoryLabel, compareCategories, isPreset, PRESET_CATEGORIES } from './categories'
+import { categoryLabel, compareCategories, isPreset, normalizeCategory, PRESET_CATEGORIES } from './categories'
 import { groupByCategory, type ChecklistItem } from './api'
 
 // Vitest runs from frontend/.
@@ -55,6 +55,46 @@ describe('preset categories', () => {
   it('orders presets, then custom alphabetically', () => {
     const sorted = ['zeta', 'misc', 'Alpha', 'clothes', 'kids'].sort(compareCategories)
     expect(sorted).toEqual(['clothes', 'kids', 'misc', 'Alpha', 'zeta'])
+  })
+})
+
+describe('normalizeCategory', () => {
+  it('maps the German and English labels of presets to their key', () => {
+    expect(normalizeCategory('Kleidung')).toBe('clothes')
+    expect(normalizeCategory('Clothes')).toBe('clothes')
+    expect(normalizeCategory('Going out')).toBe('going_out')
+    expect(normalizeCategory('ausgehen')).toBe('going_out')
+    expect(normalizeCategory('Kulturbeutel')).toBe('toiletries')
+    expect(normalizeCategory('Medikamente')).toBe('health')
+    expect(normalizeCategory('Küche')).toBe('kitchen')
+    expect(normalizeCategory('Sonstiges')).toBe('misc')
+  })
+
+  it('ignores case and surrounding or repeated inner whitespace', () => {
+    expect(normalizeCategory('  KLEIDUNG  ')).toBe('clothes')
+    expect(normalizeCategory('going   OUT')).toBe('going_out')
+    expect(normalizeCategory('\tkids\n')).toBe('kids')
+  })
+
+  it('keeps custom text trimmed and as typed', () => {
+    expect(normalizeCategory('  Rain gear ')).toBe('Rain gear')
+    expect(normalizeCategory('Gear')).toBe('Gear')
+  })
+
+  it('returns null for null and keeps an empty string empty', () => {
+    expect(normalizeCategory(null)).toBeNull()
+    expect(normalizeCategory('')).toBe('')
+  })
+
+  it('maps every backend label to the same key as the backend', () => {
+    const backend = readFileSync(resolve(process.cwd(), '../backend/src/rumbo/checklist/categories.py'), 'utf8')
+    const pairs = [...backend.matchAll(/"([a-z_]+)": \(([^)]*)\)/g)]
+    expect(pairs.length).toBe(PRESET_CATEGORIES.length)
+    for (const [, key, list] of pairs) {
+      for (const label of [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1])) {
+        expect(normalizeCategory(label)).toBe(key)
+      }
+    }
   })
 })
 

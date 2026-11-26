@@ -21,8 +21,41 @@ export const PRESET_CATEGORIES = [
 
 export type PresetCategory = (typeof PRESET_CATEGORIES)[number]
 
+/** English and German labels per preset, as the backend maps them (`_LABELS`). Lowercase. */
+const LABELS: Record<PresetCategory, readonly string[]> = {
+  clothes: ['clothes', 'clothing', 'kleidung'],
+  toiletries: ['toiletries', 'hygiene', 'kulturbeutel', 'toilettenartikel'],
+  health: ['health', 'medication', 'medicine', 'first aid', 'gesundheit', 'medikamente'],
+  documents: ['documents', 'dokumente', 'papiere', 'unterlagen'],
+  electronics: ['electronics', 'elektronik', 'technik'],
+  going_out: ['going out', 'going_out', 'ausgehen'],
+  outdoor: ['outdoor', 'outdoors'],
+  camping: ['camping'],
+  kitchen: ['kitchen', 'küche', 'kueche'],
+  kids: ['kids', 'children', 'kinder'],
+  misc: ['misc', 'miscellaneous', 'other', 'sonstiges', 'diverses', 'verschiedenes'],
+}
+
 export const isPreset = (value: string): value is PresetCategory =>
   (PRESET_CATEGORIES as readonly string[]).includes(value)
+
+const LABEL_KEYS: ReadonlyMap<string, PresetCategory> = new Map(
+  PRESET_CATEGORIES.flatMap((key): [string, PresetCategory][] => [
+    [key, key],
+    ...LABELS[key].map((label): [string, PresetCategory] => [label, key]),
+  ]),
+)
+
+/**
+ * Mirrors `normalize_category` in `backend/src/rumbo/checklist/categories.py`: a preset key or its
+ * English or German label (case and whitespace ignored) becomes the key, anything else is trimmed
+ * custom text, null stays null. Lets a typed 'Kleidung' group under Clothes before the server answers.
+ */
+export function normalizeCategory(value: string | null): string | null {
+  if (value === null) return null
+  const text = value.trim()
+  return LABEL_KEYS.get(text.toLowerCase().split(/\s+/).join(' ')) ?? text
+}
 
 /** The text to show for a stored category: the translated label of a preset key, custom text as is. */
 export function categoryLabel(t: TFunction<'checklist'>, value: string): string {

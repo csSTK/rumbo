@@ -1,4 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import 'fake-indexeddb/auto'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   createMemoryHistory,
@@ -10,6 +12,9 @@ import {
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
+import { DayParticipants } from './day/DayParticipants'
+import type { Member } from './members/api'
 import { TripShell } from './TripShell'
 import { useTripMapOwner, type TripMapData } from './TripMapContext'
 
@@ -34,6 +39,22 @@ const OVERVIEW: TripMapData = {
   inset: { bottom: 0, left: 0 },
   fitBbox: null,
 }
+const online = vi.hoisted(() => ({ value: true }))
+vi.mock('../../shared/offline/useOnlineStatus', () => ({ useOnlineStatus: () => online.value }))
+
+const MEMBERS: Member[] = [
+  { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+  { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+]
+function stubMembersApi() {
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === '/api/trips/t1/members') return new Response(JSON.stringify(MEMBERS), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response('{}', { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
 vi.mock('./useOverviewMap', () => ({ useOverviewMap: () => OVERVIEW }))
 
 function stubDesktop(desktop: boolean) {
@@ -83,16 +104,28 @@ function renderAt(path: string) {
       </>
     ),
   })
+  const dayRoute = createRoute({
+    getParentRoute: () => shell,
+    path: 'day',
+    component: () => <DayParticipants tripId="t1" dayId="d1" role="owner" />,
+  })
   const story = createRoute({ getParentRoute: () => shell, path: 'story', component: () => <h1>Story screen</h1> })
   const router = createRouter({
-    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story])]),
+    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story, dayRoute])]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
-  render(<RouterProvider router={router} />)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  online.value = true
+  await db.clearAll()
   mapMounts.count = 0
   mapMounts.last = null
 })
@@ -145,11 +178,12 @@ describe('TripShell', () => {
     const user = userEvent.setup()
     renderAt('/trips/t1')
     await screen.findByRole('heading', { name: 'Plan screen' })
-    expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan')
+    // The Plan screen publishes its markers from an effect after it renders, so wait for them.
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan'))
     expect(mapMounts.last?.inset.left).toBe(100)
     await user.click(screen.getByRole('link', { name: 'go budget' }))
     await screen.findByRole('heading', { name: 'Budget screen' })
-    expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview')
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview'))
   })
 
   it('puts non-Plan sections in the panel slot and leaves Plan outside it', async () => {
@@ -184,5 +218,35 @@ describe('TripShell', () => {
     await user.click(screen.getByRole('link', { name: 'go budget' }))
     await screen.findByRole('heading', { name: 'Budget screen' })
     await waitFor(() => expect(current()).toHaveTextContent('Budget'))
+  })
+
+  it.each([
+    ['phone', false],
+    ['desktop', true],
+  ])('stores the member list when the trip loads on the %s, without opening a day', async (_name, desktop) => {
+    stubDesktop(desktop)
+    const fetchMock = stubMembersApi()
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
+    renderAt('/trips/t1/budget')
+    await screen.findByRole('heading', { name: 'Budget screen' })
+    await waitFor(() => expect(db.getMeta('members:t1')).resolves.toEqual(MEMBERS))
+    expect(fetchMock).toHaveBeenCalledWith('/api/trips/t1/members', expect.anything())
+  })
+
+  it('shows the participation row offline for a day never opened before, from the list stored at trip load', async () => {
+    stubDesktop(false)
+    stubMembersApi()
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
+    renderAt('/trips/t1/budget')
+    await screen.findByRole('heading', { name: 'Budget screen' })
+    await waitFor(() => expect(db.getMeta('members:t1')).resolves.toEqual(MEMBERS))
+    cleanup()
+
+    online.value = false
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1' } as never)
+    renderAt('/trips/t1/day')
+    expect(await screen.findByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'true')
   })
 })

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { GripVertical, Lock, LockOpen, Minus, Plus, Trash2 } from 'lucide-react'
+import { Check, GripVertical, Lock, LockOpen, Minus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
@@ -16,7 +16,7 @@ import { aiSettingsQuery } from '../settings/ai/api'
 import { membersQuery } from '../trips/members/api'
 import { useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
-import { categoryLabel, compareCategories, isPreset, PRESET_CATEGORIES } from './categories'
+import { categoryLabel, compareCategories, isPreset, normalizeCategory, PRESET_CATEGORIES } from './categories'
 import { useChecklist } from './hooks'
 import { SuggestSheet } from './SuggestSheet'
 import {
@@ -29,6 +29,7 @@ import {
   writeDeleteItem,
   writeMoveItem,
   writeQuantityItem,
+  writeRenameItem,
   writeSetPrivate,
 } from './local'
 import './checklist.css'
@@ -62,6 +63,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const activeAi = ai.data?.providers.find((p) => p.provider === ai.data.active_provider)
   const keyOk = activeAi?.status === 'valid'
   const sources = useLive(() => readCopySources(db, tripId), [tripId])
+  // The item being renamed inline and its draft title.
+  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null)
+  // The item whose Rename button gets focus back after the inline form closes.
+  const [refocus, setRefocus] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
@@ -98,7 +103,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   function add(event: FormEvent) {
     event.preventDefault()
     if (!title.trim()) return
-    const chosen = category.trim()
+    const chosen = normalizeCategory(category.trim()) ?? ''
     void writeAddItem(
       db,
       tripId,
@@ -119,6 +124,25 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   async function addSuggested(chosen: SuggestedItem[]) {
     setSuggesting(false)
     setCopied(await writeAddItems(db, tripId, chosen.map((c) => ({ ...c, private: mine, assignToMe: mine })), me?.id ?? null))
+  }
+
+  useEffect(() => {
+    if (!refocus || renaming) return
+    document.querySelector<HTMLElement>(`[data-rename-for="${CSS.escape(refocus)}"]`)?.focus()
+    setRefocus(null)
+  }, [refocus, renaming])
+
+  function closeRename(id: string) {
+    setRenaming(null)
+    setRefocus(id)
+  }
+
+  function saveRename(event: FormEvent) {
+    event.preventDefault()
+    if (!renaming || !renaming.draft.trim()) return
+    const current = all.find((i) => i.id === renaming.id)
+    if (current && current.title !== renaming.draft.trim()) void writeRenameItem(db, renaming.id, renaming.draft)
+    closeRename(renaming.id)
   }
 
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
@@ -347,17 +371,49 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                     data-dragging={dragging?.id === item.id ? 'true' : undefined}
                     data-over={dragging && dragging.over === item.id && dragging.id !== item.id ? 'true' : undefined}
                   >
-                    <label className="checklist__check" data-checked={item.checked_at !== null ? 'true' : undefined}>
-                      <input
-                        type="checkbox"
-                        className="checklist__box"
-                        checked={item.checked_at !== null}
-                        disabled={!mayEdit(item)}
-                        onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
-                      />
-                      {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
-                      <span className="checklist__name">{item.title}</span>
-                    </label>
+                    {renaming?.id === item.id ? (
+                      <form className="checklist__rename" onSubmit={saveRename}>
+                        <input
+                          className="checklist__input"
+                          aria-label={t('renameInput')}
+                          value={renaming.draft}
+                          maxLength={TITLE_MAX}
+                          autoFocus
+                          onChange={(e) => setRenaming({ id: item.id, draft: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') closeRename(item.id)
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="checklist__icon"
+                          aria-label={t('renameSave')}
+                          disabled={!renaming.draft.trim()}
+                        >
+                          <Check size={20} strokeWidth={2} />
+                        </button>
+                        <button
+                          type="button"
+                          className="checklist__icon"
+                          aria-label={t('renameCancel')}
+                          onClick={() => closeRename(item.id)}
+                        >
+                          <X size={20} strokeWidth={2} />
+                        </button>
+                      </form>
+                    ) : (
+                      <label className="checklist__check" data-checked={item.checked_at !== null ? 'true' : undefined}>
+                        <input
+                          type="checkbox"
+                          className="checklist__box"
+                          checked={item.checked_at !== null}
+                          disabled={!mayEdit(item)}
+                          onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
+                        />
+                        {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
+                        <span className="checklist__name">{item.title}</span>
+                      </label>
+                    )}
                     {item.private_user_id !== null && (
                       <Lock
                         className="checklist__lock"
@@ -412,7 +468,17 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                             <Plus size={16} strokeWidth={2} />
                           </button>
                         </div>
-                        {canEdit && (
+                        <button
+                          type="button"
+                          className="checklist__icon"
+                          data-rename-for={item.id}
+                          aria-label={t('renameLabel', { title: item.title })}
+                          onClick={() => setRenaming({ id: item.id, draft: item.title })}
+                        >
+                          <Pencil size={20} strokeWidth={2} />
+                        </button>
+                        {/* Making an item private reassigns it to me, so it is not offered on items assigned to someone else. */}
+                        {canEdit && (item.private_user_id !== null || item.assignee_user_id === null || item.assignee_user_id === me?.id) && (
                           <button
                             type="button"
                             className="checklist__icon"

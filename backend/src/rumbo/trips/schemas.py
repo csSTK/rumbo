@@ -44,7 +44,9 @@ class TripCreate(BaseModel):
     vehicle_profile: VehicleProfile | None = None
     max_drive_minutes_per_day: PositiveInt | None = None
     ev_range_km: NonNegInt | None = None
-    daily_budget_minor: NonNegInt | None = None
+    daily_budget_minor: NonNegInt | None = Field(
+        default=None, description="Daily budget per person in minor units of daily_budget_currency."
+    )
     daily_budget_currency: CurrencyCode | None = None
     # Defaults to the creator's home currency.
     currency: CurrencyCode | None = None
@@ -70,7 +72,9 @@ class TripUpdate(BaseModel):
     vehicle_profile: VehicleProfile | None = None
     max_drive_minutes_per_day: PositiveInt | None = None
     ev_range_km: NonNegInt | None = None
-    daily_budget_minor: NonNegInt | None = None
+    daily_budget_minor: NonNegInt | None = Field(
+        default=None, description="Daily budget per person in minor units of daily_budget_currency."
+    )
     daily_budget_currency: CurrencyCode | None = None
     # Rejected with 409 once the trip has expenses or settlements.
     currency: CurrencyCode | None = None
@@ -108,7 +112,9 @@ class TripOut(BaseModel):
     vehicle_profile: str | None
     max_drive_minutes_per_day: int | None
     ev_range_km: int | None
-    daily_budget_minor: int | None
+    daily_budget_minor: int | None = Field(
+        description="Daily budget per person in minor units of daily_budget_currency."
+    )
     daily_budget_currency: str | None
     currency: str
     cover_image_url: str | None

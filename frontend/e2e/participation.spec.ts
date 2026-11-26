@@ -68,8 +68,8 @@ test('after a reload without connection to the members list the row still shows 
   const server = backend(api, 'owner')
   await blockTiles(page)
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Bo' })).toBeVisible()
+  // No day is opened before going offline: the trip load alone stores the list.
+  await expect(page.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible()
   // The list is written to the local store right after it loads; reloading before that loses it.
   await expect
     .poll(() =>

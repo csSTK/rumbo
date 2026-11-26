@@ -397,6 +397,9 @@ LINK_LOCAL_HTTPS = [
     "https://[::ffff:100.100.100.200]/",
     "https://[64:ff9b::6464:64c8]/",
     "https://metadata.example/",
+    "https://[2001:0:4136:e378:8000:63bf:5601:5601]/",  # Teredo wrapping 169.254.169.254
+    "https://[2001::5601:5601]/",
+    "https://[2001:0:4136:e378:8000:63bf:9b9b:9b37]/",  # Teredo wrapping 100.100.100.200
 ]
 HTTPS_RESOLVER = resolver_for(
     {"meta.example": ["169.254.169.254"], "metadata.example": ["100.100.100.200"]}
@@ -440,3 +443,28 @@ async def test_https_link_local_is_rejected_without_flag() -> None:
         await validate_base_url(
             "https://169.254.169.254", allow_private=False, resolver=resolver_for({})
         )
+
+
+TEREDO_FORBIDDEN = [
+    "[2001:0:4136:e378:8000:63bf:5601:5601]",  # client 169.254.169.254
+    "[2001::5601:5601]",
+    "[2001:0:4136:e378:8000:63bf:9b9b:9b37]",  # client 100.100.100.200
+]
+
+
+@pytest.mark.parametrize("host", TEREDO_FORBIDDEN)
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("allow_private", [True, False])
+async def test_teredo_wrapped_link_local_and_metadata_is_rejected(
+    host: str, scheme: str, allow_private: bool
+) -> None:
+    with pytest.raises(UnsafeUrlError):
+        await validate_base_url(
+            f"{scheme}://{host}/", allow_private=allow_private, resolver=resolver_for({})
+        )
+
+
+async def test_teredo_wrapping_private_client_is_accepted_with_flag() -> None:
+    # Client 10.0.0.5 (not link-local, not metadata): ~0x0a000005 = 0xf5fffffa
+    url = "https://[2001::f5ff:fffa]/"
+    assert await validate_base_url(url, allow_private=True, resolver=resolver_for({}))

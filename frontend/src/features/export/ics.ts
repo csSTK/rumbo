@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n'
 import type { Day, Lodging, PlaceBrief, Stay, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
+import { isValidZone, vtimezoneLines, zonedStamp } from './vtimezone'
 
 export interface IcsOptions {
   /** Booking place ids (start_place_id) to their places, for LOCATION. */
@@ -67,7 +68,7 @@ function dateValue(iso: string, plusDays: number): string {
   return `${pad(d.getUTCFullYear(), 4)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`
 }
 
-/** An RFC 5545 calendar: an all-day event per day (needs trip.start_date) and a timed UTC event per booking with a start. */
+/** An RFC 5545 calendar: an all-day event per day (needs trip.start_date) and a timed event per booking with a start (in the place's time zone with a VTIMEZONE per zone, UTC without one). */
 export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: IcsOptions = {}): string {
   const stamp = utcStamp(opts.now ?? new Date())
   const lines: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rumbo//Trip export//EN', 'CALSCALE:GREGORIAN']
@@ -117,6 +118,12 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
     }
   }
 
+  const zoneOf = (id: string | null): string | null => {
+    const tz = id ? opts.places?.get(id)?.timezone : null
+    return tz && isValidZone(tz) ? tz : null
+  }
+  const zoneInstants = new Map<string, number[]>()
+  const eventLines: string[] = []
   for (const b of bookings) {
     const start = bookingStart(b)
     if (!start) continue
@@ -128,18 +135,28 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
     const location =
       (b.start_place_id ? opts.places?.get(b.start_place_id)?.name : undefined) ||
       [b.details.address, b.details.pickup_location].find((v): v is string => typeof v === 'string' && v !== '')
-    lines.push(
+    const startZone = zoneOf(b.start_place_id)
+    const endZone = zoneOf(b.end_place_id) ?? startZone
+    // A start place without a time zone keeps DTSTART in UTC; a missing end zone follows the start zone.
+    const at = (zone: string | null, d: Date) => {
+      if (!zone) return `:${utcStamp(d)}`
+      zoneInstants.set(zone, [...(zoneInstants.get(zone) ?? []), d.getTime()])
+      return `;TZID=${zone}:${zonedStamp(zone, d.getTime())}`
+    }
+    eventLines.push(
       'BEGIN:VEVENT',
       `UID:${b.id}@rumbo`,
       `DTSTAMP:${stamp}`,
-      `DTSTART:${utcStamp(start)}`,
-      `DTEND:${utcStamp(end)}`,
+      `DTSTART${at(startZone, start)}`,
+      `DTEND${at(endZone, end)}`,
       `SUMMARY:${escapeText(summary)}`,
     )
-    if (location) lines.push(`LOCATION:${escapeText(location)}`)
-    if (b.confirmation_code) lines.push(`DESCRIPTION:${escapeText(i18n.t('calendar:confirmation', { code: b.confirmation_code }))}`)
-    lines.push('END:VEVENT')
+    if (location) eventLines.push(`LOCATION:${escapeText(location)}`)
+    if (b.confirmation_code) eventLines.push(`DESCRIPTION:${escapeText(i18n.t('calendar:confirmation', { code: b.confirmation_code }))}`)
+    eventLines.push('END:VEVENT')
   }
+  for (const [zone, instants] of [...zoneInstants].sort(([a], [b]) => a.localeCompare(b))) lines.push(...vtimezoneLines(zone, instants))
+  lines.push(...eventLines)
 
   lines.push('END:VCALENDAR')
   return lines.map(foldLine).join('\r\n') + '\r\n'

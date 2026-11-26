@@ -98,6 +98,22 @@ describe('checklist page', () => {
     })
   })
 
+  it('groups a typed preset label under its preset immediately', async () => {
+    await setup('editor', [item('Tent', 0, { category: 'Gear' })])
+    renderPage()
+    await userEvent.type(await screen.findByLabelText('New item'), 'Jacket')
+    await userEvent.click(screen.getByRole('radio', { name: 'Custom…' }))
+    await userEvent.type(screen.getByLabelText('Custom category'), 'Kleidung')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    const clothes = await screen.findByRole('region', { name: 'Clothes' })
+    expect(within(clothes).getByRole('checkbox', { name: 'Jacket' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Kleidung' })).not.toBeInTheDocument()
+    await waitFor(async () => {
+      const queued = (await db.outbox.toArray()).find((e) => e.table === 'checklist_items')
+      expect(queued?.data).toMatchObject({ title: 'Jacket', category: 'clothes' })
+    })
+  })
+
   it('stores the key of a picked preset category and groups under its label', async () => {
     await setup('editor')
     renderPage()
@@ -226,6 +242,68 @@ describe('checklist page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Tent' }))
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Tent' })).not.toBeInTheDocument())
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true))
+  })
+
+  describe('rename', () => {
+    it('lets an editor rename a shared item, keeping it checked', async () => {
+      await setup('editor', [item('Tnt', 0, { checked_at: '2026-11-10T08:00:00Z' })])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tnt' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, ' Tent {Enter}')
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Tnt'))?.data).toEqual({ title: 'Tent' }))
+      expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+    })
+
+    it('queues nothing when the title is unchanged and returns focus on save, cancel and Escape', async () => {
+      await setup('owner', [item('Tent', 0)])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Item name' }), '{Enter}')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel renaming' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+    })
+
+    it('lets a viewer rename their own private item but not a shared one', async () => {
+      await setup('viewer', [
+        item('Bok', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }),
+        item('Tent', 1),
+      ])
+      renderPage()
+      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Bok' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Book')
+      await userEvent.click(screen.getByRole('button', { name: 'Save name' }))
+      await waitFor(async () => expect((await db.outbox.get('checklist_items:Bok'))?.data).toEqual({ title: 'Book' }))
+      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
+    })
+
+    it('refuses a blank name and cancels with Escape', async () => {
+      await setup('owner', [item('Tent', 0)])
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      const input = screen.getByRole('textbox', { name: 'Item name' })
+      await userEvent.clear(input)
+      await userEvent.type(input, '   ')
+      expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled()
+      await userEvent.type(input, '{Enter}')
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
+      expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
+    })
   })
 
   it('reorders with the arrow keys on the handle', async () => {
@@ -385,6 +463,18 @@ describe('checklist page', () => {
       await waitFor(() => expect(screen.queryByLabelText('Private item: Book')).not.toBeInTheDocument())
       await userEvent.click(screen.getByRole('button', { name: 'Make private, Tent' }))
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toEqual({ private: true }))
+    })
+
+    it('offers Make private only on unassigned items and items assigned to me', async () => {
+      await setup('owner', [
+        item('Tent', 0, { assignee_user_id: 'u2' }),
+        item('Stove', 1, { assignee_user_id: 'u1' }),
+        item('Map', 2),
+      ])
+      renderPage()
+      expect(await screen.findByRole('button', { name: 'Make private, Stove' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Make private, Map' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Make private, Tent' })).not.toBeInTheDocument()
     })
 
     it('explains how to add items for yourself in an empty Mine view', async () => {

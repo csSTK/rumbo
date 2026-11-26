@@ -120,7 +120,14 @@ class TripSnapshot:
     windows: Mapping[int, tuple[tr.DayTransport, ...]] | None = None
 
     def for_prompt(self) -> dict[str, Any]:
-        return {k: v for k, v in vars(self).items() if v is not None and k != "windows"}
+        # The daily budget is per person (trips.daily_budget_minor); the key says so to the model.
+        names = {
+            "daily_budget_minor": "daily_budget_per_person_minor",
+            "daily_budget_currency": "daily_budget_per_person_currency",
+        }
+        return {
+            names.get(k, k): v for k, v in vars(self).items() if v is not None and k != "windows"
+        }
 
 
 async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:

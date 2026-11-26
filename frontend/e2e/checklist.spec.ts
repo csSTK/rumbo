@@ -72,6 +72,23 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
   await expect(page.getByText('Checked by Ada')).toBeVisible()
 })
 
+test('a typed preset label groups under its preset offline, before any pull', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+  await context.setOffline(true)
+  await page.getByLabel('New item').fill('Rain jacket')
+  await page.getByRole('radio', { name: 'Custom…' }).check({ force: true })
+  await page.getByLabel('Custom category').fill('Kleidung')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  const clothes = page.getByRole('region', { name: 'Clothes' })
+  await expect(clothes.getByRole('checkbox', { name: 'Rain jacket' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Kleidung' })).toHaveCount(0)
+  await context.setOffline(false)
+  await expect.poll(() => server.checklist_items.find((i) => i.title === 'Rain jacket')?.category).toBe('clothes')
+})
+
 test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)
@@ -119,6 +136,44 @@ test('sets and clears a quantity with the stepper', async ({ page, api }) => {
   await expect.poll(() => server.checklist_items[0].quantity).toBeNull()
 })
 
+test('renames an item inline and syncs the new title', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await page.getByRole('button', { name: 'Rename Tent' }).click()
+  const input = page.getByRole('textbox', { name: 'Item name' })
+  await input.fill('   ')
+  await expect(page.getByRole('button', { name: 'Save name' })).toBeDisabled()
+  await input.fill('Tarp')
+  await input.press('Enter')
+  await expect(page.getByRole('checkbox', { name: 'Tarp' })).toBeVisible()
+  await expect.poll(() => server.checklist_items[0].title).toBe('Tarp')
+  await expect.poll(() => server.checklist_items[0].assignee_user_id).toBe('u2')
+})
+
+for (const [lang, rename, width] of [['en', 'Rename Tent', 320], ['en', 'Rename Tent', 375], ['de', 'Tent umbenennen', 320], ['de', 'Tent umbenennen', 375]] as const) {
+  test(`the item actions row does not overflow at ${width}px in ${lang}`, async ({ page, api }) => {
+    api.signedIn()
+    backend(api)
+    if (lang === 'de') {
+      api.mock('GET', '/api/auth/me', {
+        body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'de', theme: 'system' },
+      })
+    }
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/trips/${TRIP_ID}/checklist`)
+    const actions = page.locator('.checklist__actions').first()
+    await expect(page.getByRole('button', { name: rename })).toBeVisible()
+    const m = await actions.evaluate((el) => ({
+      scroll: el.scrollWidth, client: el.clientWidth, card: el.closest('li')!.scrollWidth, cardClient: el.closest('li')!.clientWidth,
+      doc: document.documentElement.scrollWidth,
+    }))
+    expect(m.scroll).toBeLessThanOrEqual(m.client)
+    expect(m.card).toBeLessThanOrEqual(m.cardClient)
+    expect(m.doc).toBeLessThanOrEqual(width)
+  })
+}
+
 test('viewers see the list read-only', async ({ page, api }) => {
   api.signedIn()
   backend(api, 'viewer')
@@ -156,7 +211,7 @@ test('copies items from another trip while offline, then syncs them', async ({ p
   offline = false
   await context.setOffline(false)
   const copied = () => server.checklist_items.find((i) => i.trip_id === TRIP_ID && i.title === 'Boots')
-  await expect.poll(copied).toMatchObject({ category: 'Clothes', quantity: 2 })
+  await expect.poll(copied).toMatchObject({ category: 'clothes', quantity: 2 })
   const order = () =>
     server.checklist_items
       .filter((i) => i.trip_id === TRIP_ID && !i.deleted_at)

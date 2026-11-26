@@ -6,7 +6,7 @@ import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { meQuery } from '../auth/api'
 import { useMyId } from '../bookings/mine'
-import { membersQuery } from '../trips/members/api'
+import { useTripMembers } from '../trips/members/storedMembers'
 import { JOURNAL_TEXT_MAX } from './api'
 import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
 import { writeSaveMyEntry } from './local'
@@ -50,7 +50,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
   const mine = myId ? entries?.find((e) => e.author_user_id === myId) : undefined
   const others = (entries ?? []).filter((e) => e !== mine)
   // Names of the others come from the members list, fetched only when there is someone else's note.
-  const members = useQuery({ ...membersQuery(tripId), enabled: online && others.length > 0 }).data
+  const members = useTripMembers(tripId, others.length > 0)
 
   // The draft is what the user typed; it wins over the stored text until the field loses focus.
   const [draft, setDraft] = useState<string | null>(null)

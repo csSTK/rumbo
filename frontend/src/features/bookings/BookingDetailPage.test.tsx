@@ -25,7 +25,7 @@ function booking(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-async function renderDetail(row: Record<string, unknown>, opts: { role?: 'owner' | 'editor' | 'viewer'; start?: string | null; extra?: () => Promise<void> } = {}) {
+async function renderDetail(row: Record<string, unknown>, opts: { role?: 'owner' | 'editor' | 'viewer'; start?: string | null; extra?: () => Promise<void>; offline?: boolean } = {}) {
   await db.clearAll()
   await db.setMeta('cursor', 'c0')
   await db.trips.put({
@@ -38,7 +38,7 @@ async function renderDetail(row: Record<string, unknown>, opts: { role?: 'owner'
   await opts.extra?.()
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
-    if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+    if (url === `/api/trips/${TRIP}/members`) return opts.offline ? Promise.reject(new TypeError('offline')) : Promise.resolve(Response.json(MEMBERS))
     return Promise.reject(new Error(`unexpected ${url}`))
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -51,10 +51,20 @@ async function renderDetail(row: Record<string, unknown>, opts: { role?: 'owner'
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('booking detail travellers', () => {
+  it('shows traveller names from the stored member list while offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await renderDetail(booking('b-off', { traveller_ids: ['u2'] }), {
+      offline: true,
+      extra: () => db.setMeta(`members:${TRIP}`, MEMBERS),
+    })
+    expect(await screen.findByText('Bo')).toBeInTheDocument()
+  })
+
   it('shows the traveller names of a booking', async () => {
     await renderDetail(booking('b-bo', { traveller_ids: ['u2'] }))
     expect(await screen.findByText('Bo')).toBeInTheDocument()

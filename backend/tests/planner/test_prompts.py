@@ -78,3 +78,30 @@ def test_with_language_adds_reply_language_for_german_only() -> None:
     de = prompts.with_language(base, "de")
     assert de.startswith(base) and "German" in de
     assert "place names" in de.lower()  # place names stay as provided
+
+
+def test_snapshot_prompt_names_daily_budget_per_person() -> None:
+    from datetime import date
+
+    from rumbo.planner.draft import TripSnapshot
+
+    snap = TripSnapshot(
+        title="T",
+        travel_style="road_trip",
+        start_date=date(2026, 11, 9),
+        end_date=None,
+        vehicle_profile="car",
+        max_drive_minutes_per_day=None,
+        ev_range_km=None,
+        daily_budget_minor=5000,
+        daily_budget_currency="EUR",
+    )
+    data = snap.for_prompt()
+    assert data["daily_budget_per_person_minor"] == 5000
+    assert data["daily_budget_per_person_currency"] == "EUR"
+    assert "daily_budget_minor" not in data
+
+
+def test_system_prompts_say_daily_budget_is_per_person() -> None:
+    assert "per person" in prompts.SYSTEM_PROMPT
+    assert "per person" in prompts.REFLOW_SYSTEM_PROMPT
