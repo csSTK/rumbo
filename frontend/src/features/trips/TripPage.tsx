@@ -337,7 +337,7 @@ export function TripPage({
           }}
         />
       )}
-      {shareOpen && <ShareDialog tripId={tripId} onClose={() => setShareOpen(false)} />}
+      {shareOpen && <ShareDialog tripId={tripId} hasOrigin={data?.origin_place_id != null} onClose={() => setShareOpen(false)} />}
       {data && (
         <AssistantLauncher
           tripId={tripId}

@@ -27,6 +27,17 @@ def test_redact_path_shared_api_and_spa() -> None:
     assert redact_path("/api/trips/abc") == "/api/trips/abc"
 
 
+def test_redact_path_calendar_feed_with_and_without_prefix() -> None:
+    assert redact_path("/api/calendar/SECRET123.ics") == "/api/calendar/[redacted]"
+    assert redact_path("/x/y/api/calendar/SECRET123.ics") == "/x/y/api/calendar/[redacted]"
+    assert redact_path("/calendar/SECRET123.ics") == "/calendar/[redacted]"
+    assert redact_path("/api/trips/abc/calendar-feed") == "/api/trips/abc/calendar-feed"
+    assert redact_path("/api/calendar/SECRET123") == "/api/calendar/[redacted]"
+    assert redact_path("/api/calendar/SECRET123.ics/") == "/api/calendar/[redacted]/"
+    assert redact_path("/api/calendar/SECRET123.ICS") == "/api/calendar/[redacted]"
+    assert redact_path("/p/api/calendar/SECRET123.ics?x=1") == "/p/api/calendar/[redacted]?x=1"
+
+
 def test_redact_path_magic_link_query_token() -> None:
     out = redact_path("/api/auth/verify?token=SECRET123&x=1")
     assert "SECRET123" not in out

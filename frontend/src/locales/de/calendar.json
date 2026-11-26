@@ -3,5 +3,7 @@
   "dayOnly": "Tag {{n}}",
   "booking": "{{type}}: {{provider}}",
   "calendarName": "{{title}}",
-  "confirmation": "Bestätigung: {{code}}"
+  "confirmation": "Bestätigung: {{code}}",
+  "start": "Start: {{place}}",
+  "back": "Zurück: {{place}}"
 }

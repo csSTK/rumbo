@@ -37,14 +37,14 @@ const shared = {
 const unauthorized = { code: 'unauthorized', message: 'Not signed in' }
 
 /** An anonymous visitor's page: only the public shared API answers; anything else fails the test. */
-async function anonymousPage(browser: import('@playwright/test').Browser, baseURL: string | undefined, calls: string[]): Promise<Page> {
+async function anonymousPage(browser: import('@playwright/test').Browser, baseURL: string | undefined, calls: string[], body: unknown = shared): Promise<Page> {
   const context = await browser.newContext({ baseURL })
   const page = await context.newPage()
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const url = new URL(route.request().url())
     const key = `${route.request().method()} ${url.pathname}`
     calls.push(key)
-    if (key === `GET /api/shared/${TOKEN}`) return route.fulfill({ json: shared })
+    if (key === `GET /api/shared/${TOKEN}`) return route.fulfill({ json: body })
     if (key === 'GET /api/auth/me') return route.fulfill({ status: 401, json: unauthorized })
     if (key === 'GET /api/auth/config') return route.fulfill({ json: { dev_login: false } })
     return route.fulfill({ status: 501, json: { code: 'unmocked', message: key } })
@@ -175,4 +175,44 @@ test('copying while signed out goes to sign-in and returns to the shared page af
   await page.getByRole('button', { name: 'Sign in instantly (dev)' }).click()
   await expect(page).toHaveURL(new RegExp(`/shared/${TOKEN}$`))
   await expect(page.getByRole('heading', { name: 'Lofoten' })).toBeVisible()
+})
+
+test('owner toggles the start and end switch of an active link; the shared page shows the origin', async ({ page, api, browser, baseURL }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip: { ...trip, origin_place_id: '22222222-2222-4222-8222-222222222222' }, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  let include = false
+  const patches: unknown[] = []
+  api.mock('GET', `/api/trips/${id}/share-link`, {
+    respond: () => ({ active: true, created_at: '2026-11-09T10:00:00Z', include_origin: include }),
+  })
+  api.mock('PATCH', `/api/trips/${id}/share-link`, {
+    respond: (req) => {
+      const body = JSON.parse(req.postData() ?? '{}')
+      patches.push(body)
+      include = body.include_origin
+      return { active: true, created_at: '2026-11-09T10:00:00Z', include_origin: include }
+    },
+  })
+
+  await page.goto(`/trips/${id}`)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Share' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share this trip' })
+  const sw = dialog.getByRole('switch', { name: 'Show start and end' })
+  await expect(sw).not.toBeChecked()
+  await sw.click()
+  await expect(sw).toBeChecked()
+  expect(patches).toEqual([{ include_origin: true }])
+
+  const visitor = await anonymousPage(browser, baseURL, [], {
+    ...shared,
+    trip: { ...shared.trip, origin: { name: 'Hamburg', longitude: 10, latitude: 53.5 } },
+    origin_legs: [],
+  })
+  await visitor.goto(`/shared/${TOKEN}`)
+  await expect(visitor.getByRole('region', { name: 'Day 1: Reine' }).getByText('Start: Hamburg')).toBeVisible()
+  await expect(visitor.getByRole('region', { name: 'Day 1: Reine' }).getByText('Back to Hamburg')).toBeVisible()
+  await expect(visitor.locator('[data-home]')).toHaveCount(1)
+  await visitor.context().close()
 })

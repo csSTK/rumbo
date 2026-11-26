@@ -318,3 +318,49 @@ describe('returnTo', () => {
     expect(takeReturnTo()).toBeNull()
   })
 })
+
+describe('SharedTripPage origin', () => {
+  const home = { name: 'Hamburg', longitude: 10, latitude: 53.5 }
+  const originLegs = [
+    { origin_end: 'start', stop_id: 's1', mode: 'car', distance_m: 1000, duration_s: 60, geometry: [[10, 53.5], [-9.14, 38.72]] },
+    { origin_end: 'end', stop_id: 's2', mode: null, distance_m: null, duration_s: null, geometry: null },
+  ]
+
+  it('shows the home pin, a Start row on the first day, a Back row on the last day and the origin lines', async () => {
+    MockMap.instances.length = 0
+    stubApi({}, { ...shared, trip: { ...shared.trip, origin: home }, origin_legs: originLegs })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    const first = screen.getByRole('region', { name: 'Day 1: Coast' })
+    const last = screen.getByRole('region', { name: 'Day 2' })
+    expect(within(first).getByText('Start: Hamburg')).toBeInTheDocument()
+    expect(within(first).queryByText('Back to Hamburg')).not.toBeInTheDocument()
+    expect(within(last).getByText('Back to Hamburg')).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('[data-home]')).not.toBeNull())
+    const lines = JSON.stringify(MockMap.instances[0].sources)
+    expect(lines).toContain('"computed":true')
+    expect(lines).toContain('"computed":false')
+  })
+
+  it('looks unchanged without an origin', async () => {
+    stubApi({}, { ...shared, trip: { ...shared.trip, origin: null }, origin_legs: [] })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(screen.queryByText(/Start: /)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Back to /)).not.toBeInTheDocument()
+    expect(document.querySelector('[data-home]')).toBeNull()
+  })
+
+  it('frames the origin for a trip with an origin but no stops and no destination', async () => {
+    MockMap.instances.length = 0
+    stubApi({}, { ...shared, trip: { ...shared.trip, origin: home }, days: [{ position: 0, title: null, stops: [] }], legs: [], origin_legs: [] })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
+    expect(w).toBeLessThan(10)
+    expect(e).toBeGreaterThan(10)
+    expect(s).toBeLessThan(53.5)
+    expect(n).toBeGreaterThan(53.5)
+  })
+})

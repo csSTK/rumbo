@@ -34,3 +34,13 @@ describe("origin on the map", () => {
     expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), legs)).toEqual([]);
   });
 });
+
+describe("origin helpers with the shared payload shape", () => {
+  const shared = { name: "Hamburg", longitude: 10, latitude: 53.5 };
+  const sharedDays = [{ stops: [{ id: "s1", place: { longitude: -9, latitude: 40 } }] }];
+  it("accepts a place without an id and legs of a share link", () => {
+    expect(homeMarkers(shared, null, [])[0]).toMatchObject({ home: true, lngLat: [10, 53.5] });
+    const routes = originRoutes(sharedDays, null, [{ origin_end: "start", stop_id: "s1", geometry: null }], shared);
+    expect(routes).toEqual([{ id: "origin-start-s1", coordinates: [[10, 53.5], [-9, 40]], computed: false }]);
+  });
+});

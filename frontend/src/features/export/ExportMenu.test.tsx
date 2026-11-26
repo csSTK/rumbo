@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -318,5 +319,92 @@ describe('ExportMenu', () => {
         'Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('ExportMenu origin', () => {
+  async function seedOrigin(role: 'owner' | 'viewer') {
+    await seedItinerary(trip('Portugal', { origin_place_id: 'home' }), role, days, [
+      { origin_end: 'start', to_stop_id: 's1', from_stop_id: null, geometry: [[-8, 40], [-9, 38]], mode: 'drive' },
+    ])
+    await db.places.put({
+      id: 'home', version: 1, deleted_at: null, name: 'Home Base', longitude: -8, latitude: 40, country_code: 'PT',
+    } as never)
+  }
+
+  it('puts the origin and its legs into the GPX for a viewer', async () => {
+    await seedOrigin('viewer')
+    const { blobs } = captureDownloads()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    const text = await blobs[0].text()
+    expect(text).toContain('<type>home</type>')
+    expect(text).toContain('Home Base → Sintra')
+  })
+
+  it('puts the origin into the day GPX and the calendar while offline', async () => {
+    await seedOrigin('owner')
+    const { blobs } = captureDownloads()
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />)
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (this day)' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    expect(await blobs[0].text()).toContain('Home Base → Sintra')
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
+    await waitFor(() => expect(blobs).toHaveLength(2))
+    expect(await blobs[1].text()).toContain('DESCRIPTION:Start: Home Base')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExportMenu calendar subscription', () => {
+  const SUBSCRIBE = 'Subscribe to calendar'
+
+  it('shows the subscribe item to a viewer', async () => {
+    await seed('Portugal', 'viewer')
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    const item = within(await openMenu()).getByRole('menuitem', { name: SUBSCRIBE })
+    expect(item).toBeEnabled()
+  })
+
+  it('opens the subscribe sheet from the menu', async () => {
+    await seed()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ active: false, created_at: null }))),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <ExportMenu tripId={TRIP_ID} selectedDayId={null} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: SUBSCRIBE }))
+    expect(await screen.findByRole('dialog', { name: SUBSCRIBE })).toBeInTheDocument()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('hands over to the host when embedded', async () => {
+    await seed()
+    const onSubscribe = vi.fn()
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} embedded={{ onDone: vi.fn(), onSubscribe }} />)
+    await userEvent.click(await screen.findByRole('menuitem', { name: SUBSCRIBE }))
+    expect(onSubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables the subscribe item offline with a hint while the downloads stay enabled', async () => {
+    await seed()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    const menu = await openMenu()
+    const item = within(menu).getByRole('menuitem', { name: SUBSCRIBE })
+    expect(item).toBeDisabled()
+    const hint = screen.getByText('Subscribing to the calendar needs a connection.')
+    expect(item).toHaveAttribute('aria-describedby', expect.stringContaining(hint.id))
+    expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeEnabled()
+    await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Add to calendar (.ics)' })).toBeEnabled())
   })
 })

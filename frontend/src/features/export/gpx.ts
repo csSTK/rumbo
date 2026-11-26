@@ -1,11 +1,13 @@
 import { i18n } from '../../shared/i18n'
-import type { Day, Leg, Lodging, Stop, Trip } from '../trips/api'
+import type { Day, Leg, Lodging, OriginLeg, Stop, Trip } from '../trips/api'
 
 export interface GpxOptions {
   /** Export only this day's stops and the legs between them. */
   dayId?: string
   /** Lodgings as waypoints (type 'lodging'); a day export keeps only the lodgings that sleep on that day. */
   lodgings?: Lodging[]
+  /** Legs between the trip origin and its first/last stop; exported as tracks when the trip has an origin. */
+  originLegs?: OriginLeg[]
   /** Timestamp for metadata (defaults to now); injectable for tests. */
   now?: Date
 }
@@ -49,6 +51,19 @@ export function buildGpx(trip: Trip, days: Day[], legs: Leg[], opts: GpxOptions 
     `  <metadata><name>${text(title)}</name><time>${(opts.now ?? new Date()).toISOString()}</time></metadata>`,
   ]
 
+  // Origin legs of this export (a day export keeps only those of the day's stops). The home
+  // waypoint is always written for the whole trip, and for a day only when it has an origin leg.
+  const origin = trip.origin ?? null
+  const originLegs = origin
+    ? (opts.originLegs ?? []).filter((l) => byId.has(l.stop_id) && l.geometry && l.geometry.length > 0)
+    : []
+  const home = origin?.name.trim() ? origin.name : i18n.t('export:gpx.originFallback')
+  if (origin && (!opts.dayId || originLegs.length > 0)) {
+    out.push(`  <wpt lat="${origin.latitude}" lon="${origin.longitude}">`)
+    out.push(`    <name>${text(home)}</name>`)
+    out.push('    <type>home</type>', '  </wpt>')
+  }
+
   for (const s of stops) {
     out.push(`  <wpt lat="${s.place.latitude}" lon="${s.place.longitude}">`)
     out.push(`    <name>${text(stopName(s))}</name>`)
@@ -73,6 +88,16 @@ export function buildGpx(trip: Trip, days: Day[], legs: Leg[], opts: GpxOptions 
     out.push(`    <name>${text(`${stopName(from)} → ${stopName(to)}`)}</name>`)
     out.push('    <trkseg>')
     for (const [lon, lat] of l.geometry) out.push(`      <trkpt lat="${lat}" lon="${lon}"/>`)
+    out.push('    </trkseg>')
+    out.push('  </trk>')
+  }
+
+  for (const l of originLegs) {
+    const stopLabel = stopName(byId.get(l.stop_id) as Stop)
+    out.push('  <trk>')
+    out.push(`    <name>${text(l.origin_end === 'start' ? `${home} → ${stopLabel}` : `${stopLabel} → ${home}`)}</name>`)
+    out.push('    <trkseg>')
+    for (const [lon, lat] of l.geometry ?? []) out.push(`      <trkpt lat="${lat}" lon="${lon}"/>`)
     out.push('    </trkseg>')
     out.push('  </trk>')
   }

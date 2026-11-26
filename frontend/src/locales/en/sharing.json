@@ -19,6 +19,10 @@
   "sleepsAt": "Sleeps at {{name}}",
   "minutes": "{{count}} min",
   "toNext": "{{distance}} · {{duration}} to next stop",
+  "origin": {
+    "start": "Start: {{place}}",
+    "end": "Back to {{place}}"
+  },
   "dialog": {
     "title": "Share this trip",
     "text": "Anyone with the link can view the itinerary and copy it to their own trips. They cannot change yours.",
@@ -33,6 +37,8 @@
     "create": "Create link",
     "revoke": "Revoke link",
     "createNew": "Create new link",
-    "done": "Done"
+    "done": "Done",
+    "showOrigin": "Show start and end",
+    "showOriginHint": "Anyone with the link sees this place. Leave it off to keep your start and end private."
   }
 }

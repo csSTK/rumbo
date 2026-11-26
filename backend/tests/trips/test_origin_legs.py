@@ -1,3 +1,4 @@
+import json
 import uuid
 
 from sqlalchemy import select
@@ -144,16 +145,23 @@ async def test_recompute_fills_missing_origin_legs_after_outage(make_actor, db_s
     assert {leg["status"] for leg in legs} == {"computed"}
 
 
-async def test_shared_page_excludes_origin_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_shared_page_excludes_origin_legs_unless_opted_in(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, t, d, place, stops, router, home = await _setup(
         make_actor, db_session, vehicle_profile="car"
     )
     token = await _share(a, t)
-    r = await a.client.get(f"/api/shared/{token}")
-    assert r.status_code == 200, r.text
-    legs = r.json()["legs"]
+    body = (await a.client.get(f"/api/shared/{token}")).json()
+    legs = body["legs"]
     assert len(legs) == 2
     assert all(leg["from_stop_id"] and leg["to_stop_id"] for leg in legs)
+    assert body["trip"]["origin"] is None and body["origin_legs"] == []
+    assert "Home" not in json.dumps(body)
+    r = await a.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    assert r.status_code == 200, r.text
+    body = (await a.client.get(f"/api/shared/{token}")).json()
+    assert len(body["legs"]) == 2
+    assert body["trip"]["origin"] == {"name": "Home", "longitude": -9.14, "latitude": 38.72}
+    assert sorted(leg["origin_end"] for leg in body["origin_legs"]) == ["end", "start"]
 
 
 async def test_sync_pull_includes_origin_legs_and_push_is_read_only(  # type: ignore[no-untyped-def]

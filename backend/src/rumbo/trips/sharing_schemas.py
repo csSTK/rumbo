@@ -16,6 +16,21 @@ class ShareLinkOut(BaseModel):
 
     token: str
     created_at: datetime
+    include_origin: bool
+
+
+class ShareLinkCreate(BaseModel):
+    """Optional body of the create call: whether the link shows the trip origin."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    include_origin: bool = False
+
+
+class ShareLinkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    include_origin: bool
 
 
 class ShareLinkStatus(BaseModel):
@@ -23,6 +38,7 @@ class ShareLinkStatus(BaseModel):
 
     active: bool
     created_at: datetime | None
+    include_origin: bool = False
 
 
 class SharedPlace(BaseModel):
@@ -43,6 +59,7 @@ class SharedTripInfo(BaseModel):
     end_date: date | None
     travel_style: str
     destination: SharedDestination | None
+    origin: SharedPlace | None  # only on a link the owner opted in
 
 
 class SharedStop(BaseModel):
@@ -71,10 +88,22 @@ class SharedLeg(BaseModel):
     geometry: list[tuple[float, float]] | None
 
 
+class SharedOriginLeg(BaseModel):
+    """A leg from ('start') or to ('end') the trip origin; `stop_id` is the stop at the far end."""
+
+    origin_end: str
+    stop_id: uuid.UUID
+    mode: str
+    distance_m: int
+    duration_s: int
+    geometry: list[tuple[float, float]] | None
+
+
 class SharedTripOut(BaseModel):
     trip: SharedTripInfo
     days: list[SharedDay]
     legs: list[SharedLeg]
+    origin_legs: list[SharedOriginLeg]  # empty unless the link shows the origin
 
 
 class CopyRequest(BaseModel):

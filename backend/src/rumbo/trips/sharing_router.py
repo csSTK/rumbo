@@ -14,7 +14,14 @@ from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import sharing
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.schemas import TripOut
-from rumbo.trips.sharing_schemas import CopyRequest, SharedTripOut, ShareLinkOut, ShareLinkStatus
+from rumbo.trips.sharing_schemas import (
+    CopyRequest,
+    SharedTripOut,
+    ShareLinkCreate,
+    ShareLinkOut,
+    ShareLinkStatus,
+    ShareLinkUpdate,
+)
 
 # Owner-only management of a trip's link (non-members 404, editors/viewers 403).
 router = APIRouter(prefix="/trips/{trip_id}/share-link", tags=["sharing"])
@@ -47,8 +54,17 @@ async def get_share_link_status(trip_id: uuid.UUID, access: Owner, db: Db) -> Sh
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_share_link(trip_id: uuid.UUID, access: Owner, db: Db) -> ShareLinkOut:
-    return await sharing.create_link(db, access)
+async def create_share_link(
+    trip_id: uuid.UUID, access: Owner, db: Db, body: ShareLinkCreate | None = None
+) -> ShareLinkOut:
+    return await sharing.create_link(db, access, body.include_origin if body else False)
+
+
+@router.patch("")
+async def update_share_link(
+    trip_id: uuid.UUID, body: ShareLinkUpdate, access: Owner, db: Db
+) -> ShareLinkStatus:
+    return await sharing.set_include_origin(db, access, body.include_origin)
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
@@ -59,8 +75,8 @@ async def revoke_share_link(trip_id: uuid.UUID, access: Owner, db: Db) -> Respon
 
 @shared_router.get("/{token}", dependencies=[Depends(_rate_limit)])
 async def get_shared_trip(token: str, db: Db) -> SharedTripOut:
-    trip = await sharing.resolve_trip(db, token)
-    return await sharing.shared_view(db, trip)
+    trip, include_origin = await sharing.resolve_link(db, token)
+    return await sharing.shared_view(db, trip, include_origin)
 
 
 @shared_router.post(

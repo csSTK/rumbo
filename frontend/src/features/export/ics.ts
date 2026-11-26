@@ -91,7 +91,11 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
         `DTEND;VALUE=DATE:${dateValue(trip.start_date as string, i + 1)}`,
         `SUMMARY:${escapeText(title ? i18n.t('calendar:day', { n, title }) : i18n.t('calendar:dayOnly', { n }))}`,
       )
-      const description = stops.map((s) => s.place.name).join('\n')
+      const originName = trip.origin?.name.trim()
+      const parts = stops.map((s) => s.place.name)
+      if (originName && i === 0) parts.unshift(i18n.t('calendar:start', { place: originName }))
+      if (originName && i === ordered.length - 1) parts.push(i18n.t('calendar:back', { place: originName }))
+      const description = parts.join('\n')
       if (description) lines.push(`DESCRIPTION:${escapeText(description)}`)
       lines.push('END:VEVENT')
     })

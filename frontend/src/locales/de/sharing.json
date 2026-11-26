@@ -19,6 +19,10 @@
   "sleepsAt": "Übernachtung bei {{name}}",
   "minutes": "{{count}} Min.",
   "toNext": "{{distance}} · {{duration}} zum nächsten Stopp",
+  "origin": {
+    "start": "Start: {{place}}",
+    "end": "Zurück nach {{place}}"
+  },
   "dialog": {
     "title": "Reise teilen",
     "text": "Jeder mit dem Link kann die Route ansehen und in die eigenen Reisen kopieren. Deine Reise können die anderen nicht ändern.",
@@ -33,6 +37,8 @@
     "create": "Link erstellen",
     "revoke": "Link widerrufen",
     "createNew": "Neuen Link erstellen",
-    "done": "Fertig"
+    "done": "Fertig",
+    "showOrigin": "Start und Ende zeigen",
+    "showOriginHint": "Jeder mit dem Link sieht diesen Ort. Lass es aus, wenn dein Start und Ende privat bleiben sollen."
   }
 }

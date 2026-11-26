@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Day, Leg, Lodging, Stop, Trip } from '../trips/api'
+import type { Day, Leg, Lodging, OriginLeg, Stop, Trip } from '../trips/api'
 import { buildGpx } from './gpx'
 
 const NOW = new Date('2027-05-01T10:00:00Z')
@@ -173,3 +173,52 @@ describe('buildGpx lodgings', () => {
   })
 })
 
+
+describe('buildGpx origin', () => {
+  const home = { id: 'home', name: 'Home <Base>', longitude: 8.5, latitude: 47.4, country_code: 'CH', timezone: null }
+  const withOrigin = { ...trip, origin: home } as Trip
+  const originLegs: OriginLeg[] = [
+    { origin_end: 'start', stop_id: 'a', mode: 'drive', distance_m: 5, duration_s: 5, geometry: [[8.5, 47.4], [-3.7, 40.4]] },
+    { origin_end: 'end', stop_id: 'd', mode: 'drive', distance_m: 5, duration_s: 5, geometry: [[-1.0, 42.0], [8.5, 47.4]] },
+    { origin_end: 'end', stop_id: 'b', mode: 'drive', distance_m: 5, duration_s: 5, geometry: null },
+  ]
+
+  it('whole trip: writes a home waypoint and one track per origin leg with geometry', () => {
+    const doc = parse(buildGpx(withOrigin, [d1, d2], legs, { originLegs, now: NOW }))
+    const wpts = Array.from(doc.getElementsByTagName('wpt'))
+    const homeWpt = wpts.filter((w) => w.getElementsByTagName('type')[0]?.textContent === 'home')
+    expect(homeWpt).toHaveLength(1)
+    expect(homeWpt[0].getElementsByTagName('name')[0].textContent).toBe('Home <Base>')
+    expect(homeWpt[0].getAttribute('lat')).toBe('47.4')
+    const trks = Array.from(doc.getElementsByTagName('trk'))
+    expect(trks).toHaveLength(5)
+    expect(trks[3].getElementsByTagName('name')[0].textContent).toBe('Home <Base> → Café <A>')
+    expect(trks[3].getElementsByTagName('trkpt')).toHaveLength(2)
+    expect(trks[4].getElementsByTagName('name')[0].textContent).toBe('D → Home <Base>')
+  })
+
+  it('whole trip: writes the home waypoint even without origin legs', () => {
+    const doc = parse(buildGpx(withOrigin, [d1], [], { now: NOW }))
+    expect(doc.getElementsByTagName('type')[0].textContent).toBe('home')
+  })
+
+  it('day export: only that day origin legs, and the home waypoint only with one', () => {
+    const doc = parse(buildGpx(withOrigin, [d1, d2], legs, { dayId: 'd2', originLegs, now: NOW }))
+    const trks = Array.from(doc.getElementsByTagName('trk'))
+    expect(trks.map((t) => t.getElementsByTagName('name')[0].textContent)).toEqual(['C → D', 'D → Home <Base>'])
+    expect(doc.getElementsByTagName('type')[0].textContent).toBe('home')
+  })
+
+  it('day export without origin legs has no home waypoint', () => {
+    const doc = parse(buildGpx(withOrigin, [d1, d2, d3], legs, { dayId: 'd3', originLegs, now: NOW }))
+    expect(doc.getElementsByTagName('wpt')).toHaveLength(0)
+    const mid = parse(buildGpx(withOrigin, [d1, d2], legs, { dayId: 'd1', originLegs: [originLegs[1]], now: NOW }))
+    expect(mid.getElementsByTagName('type')).toHaveLength(0)
+  })
+
+  it('is unchanged for a trip without an origin, even when origin legs are passed', () => {
+    const plain = buildGpx(trip, [d1, d2], legs, { now: NOW })
+    expect(buildGpx(trip, [d1, d2], legs, { originLegs, now: NOW })).toBe(plain)
+    expect(buildGpx({ ...trip, origin: null } as Trip, [d1, d2], legs, { now: NOW })).toBe(plain)
+  })
+})

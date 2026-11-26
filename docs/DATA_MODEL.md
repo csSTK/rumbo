@@ -33,6 +33,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
                         └─< PlannerRun (AI draft / feasibility check)
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription, PushMute
+User ─< CalendarFeed >── Trip (one active per user and trip)
 User ── UserAiSettings (0..1) ─< UserAiProviderConfig
 User ─< ChatSession >── Trip
              └─< ChatMessage
@@ -133,8 +134,21 @@ Unique pending invite per `(trip_id, email)` (partial unique index where `status
 | token_hash | text, unique | SHA-256 of the random link token; the token is shown once and never stored |
 | created_by_user_id | uuid, nullable | FK users, set null |
 | revoked_at | timestamptz, nullable | at most one unrevoked link per trip (enforced by the service and by the partial unique index `uq_trip_share_links_one_active` on `trip_id` where `revoked_at IS NULL`) |
+| include_origin | boolean, NOT NULL, default false | owner opt-in (migration 0049): the public view and share-link copies carry the trip origin (name and coordinates, no place id) and its origin legs only when true; PATCH toggles it and keeps the token |
 
-Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines.
+Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines. With `include_origin` on it also exposes the trip origin (name and coordinates) and its origin legs.
+
+### CalendarFeed (`calendar_feeds`)
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade, indexed |
+| user_id | uuid | FK users, cascade; the member the feed belongs to |
+| token_hash | text (64), unique | SHA-256 hex of the random URL token; the token is shown once and never stored |
+| revoked_at | timestamptz, nullable | set by rotate, revoke, and when the member is removed or leaves |
+| created_at / updated_at | timestamptz | |
+
+At most one active feed per member and trip: partial unique index `uq_calendar_feeds_one_active` on (`trip_id`, `user_id`) where `revoked_at IS NULL`. Revoked rows do not block a new feed. Each member sees and revokes only their own feed. The public URL `/api/calendar/{token}.ics` is built from live trip data and only the allowed columns (`calendar_feeds/content.py`); a rejoining member does not revive an old feed. Online only, never synced.
 
 ### Day
 | Field | Type | Notes |
@@ -577,7 +591,7 @@ Unique `(poll_id, user_id)`: one vote per user per poll. Closing a poll can add 
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.
 - WishlistItem syncs like ChecklistItem: the server places each row at its `position` and shifts the others; members of live trips read, editors and owners write, viewers are rejected per row. Places of live wishlist items reach the trip's members with the items (full and delta pulls); a soft-deleted trip's items are not sent. The import (review, geocoding, commit) is online only; the items it saves then sync like any other row.
-- Notification and PushSubscription are online only (never in the sync registry).
+- Notification and PushSubscription are online only (never in the sync registry). CalendarFeed is online only too.
 - JournalEntry is a synced row (editors write, viewers read; registered in the sync registry; the author is set by the server on create and never changed, pull visibility goes via day -> trip, text is trimmed and capped at 20000 chars). JournalPhoto and TripTrack are online only.
 
 ## Not in the MVP
@@ -597,3 +611,5 @@ Templates and marketplace (shareable or copyable itinerary templates), live tran
 - **Place cache (2026-11-08):** shared across all users.
 - **Raw email retention (2026-11-08):** deleted after 30 days.
 - **Split currency (2026-11-08):** shares are always in the trip currency.
+- **Calendar subscriptions (2026-11-25):** one read-only feed per member and trip; only the SHA-256 of the token is stored, shown once; rotate and revoke replace it, removal or leaving revokes it; the feed uses an allowlist of columns (no codes, prices, travellers, attachments, notes, journal, private items, AI data).
+- **Trip origin in share links (2026-11-25):** `include_origin` is an owner opt-in per link, default off; the origin is always in GPX and .ics downloads.

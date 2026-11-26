@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -183,6 +184,7 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "trip.end_date",
         "trip.travel_style",
         "trip.destination",
+        "trip.origin",
         "days",
         "days[].position",
         "days[].title",
@@ -208,6 +210,7 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "legs[].distance_m",
         "legs[].duration_s",
         "legs[].geometry",
+        "origin_legs",
     }
     text = r.text
     for secret in (
@@ -475,11 +478,15 @@ async def test_copy_failure_leaves_no_partial_trip(make_actor, db_session, monke
 async def test_owner_reads_share_link_status_without_token(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     owner, t, *_ = await _setup(make_actor, db_session)
     r = await owner.get(f"/api/trips/{t}/share-link")
-    assert r.status_code == 200 and r.json() == {"active": False, "created_at": None}
+    assert r.status_code == 200 and r.json() == {
+        "active": False,
+        "created_at": None,
+        "include_origin": False,
+    }
     token = await _share(owner, t)
     r = await owner.get(f"/api/trips/{t}/share-link")
     body = r.json()
-    assert set(body) == {"active", "created_at"} and body["active"] is True
+    assert set(body) == {"active", "created_at", "include_origin"} and body["active"] is True
     assert body["created_at"] is not None and token not in r.text
     await owner.delete(f"/api/trips/{t}/share-link")
     assert (await owner.get(f"/api/trips/{t}/share-link")).json()["active"] is False
@@ -648,3 +655,177 @@ async def test_copy_keeps_lodgings_on_matching_days_without_booking(  # type: ig
     # the source is untouched
     old = await db_session.get(Lodging, src.id)
     assert old is not None and old.booking_id == booking_id
+
+
+async def _with_origin(make_actor, db_session):  # type: ignore[no-untyped-def]
+    from tests.trips.test_trip_destination_api import _cached
+
+    owner, t, days, stops = await _setup(make_actor, db_session)
+    home = await _cached(db_session, "Casa Secreta")
+    r = await owner.patch(f"/api/trips/{t}", {"origin_place_id": str(home.id)})
+    assert r.status_code == 200, r.text
+    return owner, t, home
+
+
+_ORIGIN_KEYS = {
+    "trip.origin.name",
+    "trip.origin.longitude",
+    "trip.origin.latitude",
+    "origin_legs[].origin_end",
+    "origin_legs[].stop_id",
+    "origin_legs[].mode",
+    "origin_legs[].distance_m",
+    "origin_legs[].duration_s",
+    "origin_legs[].geometry",
+}
+
+
+async def test_new_link_hides_origin_and_reports_flag(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    token = await _share(owner, t)
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+    r = await _anon(owner).get(f"/api/shared/{token}")
+    body = r.json()
+    assert body["trip"]["origin"] is None and body["origin_legs"] == []
+    assert _keys(body).isdisjoint(_ORIGIN_KEYS)
+    assert "Casa Secreta" not in r.text and str(home.id) not in r.text
+
+
+async def test_post_with_include_origin_creates_opted_in_link(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    r = await owner.post(f"/api/trips/{t}/share-link", {"include_origin": True})
+    assert r.status_code == 201, r.text
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is True
+    body = (await _anon(owner).get(f"/api/shared/{r.json()['token']}")).json()
+    assert body["trip"]["origin"] == {"name": "Casa Secreta", "longitude": -9.14, "latitude": 38.72}
+    # Exact set: the (separately pinned) flag-off key set plus the origin keys, nothing else.
+    off_token = (await owner.post(f"/api/trips/{t}/share-link")).json()["token"]
+    off_keys = _keys((await _anon(owner).get(f"/api/shared/{off_token}")).json())
+    assert _keys(body) == off_keys | _ORIGIN_KEYS
+    assert set(body["trip"]["origin"]) == {"name", "longitude", "latitude"}
+    assert {frozenset(leg) for leg in body["origin_legs"]} == {
+        frozenset(k.removeprefix("origin_legs[].") for k in _ORIGIN_KEYS if "origin_legs" in k)
+    }
+    assert str(home.id) not in json.dumps(body)
+    r = await owner.post(f"/api/trips/{t}/share-link", {"include_origin": True})
+    r = await owner.post(f"/api/trips/{t}/share-link", {})
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+
+
+async def test_patch_toggles_origin_on_same_token(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    token = await _share(owner, t)
+    anon = _anon(owner)
+    r = await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    assert r.status_code == 200 and r.json()["include_origin"] is True
+    assert token not in r.text and "token" not in r.json()
+    body = (await anon.get(f"/api/shared/{token}")).json()
+    assert body["trip"]["origin"]["name"] == "Casa Secreta"
+    assert sorted(leg["origin_end"] for leg in body["origin_legs"]) == ["end", "start"]
+    r = await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": False})
+    assert r.status_code == 200
+    body = (await anon.get(f"/api/shared/{token}")).json()
+    assert body["trip"]["origin"] is None and body["origin_legs"] == []
+
+
+async def test_patch_without_active_link_is_404(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    r = await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    assert r.status_code == 404
+    await _share(owner, t)
+    await owner.delete(f"/api/trips/{t}/share-link")
+    r = await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    assert r.status_code == 404
+
+
+async def test_patch_is_owner_only(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    await _share(owner, t)
+    editor = await make_actor("editor@example.com")
+    viewer = await make_actor("viewer@example.com")
+    stranger = await make_actor("stranger@example.com")
+    for actor, role in ((editor, "editor"), (viewer, "viewer")):
+        uid = (await actor.get("/api/auth/me")).json()["id"]
+        db_session.add(TripMember(trip_id=uuid.UUID(t), user_id=uuid.UUID(uid), role=role))
+    await db_session.commit()
+    body = {"include_origin": True}
+    assert (await editor.patch(f"/api/trips/{t}/share-link", body)).status_code == 403
+    assert (await viewer.patch(f"/api/trips/{t}/share-link", body)).status_code == 403
+    assert (await stranger.patch(f"/api/trips/{t}/share-link", body)).status_code == 404
+    assert (await _anon(owner).patch(f"/api/trips/{t}/share-link", json=body)).status_code == 401
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+
+
+async def test_deleted_origin_place_counts_as_no_origin(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    token = await _share(owner, t)
+    await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    home.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    body = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    assert body["trip"]["origin"] is None and body["origin_legs"] == []
+    copier = await make_actor("copier@example.com")
+    _use(copier, FakeRouter())
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201 and r.json()["origin_place_id"] is None
+
+
+async def _origin_leg_count(db_session, trip: str) -> int:  # type: ignore[no-untyped-def]
+    legs = await db_session.scalars(
+        select(RouteLeg).where(
+            RouteLeg.trip_id == uuid.UUID(trip),
+            RouteLeg.deleted_at.is_(None),
+            RouteLeg.origin_end.is_not(None),
+        )
+    )
+    return len(list(legs))
+
+
+async def test_copy_drops_origin_unless_link_opted_in(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    token = await _share(owner, t)
+    copier = await make_actor("copier@example.com")
+    _use(copier, FakeRouter())
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    assert r.json()["origin_place_id"] is None
+    assert await _origin_leg_count(db_session, r.json()["id"]) == 0
+
+    await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": True})
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-02-10"})
+    assert r.status_code == 201, r.text
+    assert r.json()["origin_place_id"] == str(home.id)
+    assert await _origin_leg_count(db_session, r.json()["id"]) == 2
+
+    await owner.patch(f"/api/trips/{t}/share-link", {"include_origin": False})
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-03-10"})
+    assert r.json()["origin_place_id"] is None
+
+
+async def test_patch_needs_sign_in_and_csrf(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, home = await _with_origin(make_actor, db_session)
+    await _share(owner, t)
+    body = {"include_origin": True}
+    r = await _anon(owner).patch(f"/api/trips/{t}/share-link", json=body)
+    assert r.status_code == 401
+    r = await owner.client.patch(f"/api/trips/{t}/share-link", json=body)
+    assert r.status_code == 403  # no CSRF header
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"include_origin": "x"}, {"include_origin": True, "extra": 1}]
+)
+async def test_invalid_share_link_bodies_are_422_and_change_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, body
+) -> None:
+    owner, t, home = await _with_origin(make_actor, db_session)
+    await _share(owner, t)
+    r = await owner.patch(f"/api/trips/{t}/share-link", body)
+    assert r.status_code == 422
+    assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+    # POST: a bad value or extra key is rejected too ({} is valid and means off).
+    if body:
+        r = await owner.post(f"/api/trips/{t}/share-link", body)
+        assert r.status_code == 422
+        assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
