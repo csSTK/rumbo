@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from rumbo.trips.itinerary_schemas import PlaceBrief
 
@@ -61,3 +61,56 @@ class WishlistItemOut(BaseModel):
     position: int
     version: int
     created_at: datetime
+
+
+# --- Import from a Google Takeout saved-places export -------------------------------------------
+
+MAX_IMPORT_ITEMS = 300
+
+
+class ImportCandidate(BaseModel):
+    """The place a row resolved to: a cached place (`place_id`) or just coordinates (KML)."""
+
+    place_id: uuid.UUID | None
+    name: str
+    longitude: float
+    latitude: float
+    address: str | None
+
+
+class ImportPreviewRow(BaseModel):
+    index: int
+    name: str
+    note: str | None
+    status: Literal["matched", "unmatched", "duplicate"]
+    candidate: ImportCandidate | None
+
+
+class ImportCommitItem(BaseModel):
+    """Either `place_id` alone, or `name` with `latitude` and `longitude` (a new user place)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID | None = None
+    name: (
+        Annotated[str, Field(min_length=1, max_length=200), BeforeValidator(_blank_to_none)] | None
+    ) = None
+    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None = None
+    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None = None
+    note: TrimmedNote = None
+
+    @model_validator(mode="after")
+    def _place_or_coordinates(self) -> ImportCommitItem:
+        coordinates = (self.name, self.latitude, self.longitude)
+        if self.place_id is not None:
+            if any(c is not None for c in coordinates):
+                raise ValueError("give place_id or name with latitude and longitude, not both")
+        elif any(c is None for c in coordinates):
+            raise ValueError("give place_id or name with latitude and longitude")
+        return self
+
+
+class ImportCommit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[ImportCommitItem], Field(min_length=1, max_length=MAX_IMPORT_ITEMS)]
