@@ -13,6 +13,7 @@ RUN pnpm build
 FROM nginxinc/nginx-unprivileged:1.31-alpine AS web
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/security-headers.conf /etc/nginx/rumbo-security-headers.conf
+COPY nginx/api-proxy.conf /etc/nginx/rumbo-api-proxy.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # Runs as the image's non-root user (uid 101); HTTP only.
 EXPOSE 8080
