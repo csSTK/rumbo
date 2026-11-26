@@ -2,6 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,17 +79,25 @@ class Actor:
 
 
 @pytest.fixture
-async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeMailer):  # type: ignore[no-untyped-def]
-    """Factory: `await make_actor("x@example.com")` -> signed-in Actor with its own cookie jar."""
+async def make_actor(
+    app: FastAPI, db_session: AsyncSession, settings: Settings, mailer: FakeMailer
+):  # type: ignore[no-untyped-def]
+    """Factory: `await make_actor("x@example.com")` -> signed-in Actor with its own cookie jar.
+
+    The first actor of a test uses the shared `app`; every further actor gets a fresh app, so an
+    override set on one actor's `actor.app` never reaches another actor."""
     clients: list[AsyncClient] = []
+    made = 0
 
     async def factory(email: str) -> Actor:
-        app = create_app()
-        client = _client(app, db_session, settings)
+        nonlocal made
+        actor_app = app if made == 0 else create_app()
+        made += 1
+        client = _client(actor_app, db_session, settings)
         await client.__aenter__()
         clients.append(client)
         await sign_in(client, mailer, email)
-        return Actor(client, email, app, db_session)
+        return Actor(client, email, actor_app, db_session)
 
     yield factory
     for c in clients:

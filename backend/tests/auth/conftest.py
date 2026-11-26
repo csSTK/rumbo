@@ -2,13 +2,13 @@ import re
 from collections.abc import AsyncIterator
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.email import MailError
-from rumbo.main import create_app
 
 
 class FakeMailer:
@@ -47,10 +47,9 @@ def settings() -> Settings:
 
 @pytest.fixture
 async def auth_client(
-    db_session: AsyncSession, settings: Settings, mailer: FakeMailer
+    app: FastAPI, db_session: AsyncSession, settings: Settings, mailer: FakeMailer
 ) -> AsyncIterator[AsyncClient]:
     """HTTPS client (the session cookie is Secure) with DB, settings and mailer replaced."""
-    app = create_app()
 
     async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session

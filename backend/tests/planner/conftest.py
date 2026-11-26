@@ -1,4 +1,5 @@
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +16,9 @@ __all__ = ["Actor", "_fresh_cipher", "mailer", "make_actor", "settings"]
 
 
 @pytest.fixture
-async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeMailer):  # type: ignore[no-untyped-def]
+async def make_actor(
+    app: FastAPI, db_session: AsyncSession, settings: Settings, mailer: FakeMailer
+):  # type: ignore[no-untyped-def]
     """Like the trips fixture, but draft runs need no AI key by default and the background
     runner only records its jobs in `actor.jobs` (pipeline tests run them on purpose)."""
     from rumbo.planner.draft import get_draft_runner
@@ -23,22 +26,28 @@ async def make_actor(db_session: AsyncSession, settings: Settings, mailer: FakeM
 
     clients: list[AsyncClient] = []
 
+    made = 0
+
     async def factory(email: str) -> Actor:
-        app = create_app()
-        client = _client(app, db_session, settings)
+        # First actor: the shared app; further actors: a fresh app. Tests pop `draft_ai` on one
+        # actor's app to reach the real AI-key path, which must not touch the other actors.
+        nonlocal made
+        actor_app = app if made == 0 else create_app()
+        made += 1
+        client = _client(actor_app, db_session, settings)
         await client.__aenter__()
         clients.append(client)
         await sign_in(client, mailer, email)
-        actor = Actor(client, email, app, db_session)
+        actor = Actor(client, email, actor_app, db_session)
         jobs: list = []
 
         async def record(job) -> None:  # type: ignore[no-untyped-def]
             jobs.append(job)
 
-        app.dependency_overrides[get_draft_runner] = lambda: record
+        actor_app.dependency_overrides[get_draft_runner] = lambda: record
         # The reservation row has a FK to users, so the access carries the signed-in user's id.
         user_id = (await db_session.scalars(select(User.id).where(User.email == email))).one()
-        app.dependency_overrides[draft_ai] = lambda: AiAccess(
+        actor_app.dependency_overrides[draft_ai] = lambda: AiAccess(
             user_id=user_id,
             provider="anthropic",
             model="m",

@@ -43,13 +43,16 @@ class FakeRun:
     ) -> None:
         self.diff, self.status, self.diff_rc, self.pytest_rc = diff, status, diff_rc, pytest_rc
         self.pytest_calls: list[list[str]] = []
+        self.commands: list[list[str]] = []
 
     def __call__(self, cmd: list[str], **_: Any) -> Any:
         if cmd[0] == "git" and "diff" in cmd:
             return SimpleNamespace(returncode=self.diff_rc, stdout="\n".join(self.diff))
         if cmd[0] == "git":
             return SimpleNamespace(returncode=0, stdout=self.status)
-        self.pytest_calls.append(cmd[3:])  # after: python -m pytest
+        args = cmd[3:]  # after: python -m pytest
+        self.pytest_calls.append(args[2:] if args[:2] == ["-n", "auto"] else args)
+        self.commands.append(cmd)
         return SimpleNamespace(returncode=self.pytest_rc)
 
 
@@ -147,3 +150,20 @@ def test_changed_files_in_real_temp_git_repo(tmp_path: Path) -> None:
     (tmp_path / "c.txt").write_text("1")
     assert sorted(mod.changed_files("dev", tmp_path) or []) == ["a.txt", "b.txt", "c.txt"]
     assert mod.changed_files("nope", tmp_path) is None
+
+
+def test_pytest_runs_in_parallel_by_default_in_every_mode(backend: Path) -> None:
+    for flags in ([], ["--direct"], ["--all"]):
+        run = FakeRun(["backend/src/rumbo/trips/service.py"])
+        mod.main(flags, run, backend)
+        assert run.commands[0][3:5] == ["-n", "auto"], flags
+
+
+@pytest.mark.parametrize(
+    "override", [["-n", "0"], ["-n2"], ["--numprocesses=0"], ["-p", "x", "-n", "0"]]
+)
+def test_pytest_args_can_override_parallelism(backend: Path, override: list[str]) -> None:
+    run = FakeRun(["backend/src/rumbo/trips/service.py"])
+    mod.main(["--direct", "--", *override], run, backend)
+    assert "auto" not in run.commands[0]
+    assert run.commands[0][3:] == ["tests/trips", *override]

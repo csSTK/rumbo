@@ -79,8 +79,8 @@ Backend, from `backend/`:
 ```bash
 uv sync                                   # Install dependencies
 uv run fastapi dev src/rumbo/main.py      # Run dev server
-uv run pytest                             # Run all tests (Docker must be running for Testcontainers)
-uv run python scripts/run_tests.py        # Affected tests only, like CI on dev; --direct: changed packages only (focused run); --all: full suite (the local gate); args after -- go to pytest
+uv run pytest -n auto                     # Run all tests in parallel, one DB per worker (Docker must be running for Testcontainers); -n 0 runs serially (debugging)
+uv run python scripts/run_tests.py        # Affected tests only, like CI on dev; --direct: changed packages only (focused run); --all: full suite (the local gate); runs pytest with `-n auto` unless the args after -- set `-n` (e.g. `-- -n 0` for serial); args after -- go to pytest
 uv run ruff check . && uv run mypy src    # Lint and type-check
 uv run alembic upgrade head               # Apply migrations (DB write, ask first)
 ```
@@ -104,6 +104,7 @@ The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.
 ### Testing conventions
 
 - **Backend** (`backend/tests/<feature>/`): pytest, one module per module under test (`test_<module>.py`). API tests use `httpx.AsyncClient` against the FastAPI app. Anything touching the database uses the PostGIS Testcontainers fixture from `tests/conftest.py`; no ad-hoc containers. Mock only at the `integrations/` adapters (routing, LLM, email, fx); never the code under test or SQLAlchemy. Docker must be running; if it isn't, report it, don't skip.
+- **Shared app:** API tests get one `create_app()` per worker (`app` fixture in `tests/conftest.py`), reset per test (dependency overrides, `app.state`); the `make_actor` fixtures give the first actor of a test the shared app and every further actor a fresh `create_app()`, so per-actor `actor.app.dependency_overrides` never reach another actor; a test that needs a different app (lifespan, settings at create time) calls `create_app()` itself. Never leave state on the shared app outside `app.state` or `dependency_overrides`.
 - **Frontend** (test next to the code as `<name>.test.ts(x)`): Vitest with Testing Library. Mock the network at the `apiFetch` boundary; don't mock React Query.
 - **Security cases** to cover where relevant: access to another user's trips, bookings or documents; untrusted input (inbound emails and LLM output validated against a schema); missing or invalid session; upload paths and file types.
 - **Naming:** test names state the behavior, e.g. `test_rejects_access_to_foreign_trip` or `shows error when start fails`.

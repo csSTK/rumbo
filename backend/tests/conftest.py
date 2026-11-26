@@ -8,6 +8,7 @@ import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -15,6 +16,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
 from rumbo.main import create_app
+from rumbo.sync.tables import new_place_quota
 from tests.helpers.llm import DraftClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -89,9 +91,32 @@ async def db_session(database_url: str) -> AsyncIterator[AsyncSession]:
     await engine.dispose()
 
 
+def reset_shared_app(app: FastAPI) -> None:
+    """Drop dependency overrides and all per-app state, then give the app a fresh place quota."""
+    app.dependency_overrides.clear()
+    app.state._state.clear()
+    app.state.place_quota = new_place_quota()
+
+
+@pytest.fixture(scope="session")
+def shared_app() -> FastAPI:
+    """One app per session (per xdist worker): create_app() plus route setup cost ~0.13 s a test."""
+    return create_app()
+
+
 @pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
-    app = create_app()
+def app(shared_app: FastAPI) -> Iterator[FastAPI]:
+    """The shared app with a clean slate per test: no dependency overrides and no per-app state
+    (place quota, lazily created rate limiters and caches) from an earlier test. Tests that need a
+    different app (lifespan, settings at create time) call create_app() themselves."""
+
+    reset_shared_app(shared_app)
+    yield shared_app
+    reset_shared_app(shared_app)
+
+
+@pytest.fixture
+async def client(app: FastAPI, db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
 
     async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session

@@ -1,5 +1,7 @@
 """Run the backend tests that the current branch changes could affect (local pipeline).
 
+Pytest runs with `-n auto` (pytest-xdist); `-- -n 0` runs serially.
+
 Usage (from backend/):
   uv run python scripts/run_tests.py [--direct | --all] [--base REF] [-- PYTEST_ARGS]
 Changed files are `git diff --name-only BASE...HEAD` plus uncommitted and untracked files. Default
@@ -84,8 +86,20 @@ def direct_targets(changed: list[str], backend: Path) -> tuple[str, dict[str, st
     return "", dict(sorted(targets.items()))
 
 
+def _has_workers(extra: list[str]) -> bool:
+    """True when the pytest args set the xdist worker count themselves (-n 0 runs serially)."""
+    return any(a == "-n" or a.startswith(("-n", "--numprocesses")) for a in extra)
+
+
 def run_pytest(targets: list[str], extra: list[str], run: Runner) -> int:
-    cmd = [sys.executable, "-m", "pytest", *targets, *extra]
+    cmd = [
+        sys.executable,
+        "-m",
+        "pytest",
+        *([] if _has_workers(extra) else ["-n", "auto"]),
+        *targets,
+        *extra,
+    ]
     return int(run(cmd, cwd=BACKEND).returncode)
 
 
