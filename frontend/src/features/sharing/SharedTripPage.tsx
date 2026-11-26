@@ -9,6 +9,7 @@ import type { MapMarker, RouteLine } from '../map/TripMap'
 import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
+import { homeMarkers, originRoutes } from '../trips/originRoutes'
 import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedTrip } from './api'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
@@ -64,7 +65,13 @@ function mapData(data: SharedTrip): { markers: MapMarker[]; routes: RouteLine[] 
       ? [{ id: `${l.from_stop_id}>${l.to_stop_id}`, coordinates: l.geometry, computed: true }]
       : [],
   )
-  return { markers, routes }
+  const origin = data.trip.origin ?? null
+  const originLegs = data.origin_legs ?? []
+  // Stops have no day-level ids in the payload: the overview shows every origin leg.
+  return {
+    markers: [...markers, ...homeMarkers(origin, null, originLegs)],
+    routes: [...routes, ...originRoutes(data.days, null, originLegs, origin)],
+  }
 }
 
 /** Half-width in degrees of the view around a destination that has no bbox (about a city's extent). */
@@ -218,7 +225,7 @@ export function SharedTripPage({
 
   return (
     <section className="shared">
-      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination)} />
+      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination ?? trip.origin ?? null)} />
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}
@@ -232,6 +239,7 @@ export function SharedTripPage({
           return (
             <section key={day.position} className="shared__day" aria-label={label}>
               <h2 className="shared__day-title">{label}</h2>
+              {trip.origin && i === 0 && <p className="shared__meta">{t('origin.start', { place: trip.origin.name })}</p>}
               {day.lodging && <p className="shared__meta">{t('sleepsAt', { name: day.lodging.name })}</p>}
               {day.stops.length === 0 ? (
                 <p className="shared__meta">{t('noStops')}</p>
@@ -258,6 +266,7 @@ export function SharedTripPage({
                   })}
                 </ol>
               )}
+              {trip.origin && i === days.length - 1 && <p className="shared__meta">{t('origin.end', { place: trip.origin.name })}</p>}
             </section>
           )
         })}

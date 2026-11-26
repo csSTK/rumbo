@@ -11,11 +11,12 @@ import {
   shareLinkKey,
   shareLinkQuery,
   shareUrl,
+  updateShareLink,
 } from './api'
 import './sharing.css'
 
 /** Owner dialog: create, copy and revoke the public read-only link of a trip. Online only. */
-export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () => void }) {
+export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: string; hasOrigin?: boolean; onClose: () => void }) {
   const { t } = useTranslation('sharing')
   const { formatDateRange } = useFormatters()
   const errorText = (error: unknown): string =>
@@ -25,13 +26,26 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   // The server never returns the token again, so the full link lives only in this state.
   const [url, setUrl] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // The switch value before a link exists; it goes with the create call.
+  const [draftOrigin, setDraftOrigin] = useState(false)
   const fieldRef = useRef<HTMLInputElement>(null)
 
   const dialogRef = useRef<HTMLDivElement>(null)
   useDialogFocus(dialogRef, { onClose })
 
+  const updateOrigin = useMutation({
+    mutationFn: (include: boolean) => updateShareLink(tripId, include),
+    onSuccess: (next) => client.setQueryData(shareLinkKey(tripId), next),
+  })
+  const linked = status.data?.active ?? false
+  const shownOrigin = updateOrigin.isPending
+    ? updateOrigin.variables
+    : linked
+      ? (status.data?.include_origin ?? false)
+      : draftOrigin
+
   const create = useMutation({
-    mutationFn: () => createShareLink(tripId),
+    mutationFn: () => createShareLink(tripId, hasOrigin && shownOrigin),
     onSuccess: (created) => {
       setUrl(shareUrl(created.token))
       setCopied(false)
@@ -42,6 +56,7 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
     mutationFn: () => revokeShareLink(tripId),
     onSuccess: () => {
       setUrl(null)
+      setDraftOrigin(false)
       void client.invalidateQueries({ queryKey: shareLinkKey(tripId) })
     },
   })
@@ -57,8 +72,8 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
     }
   }
 
-  const failure = create.error ?? revoke.error
-  const busy = create.isPending || revoke.isPending
+  const failure = create.error ?? revoke.error ?? updateOrigin.error
+  const busy = create.isPending || revoke.isPending || updateOrigin.isPending
   const active = status.data?.active ?? false
   const since = status.data?.created_at ? formatDateRange(status.data.created_at.slice(0, 10), null) : null
 
@@ -112,6 +127,31 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
           <p className="share__text">
             {since ? t('dialog.activeSince', { date: since }) : t('dialog.active')}
           </p>
+        )}
+
+        {hasOrigin && status.data && (
+          <div className="share__origin">
+            <label className="share__switch">
+              <input
+                type="checkbox"
+                role="switch"
+                className="share__switch-box"
+                aria-describedby="share-origin-hint"
+                checked={shownOrigin}
+                disabled={busy}
+                onChange={(e) => {
+                  create.reset()
+                  revoke.reset()
+                  if (linked) updateOrigin.mutate(e.target.checked)
+                  else setDraftOrigin(e.target.checked)
+                }}
+              />
+              <span>{t('dialog.showOrigin')}</span>
+            </label>
+            <p id="share-origin-hint" className="share__text">
+              {t('dialog.showOriginHint')}
+            </p>
+          </div>
         )}
 
         {failure && (

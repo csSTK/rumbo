@@ -5,12 +5,15 @@ import type { Trip } from '../trips/api'
 export interface ShareLinkStatus {
   active: boolean
   created_at: string | null
+  /** Whether the shared page shows the trip origin (start and end). */
+  include_origin: boolean
 }
 
 export interface ShareLinkCreated {
   /** Shown once: the server keeps only a hash. */
   token: string
   created_at: string
+  include_origin: boolean
 }
 
 export interface SharedStop {
@@ -40,6 +43,15 @@ export interface SharedLeg {
   geometry: [number, number][] | null
 }
 
+export interface SharedOriginLeg {
+  origin_end: 'start' | 'end'
+  stop_id: string
+  mode: string | null
+  distance_m: number | null
+  duration_s: number | null
+  geometry: [number, number][] | null
+}
+
 export interface SharedPlace {
   name: string
   longitude: number
@@ -54,9 +66,12 @@ export interface SharedTrip {
     end_date: string | null
     travel_style: string
     destination: SharedPlace | null
+    /** Only present when the owner opted in on the link. */
+    origin?: SharedPlace | null
   }
   days: SharedDay[]
   legs: SharedLeg[]
+  origin_legs?: SharedOriginLeg[]
 }
 
 export const shareLinkKey = (tripId: string) => ['trips', tripId, 'share-link'] as const
@@ -67,8 +82,17 @@ export const shareLinkQuery = (tripId: string) =>
     queryFn: () => apiFetch<ShareLinkStatus>(`/trips/${tripId}/share-link`),
   })
 
-export const createShareLink = (tripId: string) =>
-  apiFetch<ShareLinkCreated>(`/trips/${tripId}/share-link`, { method: 'POST' })
+export const createShareLink = (tripId: string, includeOrigin = false) =>
+  apiFetch<ShareLinkCreated>(`/trips/${tripId}/share-link`, {
+    method: 'POST',
+    body: JSON.stringify({ include_origin: includeOrigin }),
+  })
+
+export const updateShareLink = (tripId: string, includeOrigin: boolean) =>
+  apiFetch<ShareLinkStatus>(`/trips/${tripId}/share-link`, {
+    method: 'PATCH',
+    body: JSON.stringify({ include_origin: includeOrigin }),
+  })
 
 export const revokeShareLink = (tripId: string) =>
   apiFetch<void>(`/trips/${tripId}/share-link`, { method: 'DELETE' })

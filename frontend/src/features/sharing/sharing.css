@@ -11,6 +11,28 @@
   gap: var(--space-3);
 }
 
+/* The "Show start and end" switch: label and native checkbox, hint below. */
+.share__origin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.share__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+}
+
+.share__switch-box {
+  accent-color: var(--color-accent);
+}
+
 .share__row {
   display: flex;
   gap: var(--space-5);

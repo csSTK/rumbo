@@ -11,6 +11,8 @@ interface State {
   active: boolean
   token?: string
   failCreate?: boolean
+  includeOrigin?: boolean
+  failPatch?: boolean
 }
 
 function stubApi(state: State) {
@@ -19,7 +21,7 @@ function stubApi(state: State) {
     if (url !== '/api/trips/t1/share-link') return Promise.reject(new Error(`unexpected ${url}`))
     if (method === 'GET') {
       return Promise.resolve(
-        Response.json({ active: state.active, created_at: state.active ? '2026-11-09T10:00:00Z' : null }),
+        Response.json({ active: state.active, created_at: state.active ? '2026-11-09T10:00:00Z' : null, include_origin: state.includeOrigin ?? false }),
       )
     }
     if (method === 'POST') {
@@ -27,7 +29,13 @@ function stubApi(state: State) {
         return Promise.resolve(Response.json({ code: 'forbidden', message: 'Only owners' }, { status: 403 }))
       }
       state.active = true
+      state.includeOrigin = init?.body ? JSON.parse(init.body as string).include_origin : false
       return Promise.resolve(Response.json({ token: state.token ?? 'tok_abc', created_at: '2026-11-09T11:00:00Z' }, { status: 201 }))
+    }
+    if (method === 'PATCH') {
+      if (state.failPatch) return Promise.resolve(Response.json({ code: 'forbidden', message: 'Only owners' }, { status: 403 }))
+      state.includeOrigin = JSON.parse(init?.body as string).include_origin
+      return Promise.resolve(Response.json({ active: true, created_at: '2026-11-09T10:00:00Z', include_origin: state.includeOrigin }))
     }
     if (method === 'DELETE') {
       state.active = false
@@ -39,11 +47,11 @@ function stubApi(state: State) {
   return fn
 }
 
-function renderDialog(onClose = vi.fn()) {
+function renderDialog(onClose = vi.fn(), hasOrigin = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <ShareDialog tripId="t1" onClose={onClose} />
+      <ShareDialog tripId="t1" hasOrigin={hasOrigin} onClose={onClose} />
     </QueryClientProvider>,
   )
   return onClose
@@ -155,3 +163,53 @@ describe('ShareDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Dafür fehlt dir die Berechtigung.')
   })
 });
+
+describe('ShareDialog start and end switch', () => {
+  it('is hidden for a trip without an origin', async () => {
+    stubApi({ active: false })
+    renderDialog()
+    await screen.findByRole('button', { name: 'Create link' })
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('is off by default and its value goes with the create call', async () => {
+    const fn = stubApi({ active: false })
+    const user = userEvent.setup()
+    renderDialog(vi.fn(), true)
+    const sw = await screen.findByRole('switch', { name: 'Show start and end' })
+    expect(sw).not.toBeChecked()
+    expect(screen.getByText(/sees this place/i)).toBeInTheDocument()
+    await user.click(sw)
+    await user.click(screen.getByRole('button', { name: 'Create link' }))
+    await screen.findByLabelText('Share link')
+    expect(JSON.parse(calls(fn, 'POST')[0][1]!.body as string)).toEqual({ include_origin: true })
+  })
+
+  it('sends PATCH with an active link and keeps the shown link', async () => {
+    const fn = stubApi({ active: false, token: 'tok_abc' })
+    const user = userEvent.setup()
+    renderDialog(vi.fn(), true)
+    await user.click(await screen.findByRole('button', { name: 'Create link' }))
+    await screen.findByLabelText('Share link')
+    await user.click(screen.getByRole('switch', { name: 'Show start and end' }))
+    await waitFor(() => expect(calls(fn, 'PATCH')).toHaveLength(1))
+    expect(JSON.parse(calls(fn, 'PATCH')[0][1]!.body as string)).toEqual({ include_origin: true })
+    expect(screen.getByLabelText('Share link')).toHaveValue(`${window.location.origin}/shared/tok_abc`)
+    await waitFor(() => expect(screen.getByRole('switch')).toBeChecked())
+  })
+
+  it('reflects the stored value of an active link', async () => {
+    stubApi({ active: true, includeOrigin: true })
+    renderDialog(vi.fn(), true)
+    expect(await screen.findByRole('switch')).toBeChecked()
+  })
+
+  it('reverts and shows the error when PATCH fails', async () => {
+    stubApi({ active: true, failPatch: true })
+    const user = userEvent.setup()
+    renderDialog(vi.fn(), true)
+    await user.click(await screen.findByRole('switch'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only owners')
+    expect(screen.getByRole('switch')).not.toBeChecked()
+  })
+})
