@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from rumbo.auth.schemas import CurrencyCode
+from rumbo.integrations.routing import MAX_MATRIX_POINTS
 
 TravelStyle = Literal["road_trip", "backpacking", "city_trip"]
 VehicleProfile = Literal["car", "camper", "ev", "motorbike"]
@@ -188,6 +189,31 @@ class TransitPartOut(BaseModel):
     line_name: str | None = None
     transit_mode: Literal["bus", "tram", "subway", "rail", "ferry", "other"] | None = None
     headsign: str | None = None
+
+
+class TravelMatrixIn(BaseModel):
+    """Stops of one day (in the current order) and an optional start place for a travel-time
+    matrix. No coordinates: they come from the stored places."""
+
+    stop_ids: Annotated[list[uuid.UUID], Field(min_length=2, max_length=MAX_MATRIX_POINTS)]
+    start_place_id: uuid.UUID | None = None
+
+    @field_validator("stop_ids")
+    @classmethod
+    def _unique(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("stop_ids must not contain duplicates")
+        return value
+
+
+class TravelMatrixOut(BaseModel):
+    """`durations_s[i][j]` is the travel time in seconds from `point_ids[i]` to `point_ids[j]`
+    (None: unreachable). `point_ids` is the start place id (if given) then the stop ids.
+    Computed per request, never stored."""
+
+    profile: str
+    point_ids: list[uuid.UUID]
+    durations_s: list[list[float | None]]
 
 
 class TransitPlanOut(BaseModel):
