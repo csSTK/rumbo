@@ -475,3 +475,31 @@ describe('template change detection', () => {
     expect(cache.store.size).toBe(1 + info.urls.length)
   })
 })
+
+describe('verifyTripTiles in flight during a removal', () => {
+  it.each([
+    ['the last trip is removed', () => deleteTripTiles('t1')],
+    ['the tiles are wiped', () => clearOfflineTiles()],
+  ])('does not recreate the TileJSON entry when %s while the template fetch is pending', async (_name, remove) => {
+    vi.stubGlobal('caches', {
+      open: async () => cache,
+      delete: async () => {
+        cache.store.clear()
+        return true
+      },
+    })
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const slow = vi.fn(async () => {
+      await gate
+      return new Response(JSON.stringify({ tiles: [NEW_TEMPLATE], maxzoom: 14 }))
+    })
+    const verifying = verifyTripTiles('t1', { fetchFn: slow })
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled())
+    await remove()
+    release()
+    await verifying
+    expect(cache.store.has(TILEJSON_URL)).toBe(false)
+  })
+})

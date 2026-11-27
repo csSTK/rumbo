@@ -101,19 +101,21 @@ function templateOf(json: { tiles?: string[] }): string {
 /**
  * The current tile URL template, network first: a fresh TileJSON (bypassing the HTTP cache)
  * overwrites the cached copy. The cached copy is used only when the fetch fails (offline) or
- * answers non-OK; with neither it throws. `fresh` tells whether the network answered.
+ * answers non-OK; with neither it throws. `write: false` only reads (verify must not recreate the
+ * entry after a removal or wipe). `fresh` tells whether the network answered.
  */
 async function currentTemplate(
   cache: Cache,
   fetchFn: typeof fetch,
   signal?: AbortSignal,
+  write = true,
 ): Promise<{ template: string; fresh: boolean }> {
   let status = 0
   try {
     const res = await fetchFn(TILEJSON_URL, { signal, cache: 'no-store' })
     if (res.ok) {
       const template = templateOf((await res.clone().json()) as { tiles?: string[] })
-      await cache.put(TILEJSON_URL, res)
+      if (write) await cache.put(TILEJSON_URL, res)
       return { template, fresh: true }
     }
     status = res.status
@@ -265,11 +267,12 @@ export async function verifyTripTiles(
   if (!trip || [...active].some((d) => d.tripId === tripId)) return trip
   const generation = wipeGeneration
   const cache = tileCacheSupported() ? await caches.open(TILE_CACHE) : null
+  // Read-only refresh: a late write could recreate the TileJSON after a removal or wipe.
   // Online only: a changed tile template (the map host moved its tiles) makes the stored URLs
   // useless, so the trip needs a resume. Offline, or when the network gave no answer, skip it.
   let templateChanged = false
   if (cache) {
-    const current = await currentTemplate(cache, fetchFn).catch(() => null)
+    const current = await currentTemplate(cache, fetchFn, undefined, false).catch(() => null)
     if (current?.fresh) {
       templateChanged = trip.template
         ? trip.template !== current.template
