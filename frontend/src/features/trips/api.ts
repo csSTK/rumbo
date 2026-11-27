@@ -296,6 +296,22 @@ export function recomputeLegs(tripId: string): Promise<Leg[]> {
   return apiFetch<Leg[]>(`/trips/${tripId}/legs/recompute`, { method: "POST" });
 }
 
+/** Pairwise travel times between a day's stops (and an optional start place), from the routing provider. */
+export interface TravelMatrix {
+  profile: string;
+  /** The start place id first (when one was sent), then the stop ids in request order. */
+  point_ids: string[];
+  /** Seconds from point i to point j; null = unreachable. */
+  durations_s: (number | null)[][];
+}
+
+export function fetchTravelMatrix(tripId: string, dayId: string, stopIds: string[], startPlaceId: string | null): Promise<TravelMatrix> {
+  return apiFetch<TravelMatrix>(`/trips/${tripId}/days/${dayId}/travel-matrix`, {
+    method: "POST",
+    body: JSON.stringify({ stop_ids: stopIds, ...(startPlaceId ? { start_place_id: startPlaceId } : {}) }),
+  });
+}
+
 export interface StopEta {
   stop_id: string
   arrival: string | null

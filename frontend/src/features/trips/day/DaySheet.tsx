@@ -42,6 +42,8 @@ import { AddTransportSheet } from "./AddTransportSheet";
 import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
 import { StopRow } from "./StopRow";
+import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
+import { dayStartPoint, isPinned } from "./optimiseOrder";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
 import "./day.css";
@@ -154,6 +156,7 @@ export function DaySheet({
   const bookings = useBookings(tripId);
   const transport = useTransportByDay(tripId, tripData, days);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
+  const [optimising, setOptimising] = useState(false);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
@@ -426,6 +429,13 @@ export function DaySheet({
           <p className="stop-row__live" aria-live="polite" aria-atomic="true" data-testid="stop-live">
             {announcement}
           </p>
+          {canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 && (
+            <div className="day-sheet__manage">
+              <button type="button" className="day-sheet__secondary" onClick={() => setOptimising(true)}>
+                {t("optimise.action")}
+              </button>
+            </div>
+          )}
           <ul className="day-sheet__stops">
             {selected.stops.map((s, i) => (
               <Fragment key={s.id}>
@@ -513,6 +523,16 @@ export function DaySheet({
           <PrivateNote key={`note-${selected.id}`} tripId={tripId} target={{ kind: "day", id: selected.id }} />
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
+      )}
+      {optimising && canEdit && selected && (
+        <OptimiseOrderSheet
+          tripId={tripId}
+          dayId={selected.id}
+          stops={selected.stops}
+          start={dayStartPoint(selected, days, lodgings, stays ?? [], tripData?.origin)}
+          onApply={(order) => void edits.reorder(order)}
+          onClose={() => setOptimising(false)}
+        />
       )}
       {addingTransport && canEdit && <AddTransportSheet tripId={tripId} defaults={addingTransport} onClose={() => setAddingTransport(null)} />}
 

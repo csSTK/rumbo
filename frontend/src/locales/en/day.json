@@ -332,5 +332,19 @@
       "loadFailed": "Couldn't load the plan. Try again.",
       "offline": "No connection and no saved plan."
     }
+  },
+  "optimise": {
+    "action": "Optimise order",
+    "title": "Optimise stop order",
+    "basisDistance": "Basis: straight-line distance",
+    "basisTime": "Basis: travel time (ORS)",
+    "refining": "Checking travel times…",
+    "before": "Current order",
+    "after": "New order",
+    "best": "This day is already in the best order.",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "timedNote": "Stops with a set time keep their place.",
+    "stops": "Proposed order"
   }
 }

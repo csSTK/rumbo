@@ -332,5 +332,19 @@
       "loadFailed": "Die Verbindung konnte nicht geladen werden. Versuch es noch einmal.",
       "offline": "Keine Verbindung und keine gespeicherte Verbindung."
     }
+  },
+  "optimise": {
+    "action": "Reihenfolge optimieren",
+    "title": "Reihenfolge der Stopps optimieren",
+    "basisDistance": "Grundlage: Luftlinie",
+    "basisTime": "Grundlage: Fahrzeit (ORS)",
+    "refining": "Prüfe Fahrzeiten…",
+    "before": "Aktuelle Reihenfolge",
+    "after": "Neue Reihenfolge",
+    "best": "Dieser Tag hat schon die beste Reihenfolge.",
+    "apply": "Übernehmen",
+    "cancel": "Abbrechen",
+    "timedNote": "Stopps mit festgelegter Zeit bleiben an ihrem Platz.",
+    "stops": "Vorgeschlagene Reihenfolge"
   }
 }

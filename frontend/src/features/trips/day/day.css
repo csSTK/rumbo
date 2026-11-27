@@ -1046,3 +1046,41 @@ button.participants__chip:focus-visible {
     transform: none;
   }
 }
+
+.optimise__totals {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0;
+}
+
+.optimise__total {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.optimise__total dt {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.optimise__total dd {
+  margin: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+}
+
+.optimise__order {
+  margin: 0;
+  padding-inline-start: var(--space-9);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink);
+}
