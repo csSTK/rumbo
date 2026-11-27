@@ -27,7 +27,11 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     RUMBO_STORAGE_DIR=/var/lib/rumbo/storage
-RUN groupadd --system --gid 10001 rumbo \
+# Pull Debian security fixes newer than the base image, and drop pip (unused at runtime; its
+# vendored msgpack/urllib3/setuptools fail the Trivy scan).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip \
+    && groupadd --system --gid 10001 rumbo \
     && useradd --system --uid 10001 --gid rumbo --no-create-home --shell /usr/sbin/nologin rumbo \
     && mkdir -p /var/lib/rumbo/storage \
     && chown -R rumbo:rumbo /var/lib/rumbo

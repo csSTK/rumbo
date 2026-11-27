@@ -11,6 +11,10 @@ COPY . .
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine AS web
+# Pull Alpine security fixes newer than the base image, then back to its non-root user.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/security-headers.conf /etc/nginx/rumbo-security-headers.conf
 COPY nginx/api-proxy.conf /etc/nginx/rumbo-api-proxy.conf
