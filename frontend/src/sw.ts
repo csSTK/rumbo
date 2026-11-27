@@ -4,7 +4,7 @@
 import { CacheableResponsePlugin } from 'workbox-cacheable-response'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
-import { CacheFirst } from 'workbox-strategies'
+import { CacheFirst, NetworkFirst } from 'workbox-strategies'
 import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH, createPhotoThumbGuard, handlePhotoThumbPurge } from './shared/offline/photoThumbs'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
 
@@ -18,8 +18,35 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denyl
 
 // Offline map: the style's TileJSON and tiles from the tile host are served from the `rumbo-tiles`
 // cache, which the app fills on demand ("Make available offline", see src/features/map/offlineTiles.ts).
-// On a miss the request goes to the network. The worker never writes this cache itself (the impossible
-// header means no response qualifies), so deleting a trip's tiles really removes them.
+// The worker never creates entries in this cache itself, so deleting a trip's tiles really removes them.
+//
+// The TileJSON names the current tile version path and OpenFreeMap retires old ones, so a cached copy
+// must not win while online (a stale copy blanks the basemap): it is NetworkFirst, falling back to the
+// cache offline or after a few seconds. A fresh 200 overwrites the cached TileJSON only when an entry
+// already exists; otherwise nothing is written, and non-200 responses never replace the cached copy.
+// Same URL as TILEJSON_URL in src/features/map/mapStyle.ts (not imported: that module needs the DOM lib, the worker project has none).
+const TILEJSON_URL = 'https://tiles.openfreemap.org/planet'
+const TILEJSON_NETWORK_TIMEOUT_SECONDS = 4
+registerRoute(
+  ({ url }) => url.href === TILEJSON_URL,
+  new NetworkFirst({
+    cacheName: 'rumbo-tiles',
+    networkTimeoutSeconds: TILEJSON_NETWORK_TIMEOUT_SECONDS,
+    matchOptions: { ignoreVary: true },
+    plugins: [
+      {
+        cacheWillUpdate: async ({ request, response }) => {
+          if (response.status !== 200) return null
+          const cache = await caches.open('rumbo-tiles')
+          return (await cache.match(request, { ignoreVary: true })) ? response : null
+        },
+      },
+    ],
+  }),
+)
+
+// Tiles and glyphs: cache-first, on a miss the network; nothing is written by the worker (the
+// impossible header means no response qualifies).
 registerRoute(
   ({ url }) => url.hostname === 'tiles.openfreemap.org',
   new CacheFirst({
