@@ -32,6 +32,7 @@ async function fakeTileHost(context: BrowserContext) {
     const url = route.request().url()
     if (!state.online) return route.abort('internetdisconnected')
     state.requests.push(url)
+    if (url.startsWith(`${HOST}/planet/old/`)) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } })
     if (url === `${HOST}/planet`) {
       return route.fulfill({
         json: { tilejson: '3.0.0', tiles: [`${HOST}/planet/test/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 },
@@ -120,5 +121,80 @@ test('a downloaded corridor renders offline from the tile cache; size is shown a
   await page.getByRole('button', { name: 'Remove offline map' }).click()
   await expect(page.getByRole('button', { name: 'Make available offline' })).toBeDisabled({ timeout: 30_000 })
   await expect(page.getByText('Connect to the internet to download the map.')).toBeVisible({ timeout: 30_000 })
+  expect(await cachedTiles(page)).toBe(0)
+})
+
+/** Signed-in trip page with the service worker controlling it; the map shows the trip's two stops. */
+async function openTripWithWorker(page: Page, api: Parameters<typeof serveSync>[0]) {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: /Portugal/ })).toBeVisible()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+}
+
+const tilejsonEntry = (page: Page) =>
+  page.evaluate(async (url) => {
+    const hit = await (await caches.open('rumbo-tiles')).match(url)
+    return hit ? await hit.text() : null
+  }, `${HOST}/planet`)
+
+test('a stale cached TileJSON is replaced online and the map uses the current tile path', async ({
+  page,
+  context,
+  api,
+}) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  await page.evaluate(async (url) => {
+    const stale = { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/planet/old/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }
+    await (await caches.open('rumbo-tiles')).put(
+      url,
+      new Response(JSON.stringify(stale), { headers: { 'content-type': 'application/json' } }),
+    )
+  }, `${HOST}/planet`)
+
+  host.requests.length = 0
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect.poll(() => host.requests.some((u) => u.startsWith(`${HOST}/planet/test/`)), { timeout: 15_000 }).toBe(true)
+  expect(host.requests).toContain(`${HOST}/planet`)
+  expect(host.requests.some((u) => u.startsWith(`${HOST}/planet/old/`))).toBe(false)
+  await expect.poll(() => tilejsonEntry(page)).toContain('/planet/test/')
+})
+
+test('the TileJSON is served from the cache when the network is down', async ({ page, context, api }) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  await page.evaluate(async (url) => {
+    const json = { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }
+    await (await caches.open('rumbo-tiles')).put(
+      url,
+      new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json' } }),
+    )
+  }, `${HOST}/planet`)
+  host.online = false
+  const body = await page.evaluate(async (url) => (await fetch(url)).json(), `${HOST}/planet`)
+  expect(body.tiles[0]).toContain('/planet/test/')
+})
+
+test('loading the map online does not create a TileJSON cache entry', async ({ page, context, api }) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  host.requests.length = 0
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect.poll(() => host.requests.some((u) => u.startsWith(`${HOST}/planet/test/`)), { timeout: 15_000 }).toBe(true)
+  expect(host.requests).toContain(`${HOST}/planet`)
+  expect(await tilejsonEntry(page)).toBeNull()
   expect(await cachedTiles(page)).toBe(0)
 })
