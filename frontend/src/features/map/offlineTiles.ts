@@ -21,6 +21,8 @@ export interface TripTiles {
   complete: boolean
   /** Fingerprint of the corridor this record was downloaded for; absent on older records. */
   fingerprint?: string
+  /** Tile URL template the URLs were built from; absent on older records (unknown). */
+  template?: string
   updatedAt: number
 }
 
@@ -90,18 +92,47 @@ async function storeResponse(cache: Cache, url: string, res: Response): Promise<
   return (await copy.arrayBuffer()).byteLength
 }
 
-async function tileTemplate(cache: Cache, fetchFn: typeof fetch, signal?: AbortSignal): Promise<string> {
-  let res = await cache.match(TILEJSON_URL)
-  if (!res) {
-    const fresh = await fetchFn(TILEJSON_URL, { signal })
-    if (!fresh.ok) throw new Error(`Map style unavailable (${fresh.status})`)
-    await storeResponse(cache, TILEJSON_URL, fresh.clone())
-    res = fresh
-  }
-  const json = (await res.json()) as { tiles?: string[] }
+function templateOf(json: { tiles?: string[] }): string {
   const template = json.tiles?.[0]
   if (!template) throw new Error('Map style has no tile URL')
   return template
+}
+
+/**
+ * The current tile URL template, network first: a fresh TileJSON (bypassing the HTTP cache)
+ * overwrites the cached copy. The cached copy is used only when the fetch fails (offline) or
+ * answers non-OK; with neither it throws. `fresh` tells whether the network answered.
+ */
+async function currentTemplate(
+  cache: Cache,
+  fetchFn: typeof fetch,
+  signal?: AbortSignal,
+): Promise<{ template: string; fresh: boolean }> {
+  let status = 0
+  try {
+    const res = await fetchFn(TILEJSON_URL, { signal, cache: 'no-store' })
+    if (res.ok) {
+      const template = templateOf((await res.clone().json()) as { tiles?: string[] })
+      await cache.put(TILEJSON_URL, res)
+      return { template, fresh: true }
+    }
+    status = res.status
+  } catch (error) {
+    if (signal?.aborted) throw error
+  }
+  const cached = await cache.match(TILEJSON_URL)
+  if (!cached) throw new Error(`Map style unavailable (${status || 'offline'})`)
+  return { template: templateOf((await cached.json()) as { tiles?: string[] }), fresh: false }
+}
+
+/** True when every URL was built from the template (for records that do not store it). */
+function urlsMatchTemplate(urls: string[], template: string): boolean {
+  const pattern = template
+    .split(/(\{[zxy]\})/)
+    .map((part) => (/^\{[zxy]\}$/.test(part) ? '\\d+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    .join('')
+  const re = new RegExp(`^${pattern}$`)
+  return urls.every((u) => re.test(u))
 }
 
 interface ActiveDownload {
@@ -146,7 +177,7 @@ async function runDownload(
   // A wipe (clearOfflineTiles) during the download: its index rows must not be written back.
   const generation = wipeGeneration
   const cache = await caches.open(TILE_CACHE)
-  const template = await tileTemplate(cache, fetchFn, signal)
+  const { template } = await currentTemplate(cache, fetchFn, signal)
   const urls = plan.tiles
     .filter((t) => t.z <= SOURCE_MAX_ZOOM)
     .map((t) => tileUrl(template, t))
@@ -172,6 +203,7 @@ async function runDownload(
       bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
       complete,
       fingerprint,
+      template,
       updatedAt: Date.now(),
     })
   }
@@ -221,15 +253,29 @@ async function runDownload(
 let wipeGeneration = 0
 
 /**
- * Checks the index against the cache (the browser may have evicted tiles, e.g. iOS under storage
+ * Checks the index against the cache and, online, the tile template (the browser may have evicted tiles, e.g. iOS under storage
  * pressure). Missing tiles are dropped from the sizes and a complete trip becomes incomplete, so
  * the UI offers a resume. Returns the up-to-date record; skips trips that are downloading now.
  */
-export async function verifyTripTiles(tripId: string): Promise<TripTiles | undefined> {
+export async function verifyTripTiles(
+  tripId: string,
+  { fetchFn = fetch }: { fetchFn?: typeof fetch } = {},
+): Promise<TripTiles | undefined> {
   const trip = await index.trips.get(tripId)
   if (!trip || [...active].some((d) => d.tripId === tripId)) return trip
   const generation = wipeGeneration
   const cache = tileCacheSupported() ? await caches.open(TILE_CACHE) : null
+  // Online only: a changed tile template (the map host moved its tiles) makes the stored URLs
+  // useless, so the trip needs a resume. Offline, or when the network gave no answer, skip it.
+  let templateChanged = false
+  if (cache) {
+    const current = await currentTemplate(cache, fetchFn).catch(() => null)
+    if (current?.fresh) {
+      templateChanged = trip.template
+        ? trip.template !== current.template
+        : !urlsMatchTemplate(trip.urls, current.template)
+    }
+  }
   const sizes: Record<string, number> = {}
   let missing = false
   for (const url of trip.urls) {
@@ -239,12 +285,12 @@ export async function verifyTripTiles(tripId: string): Promise<TripTiles | undef
   }
   // A wipe during the scan: the record it checked is gone, so report what the store holds now.
   if (generation !== wipeGeneration) return index.trips.get(tripId)
-  if (!missing && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
+  if (!missing && !templateChanged && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
   const next: TripTiles = {
     ...trip,
     sizes,
     bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
-    complete: trip.complete && !missing,
+    complete: trip.complete && !missing && !templateChanged,
     updatedAt: Date.now(),
   }
   // Write only if the entry is still the one we checked and no wipe happened since: a concurrent

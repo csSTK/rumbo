@@ -371,3 +371,107 @@ describe('corridorFingerprint', () => {
     expect(fetched.length).toBeGreaterThan(0)
   })
 })
+
+const NEW_TEMPLATE = 'https://tiles.example/planet/v2/{z}/{x}/{y}.pbf'
+
+function tileJsonFetch(template: string) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [template], maxzoom: 14 }))
+    return new Response(new Uint8Array(100))
+  })
+}
+
+function seedTileJson(template: string) {
+  cache.store.set(TILEJSON_URL, new Response(JSON.stringify({ tiles: [template], maxzoom: 14 })))
+}
+
+describe('tile template refresh', () => {
+  it('replaces a stale cached TileJSON with the network answer and uses the new template', async () => {
+    seedTileJson('https://tiles.example/planet/v0/{z}/{x}/{y}.pbf')
+    const fetchFn = fakeFetch()
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
+    const info = (await readTripTiles('t1'))!
+    expect(info.urls.every((u) => u.startsWith('https://tiles.example/planet/v1/'))).toBe(true)
+    expect(info.template).toBe(TEMPLATE)
+    const cached = await (await cache.match(TILEJSON_URL))!.json()
+    expect(cached.tiles[0]).toBe(TEMPLATE)
+    expect((fetchFn.mock.calls as unknown[][]).find(([u]) => String(u) === TILEJSON_URL)?.[1]).toMatchObject({ cache: 'no-store' })
+  })
+
+  it('falls back to the cached TileJSON when the fetch rejects', async () => {
+    seedTileJson(TEMPLATE)
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === TILEJSON_URL) throw new TypeError('offline')
+      return new Response(new Uint8Array(100))
+    })
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
+    expect((await verifyTripTiles('t1', { fetchFn }))?.complete).toBe(true)
+  })
+
+  it('falls back to the cached TileJSON when the network answer is not ok', async () => {
+    seedTileJson(TEMPLATE)
+    const fetchFn = fakeFetch((url) => url === TILEJSON_URL)
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
+    expect((await readTripTiles('t1'))?.urls[0].startsWith('https://tiles.example/planet/v1/')).toBe(true)
+  })
+
+  it('throws when the fetch fails and nothing is cached', async () => {
+    const fetchFn = fakeFetch((url) => url === TILEJSON_URL)
+    await expect(downloadTripTiles('t1', planCorridor([line], []), { fetchFn })).rejects.toThrow(/unavailable/)
+  })
+})
+
+describe('template change detection', () => {
+  it('marks a complete trip incomplete when the current template differs from the stored one', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const info = await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
+    expect(info?.complete).toBe(false)
+    expect((await readTripTiles('t1'))?.complete).toBe(false)
+  })
+
+  it('flags an older record without a stored template by its URLs', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const rec = (await readTripTiles('t1'))!
+    const { template: _drop, ...old } = rec
+    void _drop
+    const { clearTileIndex } = await import('./offlineTiles')
+    await clearTileIndex()
+    const idb = await import('dexie')
+    await new idb.default('rumbo-tile-index').open().then(async (db) => {
+      await db.table('trips').put(old)
+      db.close()
+    })
+    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(true)
+    expect((await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) }))?.complete).toBe(false)
+  })
+
+  it('leaves a complete trip complete when the template is unchanged', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(true)
+  })
+
+  it('leaves a complete trip complete when offline, even if the cached template changed', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    seedTileJson(NEW_TEMPLATE)
+    const offline = vi.fn(async () => {
+      throw new TypeError('offline')
+    })
+    expect((await verifyTripTiles('t1', { fetchFn: offline }))?.complete).toBe(true)
+  })
+
+  it('a resume after a template change stores the new URLs and removes old ones no other trip needs', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    const oldUrls = (await readTripTiles('t1'))!.urls
+    await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
+    await downloadTripTiles('t1', plan, { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
+    const info = (await readTripTiles('t1'))!
+    expect(info.complete).toBe(true)
+    expect(info.template).toBe(NEW_TEMPLATE)
+    expect(info.urls.every((u) => u.includes('/v2/'))).toBe(true)
+    expect(oldUrls.some((u) => cache.store.has(u))).toBe(false)
+    expect(cache.store.size).toBe(1 + info.urls.length)
+  })
+})
