@@ -209,7 +209,7 @@ describe('clearOfflineTiles', () => {
 describe('verifyTripTiles', () => {
   it('keeps a complete trip complete while every tile is cached', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
-    const info = await verifyTripTiles('t1')
+    const info = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
     expect(info?.complete).toBe(true)
   })
 
@@ -218,7 +218,7 @@ describe('verifyTripTiles', () => {
     const before = (await readTripTiles('t1'))!
     cache.store.delete(before.urls[0])
     cache.store.delete(before.urls[1])
-    const info = await verifyTripTiles('t1')
+    const info = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
     expect(info?.complete).toBe(false)
     expect(Object.keys(info!.sizes)).toHaveLength(before.urls.length - 2)
     expect(info!.bytes).toBe(before.bytes - 200)
@@ -228,7 +228,7 @@ describe('verifyTripTiles', () => {
   it('marks the trip incomplete when the whole cache is gone', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
     cache.store.clear()
-    expect((await verifyTripTiles('t1'))?.complete).toBe(false)
+    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(false)
   })
 
   it('does not resurrect a trip removed while it was being verified', async () => {
@@ -242,7 +242,7 @@ describe('verifyTripTiles', () => {
       await removed
       return realMatch(req)
     }
-    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await verifyTripTiles('t1', { fetchFn: fakeFetch() })).toBeUndefined()
     expect(await readTripTiles('t1')).toBeUndefined()
   })
 
@@ -255,7 +255,7 @@ describe('verifyTripTiles', () => {
       await wiped
       return realMatch(req)
     }
-    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await verifyTripTiles('t1', { fetchFn: fakeFetch() })).toBeUndefined()
     expect(await readTripTiles('t1')).toBeUndefined()
   })
 
@@ -270,12 +270,12 @@ describe('verifyTripTiles', () => {
       await wiped
       return realMatch(req)
     }
-    expect(await verifyTripTiles('t1')).toBeUndefined()
+    expect(await verifyTripTiles('t1', { fetchFn: fakeFetch() })).toBeUndefined()
     expect(await readTripTiles('t1')).toBeUndefined()
   })
 
   it('returns undefined for an unknown trip', async () => {
-    expect(await verifyTripTiles('nope')).toBeUndefined()
+    expect(await verifyTripTiles('nope', { fetchFn: fakeFetch() })).toBeUndefined()
   })
 
   it('a resume refetches only the evicted tiles', async () => {
