@@ -39,6 +39,7 @@ from rumbo.trips.sharing_schemas import (
     ShareLinkOut,
     ShareLinkStatus,
 )
+from rumbo.wishlist.models import WishlistItem
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,10 @@ def link_not_found() -> HTTPException:
 
 
 async def create_link(
-    db: AsyncSession, access: TripAccess, include_origin: bool = False
+    db: AsyncSession,
+    access: TripAccess,
+    include_origin: bool = False,
+    include_wishlist: bool = False,
 ) -> ShareLinkOut:
     trip_id = access.trip.id
     await db.execute(select(Trip.id).where(Trip.id == trip_id).with_for_update())
@@ -64,11 +68,17 @@ async def create_link(
         token_hash=hash_token(token),
         created_by_user_id=access.user.id,
         include_origin=include_origin,
+        include_wishlist=include_wishlist,
     )
     db.add(link)
     await db.commit()
     await db.refresh(link)
-    return ShareLinkOut(token=token, created_at=link.created_at, include_origin=include_origin)
+    return ShareLinkOut(
+        token=token,
+        created_at=link.created_at,
+        include_origin=include_origin,
+        include_wishlist=include_wishlist,
+    )
 
 
 async def _active_link(db: AsyncSession, trip_id: uuid.UUID) -> TripShareLink | None:
@@ -82,24 +92,41 @@ async def _active_link(db: AsyncSession, trip_id: uuid.UUID) -> TripShareLink | 
 async def link_status(db: AsyncSession, access: TripAccess) -> ShareLinkStatus:
     link = await _active_link(db, access.trip.id)
     if link is None:
-        return ShareLinkStatus(active=False, created_at=None, include_origin=False)
+        return ShareLinkStatus(
+            active=False, created_at=None, include_origin=False, include_wishlist=False
+        )
     return ShareLinkStatus(
-        active=True, created_at=link.created_at, include_origin=link.include_origin
+        active=True,
+        created_at=link.created_at,
+        include_origin=link.include_origin,
+        include_wishlist=link.include_wishlist,
     )
 
 
-async def set_include_origin(
-    db: AsyncSession, access: TripAccess, include_origin: bool
+async def set_link_options(
+    db: AsyncSession,
+    access: TripAccess,
+    include_origin: bool | None = None,
+    include_wishlist: bool | None = None,
 ) -> ShareLinkStatus:
-    """Change the flag on the active link; the token stays. 404 without an active link."""
+    """Change the flags on the active link (None = unchanged); the token stays. 404 without
+    an active link."""
     await db.execute(select(Trip.id).where(Trip.id == access.trip.id).with_for_update())
     link = await _active_link(db, access.trip.id)
     if link is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No active share link")
-    link.include_origin = include_origin
+    if include_origin is not None:
+        link.include_origin = include_origin
+    if include_wishlist is not None:
+        link.include_wishlist = include_wishlist
     await db.commit()
     await db.refresh(link)
-    return ShareLinkStatus(active=True, created_at=link.created_at, include_origin=include_origin)
+    return ShareLinkStatus(
+        active=True,
+        created_at=link.created_at,
+        include_origin=link.include_origin,
+        include_wishlist=link.include_wishlist,
+    )
 
 
 async def revoke_link(db: AsyncSession, access: TripAccess) -> None:
@@ -112,12 +139,12 @@ async def revoke_link(db: AsyncSession, access: TripAccess) -> None:
     await db.commit()
 
 
-async def resolve_link(db: AsyncSession, token: str) -> tuple[Trip, bool]:
-    """The trip behind an active link and whether the link shows its origin, else 404 (same
-    answer for every failure)."""
+async def resolve_link(db: AsyncSession, token: str) -> tuple[Trip, bool, bool]:
+    """The trip behind an active link, whether the link shows its origin and whether copies
+    include the wishlist, else 404 (same answer for every failure)."""
     row = (
         await db.execute(
-            select(Trip, TripShareLink.include_origin)
+            select(Trip, TripShareLink.include_origin, TripShareLink.include_wishlist)
             .join(TripShareLink, TripShareLink.trip_id == Trip.id)
             .where(
                 TripShareLink.token_hash == hash_token(token),
@@ -128,7 +155,7 @@ async def resolve_link(db: AsyncSession, token: str) -> tuple[Trip, bool]:
     ).first()
     if row is None:
         raise link_not_found()
-    return row[0], row[1]
+    return row[0], row[1], row[2]
 
 
 async def _live_itinerary(
@@ -295,7 +322,7 @@ async def _place_for_copy(db: AsyncSession, place: Place) -> uuid.UUID:
 async def copy_trip(
     db: AsyncSession, user: User, routing: Router, token: str, start_date: date
 ) -> TripOut:
-    source, include_origin = await resolve_link(db, token)
+    source, include_origin, include_wishlist = await resolve_link(db, token)
     itinerary = await _live_itinerary(db, source.id)
     if source.start_date is not None and source.end_date is not None:
         span = source.end_date - source.start_date
@@ -423,6 +450,31 @@ async def copy_trip(
                     DayUpdate(overnight_stop_id=new_ids[day.overnight_stop_id]),
                     commit=False,
                 )
+        if include_wishlist:
+            wishlist_rows = await db.execute(
+                select(WishlistItem, Place)
+                .join(Place, Place.id == WishlistItem.place_id)
+                .where(
+                    WishlistItem.trip_id == source.id,
+                    WishlistItem.deleted_at.is_(None),
+                    Place.deleted_at.is_(None),
+                )
+                .order_by(WishlistItem.position)
+            )
+            for position, (item, item_place) in enumerate(wishlist_rows.all()):
+                if item_place.id not in place_map:
+                    place_map[item_place.id] = await _place_for_copy(db, item_place)
+                db.add(
+                    WishlistItem(
+                        trip_id=trip.id,
+                        place_id=place_map[item_place.id],
+                        note=item.note,
+                        category=item.category,
+                        added_by_user_id=user.id,  # never the source author
+                        position=position,
+                    )
+                )
+            await db.flush()
         pairs = await legs.consecutive_pairs(db, trip.id)
         pairs += await legs.origin_pairs(db, trip)
         await db.commit()
