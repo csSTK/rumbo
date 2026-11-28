@@ -1,6 +1,6 @@
 # Rumbo data model (MVP draft)
 
-_Status: approved 2026-11-08; updated 2026-11-26 to match the migrations and models (trip wishlist, migration 0049; earlier: polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
+_Status: approved 2026-11-08; updated 2026-11-28 to match the migrations and models (share-link wishlist copies, migration 0052; earlier: trip wishlist, migration 0049; earlier: polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
 
 PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineString, 4326)`.
 
@@ -134,9 +134,10 @@ Unique pending invite per `(trip_id, email)` (partial unique index where `status
 | token_hash | text, unique | SHA-256 of the random link token; the token is shown once and never stored |
 | created_by_user_id | uuid, nullable | FK users, set null |
 | revoked_at | timestamptz, nullable | at most one unrevoked link per trip (enforced by the service and by the partial unique index `uq_trip_share_links_one_active` on `trip_id` where `revoked_at IS NULL`) |
-| include_origin | boolean, NOT NULL, default false | owner opt-in (migration 0049): the public view and share-link copies carry the trip origin (name and coordinates, no place id) and its origin legs only when true; PATCH toggles it and keeps the token |
+| include_origin | boolean, NOT NULL, default false | owner opt-in (migration 0050): the public view and share-link copies carry the trip origin (name and coordinates, no place id) and its origin legs only when true; PATCH toggles it and keeps the token |
+| include_wishlist | boolean, NOT NULL, default false | owner opt-in (migration 0052, existing links off): share-link copies (`POST /api/shared/{token}/copy`) take the live wishlist items only when true; never in the public view; PATCH (`set_link_options`) toggles it and keeps the token |
 
-Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines. With `include_origin` on it also exposes the trip origin (name and coordinates) and its origin legs.
+Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines. With `include_origin` on it also exposes the trip origin (name and coordinates) and its origin legs. The wishlist is never in the public view, whatever the flags.
 
 ### CalendarFeed (`calendar_feeds`)
 | Field | Type | Notes |
@@ -351,7 +352,7 @@ Places a trip has saved for later, not yet planned into a day. Shared by the tri
 
 Also `version` and `deleted_at` (SyncMixin). A plain FK to `places`, not a composite one: items have no travellers or assignees.
 
-Places are shared cache places (from search or the geocoder) or, for Google Takeout KML rows with coordinates only, a user place created at commit. Duplicates are not rejected by the API: the import review flags rows whose place is already listed (same place, or within about 30 m) and leaves them unselected, and the add search shows a status line for a place already listed. The import preview writes no wishlist items (geocoded matches are stored as shared-cache places, as place search does); the commit appends the selected items in order, all or nothing. Never part of AI context, share links, trip copies, GPX/.ics export or the story.
+Places are shared cache places (from search or the geocoder) or, for Google Takeout KML rows with coordinates only, a user place created at commit. Duplicates are not rejected by the API: the import review flags rows whose place is already listed (same place, or within about 30 m) and leaves them unselected, and the add search shows a status line for a place already listed. The import preview writes no wishlist items (geocoded matches are stored as shared-cache places, as place search does); the commit appends the selected items in order, all or nothing. Never part of AI context, the public share view, GPX/.ics export or the story. A share-link copy takes the live items (non-deleted places; place, note, category, order renumbered from 0, added by the copier) only when the link's `include_wishlist` is on (see TripShareLink).
 
 ### PrivateNote
 
@@ -613,3 +614,4 @@ Templates and marketplace (shareable or copyable itinerary templates), live tran
 - **Split currency (2026-11-08):** shares are always in the trip currency.
 - **Calendar subscriptions (2026-11-25):** one read-only feed per member and trip; only the SHA-256 of the token is stored, shown once; rotate and revoke replace it, removal or leaving revokes it; the feed uses an allowlist of columns (no codes, prices, travellers, attachments, notes, journal, private items, AI data).
 - **Trip origin in share links (2026-11-25):** `include_origin` is an owner opt-in per link, default off; the origin is always in GPX and .ics downloads.
+- **Wishlist in share-link copies (2026-11-28, epic `rumbo-ytz`):** `include_wishlist` is an owner opt-in per link, default off (existing links off); the copy takes the live items, the public view never has them. Settles the wishlist question of rumbo-ypp.
