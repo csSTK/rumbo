@@ -239,3 +239,125 @@ async def test_foot_profile_requests_no_toll_or_country_extras() -> None:
     assert isinstance(leg, RoutedLeg)
     assert "extra_info" not in json.loads(seen[0].content)
     assert leg.countries == ()
+
+
+# --- matrix ---
+
+C = (2.35, 48.85)
+
+
+def _matrix(durations: object) -> dict[str, Any]:
+    return {"durations": durations}
+
+
+async def test_matrix_returns_square_durations_and_maps_null_to_none() -> None:
+    body = _matrix([[0, 100.5, None], [90, 0, 30], [None, 40, 0]])
+    result = await _router(_ok(body)).matrix([A, B, C], "car")
+    assert result == [[0, 100.5, None], [90, 0, 30], [None, 40, 0]]
+
+
+@pytest.mark.parametrize(
+    ("profile", "ors_profile"),
+    [
+        ("car", "driving-car"),
+        ("camper", "driving-hgv"),
+        ("ev", "driving-car"),
+        ("motorbike", "driving-car"),
+        ("foot", "foot-walking"),
+    ],
+)
+async def test_matrix_request_uses_profile_path_header_and_duration_metric(
+    profile: str, ors_profile: str
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_matrix([[0, 1], [1, 0]]))
+
+    await _router(httpx.MockTransport(handler)).matrix([A, B], profile)  # type: ignore[arg-type]
+    req = seen[0]
+    assert req.method == "POST"
+    assert req.url.path == f"/v2/matrix/{ors_profile}"
+    assert req.headers["Authorization"] == KEY
+    assert KEY not in str(req.url)
+    payload = json.loads(req.content)
+    assert payload["locations"] == [[*A], [*B]]
+    assert payload["metrics"] == ["duration"]
+
+
+async def test_matrix_without_key_raises_not_configured_and_makes_no_call() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    with pytest.raises(RoutingNotConfiguredError):
+        await OrsRouter(None, transport=httpx.MockTransport(handler)).matrix([A, B], "car")
+    assert not called
+
+
+async def test_matrix_429_raises_quota_error_with_retry_after() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(429, headers={"Retry-After": "17"}))
+    with pytest.raises(RoutingQuotaError) as info:
+        await _router(transport).matrix([A, B], "car")
+    assert info.value.retry_after == 17
+    assert info.value.http_status == 429
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 500, 503])
+async def test_matrix_other_statuses_raise_routing_error_without_key(status: int) -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(status, text=f"boom {KEY}"))
+    with pytest.raises(RoutingError) as info:
+        await _router(transport).matrix([A, B], "car")
+    assert info.value.http_status == 502
+    assert KEY not in str(info.value)
+
+
+async def test_matrix_network_error_does_not_leak_key(caplog: pytest.LogCaptureFixture) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot connect to {request.url} key={KEY}", request=request)
+
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(RoutingError) as info:
+        await _router(httpx.MockTransport(handler)).matrix([A, B], "car")
+    assert KEY not in str(info.value)
+    assert KEY not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        "x",
+        _matrix(None),
+        _matrix([[0, 1]]),  # wrong size
+        _matrix([[0, 1], [1]]),  # ragged
+        _matrix([[0, 1, 2], [1, 0, 2], [1, 1, 0]]),  # too big
+        _matrix([[0, "a"], [1, 0]]),
+        _matrix([[0, -5], [1, 0]]),
+        _matrix([[0, True], [1, 0]]),
+    ],
+)
+async def test_matrix_malformed_response_raises_routing_error(body: object) -> None:
+    with pytest.raises(RoutingError):
+        await _router(_ok(body)).matrix([A, B], "car")
+
+
+async def test_matrix_rejects_more_than_cap_without_http_call() -> None:
+    from rumbo.integrations.routing import MAX_MATRIX_POINTS
+
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    points = [(float(i) / 10, 40.0) for i in range(MAX_MATRIX_POINTS + 1)]
+    with pytest.raises(RoutingError) as info:
+        await _router(httpx.MockTransport(handler)).matrix(points, "car")
+    assert not called
+    assert info.value.http_status == 502

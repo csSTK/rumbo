@@ -1,4 +1,6 @@
 import logging
+import math
+from collections.abc import Sequence
 from typing import Annotated, Any
 
 import httpx
@@ -6,6 +8,7 @@ from fastapi import Depends
 
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.routing.base import (
+    MAX_MATRIX_POINTS,
     LonLat,
     Profile,
     RoutedLeg,
@@ -130,6 +133,62 @@ class OrsRouter:
             logger.warning("ORS returned status %s", response.status_code)
             raise RoutingError("Routing provider unavailable")
         return _parse(response, with_countries=profile != "foot")
+
+    async def matrix(self, points: Sequence[LonLat], profile: Profile) -> list[list[float | None]]:
+        """Durations in seconds between all pairs of points (None = unreachable)."""
+        if not self._api_key:
+            raise RoutingNotConfiguredError("Routing is not configured")
+        if len(points) > MAX_MATRIX_POINTS:
+            raise RoutingError("Too many points for a travel-time matrix")
+        url = f"{BASE_URL}/v2/matrix/{ORS_PROFILES[profile]}"
+        body: dict[str, Any] = {"locations": [list(p) for p in points], "metrics": ["duration"]}
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
+                response = await c.post(url, json=body, headers={"Authorization": self._api_key})
+        except httpx.HTTPError as exc:
+            logger.warning("ORS request failed: %s", type(exc).__name__)
+            raise RoutingError("Routing provider unavailable") from None
+        if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+            raise RoutingQuotaError("Routing quota exceeded", retry_after=_retry_after(response))
+        if response.status_code != httpx.codes.OK:
+            logger.warning("ORS returned status %s", response.status_code)
+            raise RoutingError("Routing provider unavailable")
+        return _parse_matrix(response, len(points))
+
+
+def _retry_after(response: httpx.Response) -> int | None:
+    value = response.headers.get("Retry-After", "").strip()
+    return (
+        int(value)
+        if len(value) <= 9 and value.isascii() and value.isdigit() and int(value) < 86400 * 7
+        else None
+    )
+
+
+def _parse_matrix(response: httpx.Response, size: int) -> list[list[float | None]]:
+    """Untrusted provider data: must be a size x size grid of non-negative numbers or null."""
+    try:
+        rows = response.json()["durations"]
+        if not isinstance(rows, list) or len(rows) != size:
+            raise ValueError
+        result: list[list[float | None]] = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) != size:
+                raise ValueError
+            out: list[float | None] = []
+            for v in row:
+                if v is None:
+                    out.append(None)
+                elif isinstance(v, int | float) and not isinstance(v, bool):
+                    if not math.isfinite(v) or v < 0:
+                        raise ValueError
+                    out.append(float(v))
+                else:
+                    raise ValueError
+            result.append(out)
+    except ValueError, KeyError, TypeError:
+        raise RoutingError("Routing provider returned an invalid response") from None
+    return result
 
 
 def _error_code(response: httpx.Response) -> int | None:

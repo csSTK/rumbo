@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -47,6 +48,19 @@ class Router(Protocol):
         self, origin: LonLat, destination: LonLat, profile: Profile
     ) -> RoutedLeg | Unroutable:
         """Route between two (longitude, latitude) points."""
+        ...
+
+
+# ORS free-tier matrix limit is 3500 cells per request; 26 points stay well below it.
+MAX_MATRIX_POINTS = 26
+
+
+class MatrixRouter(Protocol):
+    async def matrix(self, points: Sequence[LonLat], profile: Profile) -> list[list[float | None]]:
+        """Travel durations in seconds between all pairs of (longitude, latitude) points.
+
+        `result[i][j]` is the time from point i to point j, None when unreachable.
+        """
         ...
 
 

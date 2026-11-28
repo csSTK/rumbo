@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     # Transitous' 720/day guidance; cache hits do not count).
     transit_rate_limit: int = Field(default=10, gt=0, validation_alias="TRANSIT_RATE_LIMIT")
     transit_daily_limit: int = Field(default=600, gt=0, validation_alias="TRANSIT_DAILY_LIMIT")
+    # Travel-time matrix requests per user per hour (stop-order optimisation, uses ORS quota).
+    routing_matrix_rate_limit: int = Field(
+        default=30, gt=0, validation_alias="ROUTING_MATRIX_RATE_LIMIT"
+    )
     # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
     open_meteo_url: str = Field(
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"
