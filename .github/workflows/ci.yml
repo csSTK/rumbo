@@ -9,8 +9,9 @@ name: CI
 # Renovate (github.actor `renovate[bot]`: its PRs, rebases and own merges; or a push to dev whose head commit
 # author is renovate[bot], i.e. the squash merge of its PR, whoever clicks merge) gets
 # smoke checks only (see `smoke` in tests.yml); the full suite still runs on the prd release. A push to dev
-# whose head commit is a "Merge pull request #N" commit runs nothing: the pull request already ran the same
-# checks (github.event.head_commit exists on push events only). Direct pushes keep the affected-tests run.
+# that merges a pull request (a "Merge pull request #N" or squash "Title (#N)" commit made by GitHub, committer
+# `web-flow`) runs nothing: the pull request already ran the same checks (github.event.head_commit exists on push
+# events only). Direct pushes keep the affected-tests run.
 on:
   push:
     branches: [dev]
@@ -30,9 +31,9 @@ permissions:
 
 jobs:
   changes:
-    # On pull_request events github.event.head_commit is null, so the startsWith is false and the job runs.
+    # On pull_request events the first clause is true and the job runs (github.event.head_commit is null there).
     # Quoted: an unquoted ` #` would start a YAML comment.
-    if: "${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+    if: "${{ github.event_name != 'push' || github.event.head_commit.committer.username != 'web-flow' || (!startsWith(github.event.head_commit.message, 'Merge pull request #') && !contains(github.event.head_commit.message, '(#')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
