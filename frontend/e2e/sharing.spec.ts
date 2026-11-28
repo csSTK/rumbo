@@ -216,3 +216,32 @@ test('owner toggles the start and end switch of an active link; the shared page 
   await expect(visitor.locator('[data-home]')).toHaveCount(1)
   await visitor.context().close()
 })
+
+test('owner toggles the wishlist switch of an active link', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  let include = false
+  const patches: unknown[] = []
+  api.mock('GET', `/api/trips/${id}/share-link`, {
+    respond: () => ({ active: true, created_at: '2026-11-09T10:00:00Z', include_origin: false, include_wishlist: include }),
+  })
+  api.mock('PATCH', `/api/trips/${id}/share-link`, {
+    respond: (req) => {
+      const body = JSON.parse(req.postData() ?? '{}')
+      patches.push(body)
+      include = body.include_wishlist
+      return { active: true, created_at: '2026-11-09T10:00:00Z', include_origin: false, include_wishlist: include }
+    },
+  })
+
+  await page.goto(`/trips/${id}`)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Share' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share this trip' })
+  const sw = dialog.getByRole('switch', { name: 'Copy wishlist' })
+  await expect(sw).not.toBeChecked()
+  await sw.click()
+  await expect(sw).toBeChecked()
+  expect(patches).toEqual([{ include_wishlist: true }])
+})

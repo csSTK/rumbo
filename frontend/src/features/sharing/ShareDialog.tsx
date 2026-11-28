@@ -12,6 +12,7 @@ import {
   shareLinkQuery,
   shareUrl,
   updateShareLink,
+  updateShareLinkWishlist,
 } from './api'
 import './sharing.css'
 
@@ -28,6 +29,7 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
   const [copied, setCopied] = useState(false)
   // The switch value before a link exists; it goes with the create call.
   const [draftOrigin, setDraftOrigin] = useState(false)
+  const [draftWishlist, setDraftWishlist] = useState(false)
   const fieldRef = useRef<HTMLInputElement>(null)
 
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -44,8 +46,18 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
       ? (status.data?.include_origin ?? false)
       : draftOrigin
 
+  const updateWishlist = useMutation({
+    mutationFn: (include: boolean) => updateShareLinkWishlist(tripId, include),
+    onSuccess: (next) => client.setQueryData(shareLinkKey(tripId), next),
+  })
+  const shownWishlist = updateWishlist.isPending
+    ? updateWishlist.variables
+    : linked
+      ? (status.data?.include_wishlist ?? false)
+      : draftWishlist
+
   const create = useMutation({
-    mutationFn: () => createShareLink(tripId, hasOrigin && shownOrigin),
+    mutationFn: () => createShareLink(tripId, hasOrigin && shownOrigin, shownWishlist),
     onSuccess: (created) => {
       setUrl(shareUrl(created.token))
       setCopied(false)
@@ -57,6 +69,7 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
     onSuccess: () => {
       setUrl(null)
       setDraftOrigin(false)
+      setDraftWishlist(false)
       void client.invalidateQueries({ queryKey: shareLinkKey(tripId) })
     },
   })
@@ -72,8 +85,8 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
     }
   }
 
-  const failure = create.error ?? revoke.error ?? updateOrigin.error
-  const busy = create.isPending || revoke.isPending || updateOrigin.isPending
+  const failure = create.error ?? revoke.error ?? updateOrigin.error ?? updateWishlist.error
+  const busy = create.isPending || revoke.isPending || updateOrigin.isPending || updateWishlist.isPending
   const active = status.data?.active ?? false
   const since = status.data?.created_at ? formatDateRange(status.data.created_at.slice(0, 10), null) : null
 
@@ -142,6 +155,7 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
                 onChange={(e) => {
                   create.reset()
                   revoke.reset()
+                  updateWishlist.reset()
                   if (linked) updateOrigin.mutate(e.target.checked)
                   else setDraftOrigin(e.target.checked)
                 }}
@@ -150,6 +164,32 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
             </label>
             <p id="share-origin-hint" className="share__text">
               {t('dialog.showOriginHint')}
+            </p>
+          </div>
+        )}
+
+        {status.data && (
+          <div className="share__origin">
+            <label className="share__switch">
+              <input
+                type="checkbox"
+                role="switch"
+                className="share__switch-box"
+                aria-describedby="share-wishlist-hint"
+                checked={shownWishlist}
+                disabled={busy}
+                onChange={(e) => {
+                  create.reset()
+                  revoke.reset()
+                  updateOrigin.reset()
+                  if (linked) updateWishlist.mutate(e.target.checked)
+                  else setDraftWishlist(e.target.checked)
+                }}
+              />
+              <span>{t('dialog.includeWishlist')}</span>
+            </label>
+            <p id="share-wishlist-hint" className="share__text">
+              {t('dialog.includeWishlistHint')}
             </p>
           </div>
         )}

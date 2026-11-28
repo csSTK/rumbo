@@ -39,6 +39,8 @@
     "createNew": "Neuen Link erstellen",
     "done": "Fertig",
     "showOrigin": "Start und Ende zeigen",
-    "showOriginHint": "Jeder mit dem Link sieht diesen Ort. Lass es aus, wenn dein Start und Ende privat bleiben sollen."
+    "showOriginHint": "Jeder mit dem Link sieht diesen Ort. Lass es aus, wenn dein Start und Ende privat bleiben sollen.",
+    "includeWishlist": "Merkliste mitkopieren",
+    "includeWishlistHint": "Wer die Reise kopiert, bekommt die Merkliste mit Notizen. Die geteilte Seite zeigt sie nicht."
   }
 }

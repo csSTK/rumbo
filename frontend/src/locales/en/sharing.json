@@ -39,6 +39,8 @@
     "createNew": "Create new link",
     "done": "Done",
     "showOrigin": "Show start and end",
-    "showOriginHint": "Anyone with the link sees this place. Leave it off to keep your start and end private."
+    "showOriginHint": "Anyone with the link sees this place. Leave it off to keep your start and end private.",
+    "includeWishlist": "Copy wishlist",
+    "includeWishlistHint": "People who copy this trip get the wishlist with its notes. The shared page does not show it."
   }
 }
