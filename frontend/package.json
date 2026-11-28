@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "pnpm@11.28.13",
+  "packageManager": "pnpm@11.29.0",
   "engines": {
     "node": ">=20.19"
   },
@@ -24,7 +24,7 @@
     "@tanstack/react-router": "^1.170.46",
     "dexie": "^4.4.7",
     "i18next": "^27.2.9",
-    "lucide-react": "1.77.0",
+    "lucide-react": "1.79.0",
     "maplibre-gl": "^6.19.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
