@@ -67,7 +67,46 @@ async function upload(user: ReturnType<typeof userEvent.setup>, file = new File(
 const commits = () => calls.filter((c) => c.method === 'POST' && c.url === `/api/trips/${TRIP}/wishlist/import`)
 const row = (name: string) => screen.getByRole('listitem', { name })
 
+const FLAGGED = [
+  { index: 0, name: 'Cafe A Brasileira', note: null, status: 'matched', distance_km: 2, flag: null,
+    candidate: { place_id: 'p-cafe', name: 'A Brasileira', longitude: -9.14, latitude: 38.71, address: 'Rua Garrett, Lisbon' } },
+  { index: 1, name: 'Eiffel Tower', note: null, status: 'matched', distance_km: 640, flag: 'far',
+    candidate: { place_id: 'p-eiffel', name: 'Eiffel Tower', longitude: 2.29, latitude: 48.85, address: 'Paris' } },
+  { index: 2, name: 'Bar', note: null, status: 'matched', distance_km: 3, flag: 'unsure',
+    candidate: { place_id: 'p-bar', name: 'Bar Central', longitude: -9.1, latitude: 38.7, address: null } },
+]
+
 describe('ImportButton', () => {
+  it('drops the flag once Find replaces the candidate, and shows far without a distance', async () => {
+    previewResult = () => Response.json([{ ...FLAGGED[1], status: 'unmatched', candidate: null }, { ...FLAGGED[2], flag: 'far', distance_km: null }])
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Bar' })
+    expect(within(row('Bar')).getByText('Far from your trip')).toBeInTheDocument()
+    await user.click(within(row('Eiffel Tower')).getByRole('button', { name: 'Find' }))
+    await user.click(await screen.findByRole('button', { name: 'Use Praia do Guincho' }))
+    expect(within(row('Eiffel Tower')).queryByText(/Far from your trip|Check this match/)).toBeNull()
+    expect(within(row('Eiffel Tower')).getByRole('checkbox')).toBeChecked()
+  })
+
+  it('starts far and unsure matches unticked with a flag, and lets the user tick them', async () => {
+    previewResult = () => Response.json(FLAGGED)
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Eiffel Tower' })
+    expect(within(row('Cafe A Brasileira')).getByRole('checkbox')).toBeChecked()
+    expect(within(row('Cafe A Brasileira')).queryByText(/Far from your trip|Check this match/)).toBeNull()
+    expect(within(row('Eiffel Tower')).getByRole('checkbox')).not.toBeChecked()
+    expect(within(row('Eiffel Tower')).getByText('Far from your trip, 640 km')).toBeInTheDocument()
+    expect(within(row('Bar')).getByRole('checkbox')).not.toBeChecked()
+    expect(within(row('Bar')).getByText('Check this match')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add 1 place' })).toBeEnabled()
+    await user.click(within(row('Eiffel Tower')).getByRole('checkbox'))
+    expect(screen.getByRole('button', { name: 'Add 2 places' })).toBeEnabled()
+  })
+
   it('is disabled with a hint offline', () => {
     setOnline(false)
     renderButton()

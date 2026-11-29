@@ -15,6 +15,7 @@ import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PlaceResult } from '../trips/api'
 import '../trips/create-trip-sheet.css'
 import '../trips/day/day.css'
+import { placeCity } from './city'
 import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
 import { AddToDaySheet } from './AddToDaySheet'
 import { ImportButton } from './ImportSheet'
@@ -25,7 +26,7 @@ import './wishlist.css'
 
 /** The trip's saved places: search to add, edit note and category, remove, reorder. Viewers read only. */
 export function WishlistPage({ tripId }: { tripId: string }) {
-  const { t } = useTranslation('wishlist')
+  const { t, i18n } = useTranslation('wishlist')
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const stays = useStays(tripId)
@@ -50,6 +51,8 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null
   const bbox = trip.data?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null
   const placeName = (item: WishlistItem) => item.place?.name ?? t('unknownPlace')
+  const city = (item: WishlistItem) =>
+    item.place ? placeCity(item.place.name, item.address, item.place.country_code, i18n.language) : null
 
   function add(place: PlaceResult) {
     setAlready(all.some((i) => i.place_id === place.id) ? place.name : null)
@@ -139,6 +142,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
               >
                 <div className="wishlist__body">
                   <span className="wishlist__name">{name}</span>
+                  {city(item) && <span className="wishlist__meta wishlist__city">{city(item)}</span>}
                   <div className="wishlist__meta-row">
                     {dayNumbers.has(item.id) && (
                       <span className="wishlist__chip wishlist__chip--day">{t('onDay', { n: dayNumbers.get(item.id) })}</span>
