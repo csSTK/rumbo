@@ -10,14 +10,84 @@
 
 x-backend: &backend
   image: ghcr.io/csstk/rumbo-backend:${RUMBO_VERSION:-latest}
+  # Optional, for backwards compatibility. The values in `environment` below win over it, so a
+  # variable that is only in this file (not in the interpolation env) is overridden by empty.
   env_file:
     - path: ${RUMBO_ENV_FILE:-.env}
       required: false
   environment: &backend-env
-    # The database settings (DB_*, DB_SSLMODE, DATABASE_URL) come from the env file above; the
-    # defaults of config.py (host localhost) mean nothing inside a container, so set DB_HOST.
+    # Every backend setting is passed by interpolation, so variables entered in the Portainer UI
+    # (Repository stack: no env file exists in the clone) or exported in the shell reach the
+    # containers. Unset ones arrive empty and the app uses its default (config.py ignores empty
+    # values). The defaults of config.py (host localhost) mean nothing inside a container, so set
+    # DB_HOST. A new Settings alias must be added here (tests/deploy checks it).
     RUMBO_SECRET_KEY: ${RUMBO_SECRET_KEY:?set RUMBO_SECRET_KEY in .env}
     RUMBO_STORAGE_DIR: /var/lib/rumbo/storage
+    CALENDAR_FEED_RATE_LIMIT: ${CALENDAR_FEED_RATE_LIMIT:-}
+    DATABASE_URL: ${DATABASE_URL:-}
+    DB_HOST: ${DB_HOST:-}
+    DB_NAME: ${DB_NAME:-}
+    DB_PASSWORD: ${DB_PASSWORD:-}
+    DB_PORT: ${DB_PORT:-}
+    DB_SSLMODE: ${DB_SSLMODE:-}
+    DB_SSLROOTCERT: ${DB_SSLROOTCERT:-}
+    DB_USER: ${DB_USER:-}
+    IMAP_ADDRESS: ${IMAP_ADDRESS:-}
+    IMAP_CLEANUP_DAYS: ${IMAP_CLEANUP_DAYS:-}
+    IMAP_FOLDER: ${IMAP_FOLDER:-}
+    IMAP_HOST: ${IMAP_HOST:-}
+    IMAP_MAX_BYTES: ${IMAP_MAX_BYTES:-}
+    IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+    IMAP_PORT: ${IMAP_PORT:-}
+    IMAP_USER: ${IMAP_USER:-}
+    INBOUND_MAIL_RETENTION_DAYS: ${INBOUND_MAIL_RETENTION_DAYS:-}
+    INVITE_EMAIL_RATE_LIMIT: ${INVITE_EMAIL_RATE_LIMIT:-}
+    INVITE_RATE_LIMIT: ${INVITE_RATE_LIMIT:-}
+    MAPTILER_KEY: ${MAPTILER_KEY:-}
+    OPEN_METEO_TIMEOUT: ${OPEN_METEO_TIMEOUT:-}
+    OPEN_METEO_URL: ${OPEN_METEO_URL:-}
+    ORS_KEY: ${ORS_KEY:-}
+    OVERPASS_QUERY_TIMEOUT: ${OVERPASS_QUERY_TIMEOUT:-}
+    OVERPASS_TIMEOUT: ${OVERPASS_TIMEOUT:-}
+    OVERPASS_URL: ${OVERPASS_URL:-}
+    PHOTON_TIMEOUT: ${PHOTON_TIMEOUT:-}
+    PHOTON_URL: ${PHOTON_URL:-}
+    PLACE_SEARCH_RATE_LIMIT: ${PLACE_SEARCH_RATE_LIMIT:-}
+    POI_RATE_LIMIT: ${POI_RATE_LIMIT:-}
+    PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+    ROUTING_MATRIX_RATE_LIMIT: ${ROUTING_MATRIX_RATE_LIMIT:-}
+    RUMBO_AI_ALLOW_PRIVATE_URLS: ${RUMBO_AI_ALLOW_PRIVATE_URLS:-}
+    RUMBO_AI_LIMIT_CHAT: ${RUMBO_AI_LIMIT_CHAT:-}
+    RUMBO_AI_LIMIT_DRAFTS: ${RUMBO_AI_LIMIT_DRAFTS:-}
+    RUMBO_AI_LIMIT_EXTRACTIONS: ${RUMBO_AI_LIMIT_EXTRACTIONS:-}
+    RUMBO_AI_LIMIT_FEASIBILITY_TEXT: ${RUMBO_AI_LIMIT_FEASIBILITY_TEXT:-}
+    RUMBO_AI_LIMIT_HINTS: ${RUMBO_AI_LIMIT_HINTS:-}
+    RUMBO_AI_LIMIT_REFLOW: ${RUMBO_AI_LIMIT_REFLOW:-}
+    RUMBO_COOKIE_SECURE: ${RUMBO_COOKIE_SECURE:-}
+    RUMBO_DB_API_KEY: ${RUMBO_DB_API_KEY:-}
+    RUMBO_DB_CLIENT_ID: ${RUMBO_DB_CLIENT_ID:-}
+    RUMBO_DEV_LOGIN: ${RUMBO_DEV_LOGIN:-}
+    RUMBO_DOCUMENT_MAX_BYTES: ${RUMBO_DOCUMENT_MAX_BYTES:-}
+    RUMBO_DRAFT_TIMEOUT: ${RUMBO_DRAFT_TIMEOUT:-}
+    RUMBO_GPX_MAX_BYTES: ${RUMBO_GPX_MAX_BYTES:-}
+    RUMBO_PHOTO_MAX_BYTES: ${RUMBO_PHOTO_MAX_BYTES:-}
+    RUMBO_SWISS_API_KEY: ${RUMBO_SWISS_API_KEY:-}
+    RUMBO_VAPID_PRIVATE_KEY: ${RUMBO_VAPID_PRIVATE_KEY:-}
+    RUMBO_VAPID_PUBLIC_KEY: ${RUMBO_VAPID_PUBLIC_KEY:-}
+    RUMBO_VAPID_SUBJECT: ${RUMBO_VAPID_SUBJECT:-}
+    SHARE_RATE_LIMIT: ${SHARE_RATE_LIMIT:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_PORT: ${SMTP_PORT:-}
+    SMTP_TLS: ${SMTP_TLS:-}
+    SMTP_USER: ${SMTP_USER:-}
+    TRANSIT_CONTACT: ${TRANSIT_CONTACT:-}
+    TRANSIT_DAILY_LIMIT: ${TRANSIT_DAILY_LIMIT:-}
+    TRANSIT_RATE_LIMIT: ${TRANSIT_RATE_LIMIT:-}
+    TRANSIT_SOURCES_URL: ${TRANSIT_SOURCES_URL:-}
+    TRANSIT_TIMEOUT: ${TRANSIT_TIMEOUT:-}
+    TRANSIT_URL: ${TRANSIT_URL:-}
     # The API's peer is always the web container, so trust the compose subnet by default. Read
     # from the project .env by interpolation (like RUMBO_SUBNET), not from a custom RUMBO_ENV_FILE.
     # Add the IP of an outer proxy on another machine to it if needed.
