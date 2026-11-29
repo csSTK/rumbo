@@ -1,18 +1,9 @@
 import uuid
 
-import pytest
-
 from rumbo.budget.fx import get_rate_source
 from tests.helpers.budget import OfflineSource
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change
 from tests.helpers.sync import ids as row_ids
-
-
-@pytest.fixture(autouse=True)
-def _offline_fx(monkeypatch):  # type: ignore[no-untyped-def]
-    """The sync handlers call get_rate_source() directly (no Depends), so dependency overrides
-    do not reach them: patch it, or a foreign-currency push would hit the live ECB."""
-    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
 
 
 def expense_change(id: str, trip: str, uid: dict, base: int | None = None, **data):  # type: ignore[no-untyped-def,type-arg]
