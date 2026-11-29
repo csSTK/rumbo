@@ -7,6 +7,7 @@ Commit appends the chosen items in order in the caller's transaction (all or not
 
 import asyncio
 import math
+import unicodedata
 import uuid
 from typing import Literal
 
@@ -21,7 +22,7 @@ from rumbo.integrations.geocoding.base import BBox
 from rumbo.pois.service import explore_bbox, upsert_places
 from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Place, Trip
+from rumbo.trips.models import Place, Stay, Trip
 from rumbo.wishlist import service
 from rumbo.wishlist.importing import ImportRow
 from rumbo.wishlist.models import WishlistItem
@@ -36,6 +37,8 @@ GEOCODE_CONCURRENCY = 4
 GEOCODE_DEADLINE_SECONDS = 25.0
 DUPLICATE_RADIUS_M = 30.0
 _EARTH_RADIUS_M = 6_371_000.0
+FAR_KM_CITY_TRIP = 50.0
+FAR_KM_OTHER = 300.0
 
 
 def _distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -46,6 +49,39 @@ def _distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
     return 2 * _EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _fold(text: str) -> str:
+    """Case- and accent-insensitive form for comparing names."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return " ".join("".join(c for c in decomposed if not unicodedata.combining(c)).split())
+
+
+def _area_distance_km(point: tuple[float, float], area: Place) -> float:
+    """Distance from `point` to the place's box (0 inside), else to the place's point."""
+    box = area.bbox
+    if box is None or box[0] > box[2]:
+        return _distance_m(point, area.location) / 1000
+    lon = min(max(point[0], box[0]), box[2])
+    lat = min(max(point[1], box[1]), box[3])
+    return _distance_m(point, (lon, lat)) / 1000
+
+
+async def trip_area(db: AsyncSession, trip: Trip) -> list[Place]:
+    """The places that make up the trip area: the destination and the live stays' places."""
+    ids = list(
+        await db.scalars(
+            select(Stay.place_id).where(Stay.trip_id == trip.id, Stay.deleted_at.is_(None))
+        )
+    )
+    if trip.destination_place_id is not None:
+        ids.append(trip.destination_place_id)
+    if not ids:
+        return []
+    places = await db.scalars(
+        select(Place).where(Place.id.in_(set(ids)), Place.deleted_at.is_(None))
+    )
+    return list(places)
 
 
 async def geocoding_bias(
@@ -123,6 +159,9 @@ async def build_preview(
             return True
         return any(_distance_m(point, w) <= DUPLICATE_RADIUS_M for w in wished_points)
 
+    area = await trip_area(db, access.trip)
+    far_km = FAR_KM_CITY_TRIP if access.trip.travel_style == "city_trip" else FAR_KM_OTHER
+
     out: list[ImportPreviewRow] = []
     for index, row in enumerate(rows):
         candidate: ImportCandidate | None = None
@@ -145,9 +184,23 @@ async def build_preview(
         status: Literal["matched", "unmatched", "duplicate"] = "unmatched"
         if candidate is not None and point is not None:
             status = "duplicate" if duplicate(candidate.place_id, point) else "matched"
+        distance_km: float | None = None
+        flag: Literal["far", "unsure"] | None = None
+        if point is not None and area:
+            distance_km = round(min(_area_distance_km(point, a) for a in area), 1)
+            if distance_km > far_km:
+                flag = "far"
+        if flag is None and place is not None and _fold(row.name) not in _fold(place.name):
+            flag = "unsure"
         out.append(
             ImportPreviewRow(
-                index=index, name=row.name, note=row.note, status=status, candidate=candidate
+                index=index,
+                name=row.name,
+                note=row.note,
+                status=status,
+                candidate=candidate,
+                distance_km=distance_km,
+                flag=flag,
             )
         )
     return out

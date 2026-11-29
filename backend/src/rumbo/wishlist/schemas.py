@@ -84,6 +84,11 @@ class ImportPreviewRow(BaseModel):
     note: str | None
     status: Literal["matched", "unmatched", "duplicate"]
     candidate: ImportCandidate | None
+    # Distance of the candidate to the trip area (destination and stays, boxes included); None
+    # without a candidate or a trip area. `far`: beyond the trip style's limit; `unsure`: the
+    # geocoder match's name does not contain the row title. Informational, nothing is saved.
+    distance_km: float | None = None
+    flag: Literal["far", "unsure"] | None = None
 
 
 class ImportCommitItem(BaseModel):
