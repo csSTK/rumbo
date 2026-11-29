@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { Link } from "@tanstack/react-router";
@@ -115,6 +115,10 @@ interface PickerRequest {
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
+function reducedMotion(): boolean {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
 export function DaySheet({
   tripId,
   days,
@@ -166,6 +170,16 @@ export function DaySheet({
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
   const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
 
+  // Another day starts at its stops, not at the scroll position of the previous one. The sheet body
+  // (GlassSheet) is the scroller and holds the pills, so it is found from the first child.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = top.current?.closest<HTMLElement>(".glass-sheet__body");
+    if (!body) return;
+    if (reducedMotion() || typeof body.scrollTo !== "function") body.scrollTop = 0;
+    else body.scrollTo({ top: 0, behavior: "smooth" });
+  }, [selectedId]);
+
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
   const schedule = useQuery({ ...scheduleQuery(tripId, selected?.id ?? ""), enabled: selected !== null });
@@ -216,7 +230,7 @@ export function DaySheet({
       onSnapChange={onSnapChange}
       aboveBar={aboveBar}
     >
-      <div className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
+      <div ref={top} className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
         {!overviewByStay && (
           <>
             <button
