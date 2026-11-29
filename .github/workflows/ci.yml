@@ -56,6 +56,10 @@ jobs:
               - 'frontend/**'
               - '.github/workflows/tests.yml'
               - '.github/workflows/ci.yml'
+              # Backend files that frontend fs-tests read (fsBackendPaths in frontend/scripts/fsTests.mjs): a change
+              # to them must run the frontend job, or the drift is only caught on the prd release.
+              - 'backend/src/rumbo/assistant/chat.py'
+              - 'backend/src/rumbo/checklist/categories.py'
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'

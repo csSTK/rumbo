@@ -1,8 +1,9 @@
 // @ts-expect-error untyped .mjs script
-import { fsTests } from './fsTests.mjs'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { fsBackendPaths, fsTests } from './fsTests.mjs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 describe('fsTests', () => {
@@ -15,5 +16,30 @@ describe('fsTests', () => {
     writeFileSync(join(root, 'src', 'viaHelper.test.ts'), "import { x } from './test/helper'\n")
     writeFileSync(join(root, 'src', 'pure.test.ts'), "import { a } from './plain'\n")
     expect(fsTests(root)).toEqual(['src/direct.test.ts', 'src/viaHelper.test.ts'])
+  })
+})
+
+describe('fsBackendPaths', () => {
+  const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const repoRoot = resolve(frontendRoot, '..')
+
+  it('lists the backend files that fs-reading files reference, and skips files without fs', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fsbackend-'))
+    mkdirSync(join(root, 'src'), { recursive: true })
+    // The UP constant keeps this file's own source free of the literal the scan looks for.
+    const UP = '..'
+    writeFileSync(join(root, 'src', 'reads.test.ts'), `import { readFileSync } from 'node:fs'\nreadFileSync(resolve(process.cwd(), '${UP}/backend/src/a/b.py'), 'utf8')\n`)
+    writeFileSync(join(root, 'src', 'plain.test.ts'), `const x = '${UP}/backend/src/not/read.py'\n`)
+    expect(fsBackendPaths(root)).toEqual(['backend/src/a/b.py'])
+  })
+
+  it('is listed in the frontend path filter of ci.yml', () => {
+    const ci = readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')
+    const frontendFilter = ci.slice(ci.indexOf('            frontend:'), ci.indexOf('            docker:'))
+    const paths = fsBackendPaths(frontendRoot)
+    expect(paths).toContain('backend/src/rumbo/checklist/categories.py')
+    for (const path of paths) {
+      expect(frontendFilter).toContain(`- '${path}'`)
+    }
   })
 })
