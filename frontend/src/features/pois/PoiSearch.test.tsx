@@ -276,3 +276,26 @@ describe('PoiSearch chip debounce', () => {
     expect(urls[0]).toBe('/api/places/nearby?near=-9.4%2C38.8&category=campsite&category=fuel&category=charging')
   })
 })
+
+describe('PoiSearch loading and retry', () => {
+  it('shows a spinner while searching', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…')
+  })
+
+  it('refetches when Retry is pressed after a failure', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ detail: 'POI search failed' }, { status: 502 }))
+      .mockResolvedValue(Response.json([]))
+    vi.stubGlobal('fetch', fetchMock)
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+})

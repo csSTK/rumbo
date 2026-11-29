@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
+import { AsyncListState } from "../../../shared/ui/AsyncListState";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { accommodationSearchQuery, type AccommodationResult, type Bbox, type Day, type Lodging, type PlaceResult } from "../api";
 import { isLodgingBooking } from "../../bookings/lodging";
@@ -210,10 +211,12 @@ function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: B
       />
       {!online && <p className="day-sheet__hint">{t("lodging.needsConnection")}</p>}
       {online && near === null && <p className="day-sheet__hint">{t("lodging.needsAnchor")}</p>}
-      {enabled && results.isError && (
-        <p role="alert" className="day-sheet__notice">
-          {failure(results.error)}
-        </p>
+      {enabled && (
+        <AsyncListState
+          loading={results.isLoading}
+          error={results.isError ? failure(results.error) : null}
+          onRetry={() => void results.refetch()}
+        />
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("lodging.none")}</p>}
       <div className="add-stop__results">

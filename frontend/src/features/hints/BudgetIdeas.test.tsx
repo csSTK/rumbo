@@ -122,7 +122,7 @@ describe('BudgetIdeas', () => {
 
   it('shows a rate-limit message when the hints request gets a 429', async () => {
     setup({ [`GET ${HINTS}`]: () => Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }) })
-    expect(await screen.findByRole('status')).toHaveTextContent('Too many searches. Try again in a minute.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
   })
 
   it('shows the rate-limit message, not the AI error, when the AI request gets a 429', async () => {
@@ -212,5 +212,23 @@ describe('BudgetIdeas', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Thinking')
     expect(screen.getAllByText('Thinking')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Get AI ideas' })).toBeDisabled()
+  })
+})
+
+describe('BudgetIdeas loading and retry', () => {
+  it('shows a spinner while the hints load', async () => {
+    setup({ [`GET ${HINTS}`]: () => new Promise<Response>(() => {}) as unknown as Response })
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…')
+  })
+
+  it('shows an error and refetches the hints on Retry', async () => {
+    let n = 0
+    const { calls } = setup({
+      [`GET ${HINTS}`]: () => (++n === 1 ? Response.json({ code: 'bad_gateway', message: 'x' }, { status: 502 }) : Response.json(hints)),
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load budget ideas.')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Sintra Hostel')).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === `GET ${HINTS}`).length).toBeGreaterThanOrEqual(2)
   })
 })

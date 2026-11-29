@@ -13,5 +13,7 @@
   "updateLater": "Later",
   "updateReload": "Reload",
   "settings": "Settings",
-  "back": "Back"
+  "back": "Back",
+  "loading": "Loading…",
+  "retry": "Retry"
 }

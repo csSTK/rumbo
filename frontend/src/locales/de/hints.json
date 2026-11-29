@@ -4,7 +4,8 @@
     "no_key": "Hinterlege deinen API-Schlüssel in den Einstellungen.",
     "limit": "Tageslimit für KI erreicht.",
     "error": "Die KI konnte gerade nicht antworten.",
-    "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal."
+    "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal.",
+    "hintsFailed": "Budget-Ideen konnten nicht geladen werden."
   },
   "kind": {
     "hostel": "Hostel",
