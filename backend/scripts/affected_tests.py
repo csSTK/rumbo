@@ -25,6 +25,10 @@ FULL_FILES = {
     "backend/src/rumbo/__init__.py",
     "backend/src/rumbo/config.py",
     "backend/src/rumbo/main.py",
+    # Runtime and image definitions: a Python or image bump must run the whole suite.
+    "backend/.python-version",
+    "backend/Dockerfile",
+    "backend/.dockerignore",
 }
 FULL_PREFIXES = ("backend/src/rumbo/common/", "backend/migrations/", "backend/tests/helpers/")
 
