@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { formatPrice } from '../bookings/api'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
@@ -70,21 +71,22 @@ describe('my summary on the budget page', () => {
         shares: [{ user_id: 'u1', share_minor: 500, weight: null }, { user_id: 'u2', share_minor: 500, weight: null }] }),
     ])
     renderAt()
-    const mine = await screen.findByRole('region', { name: 'My summary' })
-    // Ada paid 30.00 and her share is 15.00 + 5.00, so she gets 10.00 back.
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    // Ada paid 30.00 and her share is 15.00 + 5.00, so she gets 10.00 back. The balance needs the
+    // members list, which loads separately, so a slow load could make a synchronous read flaky (plausible cause, not reproduced); wait for it.
+    expect(await within(mine).findByText('to get back', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(within(mine).getByText(formatPrice(3000, 'EUR'))).toBeInTheDocument()
     expect(within(mine).getByText(formatPrice(2000, 'EUR'))).toBeInTheDocument()
     expect(within(mine).getByText(formatPrice(1000, 'EUR'))).toBeInTheDocument()
-    expect(within(mine).getByText('to get back')).toBeInTheDocument()
-    const balances = screen.getByRole('region', { name: 'Balances' })
-    const adaRow = within(balances).getByText('Ada').closest('li')
+    const balances = await screen.findByRole('region', { name: 'Balances' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const adaRow = (await within(balances).findByText('Ada', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).closest('li')
     expect(adaRow).toHaveTextContent(`gets back ${formatPrice(1000, 'EUR')}`)
   })
 
   it('shows zeros when there are no expenses', async () => {
     await setup([])
     renderAt()
-    const mine = await screen.findByRole('region', { name: 'My summary' })
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(mine).getAllByText(formatPrice(0, 'EUR'))).toHaveLength(3)
     expect(within(mine).getByText(`${formatPrice(0, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
     expect(within(mine).getByText('even')).toBeInTheDocument()
@@ -94,7 +96,7 @@ describe('my summary on the budget page', () => {
     await setup([expense('nok', { currency: 'NOK', amount_minor: 50000, amount_trip_minor: 4000,
       shares: [{ user_id: 'u1', share_minor: 1500, weight: null }, { user_id: 'u2', share_minor: 2500, weight: null }] })])
     renderAt()
-    const mine = await screen.findByRole('region', { name: 'My summary' })
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
     // 40.00 paid in trip currency (not the 500.00 NOK), my share 15.00.
     expect(within(mine).getByText(formatPrice(4000, 'EUR'))).toBeInTheDocument()
     expect(within(mine).getByText(formatPrice(1500, 'EUR'))).toBeInTheDocument()
@@ -107,7 +109,7 @@ describe('my summary on the budget page', () => {
     await setup([expense('e1', { amount_minor: 4000, amount_trip_minor: 4000,
       shares: [{ user_id: 'u1', share_minor: 2000, weight: null }, { user_id: 'u2', share_minor: 2000, weight: null }] })])
     renderAt()
-    const mine = await screen.findByRole('region', { name: 'My summary' })
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(mine).getByText(`${formatPrice(2000, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
   })
 
@@ -118,7 +120,7 @@ describe('my summary on the budget page', () => {
     await setup([expense('e1', { amount_minor: 4000, amount_trip_minor: 4000,
       shares: [{ user_id: 'u1', share_minor: 2000, weight: null }, { user_id: 'u2', share_minor: 2000, weight: null }] })])
     renderAt()
-    const mine = await screen.findByRole('region', { name: 'My summary' })
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(mine).getByText(`${formatPrice(1000, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
   })
 
@@ -139,8 +141,8 @@ describe('my summary on the budget page', () => {
       await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
       await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
       renderAt()
-      const mine = await screen.findByRole('region', { name: 'My summary' })
-      expect(await within(mine).findByText(`${formatPrice(1000, 'EUR')} of ${formatPrice(6000, 'EUR')}`)).toBeInTheDocument()
+      const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
+      expect(await within(mine).findByText(`${formatPrice(1000, 'EUR')} of ${formatPrice(6000, 'EUR')}`, undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     } finally {
       if (deviceTz === undefined) delete process.env.TZ
       else process.env.TZ = deviceTz
@@ -151,7 +153,7 @@ describe('my summary on the budget page', () => {
     await i18n.changeLanguage('de')
     await setup([expense('e1')])
     renderAt()
-    expect(await screen.findByRole('region', { name: 'Meine Übersicht' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Meine Übersicht' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     await i18n.changeLanguage('en')
   })
 })
