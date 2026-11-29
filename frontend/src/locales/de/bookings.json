@@ -70,6 +70,10 @@
       "currency": "Die Währung muss ein Code aus 3 Buchstaben sein, z. B. EUR.",
       "price": "Der Preis muss eine Zahl wie 120,50 sein."
     },
+    "timezone": "Zeitzone",
+    "zoneFixed": "Die Zeiten gelten in {{zone}}.",
+    "zoneFixedEnd": "Beginn in {{start}}, Ende in {{end}}.",
+    "timezoneHint": "Die Zeiten oben gelten in dieser Zeitzone (standardmäßig die deines Geräts).",
     "travellers": "Für wen ist das?",
     "travellersHint": "Wenn niemand ausgewählt ist, gilt es für alle."
   },
