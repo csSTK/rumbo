@@ -9,6 +9,7 @@ import {
   type SyncedRow,
   type SyncTableName,
 } from './db'
+import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
 import { nextSeq, onOutboxWrite } from './outbox'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
@@ -657,6 +658,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (entry.before) await rows.put(entry.before)
           else await rows.delete(entry.id)
           await db.outbox.delete(key)
+          if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
         } else {
           const { conflict: _conflict, ...rest } = entry
           await db.outbox.put({

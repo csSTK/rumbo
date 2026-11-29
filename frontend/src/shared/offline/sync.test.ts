@@ -939,6 +939,112 @@ describe('conflicts', () => {
     expect((await db.trips.get(T1))?.title).toBe('S1')
     expect((await db.trips.get(T2))?.title).toBe('M2')
   })
+
+  describe('keep theirs on a stay conflict', () => {
+    const dayRow = (id: string, position: number, stay: string | null) =>
+      ({ id, version: 1, trip_id: T1, position, stay_id: stay, title: null, notes: null, overnight_stop_id: null, deleted_at: null })
+    const stayRow = (id: string, position: number, nights: number, over: Record<string, unknown> = {}) =>
+      ({ id, version: 1, trip_id: T1, place_id: 'p1', position, nights, notes: null, deleted_at: null, ...over })
+
+    async function seed() {
+      await db.trips.put(tripRow({ start_date: '2026-12-01', end_date: '2026-12-04' }) as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.places.put({ id: 'p1', version: 1, name: 'P', lat: 1, lon: 1 } as never)
+      await db.stays.bulkPut([stayRow('A', 0, 2), stayRow('B', 1, 2)] as never)
+      await db.days.bulkPut([dayRow('a1', 0, 'A'), dayRow('a2', 1, 'A'), dayRow('b1', 2, 'B'), dayRow('b2', 3, 'B')] as never)
+    }
+    /** Queued day changes other than the position shifts that other days keep. */
+    const dayChanges = async () =>
+      (await db.outbox.where('table').equals('days').toArray()).filter(
+        (e) => e.base_version === null || e.deleted || Object.keys(e.data).some((k) => k !== 'position'),
+      )
+    const hold = async (id: string, row: { id: string; version: number }) =>
+      db.outbox.update(`stays:${id}`, { conflict: { row } })
+
+    it('drops the queued day creates and leaves nights equal to the day count with contiguous positions', async () => {
+      await seed()
+      await writeSetStayNights(db, 'A', 4)
+      expect((await readDays(db, T1)).length).toBe(6)
+      await hold('A', stayRow('A', 0, 2, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      const days = await readDays(db, T1)
+      expect(days.map((d) => d.id)).toEqual(['a1', 'a2', 'b1', 'b2'])
+      expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3])
+      expect(days.filter((d) => d.stay_id === 'A')).toHaveLength(2)
+      expect(await db.stays.get('A')).toMatchObject({ nights: 2, version: 2 })
+      expect(await dayChanges()).toEqual([])
+      expect((await readTrip(db, T1)).trip?.end_date).toBe('2026-12-04')
+    })
+
+    it('restores days removed by a nights decrease and re-derives nights from the day count', async () => {
+      await seed()
+      await writeSetStayNights(db, 'A', 1)
+      await hold('A', stayRow('A', 0, 2, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      const days = await readDays(db, T1)
+      expect(days.map((d) => d.id)).toEqual(['a1', 'a2', 'b1', 'b2'])
+      expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3])
+      expect(await db.stays.get('A')).toMatchObject({ nights: 2 })
+      expect(await dayChanges()).toEqual([])
+    })
+
+    it('queues the nights when the server nights differ from the surviving days', async () => {
+      await seed()
+      await writeSetStayNights(db, 'A', 4)
+      await hold('A', stayRow('A', 0, 3, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      expect((await readDays(db, T1)).filter((d) => d.stay_id === 'A')).toHaveLength(2)
+      const queued = await db.outbox.get('stays:A')
+      expect(queued).toMatchObject({ base_version: 2, data: { nights: 2 } })
+    })
+
+    it('keeps other queued edits of the stay days', async () => {
+      await seed()
+      await enqueueChange(db, 'days', 'a1', { title: 'Beach', lodging_id: 'L1' })
+      await writeSetStayNights(db, 'A', 4)
+      await hold('A', stayRow('A', 0, 2, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      expect(await db.days.get('a1')).toMatchObject({ title: 'Beach', lodging_id: 'L1' })
+      expect(await db.outbox.get('days:a1')).toMatchObject({ data: { title: 'Beach', lodging_id: 'L1' } })
+      expect((await readDays(db, T1)).map((d) => d.id)).toEqual(['a1', 'a2', 'b1', 'b2'])
+    })
+
+    it('undoes a queued move into the stay but keeps the other edit of that day', async () => {
+      await seed()
+      await enqueueChange(db, 'days', 'b1', { stay_id: 'A', title: 'Moved' })
+      await enqueueChange(db, 'stays', 'A', { notes: 'mine' })
+      await hold('A', stayRow('A', 0, 2, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      expect(await db.days.get('b1')).toMatchObject({ stay_id: 'B', title: 'Moved' })
+      const queued = await db.outbox.get('days:b1')
+      expect(queued?.data).toEqual({ title: 'Moved' })
+      expect(await db.outbox.get('stays:A')).toBeUndefined()
+    })
+
+    it('drops a pure queued move into the stay and restores the stay link', async () => {
+      await seed()
+      await enqueueChange(db, 'days', 'b1', { stay_id: 'A' })
+      await enqueueChange(db, 'stays', 'A', { notes: 'mine' })
+      await hold('A', stayRow('A', 0, 2, { version: 2 }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      expect(await db.days.get('b1')).toMatchObject({ stay_id: 'B' })
+      expect(await db.outbox.get('days:b1')).toBeUndefined()
+      expect(await db.outbox.get('stays:A')).toBeUndefined()
+    })
+
+    it('leaves no day pointing at a stay the server deleted', async () => {
+      await seed()
+      await writeSetStayNights(db, 'A', 3)
+      await hold('A', stayRow('A', 0, 2, { version: 2, deleted_at: NOW }))
+      await engine.resolveConflict('stays:A', 'theirs')
+      const days = await readDays(db, T1)
+      expect(days.map((d) => d.id)).toEqual(['a1', 'a2', 'b1', 'b2'])
+      expect(days.map((d) => d.stay_id)).toEqual([null, null, 'B', 'B'])
+      expect(days.map((d) => d.position)).toEqual([0, 1, 2, 3])
+      expect((await readStays(db, T1)).map((s) => s.id)).toEqual(['B'])
+      expect(await dayChanges()).toEqual([])
+    })
+  })
 })
 
 describe('clear', () => {
