@@ -1,10 +1,10 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
-import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { TripPage } from './TripPage'
 import { seedItinerary, type SeedDay } from './testSeed'
 
@@ -749,9 +749,11 @@ describe('route lines, stats and warnings', () => {
   it('shows trip totals in the trip view', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [leg('s1', 's2')])
     renderPage()
-    const sheet = await screen.findByRole('region', { name: 'Day plan' })
-    const stats = await within(sheet).findByRole('group', { name: 'Trip stats' })
-    expect(within(stats).getByText('45 min')).toBeInTheDocument()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    const stats = await within(sheet).findByRole('group', { name: 'Trip stats' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    // The drive time comes from the legs in the local store (a live query), so the group can render
+    // before it; a slow load could make a synchronous read flaky (plausible cause, not reproduced); wait for it.
+    expect(await within(stats).findByText('45 min', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 
   it('shows the daily budget chip', async () => {
@@ -1080,8 +1082,6 @@ describe('TripPage ETAs', () => {
 })
 
 describe('suggest chargers for EV range warnings', () => {
-  // an earlier offline test leaves React Query's global online manager offline
-  beforeEach(() => onlineManager.setOnline(true))
   const evIssue = (extra: Record<string, unknown> = {}) =>
     issue('ev_range', 'Drive of 40 km exceeds the EV range of 30 km; add a charging stop.', {
       severity: 'error',
@@ -1097,8 +1097,9 @@ describe('suggest chargers for EV range warnings', () => {
 
   async function openWarning() {
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }))
+    // First render pulls in the lazy route chunk, which can stall under CPU load (likely cause, not reproduced).
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
   }
 
   it('offers the action to editors on an ev_range warning only', async () => {

@@ -134,8 +134,22 @@ def test_database_url_escapes_credentials(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_dev_login_defaults_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUMBO_DEV_LOGIN", raising=False)
-    settings = Settings(database_url="postgresql+asyncpg://u:p@h/db", secret_key="s")  # type: ignore[arg-type]
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None, database_url="postgresql+asyncpg://u:p@h/db", secret_key="s"
+    )
     assert settings.dev_login is False
+
+
+def test_dev_login_default_ignores_a_local_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("RUMBO_DEV_LOGIN=true\nRUMBO_COOKIE_SECURE=false\n")
+    monkeypatch.delenv("RUMBO_DEV_LOGIN", raising=False)
+    monkeypatch.delenv("RUMBO_COOKIE_SECURE", raising=False)
+    assert Settings(_env_file=env_file).dev_login is True  # type: ignore[call-arg]
+    isolated = Settings(_env_file=None, database_url="postgresql+asyncpg://u:p@h/db")  # type: ignore[call-arg]
+    assert isolated.dev_login is False
 
 
 def test_dev_login_with_secure_cookies_is_rejected() -> None:

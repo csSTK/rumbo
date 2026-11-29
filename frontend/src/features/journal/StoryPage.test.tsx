@@ -115,6 +115,8 @@ describe('StoryPage', () => {
     ]
     await renderStory(days, { tracks: { d1: TRACK } }, legs)
     await waitFor(() => expect(screen.getByRole('img', { name: /whole trip/i })).toBeInTheDocument())
+    // Days, legs and tracks load independently, so the overview can first be drawn from partial data. Wait for the final input.
+    await waitFor(() => expect(vi.mocked(snapshotRoute).mock.calls.some(([c]) => c.lines.length === 2)).toBe(true))
     const calls = vi.mocked(snapshotRoute).mock.calls.map(([input]) => input)
     const overview = calls.filter((c) => c.lines.length === 2)
     expect(overview).toHaveLength(1)

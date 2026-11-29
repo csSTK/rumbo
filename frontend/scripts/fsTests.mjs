@@ -45,6 +45,22 @@ export function fsTests(root) {
     .sort()
 }
 
+// Repo-relative backend paths that fs-reading files (tests or helpers) read: a path string written relative to
+// frontend/ that starts with two dots and then the backend folder. CI's frontend path filter must list each one,
+// or a backend-only change skips these tests. Other forms (path.join segments, variables) are not detected: write
+// a backend path as one literal.
+const BACKEND_REF = /['"`]\.\.\/(backend\/[^'"`]+)['"`]/g
+
+export function fsBackendPaths(root) {
+  const paths = new Set()
+  for (const file of walk(root)) {
+    const text = readFileSync(file, 'utf8')
+    if (!FS_IMPORT.test(text)) continue
+    for (const match of text.matchAll(BACKEND_REF)) paths.add(match[1])
+  }
+  return [...paths].sort()
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(fsTests(resolve(dirname(fileURLToPath(import.meta.url)), '..')).join('\n'))
 }

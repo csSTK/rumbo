@@ -143,3 +143,15 @@ def test_test_side_import_selects_tests_of_other_package(backend: Path) -> None:
 def test_multi_name_and_parenthesised_from_rumbo_import(backend: Path) -> None:
     for pkg in ("ex1", "ex2", "ex3", "ex4"):
         assert run(backend, f"backend/src/rumbo/{pkg}/x.py") == ["tests/multi"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/.python-version",
+        "backend/Dockerfile",
+        "backend/.dockerignore",
+    ],
+)
+def test_runtime_defining_backend_files_trigger_full(backend: Path, path: str) -> None:
+    assert run(backend, "backend/src/rumbo/pois/service.py", path) == "FULL"

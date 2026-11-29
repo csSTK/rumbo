@@ -40,6 +40,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       docker: ${{ steps.filter.outputs.docker }}
+      scripts: ${{ steps.filter.outputs.scripts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -55,13 +56,26 @@ jobs:
               - 'frontend/**'
               - '.github/workflows/tests.yml'
               - '.github/workflows/ci.yml'
+              # Backend files that frontend fs-tests read (fsBackendPaths in frontend/scripts/fsTests.mjs): a change
+              # to them must run the frontend job, or the drift is only caught on the prd release.
+              - 'backend/src/rumbo/assistant/chat.py'
+              - 'backend/src/rumbo/checklist/categories.py'
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'
+              - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
+              - 'backend/.python-version'
+              - 'backend/alembic.ini'
               - 'frontend/Dockerfile'
               - 'frontend/.dockerignore'
               - 'frontend/nginx/**'
+              - 'frontend/package.json'
+              - 'frontend/pnpm-lock.yaml'
               - 'docker-compose.prod.yml'
+              - '.github/workflows/ci.yml'
+            scripts:
+              - 'scripts/**'
               - '.github/workflows/ci.yml'
 
   tests:
@@ -139,3 +153,24 @@ jobs:
         env:
           DB_PASSWORD: ci-dummy-password
           RUMBO_SECRET_KEY: ci-dummy-secret-key-not-used
+
+  # Shell scripts (backup, pg_dump wrapper): the preinstalled shellcheck of the runner, then the stubbed shell tests.
+  scripts:
+    name: Shell scripts
+    needs: changes
+    if: ${{ needs.changes.outputs.scripts == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: Backup script test
+        run: bash scripts/backup.test.sh
+
+      - name: pg_dump wrapper test
+        run: bash scripts/pgdump.test.sh

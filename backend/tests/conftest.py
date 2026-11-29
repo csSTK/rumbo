@@ -15,6 +15,8 @@ from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
+from rumbo.integrations.fx import EcbClient, FxFetchError
+from rumbo.integrations.weather import OpenMeteoClient, WeatherError
 from rumbo.main import create_app
 from rumbo.sync.tables import new_place_quota
 from tests.helpers.llm import DraftClient
@@ -132,3 +134,41 @@ def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
     client = DraftClient()
     monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
     return client
+
+
+@pytest.fixture(autouse=True)
+def no_real_weather(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches Open-Meteo: a client without an injected transport (the production
+    default) answers with WeatherError. Tests that need weather inject a transport or override
+    `get_weather_source`."""
+    original = OpenMeteoClient.forecast
+
+    async def guarded(self, point, start, end):  # type: ignore[no-untyped-def]
+        if self._transport is None:
+            raise WeatherError("offline in tests")
+        return await original(self, point, start, end)
+
+    monkeypatch.setattr(OpenMeteoClient, "forecast", guarded)
+
+
+@pytest.fixture(autouse=True)
+def no_real_fx(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches the ECB: a client without an injected transport (the production default)
+    answers with FxFetchError, as an unreachable ECB does. Sync handlers call `get_rate_source()`
+    directly, so this guard, not a dependency override, keeps them offline. Tests that need rates
+    inject a transport or a fake rate source."""
+    original_daily = EcbClient.fetch_daily
+    original_history = EcbClient.fetch_history
+
+    async def guarded_daily(self):  # type: ignore[no-untyped-def]
+        if self._transport is None:
+            raise FxFetchError("offline in tests")
+        return await original_daily(self)
+
+    async def guarded_history(self):  # type: ignore[no-untyped-def]
+        if self._transport is None:
+            raise FxFetchError("offline in tests")
+        return await original_history(self)
+
+    monkeypatch.setattr(EcbClient, "fetch_daily", guarded_daily)
+    monkeypatch.setattr(EcbClient, "fetch_history", guarded_history)

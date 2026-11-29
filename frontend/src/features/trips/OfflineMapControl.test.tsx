@@ -600,7 +600,10 @@ describe('OfflineMapControl keep tickets toggle', () => {
     render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
     const toggle = await screen.findByRole('switch', { name: 'Keep tickets offline' })
     await user.click(toggle)
+    // The toggle shows "on" as soon as the trip is marked, but the component ignores clicks until the
+    // ticket download of that first switch-on has finished, so wait for the stored ticket before switching off.
     await waitFor(() => expect(toggle).toBeChecked(), SLOW)
+    await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
     await user.click(toggle)
     await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined(), SLOW)
     await waitFor(() => expect(toggle).not.toBeChecked(), SLOW)

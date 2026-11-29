@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import func
 
 from rumbo.ai_settings.models import AiUsage
-from rumbo.config import Settings, get_settings
+from rumbo.config import get_settings
 from rumbo.integrations.llm.types import LlmConnectionError
 from tests.assistant.conftest import reply
 from tests.helpers.assistant import send_message, setup_chat
@@ -169,10 +169,12 @@ async def test_early_exits_release_the_slot_and_the_reservation(  # type: ignore
     bad = await send_message(a, sid, view={"day_id": "00000000-0000-0000-0000-000000000000"})
     assert bad.status_code == 422
     assert await db_session.scalar(select(func.count()).select_from(AiUsage)) == 0
-    limited = Settings(**{**settings.model_dump(), "ai_daily_limit_chat": 0})
-    a.app.dependency_overrides[get_settings] = lambda: limited  # type: ignore[attr-defined]
+    limited = settings.model_copy(update={"ai_daily_limit_chat": 0})
+    overrides = a.app.dependency_overrides
+    original = overrides[get_settings]
+    overrides[get_settings] = lambda: limited
     assert (await send_message(a, sid)).status_code == 429
-    a.app.dependency_overrides.pop(get_settings)  # type: ignore[attr-defined]
+    overrides[get_settings] = original  # not pop: the real settings would read the local .env
     assert (await send_message(a, sid)).status_code == 200  # not stuck on 409
 
 

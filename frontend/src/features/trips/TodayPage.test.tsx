@@ -105,8 +105,10 @@ describe('TodayPage', () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z')) // Lisbon 11:30: left Sintra, heading to Cascais
     renderToday()
-    const next = await screen.findByRole('region', { name: 'Next leg' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await screen.findByRole('region', { name: 'Next leg' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    // The legs arrive after the card; query the region again so a re-mounted card is never read stale.
     await waitFor(() => {
+      const next = screen.getByRole('region', { name: 'Next leg' })
       expect(next).toHaveTextContent('Cascais')
       expect(next).toHaveTextContent('1 h 20 min')
       expect(next).toHaveTextContent('95 km')

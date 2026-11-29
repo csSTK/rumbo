@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["vite.config.ts", "pwa-manifest.ts", "pwa-manifest.test.ts", "sw-build.test.ts", "playwright.config.ts", "e2e", "e2e-config"]
+  "include": ["vite.config.ts", "pwa-manifest.ts", "pwa-manifest.test.ts", "sw-build.test.ts", "playwright.config.ts", "e2e", "e2e-config", "scripts/fsTests.test.ts"]
 }

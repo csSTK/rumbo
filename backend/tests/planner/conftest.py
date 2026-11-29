@@ -59,14 +59,3 @@ async def make_actor(
     yield factory
     for c in clients:
         await c.__aexit__(None, None, None)
-
-
-@pytest.fixture(autouse=True)
-def no_real_weather(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Planner tests never reach Open-Meteo; weather tests override `get_weather_source`."""
-    from rumbo.integrations.weather import OpenMeteoClient, WeatherError
-
-    async def offline(self, point, start, end):  # type: ignore[no-untyped-def]
-        raise WeatherError("offline in tests")
-
-    monkeypatch.setattr(OpenMeteoClient, "forecast", offline)
