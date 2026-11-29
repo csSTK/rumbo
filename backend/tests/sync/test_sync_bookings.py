@@ -10,6 +10,7 @@ from tests.helpers.sync import (
     push,
     seed,
     trip_change,
+    txn_since,
 )
 
 
@@ -234,7 +235,7 @@ async def test_booking_places_reach_members_on_full_and_incremental_pull(  # typ
     await invite(a, s["trip"], "b@example.com", "editor")
     full = await pull(b_user)
     assert {p1, p2}.isdisjoint(ids(full["places"]))
-    cursor = full["cursor"]
+    cursor = await txn_since(db_session)
     bk = _id()
     r = await push(
         a,
