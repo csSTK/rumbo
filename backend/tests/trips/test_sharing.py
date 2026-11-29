@@ -651,7 +651,7 @@ async def test_copy_keeps_lodgings_on_matching_days_without_booking(  # type: ig
     copy = new_lodgings[0]
     assert copy.id != src.id
     assert copy.booking_id is None
-    assert copy.notes == "late check-in"
+    assert copy.notes is None
     place = await db_session.get(Place, copy.place_id)
     assert place is not None and place.name == "Hotel Sol"
     new_days = list(

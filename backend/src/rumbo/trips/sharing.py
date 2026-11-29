@@ -398,8 +398,8 @@ async def copy_trip(
             if lodging_place.id not in place_map:
                 place_map[lodging_place.id] = await _place_for_copy(db, lodging_place)
             new_lodging = Lodging(
-                trip_id=trip.id, place_id=place_map[lodging_place.id], notes=lodging.notes
-            )  # never the booking: bookings are not copied
+                trip_id=trip.id, place_id=place_map[lodging_place.id]
+            )  # never the notes (door codes, contacts) or the booking
             db.add(new_lodging)
             await db.flush()
             lodging_map[lodging.id] = new_lodging.id
