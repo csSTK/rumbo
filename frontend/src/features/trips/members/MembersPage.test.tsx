@@ -117,6 +117,14 @@ async function stubApi(
   return { calls };
 }
 
+async function confirmDialog(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+) {
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: label }));
+}
+
 function renderMembers() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -217,6 +225,8 @@ describe("members screen as owner", () => {
     const user = userEvent.setup();
     renderMembers();
     await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    await confirmDialog(user, "Remove");
     expect(calls).toContainEqual({
       method: "DELETE",
       url: `/api/trips/${TRIP_ID}/members/u2`,
@@ -224,8 +234,46 @@ describe("members screen as owner", () => {
     });
   });
 
+  it("sends no request when removing is cancelled", async () => {
+    const { calls } = await stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    await confirmDialog(user, "Cancel");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  it("hides Leave for the only owner", async () => {
+    await stubApi("owner");
+    renderMembers();
+    await screen.findByRole("listitem", { name: /Bob/ });
+    expect(
+      screen.queryByRole("button", { name: "Leave trip" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets an owner with a co-owner leave after confirming", async () => {
+    const { calls } = await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/members`]: () =>
+        Response.json(members("owner").map((m) => ({ ...m, role: "owner" }))),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    await confirmDialog(user, "Leave trip");
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/api/trips/${TRIP_ID}/members/u1`,
+      body: undefined,
+    });
+  });
+
   it("shows the last-owner error", async () => {
     await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/members`]: () =>
+        Response.json(members("owner").map((m) => ({ ...m, role: "owner" }))),
       [`DELETE /api/trips/${TRIP_ID}/members/u1`]: err(
         409,
         "conflict",
@@ -235,6 +283,7 @@ describe("members screen as owner", () => {
     const user = userEvent.setup();
     renderMembers();
     await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    await confirmDialog(user, "Leave trip");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /at least one owner/i,
     );
@@ -271,6 +320,7 @@ describe("members screen as owner", () => {
     const user = userEvent.setup();
     renderMembers();
     await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    await confirmDialog(user, "Remove");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/budget/i);
     expect(alert).toHaveTextContent(/this person still has expenses/i);
@@ -299,6 +349,7 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
     const user = userEvent.setup();
     const router = renderMembers();
     await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    await confirmDialog(user, "Leave trip");
     expect(calls).toContainEqual({
       method: "DELETE",
       url: `/api/trips/${TRIP_ID}/members/u1`,
@@ -317,6 +368,7 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
     const user = userEvent.setup();
     renderMembers();
     await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    await confirmDialog(user, "Leave trip");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/you still have expenses/i);
     expect(within(alert).getByRole("link", { name: "budget screen" })).toBeInTheDocument();

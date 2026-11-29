@@ -25,7 +25,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/members`, {
-    body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }],
+    body: [{ ...ada, role: 'owner' }, { ...bob, role: 'owner' }],
   })
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
   api.mock('POST', `/api/trips/${id}/members`, {
@@ -47,6 +47,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   await expect(page.getByText('Invited cy@example.com')).toBeVisible()
 
   await page.getByRole('button', { name: 'Leave trip' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave trip' }).click()
   await expect(page.getByRole('alert')).toContainText('at least one owner')
 })
 

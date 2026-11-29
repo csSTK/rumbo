@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
 import { db } from '../../../shared/offline/db'
@@ -32,6 +33,7 @@ async function renderMembers() {
           Response.json([
             { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
             { user_id: 'u2', email: 'bob@example.com', display_name: 'Bob', role: 'editor' },
+            { user_id: 'u3', email: 'cy@example.com', display_name: 'Cy', role: 'owner' },
           ]),
         )
       if (url === `/api/trips/${TRIP_ID}/invites`)
@@ -65,6 +67,21 @@ describe('MembersPage (de)', () => {
     expect(screen.getByLabelText('E-Mail')).toBeInTheDocument()
     expect(screen.getByLabelText('Rolle der Einladung')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zurück zur Reise' })).toBeInTheDocument()
+  })
+})
+
+describe('MembersPage confirm (de)', () => {
+  it('asks in German before removing and leaving', async () => {
+    await renderMembers()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Bob entfernen' }))
+    let dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Bob entfernen?' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }))
+    await user.click(screen.getByRole('button', { name: 'Reise verlassen' }))
+    dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Reise verlassen?' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Reise verlassen' })).toBeInTheDocument()
   })
 })
 

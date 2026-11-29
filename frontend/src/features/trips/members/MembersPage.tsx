@@ -7,6 +7,7 @@ import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
+import { ConfirmDialog } from "../ConfirmDialog";
 import {
   changeRole,
   inviteMember,
@@ -51,6 +52,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("editor");
   const [invited, setInvited] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Member | null>(null);
+  const ownerCount = (members.data ?? []).filter(
+    (m) => m.role === "owner",
+  ).length;
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["trips", tripId] });
@@ -159,17 +164,16 @@ export function MembersPage({ tripId }: { tripId: string }) {
           <span className="members__role">{ROLE_LABEL[member.role]}</span>
         )}
         {self ? (
-          <button
-            type="button"
-            className="members__button members__button--danger"
-            disabled={!online || remove.isPending}
-            onClick={() => {
-              startAction();
-              remove.mutate(member.user_id);
-            }}
-          >
-            {t("leave")}
-          </button>
+          !(member.role === "owner" && ownerCount <= 1) && (
+            <button
+              type="button"
+              className="members__button members__button--danger"
+              disabled={!online || remove.isPending}
+              onClick={() => setConfirming(member)}
+            >
+              {t("leave")}
+            </button>
+          )
         ) : (
           isOwner && (
             <button
@@ -177,10 +181,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
               className="members__button members__button--danger"
               aria-label={t("removeLabel", { name })}
               disabled={!online || remove.isPending}
-              onClick={() => {
-                startAction();
-                remove.mutate(member.user_id);
-              }}
+              onClick={() => setConfirming(member)}
             >
               {t("remove")}
             </button>
@@ -264,6 +265,32 @@ export function MembersPage({ tripId }: { tripId: string }) {
             </p>
           )}
         </>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={
+            confirming.user_id === me.data?.id
+              ? t("confirmLeaveTitle")
+              : t("confirmRemoveTitle", {
+                  name: confirming.display_name || confirming.email,
+                })
+          }
+          message={
+            confirming.user_id === me.data?.id
+              ? t("confirmLeaveText")
+              : t("confirmRemoveText")
+          }
+          confirmLabel={
+            confirming.user_id === me.data?.id ? t("leave") : t("remove")
+          }
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const userId = confirming.user_id;
+            setConfirming(null);
+            startAction();
+            remove.mutate(userId);
+          }}
+        />
       )}
       {failure && (
         <p role="alert" className="members__notice">
