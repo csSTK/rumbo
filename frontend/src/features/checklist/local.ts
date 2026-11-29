@@ -29,6 +29,14 @@ function toItem(row: SyncedRow): ChecklistItem {
   }
 }
 
+/**
+ * Positions are one sequence for the trip's shared items and one for my private ones (the server
+ * keeps them apart), so the merged list shows shared items first, then my private ones.
+ */
+const spaceOf = (i: { private_user_id: string | null }) => i.private_user_id ?? null
+const byOrder = (a: ChecklistItem, b: ChecklistItem) =>
+  Number(spaceOf(a) !== null) - Number(spaceOf(b) !== null) || a.position - b.position
+
 /** The trip's live items in list order. */
 export async function readChecklist(db: RumboDb, tripId: string): Promise<ChecklistItem[]> {
   const trip = await db.trips.get(tripId)
@@ -36,7 +44,7 @@ export async function readChecklist(db: RumboDb, tripId: string): Promise<Checkl
   return (await db.checklist_items.where('trip_id').equals(tripId).toArray())
     .filter(live)
     .map(toItem)
-    .sort((a, b) => a.position - b.position)
+    .sort(byOrder)
 }
 
 export interface NewItem {
@@ -77,8 +85,8 @@ export async function writeAddItem(
     ...(quantity !== null ? { quantity } : {}),
     ...(isPrivate ? { private: true } : mine ? { assignee_user_id: userId } : {}),
   })
-  // Only for the local order; the position is never sent, the server appends.
-  const last = (await readChecklist(db, tripId)).filter((i) => i.id !== id).at(-1)
+  // Only for the local order; the position is never sent, the server appends to the item's space.
+  const last = (await readChecklist(db, tripId)).filter((i) => i.id !== id && (spaceOf(i) !== null) === isPrivate).at(-1)
   await db.checklist_items.update(id, {
     position: last ? last.position + 1 : 0,
     ...(isPrivate ? { private_user_id: userId, assignee_user_id: userId } : {}),
@@ -168,9 +176,14 @@ export async function writeSetPrivate(db: RumboDb, id: string, makePrivate: bool
   if (!makePrivate && owner !== userId) return
   if (makePrivate && owner !== null) return
   await enqueueChange(db, 'checklist_items', id, { private: makePrivate })
+  // The server appends it to the other position space.
+  const last = (await readChecklist(db, row.trip_id as string))
+    .filter((i) => i.id !== id && (spaceOf(i) !== null) === makePrivate)
+    .at(-1)
+  const position = last ? last.position + 1 : 0
   await db.checklist_items.update(
     id,
-    makePrivate ? { private_user_id: userId, assignee_user_id: userId } : { private_user_id: null },
+    makePrivate ? { private_user_id: userId, assignee_user_id: userId, position } : { private_user_id: null, position },
   )
 }
 
@@ -211,18 +224,20 @@ export async function writeMoveItem(db: RumboDb, id: string, index: number): Pro
   const old = await readChecklist(db, row.trip_id as string)
   const from = old.findIndex((i) => i.id === id)
   if (from < 0) return
-  // The server's positions are one sequence per trip including other members' private items, so
-  // the visible ones can have gaps: reuse their position values and send the one at the target.
-  const slots = old.map((i) => i.position)
+  // `index` is in the merged list; the server numbers each item's own space (shared items, or my
+  // private ones), so move it there and send the position at its new place among its peers.
+  const peer = (i: ChecklistItem) => (spaceOf(i) !== null) === (spaceOf(old[from]) !== null)
+  const slots = old.filter(peer).map((i) => i.position)
   const target = Math.max(0, Math.min(index, old.length - 1))
   const order = old.filter((i) => i.id !== id)
   order.splice(target, 0, old[from])
+  const space = order.filter(peer)
   await db.transaction('rw', db.checklist_items, async () => {
-    for (const [i, item] of order.entries()) {
+    for (const [i, item] of space.entries()) {
       if (item.position !== slots[i]) await db.checklist_items.update(item.id, { position: slots[i] })
     }
   })
-  await enqueueChange(db, 'checklist_items', id, { position: slots[target] })
+  await enqueueChange(db, 'checklist_items', id, { position: slots[space.findIndex((i) => i.id === id)] })
 }
 
 export async function writeDeleteItem(db: RumboDb, id: string): Promise<void> {

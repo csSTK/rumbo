@@ -145,8 +145,14 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     closeRename(renaming.id)
   }
 
+  // Rows can trade places only within a category and within the same position space (shared
+  // items, or my private ones): the server orders those two lists separately.
+  function sameSpaceGroup(a: ChecklistItem, b: ChecklistItem) {
+    return a.category === b.category && (a.private_user_id !== null) === (b.private_user_id !== null)
+  }
+
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
-    const group = all.filter((i) => i.category === item.category)
+    const group = all.filter((i) => sameSpaceGroup(i, item))
     const neighbour = group[group.indexOf(item) + direction]
     if (neighbour) void writeMoveItem(db, item.id, all.indexOf(neighbour))
   }
@@ -173,7 +179,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   function sameGroup(a: string, b: string) {
     const first = all.find((i) => i.id === a)
     const second = all.find((i) => i.id === b)
-    return first !== undefined && second !== undefined && first.category === second.category
+    return first !== undefined && second !== undefined && sameSpaceGroup(first, second)
   }
 
   function onDragEnd() {

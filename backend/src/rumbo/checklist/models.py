@@ -1,7 +1,8 @@
 """Shared packing list: checklist_items (one row per item of a trip's list).
 
-`position` orders the items within a trip (partial unique over live rows, so a soft-deleted item
-frees its position).
+`position` orders the items within one position space: the shared items of a trip, or the private
+items of one owner in a trip (two partial unique indexes over live rows, so a soft-deleted item
+frees its position). Private writes never renumber shared rows or other members' items.
 
 The assignee must be a trip member: composite FK `(trip_id, assignee_user_id) -> trip_members`, the
 same pattern as the budget tables. It uses the default NO ACTION, so removing a member who is still
@@ -67,13 +68,21 @@ class ChecklistItem(SyncMixin, Base):
             deferrable=True,
             initially="IMMEDIATE",
         ),
-        # Soft-deleted items free their position again.
+        # Soft-deleted items free their position again; shared and per-owner private sequences.
         Index(
             "uq_checklist_items_trip_id_position",
             "trip_id",
             "position",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
+            postgresql_where=text("deleted_at IS NULL AND private_user_id IS NULL"),
+        ),
+        Index(
+            "uq_checklist_items_private_position",
+            "trip_id",
+            "private_user_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND private_user_id IS NOT NULL"),
         ),
     )
 

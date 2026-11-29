@@ -341,6 +341,24 @@ describe('checklist page', () => {
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Stove'))?.data).toEqual({ position: 0 }))
   })
 
+  it('keeps moves within the shared or my private rows of a category', async () => {
+    await setup('owner', [
+      item('S1', 0, { category: 'Gear' }),
+      item('S2', 1, { category: 'Gear' }),
+      item('P1', 0, { category: 'Gear', private_user_id: ME.id, assignee_user_id: ME.id }),
+    ])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder P1' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    ;(await screen.findByRole('button', { name: 'Reorder S2' })).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await db.outbox.get('checklist_items:P1')).toBeUndefined()
+    expect(await db.outbox.get('checklist_items:S2')).toBeUndefined()
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(async () => expect((await db.outbox.get('checklist_items:S2'))?.data).toEqual({ position: 0 }))
+  })
+
   it('ignores a drop on a row of another category', async () => {
     await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
     renderPage()

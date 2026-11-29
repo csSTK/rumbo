@@ -330,7 +330,7 @@ One item of a trip's shared packing list.
 | assignee_user_id | uuid, nullable | must be a trip member (composite FK) |
 | checked_at | timestamptz, nullable | set when the item is checked off |
 | checked_by_user_id | uuid, nullable | FK users, ON DELETE SET NULL. Only set on a checked item (CHECK). Membership of the checker is validated by the service |
-| position | int | `>= 0`; unique per trip among live rows (a soft-deleted item frees its position) |
+| position | int | `>= 0`; two position spaces: shared items (`private_user_id` null) unique per trip, private items unique per (trip, owner), both among live rows (a soft-deleted item frees its position); a private write never renumbers other rows |
 
 Also `version` and `deleted_at` (SyncMixin). `assignee_user_id` references `trip_members (trip_id, user_id)` through a composite FK, `DEFERRABLE INITIALLY IMMEDIATE`, NO ACTION, the same way as the budget tables (hard-delete contract: see Expense, Member FKs). Trade-off: removing a member who is still assigned is blocked at DB level until the service clears `assignee_user_id` (`trips.service.remove_member` does, in the same transaction).
 

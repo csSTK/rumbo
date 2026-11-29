@@ -143,6 +143,19 @@ async def test_position_is_unique_per_trip(db_session: AsyncSession) -> None:
         await db_session.flush()
 
 
+async def test_position_is_unique_per_private_owner(db_session: AsyncSession) -> None:
+    a, b, trip = await _setup(db_session)
+
+    def mine(owner: User, position: int) -> ChecklistItem:
+        return _item(trip, position=position, assignee_user_id=owner.id, private_user_id=owner.id)
+
+    db_session.add_all([_item(trip, position=0), mine(a, 0), mine(b, 0)])
+    await db_session.flush()  # shared, a's and b's private lists each start at 0
+    db_session.add(mine(a, 0))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
 async def test_same_position_is_allowed_in_another_trip(db_session: AsyncSession) -> None:
     a, b, trip = await _setup(db_session)
     other = await _trip(db_session, a, b)

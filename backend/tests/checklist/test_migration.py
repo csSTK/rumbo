@@ -63,6 +63,80 @@ def test_checklist_position_index_is_partial_on_live_rows(database_url: str) -> 
     assert "UNIQUE" in definition
     assert "trip_id" in definition and "position" in definition
     assert "deleted_at IS NULL" in definition
+    assert "private_user_id IS NULL" in definition
+
+
+def test_checklist_private_position_index_is_per_owner(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    command.upgrade(_config(url), "head")
+
+    async def index_def() -> str:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+                row = await conn.execute(
+                    text(
+                        "SELECT indexdef FROM pg_indexes "
+                        "WHERE tablename = 'checklist_items' "
+                        "AND indexname = 'uq_checklist_items_private_position'"
+                    )
+                )
+                return str(row.scalar_one())
+        finally:
+            await engine.dispose()
+
+    definition = asyncio.run(index_def())
+    assert "UNIQUE" in definition and 'private_user_id, "position"' in definition
+    assert "deleted_at IS NULL" in definition and "private_user_id IS NOT NULL" in definition
+
+
+def test_resequencing_migration_splits_existing_positions(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+    command.upgrade(config, "0052")
+    ids = {k: uuid.uuid4() for k in ("trip", "u1", "s0", "p0", "s1", "p1", "gone")}
+
+    async def seed() -> None:
+        for sql in (
+            "INSERT INTO users (id, email, inbox_token) "
+            f"VALUES ('{ids['u1']}', 'm@example.com', 'tok179')",
+            "INSERT INTO trips (id, title, travel_style) "
+            f"VALUES ('{ids['trip']}', 'T', 'road_trip')",
+            "INSERT INTO trip_members (trip_id, user_id, role) VALUES "
+            f"('{ids['trip']}', '{ids['u1']}', 'owner')",
+        ):
+            await _run(url, sql)
+        # one mixed sequence 0..4: shared, private, shared, private, deleted shared
+        for key, pos, private, deleted in (
+            ("s0", 0, False, False),
+            ("p0", 1, True, False),
+            ("s1", 2, False, False),
+            ("p1", 3, True, False),
+            ("gone", 4, False, True),
+        ):
+            owner = f"'{ids['u1']}'" if private else "NULL"
+            await _run(
+                url,
+                "INSERT INTO checklist_items (id, trip_id, title, position, assignee_user_id, "
+                f"private_user_id, deleted_at) VALUES ('{ids[key]}', '{ids['trip']}', '{key}', "
+                f"{pos}, {owner}, {owner}, {'now()' if deleted else 'NULL'})",
+            )
+
+    asyncio.run(seed())
+    command.upgrade(config, "head")
+
+    async def positions() -> dict[str, int]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(
+                    text("SELECT title, position FROM checklist_items WHERE deleted_at IS NULL")
+                )
+                return {str(r[0]): int(r[1]) for r in rows}
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(positions()) == {"s0": 0, "s1": 1, "p0": 0, "p1": 1}
 
 
 def test_checklist_check_constraints_are_named(database_url: str) -> None:

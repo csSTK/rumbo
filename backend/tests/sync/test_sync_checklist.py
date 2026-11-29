@@ -1,5 +1,7 @@
 """Checklist items over sync: roles, conflicts, checking, assignee validation, member removal."""
 
+import uuid
+
 from sqlalchemy import select, text
 
 from rumbo.checklist.models import ChecklistItem
@@ -498,3 +500,69 @@ async def test_known_category_labels_are_stored_as_keys(make_actor, db_session) 
     assert custom["category"] == "Surf gear"
     res = (await push(a, item_change(row["id"], t, row["version"], category="Toiletries"))).json()
     assert res["results"][0]["row"]["category"] == "toiletries"
+
+
+# --- separate position spaces: shared per trip, private per owner ---
+
+
+async def _stamps(db_session):  # type: ignore[no-untyped-def]
+    rows = await db_session.scalars(select(ChecklistItem).execution_options(populate_existing=True))
+    return {r.id: (r.version, r.updated_at, r.position) for r in rows}
+
+
+async def _live_positions(actor):  # type: ignore[no-untyped-def]
+    rows = (await pull(actor))["checklist_items"]
+    return {r["title"]: r["position"] for r in rows if r["deleted_at"] is None and r["title"]}
+
+
+async def test_private_items_have_their_own_position_sequence(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    await _create(a, t, title="S0")
+    await _private(b, t, title="B0")
+    await _create(a, t, title="S1")
+    await _private(b, t, title="B1")
+    await _private(a, t, title="A0")
+    assert await _live_positions(b) == {"S0": 0, "S1": 1, "B0": 0, "B1": 1}
+    assert await _live_positions(a) == {"S0": 0, "S1": 1, "A0": 0}
+
+
+async def test_private_writes_leave_other_rows_untouched(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    shared = [await _create(a, t, title=f"S{i}") for i in range(3)]
+    other = [await _private(a, t, title=f"A{i}") for i in range(2)]
+    mine0 = await _private(b, t, title="B0")
+    await _private(b, t, title="B1")
+    mine2 = await _private(b, t, title="B2")
+    frozen = await _stamps(db_session)
+    untouched = {uuid.UUID(r["id"]) for r in shared + other}
+
+    await _private(b, t, title="B3", position=0)
+    after_add = await _stamps(db_session)
+    assert all(after_add[i] == frozen[i] for i in untouched)
+
+    fresh = {r["id"]: r for r in (await pull(b))["checklist_items"]}  # B3 shifted the others
+    res = (await push(b, _upd(fresh[mine2["id"]], t, position=0))).json()["results"][0]
+    assert res["status"] == "applied", res
+    fresh = {r["id"]: r for r in (await pull(b))["checklist_items"]}
+    mine0 = fresh[mine0["id"]]
+    res = (
+        await push(b, change("checklist_items", mine0["id"], {}, mine0["version"], deleted=True))
+    ).json()["results"][0]
+    assert res["status"] == "applied", res
+    after = await _stamps(db_session)
+    assert all(after[i] == frozen[i] for i in untouched)
+    assert await _live_positions(b) == {"S0": 0, "S1": 1, "S2": 2, "B2": 0, "B3": 1, "B1": 2}
+
+
+async def test_private_toggle_moves_between_position_spaces(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    await _create(a, t, title="S0")
+    mid = await _create(a, t, title="S1")
+    await _create(a, t, title="S2")
+    await _private(b, t, title="B0")
+    res = (await push(b, _upd(mid, t, private=True))).json()["results"][0]
+    assert res["status"] == "applied" and res["row"]["position"] == 1, res
+    assert await _live_positions(b) == {"S0": 0, "S2": 1, "B0": 0, "S1": 1}
+    res = (await push(b, _upd(res["row"], t, private=False))).json()["results"][0]
+    assert res["status"] == "applied" and res["row"]["position"] == 2, res
+    assert await _live_positions(b) == {"S0": 0, "S2": 1, "S1": 2, "B0": 0}
