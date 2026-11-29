@@ -313,23 +313,28 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         if updating:
             raise SyncRejected(404, "not_found", f"{table.name} row not found")
         if await db.get(table.model, change.id) is not None:
-            raise _id_taken(table)
-        try:
-            await handler(ctx, change.id, data)  # type: ignore[call-arg,arg-type]
-        except HTTPException as error:
-            if error.status_code != 409:
-                raise
-            # A concurrent create of the same id won the race: judge it like an existing row.
-            await db.rollback()
-            current_user = await db.get(User, user_id)
-            if current_user is None:
-                raise
-            ctx.user = current_user
+            # The row appeared after the lookup above (a concurrent create of the same id
+            # committed in between): look again, a visible row is judged like an existing one.
             row = await _find(ctx, table, change.id)
             if row is None:
-                raise _id_taken(table) from None
+                raise _id_taken(table)
         else:
-            return _result(table, await _load(db, table, change.id), "applied")
+            try:
+                await handler(ctx, change.id, data)  # type: ignore[call-arg,arg-type]
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+                # A concurrent create of the same id won the race: judge it like an existing row.
+                await db.rollback()
+                current_user = await db.get(User, user_id)
+                if current_user is None:
+                    raise
+                ctx.user = current_user
+                row = await _find(ctx, table, change.id)
+                if row is None:
+                    raise _id_taken(table) from None
+            else:
+                return _result(table, await _load(db, table, change.id), "applied")
 
     current = _json(table, row)
     if not updating:

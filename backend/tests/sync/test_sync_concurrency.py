@@ -121,6 +121,50 @@ async def test_concurrent_identical_creates_both_end_up_applied(committed: Any) 
             await s.commit()
 
 
+async def test_create_whose_row_commits_between_lookup_and_insert_check_is_applied(
+    committed: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deterministic interleaving: the same user's identical create commits right after this
+    push's visibility lookup found nothing, so the row is then visible to the user."""
+    maker, user_id, _ = committed
+    new_id = uuid.uuid4()
+    data = {"title": "Same", "travel_style": "road_trip"}
+    change = SyncChange(table="trips", id=new_id, data=data)
+    real_find = service._find
+    raced = False
+
+    async def find_then_lose_race(ctx: Any, table: Any, id: uuid.UUID) -> Any:
+        nonlocal raced
+        found = await real_find(ctx, table, id)
+        if not raced and id == new_id:
+            raced = True
+            async with maker() as other:
+                user = await other.get(User, user_id)
+                assert user is not None
+                winner = await service.push(
+                    other, user, FakeRouter(), SyncPush(changes=[change]), new_place_quota()
+                )
+                assert winner.results[0].status == "applied"
+        return found
+
+    monkeypatch.setattr(service, "_find", find_then_lose_race)
+    try:
+        async with maker() as s:
+            user = await s.get(User, user_id)
+            assert user is not None
+            response = await service.push(
+                s, user, FakeRouter(), SyncPush(changes=[change]), new_place_quota()
+            )
+        result = response.results[0]
+        assert raced
+        assert result.status == "applied", result
+        assert result.row is not None and result.row.version == 1
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id == new_id))
+            await s.commit()
+
+
 async def test_concurrent_stop_creates_keep_positions_contiguous(committed: Any) -> None:
     maker, user_id, trip_id = committed
     day_id, place_id = uuid.uuid4(), uuid.uuid4()
