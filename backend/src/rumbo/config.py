@@ -19,6 +19,10 @@ REPO_ROOT_ENV_FILE = BACKEND_DIR.parent / ".env"
 BACKEND_ENV_FILE = BACKEND_DIR / ".env"
 
 
+# api.openrouteservice.org answers 410 Gone; HeiGIT moved the hosted service here.
+DEFAULT_ORS_URL = "https://api.heigit.org/openrouteservice"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(REPO_ROOT_ENV_FILE, BACKEND_ENV_FILE), extra="ignore", populate_by_name=True
@@ -88,6 +92,8 @@ class Settings(BaseSettings):
 
     # OpenRouteService key for drive times and route geometry (server-side only).
     ors_key: SecretStr | None = Field(default=None, validation_alias="ORS_KEY")
+    # OpenRouteService base URL (HeiGIT hosted by default; set it for a self-hosted instance).
+    ors_url: str = Field(default=DEFAULT_ORS_URL, validation_alias="ORS_URL")
 
     # Live train status (rumbo-xee). Each provider is off without its keys; server-side only.
     # DB API Marketplace "Timetables" API (Germany): client id + api key.
@@ -215,6 +221,28 @@ class Settings(BaseSettings):
             valid = False
         if not valid:
             raise ValueError("PHOTON_URL must be an http or https URL")
+        return url.rstrip("/")
+
+    @field_validator("ors_url", mode="before")
+    @classmethod
+    def _check_ors_url(cls, value: object) -> object:
+        if not isinstance(value, str) or not value.strip():
+            return DEFAULT_ORS_URL  # empty counts as unset
+        url = value.strip()
+        try:
+            parts = urlsplit(url)
+            valid = (
+                parts.scheme in ("http", "https")
+                and bool(parts.hostname)
+                and not parts.query
+                and not parts.fragment
+                and parts.username is None
+                and parts.password is None
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("ORS_URL must be an http or https URL")
         return url.rstrip("/")
 
     @field_validator("transit_url", "transit_sources_url")

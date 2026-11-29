@@ -71,7 +71,7 @@ async def test_profiles_map_to_ors_profiles(profile: str, ors_profile: str) -> N
     await _router(httpx.MockTransport(handler)).route(A, B, profile)  # type: ignore[arg-type]
     req = seen[0]
     assert req.method == "POST"
-    assert req.url.path == f"/v2/directions/{ors_profile}/geojson"
+    assert req.url.path == f"/openrouteservice/v2/directions/{ors_profile}/geojson"
     assert json.loads(req.content)["coordinates"] == [[*A], [*B]]
 
 
@@ -278,7 +278,7 @@ async def test_matrix_request_uses_profile_path_header_and_duration_metric(
     await _router(httpx.MockTransport(handler)).matrix([A, B], profile)  # type: ignore[arg-type]
     req = seen[0]
     assert req.method == "POST"
-    assert req.url.path == f"/v2/matrix/{ors_profile}"
+    assert req.url.path == f"/openrouteservice/v2/matrix/{ors_profile}"
     assert req.headers["Authorization"] == KEY
     assert KEY not in str(req.url)
     payload = json.loads(req.content)
@@ -361,3 +361,52 @@ async def test_matrix_rejects_more_than_cap_without_http_call() -> None:
         await _router(httpx.MockTransport(handler)).matrix(points, "car")
     assert not called
     assert info.value.http_status == 502
+
+
+async def _urls(base_url: str | None) -> list[str]:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/matrix/" in request.url.path:
+            return httpx.Response(200, json=_matrix([[0, 1], [1, 0]]))
+        return httpx.Response(200, json=_geojson([[8.0, 48.0], [9.0, 49.0]]))
+
+    kwargs = {} if base_url is None else {"base_url": base_url}
+    router = OrsRouter(KEY, transport=httpx.MockTransport(handler), **kwargs)  # type: ignore[arg-type]
+    await router.route(A, B, "car")
+    await router.matrix([A, B], "car")
+    return seen
+
+
+async def test_requests_go_to_the_heigit_endpoint_by_default() -> None:
+    assert await _urls(None) == [
+        "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
+        "https://api.heigit.org/openrouteservice/v2/matrix/driving-car",
+    ]
+
+
+async def test_requests_go_to_a_custom_base_url_and_tolerate_a_trailing_slash() -> None:
+    assert await _urls("http://ors.local:8082/ors/") == [
+        "http://ors.local:8082/ors/v2/directions/driving-car/geojson",
+        "http://ors.local:8082/ors/v2/matrix/driving-car",
+    ]
+
+
+async def test_410_gone_from_the_provider_raises_routing_error_for_route_and_matrix() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(410, text="gone"))
+    with pytest.raises(RoutingError) as info:
+        await _router(transport).route(A, B, "car")
+    assert info.value.http_status == 502
+    with pytest.raises(RoutingError):
+        await _router(transport).matrix([A, B], "car")
+
+
+def test_get_router_uses_ors_url_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rumbo.config import Settings
+    from rumbo.integrations.routing import get_router
+
+    monkeypatch.setenv("ORS_KEY", "k")
+    monkeypatch.setenv("ORS_URL", "http://x/ors/")
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert get_router(settings)._base_url == "http://x/ors"
