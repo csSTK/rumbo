@@ -58,9 +58,15 @@ jobs:
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'
+              - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
+              - 'backend/.python-version'
+              - 'backend/alembic.ini'
               - 'frontend/Dockerfile'
               - 'frontend/.dockerignore'
               - 'frontend/nginx/**'
+              - 'frontend/package.json'
+              - 'frontend/pnpm-lock.yaml'
               - 'docker-compose.prod.yml'
               - '.github/workflows/ci.yml'
 
