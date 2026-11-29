@@ -1,6 +1,6 @@
 .planner-button {
   position: fixed;
-  top: calc(var(--space-7) + var(--size-touch) + var(--space-3));
+  top: calc(var(--space-7) + var(--size-touch) + var(--space-3) + var(--sync-warning-offset));
   right: var(--space-7);
   z-index: var(--z-raised);
   display: inline-flex;

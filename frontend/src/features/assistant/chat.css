@@ -1,6 +1,6 @@
 .sparkle-button {
   position: fixed;
-  top: var(--space-7);
+  top: calc(var(--space-7) + var(--sync-warning-offset));
   right: var(--space-7);
   z-index: var(--z-raised);
   display: inline-flex;

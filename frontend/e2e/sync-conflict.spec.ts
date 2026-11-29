@@ -87,6 +87,8 @@ for (const [name, viewport] of [
     expect(await reachable(keepMine)).toBe(true)
     expect(await reachable(keepTheirs)).toBe(true)
 
+    const more = page.getByRole('button', { name: 'More' })
+    if ((await more.count()) > 0) expect(await reachable(more)).toBe(true)
     const header = page.getByRole('link', { name: 'All trips' }).first()
     expect(await reachable(header)).toBe(true)
     const [p, h] = await Promise.all([panel.boundingBox(), header.boundingBox()])

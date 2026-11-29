@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -199,32 +200,43 @@ describe('SyncConflictWarning unlabelled columns', () => {
     await db.delete()
   })
 
-  it('keeps a header-like control clickable next to the panel', async () => {
-    const db = new RumboDb('warn-header')
+  it('shows dates formatted, kinds labelled and apostrophes unescaped', async () => {
+    const db = new RumboDb('warn-format')
     await db.outbox.put({
       ...base,
-      key: 'trips:t1',
-      table: 'trips',
-      id: 't1',
-      data: { title: 'Mine' },
-      conflict: { row: { id: 't1', version: 2, title: 'Theirs' } },
+      key: 'stops:s9',
+      table: 'stops',
+      id: 's9',
+      data: { name: "Joe's Bar", kind: 'sight', date: '2026-11-11', arrival_time: '2026-11-11T10:30:00+00:00' },
+      conflict: {
+        row: { id: 's9', version: 3, name: "Joe's Bar", kind: 'food', date: '2026-11-12', arrival_time: '2026-11-11T12:00:00+00:00' },
+      },
     })
-    const onClick = vi.fn()
-    render(
-      <>
-        <SyncConflictWarning db={db} engine={{} as SyncEngine} />
-        <header>
-          <button type="button" onClick={onClick}>
-            Back
-          </button>
-        </header>
-      </>,
-    )
-    await screen.findByRole('alert')
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(onClick).toHaveBeenCalledOnce()
-    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible()
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent("Joe's Bar"))
+    expect(alert).toHaveTextContent(/Type: yours “Sight”, newer “Food”/)
+    expect(alert).toHaveTextContent(/yours “11\/11\/2026”, newer “11\/12\/2026”/)
+    expect(alert.textContent).not.toMatch(/\dT\d|&#39;|&quot;/)
     await db.delete()
+  })
+
+  it('keeps every fixed top control below the panel via the shared offset', () => {
+    const files = [
+      'src/features/auth/sign-out.css',
+      'src/features/notifications/notifications.css',
+      'src/features/settings/settings.css',
+      'src/features/assistant/chat.css',
+      'src/features/planner/planner.css',
+      'src/features/trips/trip-shell.css',
+      'src/features/trips/trips.css',
+    ]
+    for (const file of files) {
+      const css = readFileSync(file, 'utf8')
+      const tops = (css.match(/^\s*top:.*;/gm) ?? []).filter((x) => x.includes('--space-7'))
+      expect(tops.length, file).toBeGreaterThan(0)
+      for (const top of tops) expect(top, file).toContain('--sync-warning-offset')
+    }
   })
 })
 

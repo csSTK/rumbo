@@ -1,8 +1,10 @@
 import { liveQuery } from 'dexie'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
+import { useFormatters } from '../i18n'
+import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
 import type { SyncEngine } from './sync'
 import { dismissSyncError, useSyncErrors } from './syncState'
@@ -80,8 +82,13 @@ const panelMargins = (el: HTMLElement) => {
 const isOpaque = (field: string, value: unknown) =>
   field.endsWith('_id') || (typeof value === 'string' && UUID.test(value)) || (typeof value === 'object' && value !== null)
 
-function formatValue(field: string, value: unknown, t: T): string {
+function formatValue(field: string, value: unknown, t: T, f: Formatters, kindLabel: (v: string) => string | null): string {
   if (value == null || value === '') return t('empty')
+  if (typeof value === 'string') {
+    if (field === 'kind') return kindLabel(value) ?? value
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return f.formatDate(value)
+    if (ISO_INSTANT.test(value) && !Number.isNaN(Date.parse(value))) return f.formatDateTime(value)
+  }
   if (field === 'position' && typeof value === 'number') return String(value + 1)
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
@@ -103,18 +110,18 @@ interface ConflictView {
 }
 
 /** Only fields whose value differs between my edit and the server's row. */
-function differences(entry: OutboxEntry, t: T): FieldChange[] {
+function differences(entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): FieldChange[] {
   const server = entry.conflict?.row
   if (entry.deleted || !server || server.deleted_at) return []
   return Object.keys(entry.data).filter((f) => !METADATA.includes(f) && !same(entry.data[f], server[f])).map((field) => ({
     field,
-    mine: formatValue(field, entry.data[field], t),
-    theirs: formatValue(field, server[field], t),
+    mine: formatValue(field, entry.data[field], t, f, kindLabel),
+    theirs: formatValue(field, server[field], t, f, kindLabel),
     summary: isOpaque(field, entry.data[field]) || isOpaque(field, server[field]),
   }))
 }
 
-async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T): Promise<ConflictView> {
+async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): Promise<ConflictView> {
   const tables = db as unknown as Record<string, { get(id: string): Promise<SyncedRow | undefined> } | undefined>
   const row = await tables[entry.table]?.get(entry.id)
   let placeName: string | undefined
@@ -123,7 +130,7 @@ async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T): Promise<Con
     const place = placeId ? await db.places.get(placeId) : undefined
     placeName = typeof place?.name === 'string' ? place.name : undefined
   }
-  return { entry, rev: entry.rev, name: entityName(entry, row, t, placeName), changes: differences(entry, t) }
+  return { entry, rev: entry.rev, name: entityName(entry, row, t, placeName), changes: differences(entry, t, f, kindLabel) }
 }
 
 /** A real clash: a deletion or missing row on either side, or at least one differing field. */
@@ -143,6 +150,12 @@ export function SyncConflictWarning({
   engine?: SyncEngine
 }) {
   const { t, i18n } = useTranslation('offline')
+  const formatters = useFormatters()
+  // Stop kinds and lodging kinds share the field name; a code with no label is shown as is.
+  const kindLabel = useCallback(
+    (v: string) => (i18n.exists(`common:stopKind.${v}`) ? i18n.t(`common:stopKind.${v}`) : i18n.exists(`day:lodging.kind.${v}`) ? i18n.t(`day:lodging.kind.${v}`) : null),
+    [i18n, i18n.language],
+  )
   const [entries, setEntries] = useState<OutboxEntry[]>([])
   const [views, setViews] = useState<ConflictView[]>([])
   const [held, setHeld] = useState<OutboxEntry[]>([])
@@ -179,11 +192,11 @@ export function SyncConflictWarning({
   // Name each conflicted row and keep only the fields that differ.
   useEffect(() => {
     let live = true
-    void Promise.all(entries.map((e) => describeEntry(db, e, t))).then((all) => live && setViews(all))
+    void Promise.all(entries.map((e) => describeEntry(db, e, t, formatters, kindLabel))).then((all) => live && setViews(all))
     return () => {
       live = false
     }
-  }, [entries, db, t])
+  }, [entries, db, t, formatters, kindLabel])
   const conflicts = views.filter(isReal)
   const fieldLabel = (field: string) => (i18n.exists(`offline:fields.${field}`) ? t(`fields.${field}`) : t('fieldOther'))
 

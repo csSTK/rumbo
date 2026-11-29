@@ -1,6 +1,6 @@
 .sign-out {
   position: fixed;
-  top: max(var(--space-7), env(safe-area-inset-top));
+  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--sync-warning-offset));
   right: var(--space-7);
   min-height: var(--size-touch);
   padding: 0 var(--space-7);
@@ -120,7 +120,7 @@
 
 .sign-out__error {
   position: fixed;
-  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--size-touch) + var(--space-3));
+  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--size-touch) + var(--space-3) + var(--sync-warning-offset));
   right: var(--space-7);
   margin: 0;
   padding: var(--space-3) var(--space-5);
