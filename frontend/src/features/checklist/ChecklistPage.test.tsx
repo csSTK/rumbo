@@ -408,6 +408,24 @@ describe('checklist page', () => {
       expect((await lastQueued())?.data.private).toBeUndefined()
     })
 
+    it('resets the switch to the view default after each add', async () => {
+      await setup('editor')
+      renderPage()
+      const toggle = await screen.findByRole('switch', { name: 'Private' })
+      await userEvent.click(toggle)
+      expect(toggle).toBeChecked()
+      await userEvent.type(screen.getByLabelText('New item'), 'Diary')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Diary', private: true }))
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Private' })).not.toBeChecked())
+      await userEvent.click(screen.getByRole('button', { name: 'Mine' }))
+      await userEvent.click(screen.getByRole('switch', { name: 'Private' }))
+      expect(screen.getByRole('switch', { name: 'Private' })).not.toBeChecked()
+      await userEvent.type(screen.getByLabelText('New item'), 'Towel')
+      await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Private' })).toBeChecked())
+    })
+
     it('defaults the switch to off in the Everyone view', async () => {
       await setup('editor')
       renderPage()
