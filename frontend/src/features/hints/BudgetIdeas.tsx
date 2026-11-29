@@ -13,6 +13,9 @@ import './hints.css'
 
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
 
+// Kinds the hints search asks for (backend HINT_CATEGORIES); anything else gets the generic label.
+const KNOWN_KINDS = new Set(['hostel', 'guest_house', 'campsite'])
+
 interface Props {
   tripId: string
   dayId: string
@@ -26,6 +29,8 @@ interface Props {
  */
 export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
   const { t } = useTranslation('hints')
+  const kindLabel = (category: string | null) =>
+    category && KNOWN_KINDS.has(category) ? t(`kind.${category}`) : t('kind.generic')
   const online = useOnlineStatus()
   const hints = useQuery({ ...hintsQuery(tripId, dayId), enabled: online })
   const ai = useQuery({ ...aiSettingsQuery, enabled: online })
@@ -84,7 +89,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
             <li key={p.id} className="budget-ideas__item">
               <span className="stop-row__text">
                 <span className="stop-row__name">{p.name}</span>
-                <span className="stop-row__meta">{p.address ?? p.category ?? p.country_code}</span>
+                <span className="stop-row__meta">{p.address ?? kindLabel(p.category)}</span>
               </span>
               {canEdit && (
                 <button

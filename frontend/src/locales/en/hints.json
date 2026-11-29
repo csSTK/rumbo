@@ -6,6 +6,12 @@
     "error": "The AI could not answer right now.",
     "rate": "Too many searches. Try again in a minute."
   },
+  "kind": {
+    "hostel": "Hostel",
+    "guest_house": "Guest house",
+    "campsite": "Campsite",
+    "generic": "Place to stay"
+  },
   "addAsStop": "Add {{name}} as stop",
   "getAi": "Get AI ideas",
   "thinking": "Thinking",

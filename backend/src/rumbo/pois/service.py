@@ -1,5 +1,6 @@
 import math
-from collections.abc import Awaitable, Callable, Hashable
+from collections.abc import Awaitable, Callable, Hashable, Sequence
+from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -192,7 +193,15 @@ def clip_bbox_to_radius(
     return clipped
 
 
-def sort_by_distance(pois: list[PoiResult], point: tuple[float, float]) -> list[PoiResult]:
+class _LonLat(Protocol):
+    @property
+    def longitude(self) -> float: ...
+
+    @property
+    def latitude(self) -> float: ...
+
+
+def sort_by_distance[P: _LonLat](pois: Sequence[P], point: tuple[float, float]) -> list[P]:
     """Nearest to `point` first (equirectangular distance; enough for ordering)."""
     lon, lat = point
     k = math.cos(math.radians(lat))
@@ -212,11 +221,14 @@ async def find_pois(
     cache_key: Hashable,
     search: Callable[[PoiSource, list[PoiCategory], int], Awaitable[list[PoiResult]]],
     cache_capped: bool = False,
+    named_only: bool = False,
 ) -> list[PoiOut]:
     """Search each category on its own (so one cannot crowd out another under the provider's
     result cap), then store everything in `places` in one go. A provider failure raises
     `PoiError` before anything is written; failed and possibly truncated answers are not cached,
-    unless `cache_capped` (a capped answer is then stored as is)."""
+    unless `cache_capped` (a capped answer is then stored as is). The cache keeps the raw answer
+    (unnamed rows included, shared with /places/nearby); `named_only` drops unnamed rows only
+    from the returned list."""
     found: list[PoiResult] = []
     for category in dict.fromkeys(categories):
         key = (cache_key, category)
@@ -231,6 +243,8 @@ async def find_pois(
                 cache.set(key, results)
         found.extend(results)
     unique = list({r.osm_id: r for r in found}.values())
+    if named_only:
+        unique = [r for r in unique if r.name]
     prepared = [(r, g) for r in unique if (g := _to_geocoded(r)) is not None]
     places = await upsert_places(db, [g for _, g in prepared])
     out: list[PoiOut] = []

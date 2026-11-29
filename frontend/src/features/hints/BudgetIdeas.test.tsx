@@ -67,6 +67,33 @@ describe('BudgetIdeas', () => {
     expect(screen.queryByRole('button', { name: 'Add Sintra Hostel as stop' })).toBeNull()
   })
 
+  it('shows the place kind as a label, not the raw OSM value', async () => {
+    setup({
+      [`GET ${HINTS}`]: () =>
+        Response.json({
+          ...hints,
+          options: [
+            { ...poi, id: 'g1', name: 'Casa Azul', category: 'guest_house' },
+            { ...poi, id: 'c1', name: 'Pinhal Camp', category: 'campsite' },
+          ],
+        }),
+    })
+    expect(await screen.findByText('Casa Azul')).toBeInTheDocument()
+    expect(screen.getByText('Guest house')).toBeInTheDocument()
+    expect(screen.getByText('Campsite')).toBeInTheDocument()
+    expect(screen.queryByText('guest_house')).toBeNull()
+    expect(screen.queryByText('campsite')).toBeNull()
+  })
+
+  it('shows a generic label for an unknown kind', async () => {
+    setup({
+      [`GET ${HINTS}`]: () => Response.json({ ...hints, options: [{ ...poi, category: 'some_new_osm_kind' }] }),
+    })
+    expect(await screen.findByText('Sintra Hostel')).toBeInTheDocument()
+    expect(screen.getByText('Place to stay')).toBeInTheDocument()
+    expect(screen.queryByText('some_new_osm_kind')).toBeNull()
+  })
+
   it('loads AI hints only on demand and renders safe links', async () => {
     const { calls } = setup({
       [`POST ${HINTS}/ai`]: () =>

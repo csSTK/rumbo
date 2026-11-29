@@ -6,6 +6,12 @@
     "error": "Die KI konnte gerade nicht antworten.",
     "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal."
   },
+  "kind": {
+    "hostel": "Hostel",
+    "guest_house": "Pension",
+    "campsite": "Campingplatz",
+    "generic": "Unterkunft"
+  },
   "addAsStop": "{{name}} als Stopp hinzufügen",
   "getAi": "KI-Ideen holen",
   "thinking": "Denkt nach",

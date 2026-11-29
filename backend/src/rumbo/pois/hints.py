@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.pois import LonLat, PoiCategory, PoiResult, PoiSource
 from rumbo.pois.schemas import HintAnchorOut, HintLinkOut, HintsOut
-from rumbo.pois.service import PoiCache, find_pois
+from rumbo.pois.service import PoiCache, find_pois, sort_by_distance
 from rumbo.trips.models import Day, Place, Stop, Trip
 
 HOSTELWORLD = "www.hostelworld.com"
@@ -22,6 +22,7 @@ ALLOWED_HOSTS = frozenset({HOSTELWORLD, ROME2RIO, FLIXBUS})
 
 HINT_CATEGORIES = [PoiCategory.HOSTEL, PoiCategory.GUEST_HOUSE, PoiCategory.CAMPSITE]
 HINT_RADIUS_M = 5000
+HINT_LIMIT = 10
 
 
 def _checked(url: str) -> str:
@@ -89,14 +90,17 @@ async def build_hints(
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
         return await src.search_around(point, HINT_RADIUS_M, cats, limit)
 
-    options = await find_pois(
+    found = await find_pois(
         session,
         source,
         cache,
         HINT_CATEGORIES,
         cache_key=("around", point, HINT_RADIUS_M),
         search=search,
+        named_only=True,
     )
+    # Nearest to the anchor first, so the cap keeps the places a traveller would walk to.
+    options = sort_by_distance(found, (lon, lat))[:HINT_LIMIT]
 
     day_date = trip.start_date + timedelta(days=day.position) if trip.start_date else None
     links = accommodation_links(
