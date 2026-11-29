@@ -42,7 +42,10 @@
     "title": "Buchungen",
     "tripLoadError": "Die Reise konnte nicht geladen werden.",
     "add": "Buchung hinzufügen",
-    "empty": "Noch keine Buchungen."
+    "empty": "Noch keine Buchungen.",
+    "dayOffset": "+{{n}}",
+    "nextDay_one": "am nächsten Tag",
+    "nextDay_other": "{{count}} Tage später"
   },
   "new": {
     "back": "Alle Buchungen",

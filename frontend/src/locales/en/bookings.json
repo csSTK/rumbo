@@ -42,7 +42,10 @@
     "title": "Bookings",
     "tripLoadError": "Could not load this trip.",
     "add": "Add booking",
-    "empty": "No bookings yet."
+    "empty": "No bookings yet.",
+    "dayOffset": "+{{n}}",
+    "nextDay_one": "next day",
+    "nextDay_other": "{{count}} days later"
   },
   "new": {
     "back": "All bookings",

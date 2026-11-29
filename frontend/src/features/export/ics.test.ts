@@ -294,3 +294,28 @@ describe('buildIcs origin', () => {
     expect(buildIcs(trip(), three, [], { now })).not.toContain('Start:')
   })
 })
+
+describe('overnight train in the list zones', () => {
+  it('writes DTSTART and DTEND with the start and arrival TZIDs, preferring the booking zone for the start', () => {
+    const z = (id: string, timezone: string): PlaceBrief => ({ ...place(id), id, timezone })
+    const places = new Map([['lis', z('lis', 'Europe/Lisbon')], ['mad', z('mad', 'Europe/Madrid')]])
+    const ics = buildIcs(trip(), [], [
+      booking({ type: 'train', starts_at: '2026-11-10T22:10:00Z', ends_at: '2026-11-11T06:05:00Z', start_place_id: 'lis', end_place_id: 'mad' }),
+      booking({ id: 'own', type: 'train', starts_at: '2026-11-10T22:10:00Z', ends_at: '2026-11-11T06:05:00Z', timezone: 'Europe/Lisbon', end_place_id: 'mad' }),
+    ], { places })
+    expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20261110T221000')
+    expect(ics).toContain('DTEND;TZID=Europe/Madrid:20261111T070500')
+    expect(ics.split('DTSTART;TZID=Europe/Lisbon:20261110T221000').length).toBe(3)
+  })
+})
+
+describe('zone precedence', () => {
+  it('uses the start place zone before the booking timezone, like the list and the day view', () => {
+    const places = new Map([['lis', { ...place('Lisbon'), id: 'lis', timezone: 'Europe/Lisbon' }]])
+    const ics = buildIcs(trip(), [], [
+      booking({ starts_at: '2026-11-10T22:10:00Z', ends_at: '2026-11-10T23:10:00Z', start_place_id: 'lis', timezone: 'Asia/Tokyo' }),
+    ], { places })
+    expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20261110T221000')
+    expect(ics).not.toContain('Asia/Tokyo')
+  })
+})

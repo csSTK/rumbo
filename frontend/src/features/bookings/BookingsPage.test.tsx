@@ -409,3 +409,35 @@ describe('ticket', () => {
     expect(screen.getByText(/tickets can only be added online/i)).toBeInTheDocument()
   })
 })
+
+describe('bookings across time zones', () => {
+  const places = async () => {
+    await db.places.bulkPut([
+      { id: 'lis', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9, latitude: 38, country_code: 'PT', timezone: 'Europe/Lisbon' },
+      { id: 'mad', version: 1, deleted_at: null, name: 'Madrid', longitude: -3, latitude: 40, country_code: 'ES', timezone: 'Europe/Madrid' },
+    ] as never)
+  }
+  const night = () =>
+    booking('night', {
+      provider: 'Lusitania', starts_at: '2026-11-10T22:10:00Z', ends_at: '2026-11-11T06:05:00Z', start_place_id: 'lis', end_place_id: 'mad', timezone: 'Europe/Lisbon',
+    })
+
+  it('shows +1 and the arrival zone for an overnight train in the list and on the detail page', async () => {
+    await setup('owner', [night()])
+    await places()
+    renderAt(`/trips/${TRIP}/bookings`)
+    const withText = (re: RegExp) => (_: string, el: Element | null) => !!el && el.children.length > 0 && el.matches('.bookings__meta, dd') && re.test(el.textContent ?? '')
+    expect(await screen.findByText(withText(/07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(screen.getByText('next day')).toHaveClass('bookings__sr')
+    await userEvent.click(screen.getByRole('link', { name: /Lusitania/ }))
+    expect(await screen.findByText(withText(/10:10 PM – 07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+  }, 20_000)
+
+  it('shows the end date of a 3-night hotel', async () => {
+    await setup('owner', [
+      booking('hotel', { type: 'accommodation', provider: 'Hotel Sol', details: {}, starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T10:00:00Z', timezone: 'Europe/Lisbon' }),
+    ])
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByText(/02:00 PM – .*13.*, 10:00 AM/, undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+  })
+})

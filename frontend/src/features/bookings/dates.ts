@@ -80,3 +80,16 @@ export function allZones(): string[] {
   const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
   return supported ? supported('timeZone') : []
 }
+
+/** Calendar date (YYYY-MM-DD) of an instant in an IANA zone; the device zone when the zone is missing or invalid. */
+export function localDate(iso: string, timeZone?: string | null): string {
+  const d = new Date(iso)
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+    } catch {
+      // unknown zone: fall through to the device zone
+    }
+  }
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}

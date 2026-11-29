@@ -70,7 +70,7 @@ function numberOf(b: Booking): string | null {
 }
 
 /** Zone of one end: the place's, else the booking's own (when it carries one), else the device's (null). */
-function zoneOf(place: TransportPlace, booking: Booking): string | null {
+export function zoneOf(place: TransportPlace, booking: Booking): string | null {
   const own = (booking as Booking & { timezone?: unknown }).timezone
   return validZone(place.timezone) ?? validZone(typeof own === 'string' ? own : null)
 }

@@ -1,6 +1,9 @@
 import { i18n } from '../../shared/i18n'
 import type { Booking } from './api'
-import { weekdayDate } from './dates'
+import { localDate, weekdayDate } from './dates'
+import { bookingZones } from './zones'
+
+export { localDate }
 
 export interface BookingGroup {
   key: string
@@ -10,18 +13,6 @@ export interface BookingGroup {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** Calendar date (YYYY-MM-DD) of an instant in an IANA zone; the device zone when the zone is missing or invalid. */
-export function localDate(iso: string, timeZone?: string | null): string {
-  const d = new Date(iso)
-  if (timeZone) {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-    } catch {
-      // unknown zone: fall through to the device zone
-    }
-  }
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number)
@@ -38,7 +29,12 @@ function dateLabel(date: string): string {
  * Groups by the date of `starts_at` in the booking's own time zone (device zone when it has none). Dates that fall on a trip day (start_date + position)
  * are labelled "Day N · date"; other dates by date alone; bookings without a date go last.
  */
-export function groupBookings(bookings: Booking[], dayCount: number, tripStart: string | null): BookingGroup[] {
+export function groupBookings(
+  bookings: Booking[],
+  dayCount: number,
+  tripStart: string | null,
+  placeZones?: ReadonlyMap<string, string>,
+): BookingGroup[] {
   const dayNumber = new Map<string, number>()
   if (tripStart) for (let i = 0; i < dayCount; i++) dayNumber.set(addDays(tripStart, i), i + 1)
 
@@ -47,7 +43,7 @@ export function groupBookings(bookings: Booking[], dayCount: number, tripStart: 
   for (const b of bookings) {
     if (!b.starts_at) undated.push(b)
     else {
-      const date = localDate(b.starts_at, b.timezone)
+      const date = localDate(b.starts_at, bookingZones(b, placeZones).start)
       byDate.set(date, [...(byDate.get(date) ?? []), b])
     }
   }

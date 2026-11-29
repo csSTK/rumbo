@@ -5,7 +5,8 @@ import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
-import { timeOfDay } from './dates'
+import { TimeRange } from './TimeRange'
+import { bookingTimeRange, usePlaceZones, type PlaceZones } from './zones'
 import { groupBookings } from './group'
 import { isMine, useMineFilter, useMyId } from './mine'
 import { ScopeToggle } from './ScopeToggle'
@@ -13,9 +14,8 @@ import { useTransportStatuses } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
 
-export function timeRange(b: Booking): string | null {
-  if (!b.starts_at) return null
-  return b.ends_at ? `${timeOfDay(b.starts_at, b.timezone)} – ${timeOfDay(b.ends_at, b.timezone)}` : timeOfDay(b.starts_at, b.timezone)
+export function timeRange(b: Booking, placeZones?: PlaceZones): string | null {
+  return bookingTimeRange(b, placeZones)
 }
 
 /** All bookings of a trip, grouped by the trip day they start on. */
@@ -26,13 +26,14 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const bookings = useBookings(tripId)
   const days = useDays(tripId)
   const statuses = useTransportStatuses(tripId)
+  const placeZones = usePlaceZones(bookings)
   const me = useMyId()
   const [mine, setMine] = useMineFilter(tripId)
   // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
   const scopeReady = !mine || me !== undefined
   const shown = bookings && scopeReady ? (mine && me ? bookings.filter((b) => isMine(b, me)) : bookings) : undefined
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
-  const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null) : []
+  const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null, placeZones) : []
 
   return (
     <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
@@ -72,9 +73,13 @@ export function BookingsPage({ tripId }: { tripId: string }) {
                   <span className="bookings__chip">{typeLabel(b.type)}</span>
                   <span className="bookings__name">{b.provider ?? typeLabel(b.type)}</span>
                   <span className="bookings__meta">
-                    {[timeRange(b), b.confirmation_code, b.price_minor != null && b.currency ? formatPrice(b.price_minor, b.currency) : null]
+                    {[
+                      b.starts_at ? <TimeRange key="t" booking={b} placeZones={placeZones} /> : null,
+                      b.confirmation_code,
+                      b.price_minor != null && b.currency ? formatPrice(b.price_minor, b.currency) : null,
+                    ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .flatMap((x, i) => (i === 0 ? [x] : [' · ', x]))}
                   </span>
                   {b.has_attachment && <span className="bookings__ticket-mark">{t('ticket')}</span>}
                   {statuses?.get(b.id) && <TransportStatusBadge status={statuses.get(b.id)!} booking={b} />}
