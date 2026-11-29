@@ -550,3 +550,46 @@ async def test_post_write_routing_is_capped_and_rest_stays_uncomputed(  # type: 
     await db_session.flush()
     await legs_module.compute(db_session, trip, router, pairs)  # type: ignore[arg-type]
     assert len(router.calls) == 2
+
+
+async def test_recompute_502_routing_unavailable_on_provider_failure(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.error = RoutingError("x")
+    await _stop(a, t, d["id"], place)
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 502
+    assert r.json()["code"] == "routing_unavailable"
+
+
+async def test_recompute_keeps_partial_success_as_200(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    router.error = RoutingError("x")
+    await _stop(a, t, d["id"], place)
+    await _stop(a, t, d["id"], place)
+    original = router.route
+    state = {"n": 0}
+
+    async def flaky(origin, destination, profile):  # type: ignore[no-untyped-def]
+        state["n"] += 1
+        router.error = RoutingError("x") if state["n"] == 1 else None
+        return await original(origin, destination, profile)
+
+    router.route = flaky  # type: ignore[method-assign]
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 200
+    assert sorted(leg["status"] for leg in r.json()) == ["computed", "uncomputed"]
+    assert [leg["status"] for leg in await _legs(a, t)].count("computed") == 1
+
+
+async def test_recompute_quota_and_unconfigured_keep_200(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    for error in (RoutingQuotaError("x"), RoutingNotConfiguredError("x")):
+        a, t, d, place, stops, router = await _setup(
+            make_actor, db_session, n=1, vehicle_profile="car"
+        )
+        router.error = error
+        await _stop(a, t, d["id"], place)
+        r = await a.post(f"/api/trips/{t}/legs/recompute")
+        assert r.status_code == 200
+        assert [leg["status"] for leg in r.json()] == ["uncomputed"]

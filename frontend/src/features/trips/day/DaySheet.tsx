@@ -62,6 +62,8 @@ interface Props {
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
   retryingLegs: boolean;
+  /** The last leg recompute failed on the routing provider. */
+  routingUnavailable?: boolean;
   /** POI search results to draw on the map. */
   onPoiMarkers: (markers: MapMarker[]) => void;
   /** Charger suggestions to draw on the map. */
@@ -126,6 +128,7 @@ export function DaySheet({
   dailyBudget,
   onRetryLegs,
   retryingLegs,
+  routingUnavailable,
   onPoiMarkers,
   onChargerMarkers,
   onPollMarkers,
@@ -350,6 +353,7 @@ export function DaySheet({
             canEdit={canEdit}
             retrying={retryingLegs}
             onRetry={onRetryLegs}
+            routingUnavailable={routingUnavailable}
             tolls={tolls}
             weather={weather}
             walking={walking}

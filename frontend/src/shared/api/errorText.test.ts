@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../i18n'
 import { ApiError } from './apiFetch'
-import { anyErrorText, apiErrorText, runErrorText } from './errorText'
+import { anyErrorText, apiErrorText, isRoutingUnavailable, runErrorText } from './errorText'
 
 const err = (code: string, message = 'Server English.', status = 400) => new ApiError(status, { code, message })
 
@@ -67,5 +67,16 @@ describe('apiErrorText', () => {
     expect(anyErrorText(new TypeError('Failed to fetch'))).toBe('Could not reach the server. Check your connection and try again.')
     void i18n.changeLanguage('de')
     expect(anyErrorText(new TypeError('Failed to fetch'))).toContain('nicht erreichbar')
+  })
+})
+
+describe('isRoutingUnavailable', () => {
+  it('is true for the routing_unavailable code and for 502/503, false otherwise', () => {
+    expect(isRoutingUnavailable(err('routing_unavailable', 'x', 502))).toBe(true)
+    expect(isRoutingUnavailable(err('error', 'x', 502))).toBe(true)
+    expect(isRoutingUnavailable(err('error', 'x', 503))).toBe(true)
+    expect(isRoutingUnavailable(err('rate_limited', 'x', 429))).toBe(false)
+    expect(isRoutingUnavailable(new Error('network'))).toBe(false)
+    expect(isRoutingUnavailable(null)).toBe(false)
   })
 })

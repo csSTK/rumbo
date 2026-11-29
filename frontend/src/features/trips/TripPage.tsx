@@ -1,5 +1,6 @@
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
+import { noteRecompute, useRoutingUnavailable } from "./routingStatus";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -128,13 +129,16 @@ export function TripPage({
     }
     lastPending.current = pending;
   }, [pending, client, tripId]);
+  const routingUnavailable = useRoutingUnavailable(tripId);
   const retry = useMutation({
     // Push pending edits first, so the server routes the stops the user sees.
     mutationFn: async () => {
       await syncEngine.syncNow();
       await recomputeLegs(tripId);
     },
+    onError: (error) => noteRecompute(tripId, error),
     onSuccess: async () => {
+      noteRecompute(tripId);
       await syncEngine.syncNow(); // the recomputed legs arrive with the next pull
       void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
     },
@@ -384,6 +388,7 @@ export function TripPage({
           }
           onRetryLegs={() => retry.mutate()}
           retryingLegs={retry.isPending}
+          routingUnavailable={routingUnavailable}
           onPoiMarkers={setPoiMarkers}
           onChargerMarkers={setChargerMarkers}
           onPollMarkers={setPollMarkers}

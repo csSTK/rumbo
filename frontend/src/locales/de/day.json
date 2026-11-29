@@ -35,6 +35,7 @@
     "addVehicle": "Füge ein Fahrzeug hinzu für Fahrzeiten",
     "timeUnknownDriving": "Fahrzeit unbekannt",
     "timeUnknownWalking": "Gehzeit unbekannt",
+    "routingUnavailable": "Routing nicht verfügbar",
     "retry": "Nochmal",
     "needsConnection": "Braucht eine Verbindung",
     "budgetPerDay": "{{amount}} / Tag",

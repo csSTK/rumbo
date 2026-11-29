@@ -35,6 +35,7 @@
     "addVehicle": "Add a vehicle for drive times",
     "timeUnknownDriving": "Drive time unknown",
     "timeUnknownWalking": "Walking time unknown",
+    "routingUnavailable": "Routing unavailable",
     "retry": "Retry",
     "needsConnection": "Needs a connection",
     "budgetPerDay": "{{amount}} / day",

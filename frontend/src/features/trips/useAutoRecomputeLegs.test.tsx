@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { syncEngine } from '../../shared/offline/instance'
 import { useAutoRecomputeLegs } from './useAutoRecomputeLegs'
+import { noteRecompute, useRoutingUnavailable } from './routingStatus'
 
 const URL = '/api/trips/t1/legs/recompute'
 
@@ -108,5 +109,32 @@ describe('useAutoRecomputeLegs', () => {
     state.synced = 7
     await settle(view, state)
     await waitFor(() => expect(state.calls).toBe(2))
+  })
+})
+
+describe('useAutoRecomputeLegs routing failure', () => {
+  beforeEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    noteRecompute('t1')
+  })
+
+  it('marks the trip as routing-unavailable on a provider failure and clears it after a success', async () => {
+    const state = setup(5, (call) =>
+      call === 1 ? Response.json({ code: 'routing_unavailable', message: 'x' }, { status: 502 }) : undefined,
+    )
+    const view = run(state)
+    await settle(view, state)
+    const flag = renderHook(() => useRoutingUnavailable('t1'))
+    expect(flag.result.current).toBe(true)
+    act(() => noteRecompute('t1'))
+    expect(flag.result.current).toBe(false)
+  })
+
+  it('does not mark the trip on a rate limit', async () => {
+    const state = setup(5, () => Response.json({ code: 'rate_limited', message: 'x' }, { status: 429 }))
+    const view = run(state)
+    await settle(view, state)
+    expect(renderHook(() => useRoutingUnavailable('t1')).result.current).toBe(false)
   })
 })

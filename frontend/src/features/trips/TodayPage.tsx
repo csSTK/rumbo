@@ -18,6 +18,8 @@ import { TodayTransit } from "./today/TodayTransit";
 import { TodaySections } from "./today/TodaySections";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
+import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
+import { useRoutingUnavailable } from "./routingStatus";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import "./today/today.css";
 
@@ -71,8 +73,8 @@ function Empty({ title, text, tripId }: { title: string; text: string; tripId: s
 }
 
 function NextLeg({
-  tripId, leg, stop, from, walking, now, zone,
-}: { tripId: string; leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean; now: Date; zone: string | null }) {
+  tripId, leg, stop, from, walking, now, zone, routingUnavailable,
+}: { routingUnavailable: boolean; tripId: string; leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean; now: Date; zone: string | null }) {
   const { t } = useTranslation("today");
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
   const transit = walking ? transitUrl(from?.place, stop.place) : null;
@@ -86,7 +88,7 @@ function NextLeg({
           ? [formatDuration(leg.duration_s as number), leg.distance_m !== null ? formatDistance(leg.distance_m) : null]
               .filter(Boolean)
               .join(" · ")
-          : t(walking ? "timeMissingWalking" : "timeMissingDriving")}
+          : t(routingUnavailable ? "routingUnavailable" : walking ? "timeMissingWalking" : "timeMissingDriving")}
       </p>
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
@@ -152,6 +154,14 @@ export function TodayPage({ tripId }: { tripId: string }) {
     [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   );
 
+  // Like the plan view: fill unrouted legs without user action and learn when the provider is down.
+  useAutoRecomputeLegs(
+    tripId,
+    legs.filter((l) => l.status === "uncomputed").length,
+    online && trip?.id === tripId && trip.role !== "viewer",
+  );
+  const routingUnavailable = useRoutingUnavailable(tripId);
+
   // The desktop rail's Plan link replaces the back link.
   const back = desktop ? null : (
     <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__back">
@@ -214,6 +224,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
           <p className="today__done">{t("allDone")}</p>
         ) : (
           <NextLeg
+            routingUnavailable={routingUnavailable}
             tripId={tripId}
             now={now}
             zone={pick.timeZone}
