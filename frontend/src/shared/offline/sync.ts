@@ -94,8 +94,8 @@ export interface SyncEngine {
   start(): void
   /** Stops syncing and waits for the run in flight, so nothing writes after it resolves. */
   stop(): Promise<void>
-  /** Resolve a conflicted outbox entry: `mine` re-pushes over the server's version, `theirs` keeps the server row. */
-  resolveConflict(key: string, choice: 'mine' | 'theirs'): Promise<void>
+  /** Resolve a conflicted outbox entry (when `expectedRev` is given, only if the entry was not edited since): `mine` re-pushes over the server's version, `theirs` keeps the server row. */
+  resolveConflict(key: string, choice: 'mine' | 'theirs', expectedRev?: number): Promise<void>
   /** Drop a quarantined change (and the entries held behind it) and restore the local rows from before the edits. */
   discardChange(key: string): Promise<void>
 }
@@ -647,10 +647,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       // The pull skipped these rows while their edits were pending: fetch the server's version now.
       if (trips.size > 0 || unknownTrip) void syncNow()
     },
-    async resolveConflict(key, choice) {
+    async resolveConflict(key, choice, expectedRev) {
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.conflict) return
+        if (expectedRev !== undefined && entry.rev !== expectedRev) return
         const server = entry.conflict.row
         if (choice === 'theirs') {
           const rows = db.table<SyncedRow, string>(entry.table)

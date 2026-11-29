@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../../shared/offline/db'
 import { useDayEdits } from './useDayEdits'
 
@@ -58,5 +58,17 @@ describe('useDayEdits reorder', () => {
     expect(await db.outbox.get('stops:d')).toBeDefined()
     expect(await db.outbox.get('stops:a')).toBeUndefined() // already in place: no write
     expect(result.current.failed).toBe(false)
+  })
+})
+
+describe('useDayEdits failures', () => {
+  it('logs a failed write with context instead of swallowing it', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { result } = renderHook(() => useDayEdits(T))
+    await act(async () => {
+      expect(await result.current.addLodging(place, ['missing'])).toBeUndefined()
+    })
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('Day edit'), { tripId: T }, expect.anything())
+    spy.mockRestore()
   })
 })

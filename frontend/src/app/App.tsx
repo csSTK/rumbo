@@ -16,9 +16,10 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <LanguageSync />
       <OfflineBanner />
+      {/* In the layout flow above the routes, so it never covers the trip header or list. */}
+      <SyncConflictWarning />
       <RouterProvider router={router} />
       <SyncRunner />
-      <SyncConflictWarning />
       <UpdatePrompt />
     </QueryClientProvider>
   )

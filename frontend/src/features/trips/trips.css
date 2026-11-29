@@ -224,7 +224,7 @@
    panel itself has no backdrop-filter (that would trap the fixed map and buttons inside it). */
 .trip-page[data-layout='desktop'] {
   position: fixed;
-  top: var(--space-7);
+  top: calc(var(--space-7) + var(--sync-warning-offset));
   bottom: var(--space-7);
   /* After the icon rail (TripShell) and its gap. */
   left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
