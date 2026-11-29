@@ -1,7 +1,7 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
@@ -1080,8 +1080,6 @@ describe('TripPage ETAs', () => {
 })
 
 describe('suggest chargers for EV range warnings', () => {
-  // an earlier offline test leaves React Query's global online manager offline
-  beforeEach(() => onlineManager.setOnline(true))
   const evIssue = (extra: Record<string, unknown> = {}) =>
     issue('ev_range', 'Drive of 40 km exceeds the EV range of 30 km; add a charging stop.', {
       severity: 'error',
