@@ -69,6 +69,7 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
   return (
     <Sheet label={t("optimise.title")} onClose={onClose}>
       <h2 className="sheet__title">{t("optimise.title")}</h2>
+      {start && <p className="sheet__text">{t("optimise.start", { name: start.name })}</p>}
       {result.changed ? (
         <>
           <p className="sheet__text">{timed ? t("optimise.basisTime") : t("optimise.basisDistance")}</p>

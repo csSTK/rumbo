@@ -30,7 +30,7 @@ const stop = (id: string, lat: number, position: number, planned: string | null 
 // s1 at lat 0, s2 at lat 2, s3 at lat 1: the order s1, s3, s2 is shorter.
 const UNSORTED = [stop("s1", 0, 0), stop("s2", 2, 1), stop("s3", 1, 2)];
 
-function renderSheet(stops: Stop[], fetchImpl: () => Promise<Response>) {
+function renderSheet(stops: Stop[], fetchImpl: () => Promise<Response>, start: Stop["place"] | null = null) {
   const fetchMock = vi.fn(fetchImpl);
   vi.stubGlobal("fetch", fetchMock);
   const onApply = vi.fn();
@@ -38,7 +38,7 @@ function renderSheet(stops: Stop[], fetchImpl: () => Promise<Response>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <OptimiseOrderSheet tripId="t1" dayId="d1" stops={stops} start={null} onApply={onApply} onClose={onClose} />
+      <OptimiseOrderSheet tripId="t1" dayId="d1" stops={stops} start={start} onApply={onApply} onClose={onClose} />
     </QueryClientProvider>,
   );
   return { fetchMock, onApply, onClose };
@@ -47,6 +47,14 @@ function renderSheet(stops: Stop[], fetchImpl: () => Promise<Response>) {
 const fail = (status: number) => () => Promise.resolve(Response.json({ code: "routing_unavailable", message: "no" }, { status }));
 
 describe("OptimiseOrderSheet", () => {
+  it("names the start place and sends its id with the matrix request", async () => {
+    const { fetchMock } = renderSheet(UNSORTED, fail(503), place("home", -1));
+    expect(screen.getByText("Start: Place home")).toBeInTheDocument();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ stop_ids: ["s1", "s2", "s3"], start_place_id: "p-home" });
+  });
+
   it("shows the straight-line result when the matrix call fails, without an error dialog", async () => {
     renderSheet(UNSORTED, fail(503));
     expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();

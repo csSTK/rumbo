@@ -152,7 +152,8 @@ export function DaySheet({
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
   const stays = useStays(tripId);
-  const lodgings = useLodgings(tripId) ?? [];
+  const lodgingsLoaded = useLodgings(tripId);
+  const lodgings = lodgingsLoaded ?? [];
   const bookings = useBookings(tripId);
   const transport = useTransportByDay(tripId, tripData, days);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
@@ -524,7 +525,8 @@ export function DaySheet({
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
-      {optimising && canEdit && selected && (
+      {/* Wait for the local store: a start that settles late would fire a matrix request per intermediate start. */}
+      {optimising && canEdit && selected && stays !== undefined && lodgingsLoaded !== undefined && tripData !== undefined && (
         <OptimiseOrderSheet
           tripId={tripId}
           dayId={selected.id}

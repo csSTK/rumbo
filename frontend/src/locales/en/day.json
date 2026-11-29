@@ -345,6 +345,7 @@
     "apply": "Apply",
     "cancel": "Cancel",
     "timedNote": "Stops with a set time keep their place.",
-    "stops": "Proposed order"
+    "stops": "Proposed order",
+    "start": "Start: {{name}}"
   }
 }

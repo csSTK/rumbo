@@ -345,6 +345,7 @@
     "apply": "Übernehmen",
     "cancel": "Abbrechen",
     "timedNote": "Stopps mit festgelegter Zeit bleiben an ihrem Platz.",
-    "stops": "Vorgeschlagene Reihenfolge"
+    "stops": "Vorgeschlagene Reihenfolge",
+    "start": "Start: {{name}}"
   }
 }
