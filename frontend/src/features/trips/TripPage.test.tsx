@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
-import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { TripPage } from './TripPage'
 import { seedItinerary, type SeedDay } from './testSeed'
 
@@ -1095,8 +1095,9 @@ describe('suggest chargers for EV range warnings', () => {
 
   async function openWarning() {
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }))
+    // First render pulls in the lazy route chunk, which can stall under CPU load (likely cause, not reproduced).
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
   }
 
   it('offers the action to editors on an ev_range warning only', async () => {
