@@ -23,6 +23,9 @@ test('settings shows the forwarding address; the inbox confirms an edited draft 
   serveSync(api, server)
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/inbox/address', { body: { address: 'bookings+tok@rumbo.example' } })
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null, default_model: null }] },
+  })
 
   let confirmed = false
   let sent: { trip_id: string; booking: Record<string, unknown> } | undefined
@@ -49,7 +52,7 @@ test('settings shows the forwarding address; the inbox confirms an edited draft 
 
   await expect(page).toHaveURL(/\/inbox$/)
   await expect(page.getByRole('heading', { name: 'Your train ticket' })).toBeVisible()
-  await expect(page.getByLabel('Trip')).toHaveValue(TRIP_ID)
+  await expect(page.getByRole('combobox', { name: 'Trip', exact: true })).toHaveValue(TRIP_ID)
   await page.getByLabel('Provider').fill('CP Alfa Pendular')
   await page.getByRole('button', { name: 'Confirm' }).click()
 
