@@ -26,6 +26,7 @@
   "next": "Als Nächstes",
   "timeMissingWalking": "Gehzeit noch nicht verfügbar",
   "timeMissingDriving": "Fahrzeit noch nicht verfügbar",
+  "retry": "Nochmal",
   "routingUnavailable": "Routing nicht verfügbar",
   "openMaps": "In Karten öffnen",
   "takeTransit": "Mit ÖPNV fahren",

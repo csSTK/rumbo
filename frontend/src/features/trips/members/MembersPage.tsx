@@ -164,7 +164,9 @@ export function MembersPage({ tripId }: { tripId: string }) {
           <span className="members__role">{ROLE_LABEL[member.role]}</span>
         )}
         {self ? (
-          !(member.role === "owner" && ownerCount <= 1) && (
+          member.role === "owner" && ownerCount <= 1 ? (
+            <span className="members__hint">{t("leaveNeedsOwner")}</span>
+          ) : (
             <button
               type="button"
               className="members__button members__button--danger"

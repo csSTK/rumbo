@@ -183,3 +183,29 @@ test('stats follow the day and warnings update after an edit', async ({ page, ap
   await sheet.getByRole('button', { name: 'Remove Porto' }).click()
   await expect(warning).toHaveCount(0)
 })
+
+test('day view says routing is unavailable and Retry asks the server again', async ({ page, api }) => {
+  api.signedIn()
+  const server = fakeBackend(api)
+  server.legs = [] // unrouted pairs: the plan view asks the server to route them
+  let recomputes = 0
+  api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, {
+    respond: () => {
+      recomputes += 1
+      return { code: 'routing_unavailable', message: 'Routing is unavailable.' }
+    },
+    status: 502,
+  })
+  await blockTiles(page)
+  await onlineEndpoints(page, server)
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  const stats = sheet.getByRole('group', { name: 'Day stats' })
+  await expect(stats).toContainText('Routing unavailable')
+  await expect.poll(() => recomputes).toBeGreaterThan(0)
+  const before = recomputes
+  await stats.getByRole('button', { name: 'Retry' }).click()
+  await expect.poll(() => recomputes).toBeGreaterThan(before)
+})

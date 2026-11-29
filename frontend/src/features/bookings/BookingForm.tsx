@@ -79,9 +79,9 @@ export function BookingForm({
     [initial?.end_place_id],
   )
   const stopZone = knownZone((days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place.timezone)
-  // a linked place decides the zone, otherwise the user picks; an existing booking keeps its stored zone
+  // a linked place decides the zone (like the list, .ics and day view), otherwise the user picks
   const placeZone = startPlaceZone ?? stopZone ?? null
-  const startZone = placeZone ? (knownZone(initial?.timezone) ?? placeZone) : pickedZone
+  const startZone = placeZone ?? pickedZone
   const endZone = endPlaceZone ?? startZone
   // untouched times show in the place zones; without a linked place in the stored (else device) zone
   const fallbackZone = knownZone(initial?.timezone) ?? deviceZone() ?? 'UTC'

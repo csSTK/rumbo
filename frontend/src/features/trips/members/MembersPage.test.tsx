@@ -251,6 +251,9 @@ describe("members screen as owner", () => {
     expect(
       screen.queryByRole("button", { name: "Leave trip" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("To leave, make someone else an owner first."),
+    ).toBeInTheDocument();
   });
 
   it("lets an owner with a co-owner leave after confirming", async () => {

@@ -12,6 +12,7 @@
   "revokeLabel": "Revoke invitation for {{email}}",
   "roleFor": "Role for {{name}}",
   "leave": "Leave trip",
+  "leaveNeedsOwner": "To leave, make someone else an owner first.",
   "remove": "Remove",
   "confirmRemoveTitle": "Remove {{name}}?",
   "confirmRemoveText": "They lose access to this trip. You can invite them again later.",

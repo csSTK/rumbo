@@ -12,6 +12,7 @@
   "revokeLabel": "Einladung für {{email}} zurückziehen",
   "roleFor": "Rolle von {{name}}",
   "leave": "Reise verlassen",
+  "leaveNeedsOwner": "Um zu gehen, mach zuerst jemand anderen zum Eigentümer.",
   "remove": "Entfernen",
   "confirmRemoveTitle": "{{name}} entfernen?",
   "confirmRemoveText": "Die Person verliert den Zugriff auf diese Reise. Du kannst sie später wieder einladen.",

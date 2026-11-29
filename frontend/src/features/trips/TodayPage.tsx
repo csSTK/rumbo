@@ -20,6 +20,7 @@ import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
 import { useRoutingUnavailable } from "./routingStatus";
+import { useRetryLegs } from "./useRetryLegs";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import "./today/today.css";
 
@@ -73,12 +74,14 @@ function Empty({ title, text, tripId }: { title: string; text: string; tripId: s
 }
 
 function NextLeg({
-  tripId, leg, stop, from, walking, now, zone, routingUnavailable,
-}: { routingUnavailable: boolean; tripId: string; leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean; now: Date; zone: string | null }) {
+  tripId, leg, stop, from, walking, now, zone, routingUnavailable, canRetry,
+}: { routingUnavailable: boolean; canRetry: boolean; tripId: string; leg: Leg | undefined; stop: Stop; from: Stop | undefined; walking: boolean; now: Date; zone: string | null }) {
   const { t } = useTranslation("today");
   const url = mapsUrl(stop.place.latitude, stop.place.longitude);
   const transit = walking ? transitUrl(from?.place, stop.place) : null;
   const known = leg?.status === "computed" && leg.duration_s !== null;
+  const online = useOnlineStatus();
+  const retry = useRetryLegs(tripId);
   return (
     <section className="today__next" aria-label={t("nextLeg")}>
       <p className="today__eyebrow">{t("next")}</p>
@@ -90,6 +93,11 @@ function NextLeg({
               .join(" · ")
           : t(routingUnavailable ? "routingUnavailable" : walking ? "timeMissingWalking" : "timeMissingDriving")}
       </p>
+      {!known && routingUnavailable && canRetry && (
+        <button type="button" className="today__button" disabled={retry.isPending || !online} onClick={() => retry.mutate()}>
+          {t("retry")}
+        </button>
+      )}
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
           {t("openMaps")}
@@ -225,6 +233,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
         ) : (
           <NextLeg
             routingUnavailable={routingUnavailable}
+            canRetry={trip.role !== "viewer"}
             tripId={tripId}
             now={now}
             zone={pick.timeZone}

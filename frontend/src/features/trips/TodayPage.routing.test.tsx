@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
@@ -45,12 +46,12 @@ afterEach(async () => {
   await db.clearAll()
 })
 
-async function show(recompute: Response, language: 'en' | 'de' = 'en') {
+async function show(recompute: Response, language: 'en' | 'de' = 'en', role: 'owner' | 'viewer' = 'owner') {
   fetchMock = vi.fn(async (url: string) =>
     String(url).endsWith('/legs/recompute') ? recompute : Promise.reject(new TypeError('offline')),
   )
   vi.stubGlobal('fetch', fetchMock)
-  await seedItinerary(trip, 'owner', days, [])
+  await seedItinerary(trip, role, days, [])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(authConfigQuery.queryKey, { dev_login: false, transit_plans: false, transit_sources_url: '' })
   renderWithI18n(
@@ -77,5 +78,28 @@ describe('TodayPage routing failure', () => {
     await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/legs/recompute'))).toBe(true))
     expect(next).toHaveTextContent('Drive time not available yet')
     expect(next).not.toHaveTextContent('Routing unavailable')
+  })
+
+  const recomputeCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/legs/recompute')).length
+
+  it('offers Retry for editors, which asks the server again', async () => {
+    const next = await show(Response.json({ code: 'routing_unavailable', message: 'x' }, { status: 502 }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(next).toContainElement(retry)
+    const before = recomputeCalls()
+    await userEvent.click(retry)
+    await waitFor(() => expect(recomputeCalls()).toBeGreaterThan(before))
+  })
+
+  it('offers no Retry to viewers', async () => {
+    const next = await show(Response.json({ code: 'routing_unavailable', message: 'x' }, { status: 502 }), 'en', 'viewer')
+    expect(next).toHaveTextContent('Drive time not available yet')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('has no Retry when the provider did not fail', async () => {
+    await show(Response.json({ code: 'rate_limited', message: 'x' }, { status: 429 }))
+    await vi.waitFor(() => expect(recomputeCalls()).toBeGreaterThan(0))
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 })

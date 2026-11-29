@@ -244,4 +244,13 @@ describe('BookingForm time zone', () => {
       timezone: 'Europe/Berlin',
     })
   })
+
+  it('shows and saves the start place zone when the stored zone differs', async () => {
+    await db.places.put({ id: 'p-lis', version: 1, name: 'Lisbon', longitude: -9.1, latitude: 38.7, country_code: 'PT', timezone: 'Europe/Lisbon', deleted_at: null })
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { id: 'b1', type: 'other', start_place_id: 'p-lis', timezone: 'Europe/Berlin', starts_at: '2026-07-10T08:00:00Z', details: {} })
+    await waitFor(() => expect(screen.getByLabelText('Starts')).toHaveValue('2026-07-10T09:00'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ starts_at: '2026-07-10T08:00:00.000Z', timezone: 'Europe/Lisbon' })
+  })
 })
