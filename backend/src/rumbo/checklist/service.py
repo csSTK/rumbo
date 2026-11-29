@@ -130,6 +130,7 @@ async def create_item(
         quantity=body.quantity,
         assignee_user_id=assignee,
         private_user_id=access.user.id if body.private else None,
+        ever_shared=not body.private,
         position=0,
     )
     if body.id is not None:
@@ -175,6 +176,7 @@ async def update_item(
     else:
         if was_private:
             item.private_user_id = None  # shared again; the assignee stays unless changed
+            item.ever_shared = True
         if changes.get("assignee_user_id") is not None:
             await _require_member(db, trip_id, changes["assignee_user_id"])
     for field, value in changes.items():

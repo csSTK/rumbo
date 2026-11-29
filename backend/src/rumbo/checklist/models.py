@@ -17,6 +17,10 @@ validated by the service.
 trip_members` (same NO ACTION behaviour as the assignee) and CHECK `private_is_assigned`
 (a private item must have an assignee equal to its owner). NULL means shared.
 
+`ever_shared` is true once an item has been visible to the other members (created shared or switched
+to shared) and never goes back. Only such an item sends them a tombstone when it turns private or
+changes while private; a never-shared private item stays invisible to them. Server-set only.
+
 Sync: ChecklistItem is a synced row (SyncMixin).
 """
 
@@ -30,6 +34,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -94,6 +99,7 @@ class ChecklistItem(SyncMixin, Base):
     assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Set: a private item of this member (always assigned to them); NULL: shared with the trip.
     private_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    ever_shared: Mapped[bool] = mapped_column(default=False, server_default=false())
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     checked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None

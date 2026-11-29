@@ -474,6 +474,78 @@ async def test_private_item_created_after_the_cursor_sends_no_tombstone(
     assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
 
 
+async def test_edit_of_a_never_shared_private_item_sends_others_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t, title="Diary")
+    # the owner's item is older than a's cursor, then the owner renames and checks it
+    await db_session.execute(
+        text("UPDATE checklist_items SET created_at = created_at - interval '1 hour'")
+    )
+    await db_session.commit()
+    since = (await pull(a))["cursor"]
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    for change_data in ({"title": "Diary 2"}, {"checked_at": "2026-01-01T00:00:00Z"}):
+        res = (await push(b, _upd(row, t, **change_data))).json()["results"][0]
+        assert res["status"] == "applied", res
+        row = res["row"]
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    assert (await pull(a, since))["checklist_items"] == []
+    assert row["id"] in row_ids((await pull(b, since))["checklist_items"])
+
+
+async def test_item_shared_once_then_private_again_is_tombstoned_after_a_later_edit(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t, title="Diary")
+    res = (await push(b, _upd(row, t, private=False))).json()["results"][0]
+    res = (await push(b, _upd(res["row"], t, private=True))).json()["results"][0]
+    assert res["status"] == "applied", res
+    await db_session.execute(
+        text("UPDATE checklist_items SET created_at = created_at - interval '1 hour'")
+    )
+    await db_session.commit()
+    since = (await pull(a))["cursor"]
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    res = (await push(b, _upd(res["row"], t, title="Diary 2"))).json()["results"][0]
+    assert res["status"] == "applied", res
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    theirs = (await pull(a, since))["checklist_items"]
+    assert [(r["id"], r["title"]) for r in theirs] == [(row["id"], "")]
+    assert theirs[0]["deleted_at"] is not None
+
+
+async def test_ever_shared_marker_is_server_set_and_not_exposed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    forged = await push(b, item_change(_id(), t, title="Mine", private=True, ever_shared=True))
+    assert forged.json()["results"][0]["status"] == "rejected"
+    row = await _create(a, t, title="Shared")
+    mine = await _private(b, t, title="Mine")
+    assert "ever_shared" not in row and "ever_shared" not in mine
+    uuid_ = __import__("uuid").UUID
+    shared_item = await db_session.get(ChecklistItem, uuid_(row["id"]))
+    private_item = await db_session.get(ChecklistItem, uuid_(mine["id"]))
+    assert shared_item is not None and shared_item.ever_shared is True
+    assert private_item is not None and private_item.ever_shared is False
+    res = (await push(b, _upd(mine, t, private=False))).json()["results"][0]
+    assert res["status"] == "applied" and "ever_shared" not in res["row"]
+    await db_session.refresh(private_item)
+    assert private_item.ever_shared is True
+    res = (await push(b, _upd(res["row"], t, private=True))).json()["results"][0]
+    await db_session.refresh(private_item)
+    assert private_item.private_user_id is not None and private_item.ever_shared is True
+
+
 async def test_item_pulled_within_the_overlap_then_made_private_is_tombstoned(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:

@@ -139,6 +139,49 @@ def test_resequencing_migration_splits_existing_positions(database_url: str) -> 
     assert asyncio.run(positions()) == {"s0": 0, "s1": 1, "p0": 0, "p1": 1}
 
 
+def test_ever_shared_migration_backfills_shared_items_only(database_url: str) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+    command.upgrade(config, "0053")
+    ids = {k: uuid.uuid4() for k in ("trip", "u1", "shared", "private", "gone")}
+
+    async def seed() -> None:
+        for sql in (
+            "INSERT INTO users (id, email, inbox_token) "
+            f"VALUES ('{ids['u1']}', 'm@example.com', 'tok45')",
+            "INSERT INTO trips (id, title, travel_style) "
+            f"VALUES ('{ids['trip']}', 'T', 'road_trip')",
+            "INSERT INTO trip_members (trip_id, user_id, role) VALUES "
+            f"('{ids['trip']}', '{ids['u1']}', 'owner')",
+        ):
+            await _run(url, sql)
+        for key, pos, private in (("shared", 0, False), ("private", 0, True), ("gone", 1, False)):
+            owner = f"'{ids['u1']}'" if private else "NULL"
+            deleted = "now()" if key == "gone" else "NULL"
+            await _run(
+                url,
+                "INSERT INTO checklist_items (id, trip_id, title, position, assignee_user_id, "
+                f"private_user_id, deleted_at) VALUES ('{ids[key]}', '{ids['trip']}', '{key}', "
+                f"{pos}, {owner}, {owner}, {deleted})",
+            )
+
+    asyncio.run(seed())
+    command.upgrade(config, "head")
+
+    async def read() -> dict[str, bool]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(text("SELECT title, ever_shared FROM checklist_items"))
+                return {str(r[0]): bool(r[1]) for r in rows}
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(read()) == {"shared": True, "private": False, "gone": True}
+    command.downgrade(config, "0053")
+    command.upgrade(config, "head")
+
+
 def test_checklist_check_constraints_are_named(database_url: str) -> None:
     url = _scratch_url(database_url)
     command.upgrade(_config(url), "head")
