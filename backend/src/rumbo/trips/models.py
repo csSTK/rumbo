@@ -430,6 +430,9 @@ class TripShareLink(IdTimestampMixin, Base):
     include_origin: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    include_wishlist: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
 
 class TripInvite(IdTimestampMixin, Base):

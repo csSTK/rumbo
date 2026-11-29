@@ -8,7 +8,7 @@ timestamps. Add a field here only if it is safe to show to anyone holding the li
 import uuid
 from datetime import date, datetime, time
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class ShareLinkOut(BaseModel):
@@ -17,6 +17,7 @@ class ShareLinkOut(BaseModel):
     token: str
     created_at: datetime
     include_origin: bool
+    include_wishlist: bool = False
 
 
 class ShareLinkCreate(BaseModel):
@@ -25,12 +26,22 @@ class ShareLinkCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_origin: bool = False
+    include_wishlist: bool = False
 
 
 class ShareLinkUpdate(BaseModel):
+    """None = unchanged; at least one field is required."""
+
     model_config = ConfigDict(extra="forbid")
 
-    include_origin: bool
+    include_origin: bool | None = None
+    include_wishlist: bool | None = None
+
+    @model_validator(mode="after")
+    def _needs_a_field(self) -> ShareLinkUpdate:
+        if self.include_origin is None and self.include_wishlist is None:
+            raise ValueError("include_origin or include_wishlist is required")
+        return self
 
 
 class ShareLinkStatus(BaseModel):
@@ -39,6 +50,7 @@ class ShareLinkStatus(BaseModel):
     active: bool
     created_at: datetime | None
     include_origin: bool = False
+    include_wishlist: bool = False
 
 
 class SharedPlace(BaseModel):

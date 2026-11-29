@@ -7,6 +7,8 @@ export interface ShareLinkStatus {
   created_at: string | null
   /** Whether the shared page shows the trip origin (start and end). */
   include_origin: boolean
+  /** Whether copies of the trip get the saved places (wishlist); the shared page never shows them. */
+  include_wishlist: boolean
 }
 
 export interface ShareLinkCreated {
@@ -14,6 +16,7 @@ export interface ShareLinkCreated {
   token: string
   created_at: string
   include_origin: boolean
+  include_wishlist: boolean
 }
 
 export interface SharedStop {
@@ -82,16 +85,23 @@ export const shareLinkQuery = (tripId: string) =>
     queryFn: () => apiFetch<ShareLinkStatus>(`/trips/${tripId}/share-link`),
   })
 
-export const createShareLink = (tripId: string, includeOrigin = false) =>
+export const createShareLink = (tripId: string, includeOrigin = false, includeWishlist = false) =>
   apiFetch<ShareLinkCreated>(`/trips/${tripId}/share-link`, {
     method: 'POST',
-    body: JSON.stringify({ include_origin: includeOrigin }),
+    body: JSON.stringify({ include_origin: includeOrigin, include_wishlist: includeWishlist }),
   })
 
 export const updateShareLink = (tripId: string, includeOrigin: boolean) =>
   apiFetch<ShareLinkStatus>(`/trips/${tripId}/share-link`, {
     method: 'PATCH',
     body: JSON.stringify({ include_origin: includeOrigin }),
+  })
+
+/** Sends only include_wishlist, so a link's origin choice stays as it is. */
+export const updateShareLinkWishlist = (tripId: string, includeWishlist: boolean) =>
+  apiFetch<ShareLinkStatus>(`/trips/${tripId}/share-link`, {
+    method: 'PATCH',
+    body: JSON.stringify({ include_wishlist: includeWishlist }),
   })
 
 export const revokeShareLink = (tripId: string) =>

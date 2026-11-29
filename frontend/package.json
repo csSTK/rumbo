@@ -24,7 +24,7 @@
     "@tanstack/react-router": "^1.170.46",
     "dexie": "^4.4.7",
     "i18next": "^27.2.10",
-    "lucide-react": "1.80.0",
+    "lucide-react": "1.82.0",
     "maplibre-gl": "^6.20.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -482,11 +482,21 @@ async def test_owner_reads_share_link_status_without_token(make_actor, db_sessio
         "active": False,
         "created_at": None,
         "include_origin": False,
+        "include_wishlist": False,
     }
     token = await _share(owner, t)
     r = await owner.get(f"/api/trips/{t}/share-link")
     body = r.json()
-    assert set(body) == {"active", "created_at", "include_origin"} and body["active"] is True
+    assert (
+        set(body)
+        == {
+            "active",
+            "created_at",
+            "include_origin",
+            "include_wishlist",
+        }
+        and body["active"] is True
+    )
     assert body["created_at"] is not None and token not in r.text
     await owner.delete(f"/api/trips/{t}/share-link")
     assert (await owner.get(f"/api/trips/{t}/share-link")).json()["active"] is False

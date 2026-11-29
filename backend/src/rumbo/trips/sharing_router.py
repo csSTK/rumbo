@@ -57,14 +57,15 @@ async def get_share_link_status(trip_id: uuid.UUID, access: Owner, db: Db) -> Sh
 async def create_share_link(
     trip_id: uuid.UUID, access: Owner, db: Db, body: ShareLinkCreate | None = None
 ) -> ShareLinkOut:
-    return await sharing.create_link(db, access, body.include_origin if body else False)
+    body = body or ShareLinkCreate()
+    return await sharing.create_link(db, access, body.include_origin, body.include_wishlist)
 
 
 @router.patch("")
 async def update_share_link(
     trip_id: uuid.UUID, body: ShareLinkUpdate, access: Owner, db: Db
 ) -> ShareLinkStatus:
-    return await sharing.set_include_origin(db, access, body.include_origin)
+    return await sharing.set_link_options(db, access, body.include_origin, body.include_wishlist)
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
@@ -75,7 +76,7 @@ async def revoke_share_link(trip_id: uuid.UUID, access: Owner, db: Db) -> Respon
 
 @shared_router.get("/{token}", dependencies=[Depends(_rate_limit)])
 async def get_shared_trip(token: str, db: Db) -> SharedTripOut:
-    trip, include_origin = await sharing.resolve_link(db, token)
+    trip, include_origin, _ = await sharing.resolve_link(db, token)
     return await sharing.shared_view(db, trip, include_origin)
 
 
