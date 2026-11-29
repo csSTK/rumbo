@@ -79,14 +79,14 @@ interface Props {
 
 interface Anchor {
   near: [number, number] | null;
-  /** The first area box on the chain last stop, stay place, destination (a point has none). */
+  /** The stay place's box, else the destination's (never a stop's; city trips only). */
   bbox: Bbox | null;
 }
 
 /**
  * Search anchor: the point is the day's last stop, else the day's stay place, else the trip
- * destination. The area box comes from the same chain, falling through to the next place when
- * one has none (a stop is usually a point), so search and Explore stay in the city.
+ * destination. The area box is the stay place's, else the destination's, never the last stop's: a stop
+ * box is a tiny area, so search and Explore stay in the city.
  */
 function anchorOf(
   day: Day | null | undefined,
@@ -99,7 +99,7 @@ function anchorOf(
   return {
     near: point ? [point.longitude, point.latitude] : null,
     // Only city trips are bound to an area; a road trip's stops may lie in other towns.
-    bbox: walking ? (last?.bbox ?? stay?.place.bbox ?? destination?.bbox ?? null) : null,
+    bbox: walking ? (stay?.place.bbox ?? destination?.bbox ?? null) : null,
   };
 }
 

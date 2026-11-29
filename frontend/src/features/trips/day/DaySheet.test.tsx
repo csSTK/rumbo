@@ -252,6 +252,33 @@ describe("DaySheet area bbox for search and Explore", () => {
     });
   });
 
+  it("sends the stay bbox, never the last stop's own box, after adding a stop with a bbox", async () => {
+    const museum = stop("s1", "Museum", -8.6, 41.15, 0);
+    Object.assign(museum.place, { bbox: [-8.601, 41.149, -8.599, 41.151] });
+    const searches = await setup([day("d1", 0, [museum])], { lng: -9.14, lat: 38.72 }, "city_trip", ["d1"], {
+      destinationBbox: LISBON_BOX,
+      stayBbox: PORTO_BOX,
+    });
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
+    await vi.waitFor(() => {
+      const u = new URL(searches[searches.length - 1] ?? "", "http://localhost");
+      expect(u.searchParams.get("near")).toBe("-8.6,41.15");
+      expect(u.searchParams.get("bbox")).toBe("-8.7,41.1,-8.55,41.19");
+    });
+  });
+
+  it("sends the destination bbox, not the last stop's, when the day has no stay", async () => {
+    const museum = stop("s1", "Museum", -9.15, 38.72, 0);
+    Object.assign(museum.place, { bbox: [-9.151, 38.719, -9.149, 38.721] });
+    const searches = await setup([day("d1", 0, [museum])], { lng: -9.14, lat: 38.72 }, "city_trip", null, {
+      destinationBbox: LISBON_BOX,
+    });
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
+    await vi.waitFor(() => expect(bboxOf(searches[searches.length - 1])).toBe("-9.23,38.69,-9.09,38.8"));
+  });
+
   it("sends the anchor bbox with Explore nearby", async () => {
     await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, { destinationBbox: LISBON_BOX });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
