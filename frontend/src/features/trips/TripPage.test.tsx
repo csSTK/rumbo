@@ -749,9 +749,11 @@ describe('route lines, stats and warnings', () => {
   it('shows trip totals in the trip view', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [leg('s1', 's2')])
     renderPage()
-    const sheet = await screen.findByRole('region', { name: 'Day plan' })
-    const stats = await within(sheet).findByRole('group', { name: 'Trip stats' })
-    expect(within(stats).getByText('45 min')).toBeInTheDocument()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    const stats = await within(sheet).findByRole('group', { name: 'Trip stats' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    // The drive time comes from the legs in the local store (a live query), so the group can render
+    // before it; a slow load could make a synchronous read flaky (plausible cause, not reproduced); wait for it.
+    expect(await within(stats).findByText('45 min', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 
   it('shows the daily budget chip', async () => {
