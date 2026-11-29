@@ -79,6 +79,7 @@ export const test = base.extend<{ api: ApiMock }>({
       const weather = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/weather$/.test(url.pathname)
       // The day view lists the day's journal photos and its imported track; by default there are none.
       const photos = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/photos$/.test(url.pathname)
+      const trackDays = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/track-days$/.test(url.pathname)
       const track = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/track$/.test(url.pathname)
       // Every trip screen loads the member list (TripShell stores it for offline use); by default a trip has no members.
       const members = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members$/.test(url.pathname)
@@ -94,6 +95,10 @@ export const test = base.extend<{ api: ApiMock }>({
       }
       if (!mocked && photos) {
         await route.fulfill({ json: [] })
+        return
+      }
+      if (!mocked && trackDays) {
+        await route.fulfill({ json: { day_ids: [] } })
         return
       }
       if (!mocked && track) {

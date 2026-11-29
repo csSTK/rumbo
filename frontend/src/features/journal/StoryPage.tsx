@@ -5,8 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { useTranslation } from 'react-i18next'
 import { formatDateRange, type Day, type Leg, type Stay } from '../trips/api'
 import { useDays, useLegs, useStays, useTrip } from '../trips/hooks'
-import { fetchPhotos, fetchTrack, photosKey, photoUrl, trackKey } from './api'
-import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
+import { fetchPhotos, photosKey, photoUrl } from './api'
+import { useDayPhotos, useDayTrack, useDayTracks, useJournalEntries } from './hooks'
 import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
 import { dayDate, dayLines, dayPoints } from './storyData'
@@ -172,20 +172,22 @@ export function StoryPage({ tripId }: { tripId: string }) {
   }, [])
 
   const ordered = useMemo(() => [...(days ?? [])].sort((a, b) => a.position - b.position), [days])
-  // Same query keys as the day sections, so the tracks are fetched once; the cover waits for them like the day maps.
-  const dayTracks = useQueries({
-    queries: ordered.map((d) => ({ queryKey: trackKey(tripId, d.id), queryFn: () => fetchTrack(tripId, d.id) })),
-  })
-  const tracksPending = dayTracks.some((q) => q.isPending)
+  // Same query keys as the day sections, so the tracks are fetched once (and only for days that have one); the cover waits for them like the day maps.
+  const dayIds = useMemo(() => ordered.map((d) => d.id), [ordered])
+  const dayTracks = useDayTracks(tripId, dayIds)
+  const tracksPending = dayTracks.isPending
+  // The hook result is a new object each render: key the memo on the track ids so the overview input (an effect dependency of the snapshot) stays stable.
+  const tracksKey = dayTracks.data.map((t) => t?.id ?? '').join()
   const overview = useMemo<SnapshotInput>(
     () =>
       tracksPending
         ? NO_INPUT
         : {
-            lines: ordered.flatMap((d, i) => dayLines(d, legs ?? [], dayTracks[i]?.data ?? null)),
+            lines: ordered.flatMap((d, i) => dayLines(d, legs ?? [], dayTracks.data[i] ?? null)),
             points: ordered.flatMap(dayPoints),
           },
-    [ordered, legs, dayTracks, tracksPending],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ordered, legs, tracksKey, tracksPending],
   )
   const dayPhotos = useQueries({
     queries: ordered.map((d) => ({ queryKey: photosKey(tripId, d.id), queryFn: () => fetchPhotos(tripId, d.id) })),

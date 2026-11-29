@@ -17,7 +17,7 @@ from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
 from rumbo.journal import photos as service
 from rumbo.journal import tracks
-from rumbo.journal.schemas import PhotoOut, PhotoUpdate, TrackOut
+from rumbo.journal.schemas import PhotoOut, PhotoUpdate, TrackDaysOut, TrackOut
 from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
 from rumbo.trips.models import TripMember
 
@@ -196,6 +196,12 @@ async def delete_photo(
 ) -> Response:
     await service.delete_photo(db, storage, access, photo_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/track-days")
+async def get_track_days(trip_id: uuid.UUID, access: AnyMember, db: Db) -> TrackDaysOut:
+    """The days with an imported track, so clients only request tracks that exist."""
+    return TrackDaysOut(day_ids=await tracks.track_day_ids(db, access.trip.id))
 
 
 @router.get("/days/{day_id}/track")

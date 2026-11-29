@@ -127,3 +127,10 @@ export function setCaption(tripId: string, photoId: string, caption: string | nu
 export function deletePhoto(tripId: string, photoId: string): Promise<void> {
   return apiFetch<void>(`/trips/${tripId}/photos/${photoId}`, { method: 'DELETE' })
 }
+
+export const trackDaysKey = (tripId: string) => ['journal', 'track-days', tripId] as const
+
+/** Ids of the days that have a track (GET .../track-days); tracks are only fetched for these. */
+export async function fetchTrackDays(tripId: string): Promise<string[]> {
+  return (await apiFetch<{ day_ids: string[] }>(`/trips/${tripId}/track-days`)).day_ids
+}

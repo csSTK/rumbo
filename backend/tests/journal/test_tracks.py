@@ -203,3 +203,56 @@ async def test_parse_and_simplify_run_off_the_event_loop(
     assert (await put(a, t, d, gpx(TURNS))).status_code == 201
     assert set(seen) == {"parse", "simplify"}
     assert all(ident != loop_thread for ident in seen.values())
+
+
+async def test_track_days_lists_only_days_with_a_track(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    r = await a.get(f"/api/trips/{t}/track-days")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"day_ids": []}
+    assert (await put(a, t, d, gpx(TURNS))).status_code == 201
+    assert (await a.get(f"/api/trips/{t}/track-days")).json() == {"day_ids": [d]}
+
+
+async def test_track_days_readable_by_viewer_and_scoped_to_members(
+    make_actor, storage: FileStorage
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    await put(a, t, d, gpx(TURNS))
+    viewer = await member(make_actor, storage, "v2@example.com")
+    stranger = await member(make_actor, storage, "s@example.com")
+    assert (await a.invite(t, "v2@example.com", "viewer")).status_code == 201
+    assert (await viewer.get(f"/api/trips/{t}/track-days")).json() == {"day_ids": [d]}
+    assert (await stranger.get(f"/api/trips/{t}/track-days")).status_code == 404
+
+
+async def test_track_days_drops_a_deleted_day(make_actor, storage: FileStorage, db_session) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import update
+
+    from rumbo.trips.models import Day
+
+    a, t, d = await setup(make_actor, storage)
+    await put(a, t, d, gpx(TURNS))
+    await db_session.execute(
+        update(Day).where(Day.id == uuid.UUID(d)).values(deleted_at=func.now())
+    )
+    await db_session.commit()
+    assert (await a.get(f"/api/trips/{t}/track-days")).json() == {"day_ids": []}
+
+
+async def test_track_days_requires_a_session(make_actor, storage: FileStorage, client) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    await put(a, t, d, gpx(TURNS))
+    assert (await client.get(f"/api/trips/{t}/track-days")).status_code == 401
+
+
+async def test_track_days_never_leaks_another_trips_days(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, ta, da = await setup(make_actor, storage)
+    await put(a, ta, da, gpx(TURNS))
+    b = await member(make_actor, storage, "b@example.com")
+    tb = (await b.post("/api/trips", {"title": "Spain", "travel_style": "road_trip"})).json()["id"]
+    db_day = (await b.post(f"/api/trips/{tb}/days", {})).json()["id"]
+    await put(b, tb, db_day, gpx(TURNS))
+    assert (await b.get(f"/api/trips/{ta}/track-days")).status_code == 404
+    assert (await b.get(f"/api/trips/{tb}/track-days")).json() == {"day_ids": [db_day]}
+    assert (await a.get(f"/api/trips/{ta}/track-days")).json() == {"day_ids": [da]}

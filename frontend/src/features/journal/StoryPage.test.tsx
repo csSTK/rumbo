@@ -35,6 +35,7 @@ const pagesOf = (container: Element) => Array.from(container.querySelectorAll('.
 interface Backend { tracks?: Record<string, unknown>; photos?: Record<string, unknown[]> }
 function stubFetch({ tracks = {}, photos = {} }: Backend = {}) {
   vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (/\/track-days$/.test(url)) return Promise.resolve(Response.json({ day_ids: Object.keys(tracks) }))
     const m = /days\/([^/]+)\/(photos|track)$/.exec(url)
     if (m?.[2] === 'photos') return Promise.resolve(Response.json(photos[m[1]] ?? []))
     if (m?.[2] === 'track' && tracks[m[1]]) return Promise.resolve(Response.json(tracks[m[1]]))

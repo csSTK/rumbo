@@ -53,6 +53,7 @@ class FakeXhr {
   }
 }
 
+const TRACK_BODY = { id: 'tr', day_id: DAY, point_count: 42, source: 'gpx', created_at: 'x', geometry: { type: 'LineString', coordinates: [] } }
 type Role = 'owner' | 'editor' | 'viewer'
 
 function setOnline(value: boolean) {
@@ -66,7 +67,7 @@ async function setup(role: Role = 'owner', photos: JournalPhoto[] = [], extra: P
   await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
   const calls = stubApi({
     [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json(photos),
-    [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'not_found', message: 'none' }, { status: 404 }),
+    [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [] }),
     [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
     ...extra,
   })
@@ -134,7 +135,7 @@ describe('note autosave', () => {
     ] as never)
     stubApi({
       [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([]),
-      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'nf', message: 'x' }, { status: 404 }),
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [] }),
       [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -173,7 +174,7 @@ describe('note autosave', () => {
     await db.journal_entries.put({ id: 'e2', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u2', text: 'From Bo' } as never)
     stubApi({
       [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([photo('p1')]),
-      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json({ code: 'nf', message: 'x' }, { status: 404 }),
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [] }),
       [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -264,11 +265,42 @@ describe('GPX import', () => {
 
   it('shows an existing track', async () => {
     await setup('owner', [], {
-      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () =>
-        Response.json({ id: 'tr', day_id: DAY, point_count: 42, source: 'gpx', created_at: 'x', geometry: { type: 'LineString', coordinates: [] } }),
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [DAY] }),
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json(TRACK_BODY),
     })
     expect(await screen.findByText('Track imported, 42 points')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Replace GPX' })).toBeInTheDocument()
+  })
+
+  it('still requests the day track when the track-days list fails', async () => {
+    const { calls } = await setup('owner', [], {
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ code: 'boom', message: 'x' }, { status: 500 }),
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json(TRACK_BODY),
+    })
+    expect(await screen.findByText('Track imported, 42 points')).toBeInTheDocument()
+    expect(calls.some((c) => c.key === `GET /api/trips/${TRIP}/days/${DAY}/track`)).toBe(true)
+  })
+
+  it('does not request the track of a day without one', async () => {
+    const { calls } = await setup('owner')
+    await screen.findByRole('button', { name: 'Import GPX' })
+    await waitFor(() => expect(calls.some((c) => c.key.endsWith('/track-days'))).toBe(true))
+    expect(calls.filter((c) => c.key.endsWith('/track'))).toEqual([])
+  })
+
+  it('loads the track after an upload made the flag true', async () => {
+    let has = false
+    const calls = (await setup('editor', [], {
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: has ? [DAY] : [] }),
+      [`GET /api/trips/${TRIP}/days/${DAY}/track`]: () => Response.json(TRACK_BODY),
+    })).calls
+    const gpx = new File(['<gpx/>'], 'ride.gpx', { type: 'application/gpx+xml' })
+    await userEvent.upload(await screen.findByTestId('journal-track-input'), gpx)
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    expect(calls.filter((c) => c.key.endsWith('/track'))).toEqual([])
+    has = true
+    FakeXhr.last!.respond(201, TRACK_BODY)
+    expect(await screen.findByText('Track imported, 42 points')).toBeInTheDocument()
   })
 })
 
