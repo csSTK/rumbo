@@ -161,22 +161,29 @@ describe("Add transport entry points", () => {
   async function setup(role: "owner" | "editor" | "viewer", selectedId: string | null) {
     await seed(role);
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }))));
-    render(
-      <QueryClientProvider client={client()}>
+    const days = await readDays(db, T);
+    const queryClient = client();
+    const view = (selected: string | null) => (
+      <QueryClientProvider client={queryClient}>
         <DaySheet
-          tripId={T} days={await readDays(db, T)} selectedId={selectedId} onSelect={vi.fn()} canEdit={role !== "viewer"} role={role}
+          tripId={T} days={days} selectedId={selected} onSelect={vi.fn()} canEdit={role !== "viewer"} role={role}
           legs={[]} travelStyle="city_trip" issues={[]} dailyBudget={null} onRetryLegs={vi.fn()} retryingLegs={false}
           onPoiMarkers={vi.fn()} onChargerMarkers={vi.fn()} onPollMarkers={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    const { rerender } = render(view(selectedId));
+    return { rerender: (next: string | null) => rerender(view(next)) };
   }
 
   it("opens from a day with the origin and next stay as defaults", async () => {
-    await setup("owner", "d1");
+    const { rerender } = await setup("owner", null);
+    // The sheet takes its defaults (the trip origin among them) from the day view when it opens, and the
+    // origin arrives from the local store asynchronously. The overview shows the origin row once it has
+    // loaded, so wait for that, then select the day and open the sheet.
+    await screen.findByRole("group", { name: "Start: Hamburg" });
+    rerender("d1");
     const add = await screen.findByRole("button", { name: "Add transport" });
-    // The defaults are read when the sheet opens: let the trip (and its origin) load from the local store first.
-    await new Promise((r) => setTimeout(r, 150));
     await userEvent.click(add);
     const dialog = await screen.findByRole("dialog", { name: "Add transport" });
     expect(await within(dialog).findByRole("group", { name: "From" })).toHaveTextContent("Hamburg");
