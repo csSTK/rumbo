@@ -1,7 +1,9 @@
 """Shared packing list: item writes (called by the sync registry) and member-removal cleanup.
 
-Positions are contiguous 0..n-1 per trip among live items; rows that move are parked at
-`position + PARK` first so the partial unique index never sees a transient duplicate.
+Positions are contiguous 0..n-1 among live items of one position space: the shared items of a trip,
+or the private items of one owner (so private writes never touch other members' rows). Rows that
+move are parked at `position + PARK` first so the partial unique indexes never see a transient
+duplicate.
 """
 
 import uuid
@@ -19,11 +21,20 @@ from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import TripMember
 
 
-async def _live_items(db: AsyncSession, trip_id: uuid.UUID) -> list[ChecklistItem]:
+async def _live_items(
+    db: AsyncSession, trip_id: uuid.UUID, owner: uuid.UUID | None
+) -> list[ChecklistItem]:
+    """Live items of one position space: shared (`owner` None) or `owner`'s private ones."""
     with db.no_autoflush:
         rows = await db.scalars(
             select(ChecklistItem)
-            .where(ChecklistItem.trip_id == trip_id, ChecklistItem.deleted_at.is_(None))
+            .where(
+                ChecklistItem.trip_id == trip_id,
+                ChecklistItem.deleted_at.is_(None),
+                ChecklistItem.private_user_id.is_(None)
+                if owner is None
+                else ChecklistItem.private_user_id == owner,
+            )
             .order_by(ChecklistItem.position)
         )
         return list(rows)
@@ -119,13 +130,14 @@ async def create_item(
         quantity=body.quantity,
         assignee_user_id=assignee,
         private_user_id=access.user.id if body.private else None,
+        ever_shared=not body.private,
         position=0,
     )
     if body.id is not None:
         item.id = body.id
     if body.checked_at is not None:
         _set_checked(item, True, access.user.id)
-    order = await _live_items(db, trip_id)
+    order = await _live_items(db, trip_id, item.private_user_id)
     _insert_at(order, item, body.position)
     await _resequence(db, order, new=item)
     item.position = order.index(item)
@@ -146,7 +158,8 @@ async def update_item(
     item = await _get_item(db, trip_id, item_id, access.user.id)
     changes = body.model_dump(exclude_unset=True)
     position = changes.pop("position", None)
-    was_private = item.private_user_id is not None
+    old_owner = item.private_user_id
+    was_private = old_owner is not None
     private = changes.pop("private", was_private)
     # Shared items (before or after the change) need an editor; own private ones any member.
     _require_role(access, was_private and private)
@@ -163,14 +176,24 @@ async def update_item(
     else:
         if was_private:
             item.private_user_id = None  # shared again; the assignee stays unless changed
+            item.ever_shared = True
         if changes.get("assignee_user_id") is not None:
             await _require_member(db, trip_id, changes["assignee_user_id"])
     for field, value in changes.items():
         if getattr(item, field) != value:  # an untouched attribute must not bump the version
             setattr(item, field, value)
+    new_owner = item.private_user_id
+    moved_space = new_owner != old_owner
+    if moved_space:
+        # Park it so it cannot clash with a row of the new space while the old one closes up.
+        item.position += 2 * PARK
     await db.flush()
-    if position is not None:
-        order = [i for i in await _live_items(db, trip_id) if i.id != item.id]
+    if moved_space:
+        await _resequence(
+            db, [i for i in await _live_items(db, trip_id, old_owner) if i.id != item.id]
+        )
+    if moved_space or position is not None:
+        order = [i for i in await _live_items(db, trip_id, new_owner) if i.id != item.id]
         _insert_at(order, item, position)
         await _resequence(db, order)
     await db.commit()
@@ -190,7 +213,8 @@ async def delete_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) 
         return
     item.deleted_at = func.now()
     await db.flush()
-    await _resequence(db, [i for i in await _live_items(db, trip_id) if i.id != item.id])
+    owner = item.private_user_id
+    await _resequence(db, [i for i in await _live_items(db, trip_id, owner) if i.id != item.id])
     await db.commit()
 
 
@@ -227,4 +251,4 @@ async def clear_assignments(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.
         )
         .execution_options(synchronize_session=False)
     )
-    await _resequence(db, await _live_items(db, trip_id))  # close the gaps of removed items
+    await _resequence(db, await _live_items(db, trip_id, None))  # close the gaps of removed items

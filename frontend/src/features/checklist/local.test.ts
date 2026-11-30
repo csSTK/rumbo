@@ -327,3 +327,40 @@ describe('private items', () => {
     expect((await db.checklist_items.get('b'))?.position).toBe(7)
   })
 })
+
+describe('separate position spaces', () => {
+  const ME = 'u1'
+  const mineRow = (id: string, position: number) =>
+    row(id, position, { private_user_id: ME, assignee_user_id: ME })
+
+  it('lists shared items first, then my private ones, each in its own order', async () => {
+    await db.checklist_items.bulkPut([mineRow('p0', 0), row('s0', 0), mineRow('p1', 1), row('s1', 1)] as never)
+    expect(await ids()).toEqual(['s0', 's1', 'p0', 'p1'])
+  })
+
+  it('appends a new item at the end of its own space', async () => {
+    await db.checklist_items.bulkPut([row('s0', 0), row('s1', 1), mineRow('p0', 0)] as never)
+    const priv = (await writeAddItem(db, TRIP, { title: 'Meds', private: true }, ME)) as string
+    const shared = (await writeAddItem(db, TRIP, { title: 'Tent' }, ME)) as string
+    expect((await db.checklist_items.get(priv))?.position).toBe(1)
+    expect((await db.checklist_items.get(shared))?.position).toBe(2)
+  })
+
+  it('moves an item within its own space and sends its space-relative position', async () => {
+    await db.checklist_items.bulkPut([row('s0', 0), row('s1', 1), mineRow('p0', 0), mineRow('p1', 1)] as never)
+    // merged list index 3 = after p1, i.e. last of the private space; move p1 to the top of it
+    await writeMoveItem(db, 'p1', 2)
+    expect(await ids()).toEqual(['s0', 's1', 'p1', 'p0'])
+    expect((await db.outbox.get('checklist_items:p1'))?.data).toEqual({ position: 0 })
+    expect((await db.checklist_items.get('s0'))?.position).toBe(0)
+    expect((await db.checklist_items.get('s1'))?.position).toBe(1)
+  })
+
+  it('puts a toggled item at the end of the new space', async () => {
+    await db.checklist_items.bulkPut([row('s0', 0), row('s1', 1), row('s2', 2), mineRow('p0', 0)] as never)
+    await writeSetPrivate(db, 's1', true, ME)
+    expect((await db.checklist_items.get('s1'))?.position).toBe(1)
+    await writeSetPrivate(db, 'p0', false, ME)
+    expect((await db.checklist_items.get('p0'))?.position).toBe(3)
+  })
+})
