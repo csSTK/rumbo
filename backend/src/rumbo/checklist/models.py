@@ -1,7 +1,8 @@
 """Shared packing list: checklist_items (one row per item of a trip's list).
 
-`position` orders the items within a trip (partial unique over live rows, so a soft-deleted item
-frees its position).
+`position` orders the items within one position space: the shared items of a trip, or the private
+items of one owner in a trip (two partial unique indexes over live rows, so a soft-deleted item
+frees its position). Private writes never renumber shared rows or other members' items.
 
 The assignee must be a trip member: composite FK `(trip_id, assignee_user_id) -> trip_members`, the
 same pattern as the budget tables. It uses the default NO ACTION, so removing a member who is still
@@ -16,6 +17,10 @@ validated by the service.
 trip_members` (same NO ACTION behaviour as the assignee) and CHECK `private_is_assigned`
 (a private item must have an assignee equal to its owner). NULL means shared.
 
+`ever_shared` is true once an item has been visible to the other members (created shared or switched
+to shared) and never goes back. Only such an item sends them a tombstone when it turns private or
+changes while private; a never-shared private item stays invisible to them. Server-set only.
+
 Sync: ChecklistItem is a synced row (SyncMixin).
 """
 
@@ -29,6 +34,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -67,13 +73,21 @@ class ChecklistItem(SyncMixin, Base):
             deferrable=True,
             initially="IMMEDIATE",
         ),
-        # Soft-deleted items free their position again.
+        # Soft-deleted items free their position again; shared and per-owner private sequences.
         Index(
             "uq_checklist_items_trip_id_position",
             "trip_id",
             "position",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
+            postgresql_where=text("deleted_at IS NULL AND private_user_id IS NULL"),
+        ),
+        Index(
+            "uq_checklist_items_private_position",
+            "trip_id",
+            "private_user_id",
+            "position",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND private_user_id IS NOT NULL"),
         ),
     )
 
@@ -85,6 +99,7 @@ class ChecklistItem(SyncMixin, Base):
     assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Set: a private item of this member (always assigned to them); NULL: shared with the trip.
     private_user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    ever_shared: Mapped[bool] = mapped_column(default=False, server_default=false())
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     checked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
