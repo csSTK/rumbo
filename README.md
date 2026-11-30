@@ -222,6 +222,17 @@ docker compose -f docker-compose.prod.yml --profile db up -d
 
 The bundled database needs `--profile db` and `DB_HOST=db`; without them the stack looks for an external server. With the profile, `migrate` waits until the database is healthy. Existing installs with the bundled database: add `DB_HOST=db` to `.env` and pass `--profile db` on every compose command you run yourself. `scripts/backup.sh` needs no flag: it uses bundled mode when the `db` service is running (or `BACKUP_DB_MODE=bundled`) and the external client otherwise. Use the same `--profile db` on every later `up`, `pull` or `stop` command, or the database container is left out.
 
+#### Portainer (Git repository or Web editor)
+
+The compose file passes every backend setting by `${VAR}` interpolation, so it also works as a Portainer stack where no `.env` file exists next to it:
+
+- **Repository (Git) stack:** repository URL of your clone, reference `refs/heads/prd`, compose path `docker-compose.prod.yml`. Enter the variables from the table above (at least `RUMBO_SECRET_KEY`, `DB_HOST`, `DB_PASSWORD`, `PUBLIC_APP_URL`, `RUMBO_COOKIE_SECURE=true`, `SMTP_*`) under "Environment variables" in the Portainer UI. They feed the interpolation only; no env file is read from the clone.
+- **Web editor stack:** paste the file and enter the same variables in the Portainer UI. They feed the interpolation, so nothing extra is needed and `RUMBO_ENV_FILE` should not be set.
+- Variables you leave unset arrive empty and the app uses its defaults. A new setting is only picked up when it is listed in the compose `environment`, which a test enforces.
+- The bundled database needs the compose profile `db` (see [Start](#3-start)); otherwise point `DB_HOST` at your own PostgreSQL server.
+
+**Choosing `RUMBO_SUBNET`:** the stack creates a network with the fixed subnet `172.30.80.0/24`. If compose fails with `Pool overlaps with other one on this address space`, another network already uses it. List the used subnets with `docker network inspect $(docker network ls -q) --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`, pick a free private range (for example `172.16.80.0/24`) and set `RUMBO_SUBNET` to it. `RUMBO_TRUSTED_PROXIES` follows `RUMBO_SUBNET` by default; if you set it explicitly, it must name the new subnet (see [Trusted proxies](#5-trusted-proxies)).
+
 ### 3. Start
 
 ```bash
@@ -294,7 +305,7 @@ Only if the outer proxy runs on another machine, add its IP to the list in `.env
 RUMBO_TRUSTED_PROXIES=172.30.80.0/24,203.0.113.7
 ```
 
-This value is read by compose from the project `.env` next to the compose file (interpolation), not from a custom `RUMBO_ENV_FILE`. If the compose network collides with another network on the host, change `RUMBO_SUBNET`.
+This value is read by compose through interpolation (project `.env`, shell environment or the Portainer variables), not from a custom `RUMBO_ENV_FILE`. If the compose network collides with another network on the host, change `RUMBO_SUBNET` (see [Portainer](#portainer-git-repository-or-web-editor)); an explicit `RUMBO_TRUSTED_PROXIES` must then name the new subnet.
 
 ### 6. Update
 
@@ -323,6 +334,8 @@ Options (environment variables):
 - `BACKUP_KEEP_DAYS`: delete complete backups older than this (default 14; the newest is always kept)
 - `COMPOSE_PROJECT_NAME`: set it if the compose project is not named after the checkout directory
 - `RUMBO_ENV_FILE` and `COMPOSE_ENV_FILES`: for a custom env file, set both (the first is read by the compose file, the second by `docker compose --env-file`)
+
+**Upgrade note for a custom env file:** the compose `environment:` block now passes every setting by interpolation and overrides `env_file:`. A custom `RUMBO_ENV_FILE` therefore only works if the same file is also the interpolation source: set `COMPOSE_ENV_FILES` to it (or pass `docker compose --env-file <file>`) for **every** compose command (`up`, `pull`, `config`, backups), not only for backups. Otherwise each value that is only in that file arrives empty: `DB_*`, `SMTP_*`, `PUBLIC_APP_URL` and your limits fall back to the defaults, and `RUMBO_SECRET_KEY` makes compose fail. The default root `.env` needs nothing.
 
 Backup files are mode 600 and directories 700. The dump and the storage archive are taken one after the other, not from one snapshot, so a photo or mail written in between can leave a file without a record or a record without its file.
 

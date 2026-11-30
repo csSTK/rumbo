@@ -25,7 +25,12 @@ DEFAULT_ORS_URL = "https://api.heigit.org/openrouteservice"
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(REPO_ROOT_ENV_FILE, BACKEND_ENV_FILE), extra="ignore", populate_by_name=True
+        env_file=(REPO_ROOT_ENV_FILE, BACKEND_ENV_FILE),
+        extra="ignore",
+        populate_by_name=True,
+        # docker-compose.prod.yml passes every setting as ${VAR:-} (empty when unset): an empty
+        # value means "not set" and falls back to the default (also DATABASE_URL, PHOTON_URL, ...).
+        env_ignore_empty=True,
     )
 
     # Database: built from DB_* unless DATABASE_URL is set (an empty value counts as unset).
