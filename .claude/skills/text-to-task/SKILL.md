@@ -1,13 +1,13 @@
 ---
 name: text-to-task
-description: Turn a free-text feature request, idea or bug description into beads tasks — one epic per request with child tasks that carry the implementation. First checks whether the text is scoped well enough; if not, asks the user targeted questions instead of creating vague tasks. Use when the user wants to plan work, create tasks/beads/issues from a description, or says "text-to-task".
+description: Turn a free-text feature request, idea or bug description into beads tasks — one epic per request with child tasks that carry the implementation. First checks whether the text is scoped well enough; if not, asks the user targeted questions instead of creating vague tasks. For large requests (or with --council) a council of independent read-only sub-agents (architect, skeptic, test critic) critiques the breakdown before any bead is created. Use when the user wants to plan work, create tasks/beads/issues from a description, or says "text-to-task".
 ---
 
 # text-to-task
 
 Turn the user's text into an epic with implementable child tasks in beads (`bd`). This is planning work: per the Model Policy in CLAUDE.md it belongs on the `opus` model. If the session isn't on `opus`, say so and suggest `/model opus` before continuing. Never implement anything here.
 
-Input: the text after the command (`$ARGUMENTS`), or the user's latest message if that's empty.
+Input: the text after the command (`$ARGUMENTS`), or the user's latest message if that's empty. Remove the flags `--council` (always run the council, step 3) and `--no-council` (never run it) from the text first.
 
 ## 1. Gather context (cheap, targeted)
 
@@ -34,7 +34,41 @@ If any answer is missing:
 
 Once the answers are in, re-run the check, then continue.
 
-## 3. Break it down
+## 3. Council
+
+A council is several independent sub-agents that look at the same request from different angles before you break it down. It catches what a single planner misses (hidden coupling, untestable criteria, missing children) at the cheapest moment: before any bead exists.
+
+**When:** with `--council` always; with `--no-council` never. Otherwise run it only when the request is large: you expect 4 or more children, it touches more than one area (backend|frontend), or it touches the security or architecture rules of CLAUDE.md. For anything smaller skip it and say so in one line ("Council skipped: small request").
+
+**Seats.** Start all of them **in one message** (several Agent calls, so they run in parallel), each with `subagent_type: "general-purpose"` and `model: "sonnet"`:
+
+| Seat | Question | Returns |
+|---|---|---|
+| Architect | What is the simplest breakdown that follows CLAUDE.md's architecture and build order? | Children: title, files (existing or intended path), `model:haiku` or `model:sonnet`, depends on. At most 8. |
+| Skeptic | What goes wrong? Hidden coupling, data or schema changes, concurrency, security, things the request leaves unsaid, overlap or conflict with open beads. | Risks: where (file or module), what happens, and the mitigation as an acceptance criterion, a child, or an out-of-scope note. At most 6, worst first. |
+| Test critic | How will each observable outcome be proven? | Per outcome: a testable acceptance criterion and the test that proves it (unit, integration or e2e, and where it lives). Flags parts that can't be tested as stated, and criteria a test could pass on the old code. |
+
+Seat prompt (the same for every seat, plus its row from the table):
+
+```
+You are the <seat> seat of a planning council for this repository. Other seats work in parallel; you don't see their answers and they don't see yours.
+Request: <the user's text>
+Scope decisions so far: <the answers from step 2, or "none">
+Starting points: <the files and modules you found in step 1, as paths>
+Read CLAUDE.md first. Grep docs/CODE_MAP.md to find files; open code only where you need it. `bd list --status open` and `bd show <id>` are allowed.
+Read-only: no Edit/Write, no `bd` writes, no git changes, no test or build runs.
+Answer only your question, in at most 300 words, in the "Returns" format. No preamble.
+```
+
+Never paste one seat's answer into another seat's prompt: independent answers are the point.
+
+**Synthesis (you):**
+- Take the Architect's breakdown as the skeleton. Add the Skeptic's mitigations as criteria, children or out-of-scope notes, and use the Test critic's criteria and tests per child.
+- A seat's point that contradicts CLAUDE.md or a scope decision from step 2 is dropped, not adopted.
+- Real disagreements (two seats want different shapes, or a risk only the user can weigh) and new open questions go to the user with AskUserQuestion: at most 4 questions, concrete options, your recommendation first. Points you can settle from CLAUDE.md or the code you settle yourself.
+- Write the risks you accepted and the decisions from this step into the epic description under "Council:" (one line each).
+
+## 4. Break it down
 
 **One epic per request** (`-t epic`): the "what and why". Description holds the goal, scope (in/out) and any decisions made during the scope check. Acceptance criteria describe the user-visible result. The epic carries no implementation itself.
 
@@ -53,7 +87,7 @@ Wire ordering with dependencies between children (`bd dep add <later> <earlier>`
 
 Priority: inherit from the request (default P2). Use P1 only when the user says it's urgent or it blocks other work.
 
-## 4. Create
+## 5. Create
 
 Run `bd dolt pull` first, so new IDs don't collide with beads another clone already created. If it fails or reports a conflict, stop and report it.
 
@@ -74,6 +108,6 @@ bd dep add "$T2" "$T1"   # only if T2 really needs T1 first
 
 Titles: imperative and specific ("Add a migration that creates the users table", not "Users DB stuff").
 
-## 5. Report
+## 6. Report
 
-Keep it short. Show the tree (`bd list --parent <epic> --pretty`), mention any assumptions you made, list anything you deliberately left out or deferred, and name which children are ready to start. Do not commit. Run `bd dolt push` after creating the beads so other clones see them (on a rejection: `bd dolt pull`, then push again; report if it still fails). `.beads/issues.jsonl` is exported by the next `next-task-finish`.
+Keep it short. Show the tree (`bd list --parent <epic> --pretty`), mention any assumptions you made, which council seats ran (or why the council was skipped) and what changed because of them, list anything you deliberately left out or deferred, and name which children are ready to start. Do not commit. Run `bd dolt push` after creating the beads so other clones see them (on a rejection: `bd dolt pull`, then push again; report if it still fails). `.beads/issues.jsonl` is exported by the next `next-task-finish`.
