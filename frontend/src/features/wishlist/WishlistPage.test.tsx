@@ -74,6 +74,15 @@ async function seedDays() {
 }
 
 describe('wishlist page', () => {
+  it('shows the city of each place from its address, else the country', async () => {
+    await setup('owner', [{ id: 'Cafe', position: 0 }, { id: 'Castle', position: 1 }])
+    await db.places.update('p-Cafe', { address: 'Rua Garrett 120, 1200-205 Lisboa, Portugal' } as never)
+    renderPage()
+    const cafe = (await screen.findByText('Cafe')).closest('li') as HTMLElement
+    expect(await within(cafe).findByText('Lisboa')).toBeInTheDocument()
+    expect(within(screen.getByText('Castle').closest('li') as HTMLElement).getByText('Portugal')).toBeInTheDocument()
+  })
+
   it('shows On Day N when the place is a live stop', async () => {
     await setup('owner', [{ id: 'Cafe', position: 0 }, { id: 'Castle', position: 1 }])
     await seedDays()

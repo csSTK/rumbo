@@ -22,10 +22,12 @@ interface Props {
   /** The selected day's forecast, when there is one. */
   weather?: DayWeatherView;
   onRetry: () => void;
+  /** The routing provider failed on the last recompute: says "Routing unavailable" instead of the unknown time. */
+  routingUnavailable?: boolean;
 }
 
 /** Stat chips: drive (or walk) time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
-export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, tolls, weather, walking = false }: Props) {
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, routingUnavailable, tolls, weather, walking = false }: Props) {
   const { t } = useTranslation("day");
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
@@ -51,7 +53,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
       )}
       {showDrive && summary.unknown > 0 && (
         <span className="day-stats__chip day-stats__chip--muted">
-          {t(walking ? "stats.timeUnknownWalking" : "stats.timeUnknownDriving")}
+          {t(routingUnavailable ? "stats.routingUnavailable" : walking ? "stats.timeUnknownWalking" : "stats.timeUnknownDriving")}
           {canEdit && (
             <button type="button" className="day-stats__retry" disabled={retrying || !online}
               title={online ? undefined : t("stats.needsConnection")}

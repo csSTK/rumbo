@@ -25,7 +25,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/members`, {
-    body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }],
+    body: [{ ...ada, role: 'owner' }, { ...bob, role: 'owner' }],
   })
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
   api.mock('POST', `/api/trips/${id}/members`, {
@@ -47,6 +47,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
   await expect(page.getByText('Invited cy@example.com')).toBeVisible()
 
   await page.getByRole('button', { name: 'Leave trip' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave trip' }).click()
   await expect(page.getByRole('alert')).toContainText('at least one owner')
 })
 
@@ -101,4 +102,38 @@ test('owner revokes a pending invitation', async ({ page, api }) => {
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
   await pending.getByRole('button', { name: /Revoke/ }).click()
   await expect(pending).toHaveCount(0)
+})
+
+test('sole owner sees a hint instead of Leave', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }] })
+  api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
+
+  await page.goto(`/trips/${id}/members`)
+  await expect(page.getByRole('listitem', { name: 'Bob' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Leave trip' })).toHaveCount(0)
+  await expect(page.getByText('To leave, make someone else an owner first.')).toBeVisible()
+})
+
+test('cancelling the Remove and Leave confirmations sends no request', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }, { ...bob, role: 'owner' }] })
+  api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
+  const deletes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'DELETE') deletes.push(r.url())
+  })
+
+  await page.goto(`/trips/${id}/members`)
+  await expect(page.getByRole('listitem', { name: 'Bob' })).toBeVisible()
+  for (const name of ['Leave trip', 'Remove Bob']) {
+    await page.getByRole('button', { name }).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+  }
+  expect(deletes).toEqual([])
 })

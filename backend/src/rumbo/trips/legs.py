@@ -33,10 +33,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import (
     LonLat,
     Profile,
@@ -256,31 +258,46 @@ async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     return pairs
 
 
-async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]) -> None:
-    """Phase 3. Never raises for routing problems."""
+@dataclass(frozen=True)
+class ComputeOutcome:
+    """What a compute call did. provider_failed: a provider RoutingError (not quota, not
+    unconfigured) hit a pair; routed: pairs that came back with a route."""
+
+    provider_failed: bool = False
+    routed: int = 0
+
+
+async def compute(
+    db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]
+) -> ComputeOutcome:
+    """Phase 3. Never raises for routing problems; the outcome tells callers that care."""
     profile = _profile(trip)
     # Bulk writes (planner apply, poll close) must not spend the ORS quota in one request: the
     # rest stays uncomputed and is filled by the recompute endpoint.
     pairs = [p for p in pairs if not p.transfer][:MAX_RECOMPUTE_PER_CALL]
     if not pairs or profile is None:
-        return
+        return ComputeOutcome()
+    provider_failed = False
     results: list[tuple[Pair, RoutedLeg]] = []
     for pair in pairs:
         try:
             routed = await router.route(pair.origin, pair.destination, profile)
         except (RoutingNotConfiguredError, RoutingQuotaError) as exc:
             logger.warning("Leg routing stopped: %s", type(exc).__name__)
+            provider_failed = False  # quota / not configured keep their own behaviour
             break  # every remaining call would fail the same way
         except RoutingError as exc:
             logger.warning("Leg routing failed: %s", type(exc).__name__)
+            provider_failed = True
             continue
         if isinstance(routed, RoutedLeg):
             results.append((pair, routed))
             _unroutable_until.pop(_cooldown_key(pair), None)  # routable now: no stale cooldown
         else:
             _remember_unroutable(pair)
+    outcome = ComputeOutcome(provider_failed=provider_failed, routed=len(results))
     if not results:
-        return
+        return outcome
     try:
         # A SAVEPOINT, so a failure rolls back only the store and does not expire the caller's
         # ORM objects (they are serialized after compute).
@@ -324,6 +341,7 @@ async def compute(db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair
     except SQLAlchemyError:
         logger.warning("Committing computed legs failed", exc_info=True)
         await db.rollback()
+    return outcome
 
 
 def routing_profile(travel_style: str, vehicle_profile: str | None) -> Profile | None:
@@ -384,7 +402,12 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     existing = await _live_legs(db, trip.id)
     pairs += await origin_pairs(db, trip)
     todo = [p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p)]
-    await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
+    outcome = await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
+    if outcome.provider_failed and outcome.routed == 0:
+        # Nothing was routed: tell the client the provider is down.
+        raise CodedHTTPException(
+            status.HTTP_502_BAD_GATEWAY, "routing_unavailable", "Routing is unavailable right now"
+        )
     return await list_legs(db, trip)
 
 

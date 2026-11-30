@@ -82,6 +82,12 @@
   color: var(--color-ink-muted);
 }
 
+.members__hint {
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  color: var(--color-ink-muted);
+}
+
 .members__role {
   padding: var(--space-2) var(--space-5);
   border-radius: var(--radius-pill);

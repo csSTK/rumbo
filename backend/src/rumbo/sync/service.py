@@ -373,11 +373,17 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         await handler(ctx, row, access)  # type: ignore[call-arg,arg-type]
         return _result(table, await _load(db, table, change.id), "applied")
 
-    if row.deleted_at is not None or row.version != change.base_version:
+    if row.deleted_at is not None:
         return _result(table, row, "conflict")
     differing = {k: v for k, v in data.items() if current.get(k, _MISSING) != v}
     if not differing:
-        return _result(table, row, "applied")  # nothing to write: no version bump
+        # Nothing to write, so no version bump. This holds for a stale base_version too: the row
+        # already is what the client asks for, typically because the server shifted its position
+        # when it inserted, moved or deleted a neighbour (day and stay positions), which bumps the
+        # neighbour's version before the client's own position write for it arrives.
+        return _result(table, row, "applied")
+    if row.version != change.base_version:
+        return _result(table, row, "conflict")
     access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
     await handler(ctx, row, access, differing)  # type: ignore[call-arg,arg-type]
     return _result(table, await _load(db, table, change.id), "applied")

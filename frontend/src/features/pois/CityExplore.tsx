@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
+import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Bbox } from "../trips/api";
 import type { MapMarker } from "../map/TripMap";
@@ -106,12 +107,14 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
           {added}
         </p>
       )}
-      {options && results.isError && (
-        <p role="alert" className="day-sheet__notice">
-          {results.error instanceof ApiError && results.error.status === 429
-            ? t("rate")
-            : t("loadFailed")}
-        </p>
+      {options && (
+        <AsyncListState
+          loading={results.isLoading}
+          error={
+            results.isError ? (results.error instanceof ApiError && results.error.status === 429 ? t("rate") : t("loadFailed")) : null
+          }
+          onRetry={() => void results.refetch()}
+        />
       )}
       {options && results.data?.length === 0 && <p className="day-sheet__hint">{t("nothing")}</p>}
 

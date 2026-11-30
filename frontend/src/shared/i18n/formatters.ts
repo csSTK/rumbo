@@ -12,6 +12,7 @@ export function createFormatters(language: Language) {
     timeZone: 'UTC',
   })
   const number = new Intl.NumberFormat(language)
+  const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
 
   function formatCurrency(amount: number, currency: string): string {
     try {
@@ -32,6 +33,8 @@ export function createFormatters(language: Language) {
       return `${dayMonth.format(utc(start))} – ${dayMonthYear.format(utc(end))}`
     },
     formatNumber: (n: number) => number.format(n),
+    /** An instant (ISO 8601 with offset) as local date and time. */
+    formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
     /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". */
     formatCurrency,
   }

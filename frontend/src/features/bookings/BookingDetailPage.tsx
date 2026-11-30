@@ -18,13 +18,13 @@ import {
   type Booking,
   type BookingInput,
 } from './api'
-import { weekdayDate } from './dates'
 import { BookingForm } from './BookingForm'
-import { timeRange } from './BookingsPage'
 import { useBooking, useBookingPending } from './hooks'
 import { writeDeleteBooking, writePatchBooking } from './local'
 import { TicketView } from './TicketView'
 import { UseAsLodging } from './UseAsLodging'
+import { TimeRange } from './TimeRange'
+import { startDateLabel, usePlaceZones } from './zones'
 import { useTransportStatus } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
@@ -54,6 +54,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const members = useTripMembers(tripId)
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
+  const placeZones = usePlaceZones(booking ? [booking] : undefined)
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -82,11 +83,13 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const stop = days?.flatMap((d) => d.stops.map((s) => ({ ...s, day: d.position + 1 }))).find((s) => s.id === booking.stop_id)
   const fields = isBookingType(booking.type) ? DETAIL_FIELDS[booking.type] : []
   const detailRows = fields.filter((f) => booking.details[f.key] != null && booking.details[f.key] !== '')
-  const when = booking.starts_at
-    ? [weekdayDate(new Date(booking.starts_at)), timeRange(booking)]
-        .filter(Boolean)
-        .join(', ')
-    : null
+  const when = booking.starts_at ? (
+    <>
+      {startDateLabel(booking, placeZones)}
+      {', '}
+      <TimeRange booking={booking} placeZones={placeZones} />
+    </>
+  ) : null
   // null = not shown (members not loaded yet); a booking with travellers never reads as Everyone.
   const names = travellerNames(booking, members)
   const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))

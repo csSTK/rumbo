@@ -27,3 +27,8 @@ export function runErrorText(code: string | null, message: string | null): strin
 export function anyErrorText(error: unknown): string {
   return error instanceof ApiError ? apiErrorText(error) : i18n.t('errors:codes.network')
 }
+
+/** True when a request failed because an upstream provider (routing) failed: code `routing_unavailable` or a 502/503. */
+export function isRoutingUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === 'routing_unavailable' || error.status === 502 || error.status === 503)
+}

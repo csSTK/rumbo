@@ -5,6 +5,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { Sheet } from '../../shared/ui/Sheet'
 import type { Bbox, PlaceResult } from '../trips/api'
 import { AddStop } from '../trips/day/AddStop'
+import { formatDistance } from '../trips/day/stats'
 import '../trips/create-trip-sheet.css'
 import '../trips/day/day.css'
 import { importPreview, IMPORT_ERROR_CODES, type ImportCandidate, type ImportCommitItem, type ImportPreviewRow } from './api'
@@ -35,7 +36,7 @@ function isLocated({ row, candidate }: ReviewRow): boolean {
 
 function toReviewRow(row: ImportPreviewRow): ReviewRow {
   const located = row.candidate !== null && row.status !== 'unmatched'
-  return { row, candidate: row.candidate, selected: located && row.status === 'matched', finding: false }
+  return { row, candidate: row.candidate, selected: located && row.status === 'matched' && !row.flag, finding: false }
 }
 
 const FOCUSABLE = ':is(button, input):not(:disabled)'
@@ -128,7 +129,7 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
       address: place.address,
     }
     setRefocus({ index, selector: 'input' })
-    update(index, { candidate, selected: true, finding: false, row: { ...rows!.find((r) => r.row.index === index)!.row, status: 'matched' } })
+    update(index, { candidate, selected: true, finding: false, row: { ...rows!.find((r) => r.row.index === index)!.row, status: 'matched', flag: null, distance_km: null } })
   }
 
   const setAll = (selected: boolean) => setRows((c) => c?.map((r) => ({ ...r, selected: selected && isLocated(r) })) ?? null)
@@ -197,12 +198,13 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
                 const located = isLocated(r)
                 const status = located ? row.status : 'unmatched'
                 const statusId = `wishlist-import-status-${row.index}`
+                const flagId = `wishlist-import-flag-${row.index}`
                 return (
                   <li
                     key={row.index}
                     className="wishlist-import__row"
                     aria-label={row.name}
-                    aria-describedby={statusId}
+                    aria-describedby={located && row.flag ? `${statusId} ${flagId}` : statusId}
                     data-index={row.index}
                     data-status={status}
                   >
@@ -222,6 +224,15 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
                             {status === 'unmatched' ? t('import.statusUnmatched') : status === 'duplicate' ? t('import.statusDuplicate') : t('import.statusMatched')}
                           </span>
                         </div>
+                        {located && row.flag && (
+                          <span id={flagId} className="wishlist__chip wishlist-import__chip--warn" data-flag={row.flag}>
+                            {row.flag === 'far'
+                              ? row.distance_km == null
+                                ? t('import.flagFarUnknown')
+                                : t('import.flagFar', { distance: formatDistance(row.distance_km * 1000) })
+                              : t('import.flagUnsure')}
+                          </span>
+                        )}
                         {candidate && (
                           <>
                             {candidate.name !== row.name && <span className="wishlist__meta">{candidate.name}</span>}

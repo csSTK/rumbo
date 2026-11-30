@@ -144,7 +144,7 @@ interface Routing {
   weather?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
-  /** Answer of GET /days/d1/hints; unset: the 404 default (no budget ideas). */
+  /** Answer of GET /days/d1/hints; unset: empty hints (no budget ideas). */
   hints?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
   charging?: unknown
@@ -173,7 +173,7 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.scheduleUnreachable) return Promise.reject(new TypeError('offline'))
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
-      if (url === `/api/trips/${TRIP_ID}/days/d1/hints` && routing.hints) return json(routing.hints)
+      if (url === `/api/trips/${TRIP_ID}/days/d1/hints`) return json(routing.hints ?? { anchor: null, options: [], links: [] })
       if (url === `/api/trips/${TRIP_ID}/weather` && routing.weather) return json(routing.weather)
       if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)

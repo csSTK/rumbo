@@ -7,8 +7,18 @@ import { InboxAddressCard } from './InboxAddressCard'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function renderCard(respond: () => Response) {
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(respond())))
+const aiWithKey = {
+  active_provider: 'anthropic',
+  providers: [{ provider: 'anthropic', status: 'valid', hint: '…abcd', base_url: null, model: null, default_model: null }],
+}
+const aiWithoutKey = { active_provider: null, providers: [] }
+
+function renderCard(respond: () => Response, aiState: unknown = aiWithKey) {
+  // /ai-settings answers with the given state, everything else with `respond`.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => Promise.resolve(String(url).includes('/ai-settings') ? Response.json(aiState) : respond())),
+  )
   const root = createRootRoute()
   const page = createRoute({ getParentRoute: () => root, path: '/', component: InboxAddressCard })
   const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
@@ -34,11 +44,13 @@ describe('InboxAddressCard', () => {
   })
 
   it('rotates the address after a confirm step and shows the new one', async () => {
-    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
       Promise.resolve(
-        init?.method === 'POST'
-          ? Response.json({ address: 'bookings+new@rumbo.example' })
-          : Response.json({ address: 'bookings+old@rumbo.example' }),
+        String(url).includes('/ai-settings')
+          ? Response.json(aiWithKey)
+          : init?.method === 'POST'
+            ? Response.json({ address: 'bookings+new@rumbo.example' })
+            : Response.json({ address: 'bookings+old@rumbo.example' }),
       ),
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -69,6 +81,13 @@ describe('InboxAddressCard', () => {
     renderCard(() => Response.json({ code: 'AI_KEY_REQUIRED', message: 'x' }, { status: 403 }))
     expect(await screen.findByText(/Add an AI key/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/settings/ai')
+  })
+
+  it('shows the AI key hint without requesting the address when no key is set', async () => {
+    renderCard(() => Response.json({ address: 'bookings+tok@rumbo.example' }), aiWithoutKey)
+    expect(await screen.findByText(/Add an AI key/)).toBeInTheDocument()
+    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u))
+    expect(urls.some((u) => u.includes('/inbox/address'))).toBe(false)
   })
 
   it('renders nothing when the inbox is not configured', async () => {

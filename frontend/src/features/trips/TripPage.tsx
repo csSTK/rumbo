@@ -1,11 +1,12 @@
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRoutingUnavailable } from "./routingStatus";
+import { useRetryLegs } from "./useRetryLegs";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
-import { syncEngine } from "../../shared/offline/instance";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { MapInset, MapMarker } from "../map/TripMap";
 import LazyTripMap from "../map/LazyTripMap";
@@ -14,7 +15,6 @@ import {
   formatDailyBudget,
   feasibilityQuery,
   formatDateRange,
-  recomputeLegs,
   scheduleKeys,
   STYLE_LABEL,
 } from "./api";
@@ -128,17 +128,8 @@ export function TripPage({
     }
     lastPending.current = pending;
   }, [pending, client, tripId]);
-  const retry = useMutation({
-    // Push pending edits first, so the server routes the stops the user sees.
-    mutationFn: async () => {
-      await syncEngine.syncNow();
-      await recomputeLegs(tripId);
-    },
-    onSuccess: async () => {
-      await syncEngine.syncNow(); // the recomputed legs arrive with the next pull
-      void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey });
-    },
-  });
+  const routingUnavailable = useRoutingUnavailable(tripId);
+  const retry = useRetryLegs(tripId);
   const origin = data?.origin ?? null;
   const routes = useMemo(
     () =>
@@ -384,6 +375,7 @@ export function TripPage({
           }
           onRetryLegs={() => retry.mutate()}
           retryingLegs={retry.isPending}
+          routingUnavailable={routingUnavailable}
           onPoiMarkers={setPoiMarkers}
           onChargerMarkers={setChargerMarkers}
           onPollMarkers={setPollMarkers}

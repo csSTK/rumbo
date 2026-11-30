@@ -18,7 +18,7 @@ async function blockTiles(page: Page) {
   )
 }
 
-function backend(api: ApiMock, withStay = false, withLodging = false) {
+function backend(api: ApiMock, withStay = false, withLodging = false): FakeSyncServer {
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)
@@ -48,6 +48,7 @@ function backend(api: ApiMock, withStay = false, withLodging = false) {
   api.mock('GET', '/api/ai-settings', {
     body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
   })
+  return server
 }
 
 test('opening a trip during its dates lands on Today, and the overview stays reachable', async ({ page, api }) => {
@@ -182,4 +183,29 @@ test('Today offers a transit plan for now on a city trip next leg', async ({ pag
   await expect(next.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
   expect(requested[0]).toBe('2027-07-13T08:00:00.000Z')
   await expect(next.getByRole('button', { name: 'Refresh' })).toBeVisible()
+})
+
+test('Today says routing is unavailable and Retry asks the server again', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  server.legs = [] // no routed legs yet, so Today asks the server to route them
+  let recomputes = 0
+  api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, {
+    respond: () => {
+      recomputes += 1
+      return { code: 'routing_unavailable', message: 'Routing is unavailable.' }
+    },
+    status: 502,
+  })
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-13T08:00:00Z')
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  const next = page.getByRole('region', { name: 'Next leg' })
+  await expect(next).toContainText('Routing unavailable')
+  const retry = next.getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await expect.poll(() => recomputes).toBeGreaterThan(0)
+  const before = recomputes
+  await retry.click()
+  await expect.poll(() => recomputes).toBeGreaterThan(before)
 })

@@ -33,7 +33,7 @@ export async function readWishlist(db: RumboDb, tripId: string): Promise<Wishlis
   const places = new Map(
     (await db.places.bulkGet([...new Set(rows.map((r) => r.place_id as string))]))
       .filter((p): p is SyncedRow => p !== undefined && live(p))
-      .map((p) => [p.id, toBrief(p)]),
+      .map((p) => [p.id, { brief: toBrief(p), address: (p.address as string | null | undefined) ?? null }] as const),
   )
   return rows
     .map((row) => {
@@ -48,7 +48,8 @@ export async function readWishlist(db: RumboDb, tripId: string): Promise<Wishlis
         version: row.version,
         trip_id: row.trip_id as string,
         place_id: row.place_id as string,
-        place: places.get(row.place_id as string) ?? null,
+        place: places.get(row.place_id as string)?.brief ?? null,
+        address: places.get(row.place_id as string)?.address ?? null,
       }
     })
     .sort((a, b) => a.position - b.position)

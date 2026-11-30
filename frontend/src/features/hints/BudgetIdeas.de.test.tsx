@@ -1,0 +1,46 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
+import { renderWithI18n } from '../../test/renderWithI18n'
+import { stubApi } from '../assistant/testUtil'
+import { BudgetIdeas } from './BudgetIdeas'
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  await db.clearAll()
+})
+
+const HINTS = '/api/trips/t1/days/d1/hints'
+const option = (id: string, category: string) => ({
+  id, name: `Ort ${id}`, longitude: -9.3, latitude: 38.8, address: null, country_code: 'PT',
+  timezone: 'Europe/Lisbon', category, opening_hours: null, details: {},
+})
+
+describe('BudgetIdeas in German', () => {
+  it('shows German kind labels and the generic label for unknown kinds', async () => {
+    stubApi({
+      [`GET ${HINTS}`]: () =>
+        Response.json({
+          anchor: { name: 'Sintra', longitude: -9.3, latitude: 38.8 },
+          options: [option('h', 'hostel'), option('g', 'guest_house'), option('c', 'campsite'), option('x', 'mystery')],
+          links: [],
+        }),
+      'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <BudgetIdeas tripId="t1" dayId="d1" canEdit={false} onAdd={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByText('Ort h')).toBeInTheDocument()
+    expect(screen.getByText('Hostel')).toBeInTheDocument()
+    expect(screen.getByText('Pension')).toBeInTheDocument()
+    expect(screen.getByText('Campingplatz')).toBeInTheDocument()
+    expect(screen.getByText('Unterkunft')).toBeInTheDocument()
+    expect(screen.queryByText('guest_house')).toBeNull()
+  })
+})

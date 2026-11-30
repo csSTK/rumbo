@@ -57,3 +57,9 @@ class TrackOut(BaseModel):
                 "coordinates": [[lon, lat] for lon, lat in track.geometry],
             },
         )
+
+
+class TrackDaysOut(BaseModel):
+    """Ids of the trip's days that have an imported track (lets clients skip per-day requests)."""
+
+    day_ids: list[uuid.UUID]

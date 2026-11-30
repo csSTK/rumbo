@@ -1,6 +1,6 @@
 .notification-bell {
   position: fixed;
-  top: max(var(--space-7), env(safe-area-inset-top));
+  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--sync-warning-offset));
   /* Centered between the settings link (left) and sign-out (right) on the home screen. */
   left: 0;
   right: 0;

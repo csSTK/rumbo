@@ -67,6 +67,33 @@ describe('BudgetIdeas', () => {
     expect(screen.queryByRole('button', { name: 'Add Sintra Hostel as stop' })).toBeNull()
   })
 
+  it('shows the place kind as a label, not the raw OSM value', async () => {
+    setup({
+      [`GET ${HINTS}`]: () =>
+        Response.json({
+          ...hints,
+          options: [
+            { ...poi, id: 'g1', name: 'Casa Azul', category: 'guest_house' },
+            { ...poi, id: 'c1', name: 'Pinhal Camp', category: 'campsite' },
+          ],
+        }),
+    })
+    expect(await screen.findByText('Casa Azul')).toBeInTheDocument()
+    expect(screen.getByText('Guest house')).toBeInTheDocument()
+    expect(screen.getByText('Campsite')).toBeInTheDocument()
+    expect(screen.queryByText('guest_house')).toBeNull()
+    expect(screen.queryByText('campsite')).toBeNull()
+  })
+
+  it('shows a generic label for an unknown kind', async () => {
+    setup({
+      [`GET ${HINTS}`]: () => Response.json({ ...hints, options: [{ ...poi, category: 'some_new_osm_kind' }] }),
+    })
+    expect(await screen.findByText('Sintra Hostel')).toBeInTheDocument()
+    expect(screen.getByText('Place to stay')).toBeInTheDocument()
+    expect(screen.queryByText('some_new_osm_kind')).toBeNull()
+  })
+
   it('loads AI hints only on demand and renders safe links', async () => {
     const { calls } = setup({
       [`POST ${HINTS}/ai`]: () =>
@@ -95,7 +122,7 @@ describe('BudgetIdeas', () => {
 
   it('shows a rate-limit message when the hints request gets a 429', async () => {
     setup({ [`GET ${HINTS}`]: () => Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }) })
-    expect(await screen.findByRole('status')).toHaveTextContent('Too many searches. Try again in a minute.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
   })
 
   it('shows the rate-limit message, not the AI error, when the AI request gets a 429', async () => {
@@ -185,5 +212,23 @@ describe('BudgetIdeas', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Thinking')
     expect(screen.getAllByText('Thinking')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Get AI ideas' })).toBeDisabled()
+  })
+})
+
+describe('BudgetIdeas loading and retry', () => {
+  it('shows a spinner while the hints load', async () => {
+    setup({ [`GET ${HINTS}`]: () => new Promise<Response>(() => {}) as unknown as Response })
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…')
+  })
+
+  it('shows an error and refetches the hints on Retry', async () => {
+    let n = 0
+    const { calls } = setup({
+      [`GET ${HINTS}`]: () => (++n === 1 ? Response.json({ code: 'bad_gateway', message: 'x' }, { status: 502 }) : Response.json(hints)),
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load budget ideas.')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Sintra Hostel')).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === `GET ${HINTS}`).length).toBeGreaterThanOrEqual(2)
   })
 })

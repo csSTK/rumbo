@@ -218,7 +218,7 @@
 
 .settings-link {
   position: fixed;
-  top: max(var(--space-7), env(safe-area-inset-top));
+  top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--sync-warning-offset));
   left: var(--space-7);
   display: inline-flex;
   align-items: center;

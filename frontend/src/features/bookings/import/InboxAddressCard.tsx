@@ -3,13 +3,17 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
+import { aiSettingsQuery } from '../../settings/ai/api'
 import { inboxAddressQuery, rotateInboxAddress } from './api'
 import './import.css'
 
 /** The user's forwarding address (settings). Hidden when the server has no inbox. */
 export function InboxAddressCard() {
   const { t } = useTranslation('bookingImport')
-  const { data, error } = useQuery(inboxAddressQuery)
+  const settings = useQuery(aiSettingsQuery)
+  const active = settings.data?.providers.find((p) => p.provider === settings.data.active_provider)
+  const hasKey = active?.status === 'valid'
+  const { data, error } = useQuery({ ...inboxAddressQuery, enabled: hasKey })
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const queryClient = useQueryClient()
@@ -22,7 +26,8 @@ export function InboxAddressCard() {
     },
   })
 
-  const needsKey = error instanceof ApiError && error.status === 403
+  const noKey = settings.isSuccess && !hasKey
+  const needsKey = noKey || (error instanceof ApiError && error.status === 403)
   if (!data && !needsKey) return null // loading, not configured, or any other failure
 
   async function copy(address: string) {
@@ -37,7 +42,7 @@ export function InboxAddressCard() {
   return (
     <div className="settings__card">
       <h2 className="settings__heading">{t('card.heading')}</h2>
-      {data ? (
+      {data && hasKey ? (
         <>
           <p className="settings__text">{t('card.forward')}</p>
           <p className="settings__text settings__mono">{data.address}</p>

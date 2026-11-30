@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { photosKey, trackKey, UploadError, uploadPhoto, uploadTrack } from './api'
+import { photosKey, trackDaysKey, trackKey, UploadError, uploadPhoto, uploadTrack } from './api'
 
 export type UploadKind = 'photo' | 'track'
 
@@ -63,6 +63,7 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
         else await uploadTrack(tripId, dayId, file, onProgress)
         if (mine !== epoch) return
         set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => i.key !== key))
+        if (kind === 'track') await client.invalidateQueries({ queryKey: trackDaysKey(tripId) })
         await client.invalidateQueries({ queryKey: kind === 'photo' ? photosKey(tripId, dayId) : trackKey(tripId, dayId) })
       } catch (error) {
         if (mine !== epoch) return

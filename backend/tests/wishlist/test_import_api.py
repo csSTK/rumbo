@@ -13,7 +13,7 @@ from rumbo.auth.models import User
 from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
 from rumbo.integrations.geocoding import get_geocoder as real_get_geocoder
 from rumbo.sync.tables import PLACES_PER_DAY
-from rumbo.trips.models import Place
+from rumbo.trips.models import Place, Stay
 from rumbo.wishlist import import_service
 from rumbo.wishlist.importing import MAX_BYTES
 from rumbo.wishlist.models import WishlistItem
@@ -601,3 +601,99 @@ async def test_preview_skips_a_destination_box_wider_than_the_explore_cap(
 
 async def _user_id(db: AsyncSession, email: str) -> uuid.UUID:
     return await db.scalar(select(User.id).where(User.email == email))  # type: ignore[return-value]
+
+
+# --- far / unsure flags ------------------------------------------------------------------------
+
+
+async def test_preview_flags_a_csv_match_far_from_a_city_trip(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    geocoder.known["Torre"] = _found("Torre", "osm:far", lon=-9.14, lat=44.1)
+    geocoder.known["Belem"] = _found("Belem", "osm:near", lon=-9.2, lat=38.7)
+    far, near = (await _preview(a, trip, _csv("Torre", "Belem"))).json()
+    assert far["status"] == "matched" and far["flag"] == "far"
+    assert 550 < far["distance_km"] < 650
+    assert near["flag"] is None and near["distance_km"] == 0
+
+
+async def test_preview_far_threshold_is_300_km_for_other_styles(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    city = await _cached(db_session, "Lisboa", -9.14, 38.72)
+    trip = await _trip(a, destination_place_id=str(city.id))
+    geocoder.known["Mid"] = _found("Mid", "osm:mid", lon=-9.14, lat=40.72)  # about 222 km
+    geocoder.known["Far"] = _found("Far", "osm:far2", lon=-9.14, lat=44.1)
+    mid, far = (await _preview(a, trip, _csv("Mid", "Far"))).json()
+    assert mid["flag"] is None and 200 < mid["distance_km"] < 250
+    assert far["flag"] == "far"
+
+
+async def test_preview_match_inside_a_stay_box_is_not_far(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    porto = Place(
+        name="Porto",
+        location=(-8.61, 41.15),
+        country_code="PT",
+        timezone="Europe/Lisbon",
+        external_ref="osm:porto",
+        bbox_min_lon=-8.8,
+        bbox_min_lat=41.0,
+        bbox_max_lon=-8.4,
+        bbox_max_lat=41.3,
+    )
+    db_session.add(porto)
+    await db_session.flush()
+    db_session.add(Stay(trip_id=uuid.UUID(trip), place_id=porto.id, position=1, nights=2))
+    await db_session.commit()
+    # Inside the box but more than 50 km from the Porto point.
+    geocoder.known["Edge"] = _found("Edge", "osm:edge", lon=-8.78, lat=41.28)
+    (row,) = (await _preview(a, trip, _csv("Edge"))).json()
+    assert row["flag"] is None and row["distance_km"] == 0
+
+
+async def test_preview_kml_rows_get_the_same_far_check(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    kml = (
+        b'<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+        b"<Placemark><name>Here</name><Point><coordinates>-9.15,38.71,0</coordinates></Point>"
+        b"</Placemark><Placemark><name>Away</name><Point><coordinates>-9.14,44.1,0</coordinates>"
+        b"</Point></Placemark></Document></kml>"
+    )
+    here, away = (await _preview(a, trip, kml, "s.kml")).json()
+    assert here["flag"] is None and away["flag"] == "far"
+    assert away["distance_km"] > 500
+
+
+async def test_preview_flags_a_match_whose_name_lacks_the_title_as_unsure(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    geocoder.known["Cafe Central"] = _found("Pastelaria Belem", "osm:other")
+    geocoder.known["belem"] = _found("Torre de Belém", "osm:belem2")
+    odd, ok = (await _preview(a, trip, _csv("Cafe Central", "belem"))).json()
+    assert odd["flag"] == "unsure"
+    assert ok["flag"] is None
+
+
+async def test_preview_without_a_trip_area_has_no_distance(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    geocoder.known["Anywhere"] = _found("Anywhere", "osm:any")
+    (row,) = (await _preview(a, trip, _csv("Anywhere"))).json()
+    assert row["flag"] is None and row["distance_km"] is None
+
+
+async def test_preview_unmatched_rows_carry_no_flag(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    (row,) = (await _preview(a, trip, _csv("Nowhere"))).json()
+    assert row["flag"] is None and row["distance_km"] is None

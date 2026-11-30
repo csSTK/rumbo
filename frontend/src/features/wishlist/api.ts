@@ -9,6 +9,8 @@ export interface WishlistItem {
   place_id: string
   /** Null when the place row is not in the local store (yet). */
   place: PlaceBrief | null
+  /** Free-text address of the place from the local store (null when it has none); the city is derived from it. */
+  address?: string | null
   note: string | null
   category: string | null
   /** Server-owned; null after the member left or for a not yet synced item. */
@@ -43,12 +45,18 @@ export interface ImportCandidate {
   address: string | null
 }
 
+/** Why a matched row starts unticked: far from the trip area, or a weak name match. */
+export type ImportFlag = 'far' | 'unsure'
+
 export interface ImportPreviewRow {
   index: number
   name: string
   note: string | null
   status: ImportStatus
   candidate: ImportCandidate | null
+  /** Straight-line km from the trip area; null when unknown. */
+  distance_km?: number | null
+  flag?: ImportFlag | null
 }
 
 /** One row of the commit: an existing place, or a new place from name and coordinates. */

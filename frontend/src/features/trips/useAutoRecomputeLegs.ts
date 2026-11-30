@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { syncEngine } from "../../shared/offline/instance";
 import { feasibilityQuery, recomputeLegs } from "./api";
+import { noteRecompute } from "./routingStatus";
 
 /**
  * The server routes at most 10 pairs per write and per POST /legs/recompute, so a bulk write (AI draft,
@@ -27,10 +28,12 @@ export function useAutoRecomputeLegs(tripId: string, uncomputed: number, enabled
       try {
         await syncEngine.syncNow(); // the server routes the stops the user sees
         await recomputeLegs(tripId);
+        noteRecompute(tripId);
         await syncEngine.syncNow(); // the routed legs arrive with the next pull
         void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey }); // drive-time warnings changed
-      } catch {
-        // Rate limit or routing failure: leave the rest to the manual retry.
+      } catch (error) {
+        // Rate limit or routing failure: leave the rest to the manual retry; a provider failure is shown.
+        noteRecompute(tripId, error);
       } finally {
         running.current = false;
         setTick((n) => n + 1);

@@ -1,5 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { db } from '../../shared/offline/db'
+import { useLive } from '../../shared/offline/useLive'
 import { useDays } from '../trips/hooks'
 import { useTripMembersSource } from '../trips/members/storedMembers'
 import {
@@ -13,33 +15,7 @@ import {
   type BookingType,
   isBookingType,
 } from './api'
-
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** ISO instant -> the `datetime-local` value in the device's time zone. */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-/** `datetime-local` value -> ISO instant with an offset (UTC), as the API requires. */
-function toIso(local: string): string | null {
-  if (!local) return null
-  const d = new Date(local)
-  return Number.isNaN(d.getTime()) ? null : d.toISOString()
-}
-
-/**
- * The zone the form's times were typed in. A new booking linked to a stop or place lets the server default it
- * from that place; one without links takes the device zone. An existing zone is kept.
- */
-function bookingZone(initial: Partial<Booking> | undefined, stopId: string): { timezone?: string } {
-  if (initial?.timezone) return { timezone: initial.timezone }
-  if (initial?.id || stopId || initial?.start_place_id || initial?.end_place_id) return {}
-  const device = Intl.DateTimeFormat().resolvedOptions().timeZone
-  return device ? { timezone: device } : {}
-}
+import { allZones, deviceZone, isoToZonedLocal, knownZone, zonedLocalToIso } from './dates'
 
 interface Props {
   tripId: string
@@ -77,8 +53,11 @@ export function BookingForm({
   const [type, setType] = useState<BookingType>(initial?.type && isBookingType(initial.type) ? initial.type : 'accommodation')
   const [provider, setProvider] = useState(initial?.provider ?? '')
   const [code, setCode] = useState(initial?.confirmation_code ?? '')
-  const [starts, setStarts] = useState(toLocalInput(initial?.starts_at ?? null))
-  const [ends, setEnds] = useState(toLocalInput(initial?.ends_at ?? null))
+  // typed wall-clock times; null = untouched (shown from the stored instant in the zone it belongs to)
+  const [typedStarts, setStarts] = useState<string | null>(null)
+  const [typedEnds, setEnds] = useState<string | null>(null)
+  const zoneHintId = useId()
+  const [pickedZone, setPickedZone] = useState(knownZone(initial?.timezone) ?? deviceZone() ?? 'UTC')
   const [currency, setCurrency] = useState(initial?.currency ?? defaultCurrency ?? 'EUR')
   const [price, setPrice] = useState(
     initial?.price_minor != null && initial.currency ? priceInputValue(initial.price_minor, initial.currency) : '',
@@ -90,6 +69,26 @@ export function BookingForm({
   const { members, fromStore } = useTripMembersSource(tripId, !hideTravellers)
   const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
   const [error, setError] = useState<string | null>(null)
+
+  const startPlaceZone = useLive(
+    async () => (initial?.start_place_id ? knownZone((await db.places.get(initial.start_place_id))?.timezone as string | null | undefined) : null),
+    [initial?.start_place_id],
+  )
+  const endPlaceZone = useLive(
+    async () => (initial?.end_place_id ? knownZone((await db.places.get(initial.end_place_id))?.timezone as string | null | undefined) : null),
+    [initial?.end_place_id],
+  )
+  const stopZone = knownZone((days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place.timezone)
+  // a linked place decides the zone (like the list, .ics and day view), otherwise the user picks
+  const placeZone = startPlaceZone ?? stopZone ?? null
+  const startZone = placeZone ?? pickedZone
+  const endZone = endPlaceZone ?? startZone
+  // untouched times show in the place zones; without a linked place in the stored (else device) zone
+  const fallbackZone = knownZone(initial?.timezone) ?? deviceZone() ?? 'UTC'
+  const starts = typedStarts ?? isoToZonedLocal(initial?.starts_at ?? null, placeZone ? startZone : fallbackZone)
+  const ends = typedEnds ?? isoToZonedLocal(initial?.ends_at ?? null, endPlaceZone ?? (placeZone ? startZone : fallbackZone))
+  const zones = allZones()
+  const zoneOptions = zones.includes(pickedZone) ? zones : [pickedZone, ...zones]
 
   const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: t('dayLabel', { n: d.position + 1, date: s.place.name }) })))
   const fields = DETAIL_FIELDS[type]
@@ -122,8 +121,8 @@ export function BookingForm({
         cleaned[f.key] = value
       }
     }
-    const startIso = toIso(starts)
-    const endIso = toIso(ends)
+    const startIso = starts ? zonedLocalToIso(starts, startZone) : null
+    const endIso = ends ? zonedLocalToIso(ends, endZone) : null
     if (startIso && endIso && endIso < startIso) return setError(t('form.errors.endBeforeStart'))
 
     let priceMinor: number | null = null
@@ -145,7 +144,7 @@ export function BookingForm({
       price_minor: priceMinor,
       currency: code3,
       details: cleaned,
-      ...bookingZone(initial, stopId),
+      timezone: startZone,
       // only sent when the picker was shown, so an offline edit keeps what the server has
       ...(members && !hideTravellers ? { traveller_ids: travellerIds(members.map((m) => m.user_id)) } : {}),
     })
@@ -181,6 +180,25 @@ export function BookingForm({
           <input type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
         </label>
       </div>
+      {placeZone ? (
+        <p className="bookings__hint" id={zoneHintId}>
+          {endZone !== startZone ? t('form.zoneFixedEnd', { start: startZone, end: endZone }) : t('form.zoneFixed', { zone: startZone })}
+        </p>
+      ) : (
+        <>
+          <label className="booking-form__field">
+            <span>{t('form.timezone')}</span>
+            <select value={pickedZone} aria-describedby={zoneHintId} onChange={(e) => setPickedZone(e.target.value)}>
+              {zoneOptions.map((z) => (
+                <option key={z} value={z}>
+                  {z}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="bookings__hint" id={zoneHintId}>{t('form.timezoneHint')}</p>
+        </>
+      )}
       <div className="booking-form__row">
         <label className="booking-form__field">
           <span>{t('form.price')}</span>

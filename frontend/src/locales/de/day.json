@@ -35,6 +35,7 @@
     "addVehicle": "Füge ein Fahrzeug hinzu für Fahrzeiten",
     "timeUnknownDriving": "Fahrzeit unbekannt",
     "timeUnknownWalking": "Gehzeit unbekannt",
+    "routingUnavailable": "Routing nicht verfügbar",
     "retry": "Nochmal",
     "needsConnection": "Braucht eine Verbindung",
     "budgetPerDay": "{{amount}} / Tag",
@@ -345,6 +346,7 @@
     "apply": "Übernehmen",
     "cancel": "Abbrechen",
     "timedNote": "Stopps mit festgelegter Zeit bleiben an ihrem Platz.",
-    "stops": "Vorgeschlagene Reihenfolge"
+    "stops": "Vorgeschlagene Reihenfolge",
+    "start": "Start: {{name}}"
   }
 }

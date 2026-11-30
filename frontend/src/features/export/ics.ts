@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n'
 import type { Day, Lodging, PlaceBrief, Stay, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
+import { bookingZones } from '../bookings/zones'
 import { isValidZone, vtimezoneLines, zonedStamp } from './vtimezone'
 
 export interface IcsOptions {
@@ -118,10 +119,9 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
     }
   }
 
-  const zoneOf = (id: string | null): string | null => {
-    const tz = id ? opts.places?.get(id)?.timezone : null
-    return tz && isValidZone(tz) ? tz : null
-  }
+  // The same zones as the bookings list and the day view: the place zone, else the booking's own.
+  const placeZones = new Map<string, string>()
+  for (const [id, p] of opts.places ?? []) if (p.timezone && isValidZone(p.timezone)) placeZones.set(id, p.timezone)
   const zoneInstants = new Map<string, number[]>()
   const eventLines: string[] = []
   for (const b of bookings) {
@@ -135,8 +135,7 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
     const location =
       (b.start_place_id ? opts.places?.get(b.start_place_id)?.name : undefined) ||
       [b.details.address, b.details.pickup_location].find((v): v is string => typeof v === 'string' && v !== '')
-    const startZone = zoneOf(b.start_place_id)
-    const endZone = zoneOf(b.end_place_id) ?? startZone
+    const { start: startZone, end: endZone } = bookingZones(b, placeZones)
     // A start place without a time zone keeps DTSTART in UTC; a missing end zone follows the start zone.
     const at = (zone: string | null, d: Date) => {
       if (!zone) return `:${utcStamp(d)}`

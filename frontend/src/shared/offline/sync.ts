@@ -9,6 +9,7 @@ import {
   type SyncedRow,
   type SyncTableName,
 } from './db'
+import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
 import { nextSeq, onOutboxWrite } from './outbox'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
@@ -93,8 +94,8 @@ export interface SyncEngine {
   start(): void
   /** Stops syncing and waits for the run in flight, so nothing writes after it resolves. */
   stop(): Promise<void>
-  /** Resolve a conflicted outbox entry: `mine` re-pushes over the server's version, `theirs` keeps the server row. */
-  resolveConflict(key: string, choice: 'mine' | 'theirs'): Promise<void>
+  /** Resolve a conflicted outbox entry (when `expectedRev` is given, only if the entry was not edited since): `mine` re-pushes over the server's version, `theirs` keeps the server row. */
+  resolveConflict(key: string, choice: 'mine' | 'theirs', expectedRev?: number): Promise<void>
   /** Drop a quarantined change (and the entries held behind it) and restore the local rows from before the edits. */
   discardChange(key: string): Promise<void>
 }
@@ -646,10 +647,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       // The pull skipped these rows while their edits were pending: fetch the server's version now.
       if (trips.size > 0 || unknownTrip) void syncNow()
     },
-    async resolveConflict(key, choice) {
+    async resolveConflict(key, choice, expectedRev) {
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.conflict) return
+        if (expectedRev !== undefined && entry.rev !== expectedRev) return
         const server = entry.conflict.row
         if (choice === 'theirs') {
           const rows = db.table<SyncedRow, string>(entry.table)
@@ -657,6 +659,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (entry.before) await rows.put(entry.before)
           else await rows.delete(entry.id)
           await db.outbox.delete(key)
+          if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
         } else {
           const { conflict: _conflict, ...rest } = entry
           await db.outbox.put({

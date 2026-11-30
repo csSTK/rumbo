@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { AsyncListState } from '../../shared/ui/AsyncListState'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { Poi } from '../pois/api'
 import { aiSettingsQuery } from '../settings/ai/api'
@@ -12,6 +13,9 @@ import { fetchAiHints, hintsQuery, safeUrl } from './api'
 import './hints.css'
 
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
+
+// Kinds the hints search asks for (backend HINT_CATEGORIES); anything else gets the generic label.
+const KNOWN_KINDS = new Set(['hostel', 'guest_house', 'campsite'])
 
 interface Props {
   tripId: string
@@ -26,6 +30,8 @@ interface Props {
  */
 export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
   const { t } = useTranslation('hints')
+  const kindLabel = (category: string | null) =>
+    category && KNOWN_KINDS.has(category) ? t(`kind.${category}`) : t('kind.generic')
   const online = useOnlineStatus()
   const hints = useQuery({ ...hintsQuery(tripId, dayId), enabled: online })
   const ai = useQuery({ ...aiSettingsQuery, enabled: online })
@@ -46,13 +52,15 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
     lastPending.current = pending
   }, [pending, client, tripId, dayId])
 
-  if (online && !hints.data && isRateLimited(hints.error)) {
+  if (online && !hints.data && (hints.isLoading || hints.isError)) {
     return (
       <section className="budget-ideas" aria-label={t('title')}>
         <h2 className="budget-ideas__title">{t('title')}</h2>
-        <p role="status" className="day-sheet__hint">
-          {t('fallback.rate')}
-        </p>
+        <AsyncListState
+          loading={hints.isLoading}
+          error={hints.isError ? (isRateLimited(hints.error) ? t('fallback.rate') : t('fallback.hintsFailed')) : null}
+          onRetry={() => void hints.refetch()}
+        />
       </section>
     )
   }
@@ -84,7 +92,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
             <li key={p.id} className="budget-ideas__item">
               <span className="stop-row__text">
                 <span className="stop-row__name">{p.name}</span>
-                <span className="stop-row__meta">{p.address ?? p.category ?? p.country_code}</span>
+                <span className="stop-row__meta">{p.address ?? kindLabel(p.category)}</span>
               </span>
               {canEdit && (
                 <button

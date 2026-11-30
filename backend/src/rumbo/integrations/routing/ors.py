@@ -6,7 +6,7 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Depends
 
-from rumbo.config import Settings, get_settings
+from rumbo.config import DEFAULT_ORS_URL, Settings, get_settings
 from rumbo.integrations.routing.base import (
     MAX_MATRIX_POINTS,
     LonLat,
@@ -23,7 +23,6 @@ logger = logging.getLogger(__name__)
 # Defensive: httpx logs request URLs at INFO. The key travels in a header, but stay quiet anyway.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-BASE_URL = "https://api.openrouteservice.org"
 # ORS has no motorbike profile; EV range/charging is handled in feasibility, not by routing.
 ORS_PROFILES: dict[str, str] = {
     "car": "driving-car",
@@ -99,10 +98,12 @@ class OrsRouter:
         self,
         api_key: str | None,
         *,
+        base_url: str = DEFAULT_ORS_URL,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20,
     ) -> None:
         self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
         self._transport = transport
         self._timeout = timeout
 
@@ -114,7 +115,7 @@ class OrsRouter:
     ) -> RoutedLeg | Unroutable:
         if not self._api_key:
             raise RoutingNotConfiguredError("Routing is not configured")
-        url = f"{BASE_URL}/v2/directions/{ORS_PROFILES[profile]}/geojson"
+        url = f"{self._base_url}/v2/directions/{ORS_PROFILES[profile]}/geojson"
         body: dict[str, Any] = {"coordinates": [list(origin), list(destination)]}
         if profile != "foot":  # country ids only feed toll lookup; walking has no tolls
             body["extra_info"] = ["countryinfo"]
@@ -140,7 +141,7 @@ class OrsRouter:
             raise RoutingNotConfiguredError("Routing is not configured")
         if len(points) > MAX_MATRIX_POINTS:
             raise RoutingError("Too many points for a travel-time matrix")
-        url = f"{BASE_URL}/v2/matrix/{ORS_PROFILES[profile]}"
+        url = f"{self._base_url}/v2/matrix/{ORS_PROFILES[profile]}"
         body: dict[str, Any] = {"locations": [list(p) for p in points], "metrics": ["duration"]}
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
@@ -246,4 +247,4 @@ def _countries(feature: Any) -> tuple[str, ...]:
 def get_router(settings: Annotated[Settings, Depends(get_settings)]) -> OrsRouter:
     """FastAPI dependency (override in tests). Without a key, `route` raises."""
     key = settings.ors_key
-    return OrsRouter(key.get_secret_value() if key else None)
+    return OrsRouter(key.get_secret_value() if key else None, base_url=settings.ors_url)

@@ -19,6 +19,7 @@ from rumbo.integrations.routing.simplify import simplify_line
 from rumbo.journal.models import TripTrack
 from rumbo.journal.photos import get_day
 from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Day
 
 MAX_POINTS = 50_000
 MAX_STORED_POINTS = 5_000
@@ -113,6 +114,17 @@ async def get_track(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID) -> 
     if track is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No track for this day")
     return track
+
+
+async def track_day_ids(db: AsyncSession, trip_id: uuid.UUID) -> list[uuid.UUID]:
+    """Ids of the trip's live days that have a track."""
+    rows = await db.scalars(
+        select(TripTrack.day_id)
+        .join(Day, Day.id == TripTrack.day_id)
+        .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
+        .order_by(Day.position)
+    )
+    return list(rows)
 
 
 async def save_track(

@@ -30,7 +30,8 @@ export function useDayEdits(tripId: string) {
       const result = await write();
       setFailed(false);
       return result;
-    } catch {
+    } catch (error) {
+      console.error('Day edit could not be written to the local store', { tripId }, error)
       setFailed(true);
       return undefined;
     }

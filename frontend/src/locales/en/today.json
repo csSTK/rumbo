@@ -26,6 +26,8 @@
   "next": "Next",
   "timeMissingWalking": "Walking time not available yet",
   "timeMissingDriving": "Drive time not available yet",
+  "retry": "Retry",
+  "routingUnavailable": "Routing unavailable",
   "openMaps": "Open in maps",
   "takeTransit": "Take transit",
   "transit": {

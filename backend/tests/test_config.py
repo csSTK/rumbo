@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from rumbo.config import Settings
 
@@ -349,3 +350,31 @@ def test_db_sslrootcert_builds_verifying_context(
 def test_db_sslrootcert_requires_a_verifying_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError):
         _settings(monkeypatch, DB_SSLMODE="require", DB_SSLROOTCERT="/x.pem")
+
+
+def test_ors_url_defaults_to_heigit_and_strips_trailing_slash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ORS_URL", raising=False)
+    assert Settings(_env_file=None).ors_url == "https://api.heigit.org/openrouteservice"  # type: ignore[call-arg]
+    monkeypatch.setenv("ORS_URL", "")
+    assert Settings(_env_file=None).ors_url == "https://api.heigit.org/openrouteservice"  # type: ignore[call-arg]
+    monkeypatch.setenv("ORS_URL", "http://ors:8082/ors/")
+    assert Settings(_env_file=None).ors_url == "http://ors:8082/ors"  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ftp://x",
+        "not a url",
+        "https://u:p@host",
+        "https://h/ors?x=1",
+        "https://h/ors#frag",
+        "https://",
+    ],
+)
+def test_ors_url_with_invalid_value_is_refused(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("ORS_URL", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # type: ignore[call-arg]

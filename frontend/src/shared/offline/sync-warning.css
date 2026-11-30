@@ -1,14 +1,13 @@
 .sync-warning {
-  position: fixed;
-  inset-inline: var(--space-7);
-  top: max(var(--space-7), env(safe-area-inset-top));
-  z-index: var(--z-toast-high);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   max-width: var(--content-narrow);
-  max-height: 60dvh;
-  margin-inline: auto;
+  max-height: 40dvh;
+  /* Above the fixed map, rail and tab bar so its buttons stay reachable; they start below it (--sync-warning-offset). */
+  position: relative;
+  z-index: var(--z-toast-high);
+  margin: max(var(--space-5), env(safe-area-inset-top)) auto var(--space-5);
   padding: var(--space-7);
   overflow-y: auto;
   border: thin solid var(--color-glass-border);
@@ -46,6 +45,10 @@
   font-size: var(--text-label-size);
   line-height: var(--text-label-leading);
   overflow-wrap: anywhere;
+}
+
+.sync-warning__line {
+  display: block;
 }
 
 .sync-warning__actions {

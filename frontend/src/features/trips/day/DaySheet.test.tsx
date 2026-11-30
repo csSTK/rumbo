@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { meQuery } from "../../auth/api";
@@ -252,6 +253,33 @@ describe("DaySheet area bbox for search and Explore", () => {
     });
   });
 
+  it("sends the stay bbox, never the last stop's own box, after adding a stop with a bbox", async () => {
+    const museum = stop("s1", "Museum", -8.6, 41.15, 0);
+    Object.assign(museum.place, { bbox: [-8.601, 41.149, -8.599, 41.151] });
+    const searches = await setup([day("d1", 0, [museum])], { lng: -9.14, lat: 38.72 }, "city_trip", ["d1"], {
+      destinationBbox: LISBON_BOX,
+      stayBbox: PORTO_BOX,
+    });
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
+    await vi.waitFor(() => {
+      const u = new URL(searches[searches.length - 1] ?? "", "http://localhost");
+      expect(u.searchParams.get("near")).toBe("-8.6,41.15");
+      expect(u.searchParams.get("bbox")).toBe("-8.7,41.1,-8.55,41.19");
+    });
+  });
+
+  it("sends the destination bbox, not the last stop's, when the day has no stay", async () => {
+    const museum = stop("s1", "Museum", -9.15, 38.72, 0);
+    Object.assign(museum.place, { bbox: [-9.151, 38.719, -9.149, 38.721] });
+    const searches = await setup([day("d1", 0, [museum])], { lng: -9.14, lat: 38.72 }, "city_trip", null, {
+      destinationBbox: LISBON_BOX,
+    });
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
+    await vi.waitFor(() => expect(bboxOf(searches[searches.length - 1])).toBe("-9.23,38.69,-9.09,38.8"));
+  });
+
   it("sends the anchor bbox with Explore nearby", async () => {
     await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, { destinationBbox: LISBON_BOX });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
@@ -491,5 +519,81 @@ describe("DaySheet save to wishlist", () => {
     expect(await screen.findByText("Gulbenkian")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /to wishlist/ })).toBeNull();
     nearbyResults = [];
+  });
+});
+
+type SheetDays = Parameters<typeof DaySheet>[0]["days"];
+type SheetLegs = Parameters<typeof DaySheet>[0]["legs"];
+
+/** Renders the day view with the selection in state, so a day pill click really changes the selected day. */
+function SelectableSheet({ days, legs }: { days: SheetDays; legs: SheetLegs }) {
+  const [selectedId, setSelectedId] = useState<string | null>("d1");
+  return (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <DaySheet
+        tripId={TRIP_ID}
+        days={days}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        canEdit
+        role="owner"
+        legs={legs}
+        travelStyle="city_trip"
+        issues={[]}
+        dailyBudget={null}
+        onRetryLegs={vi.fn()}
+        retryingLegs={false}
+        onPoiMarkers={vi.fn()}
+        onChargerMarkers={vi.fn()}
+        onPollMarkers={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+}
+
+/** The sheet body scrolls (GlassSheet); jsdom has no layout, so its scroll position is stubbed. */
+function stubScrollBody(body: HTMLElement, top: number) {
+  let position = top;
+  Object.defineProperty(body, "scrollTop", {
+    configurable: true,
+    get: () => position,
+    set: (v: number) => {
+      position = v;
+    },
+  });
+  const scrollTo = vi.fn((opts: { top: number }) => {
+    position = opts.top;
+  });
+  Object.defineProperty(body, "scrollTo", { configurable: true, value: scrollTo });
+  return { scrollTo, position: () => position };
+}
+
+async function renderTwoDays() {
+  await seedItinerary({ ...trip, destination_place_id: null }, "owner", [day("d1", 0, []), day("d2", 1, [])], []);
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }))));
+  const { container } = render(<SelectableSheet days={await readDays(db, TRIP_ID)} legs={await readLegs(db, TRIP_ID)} />);
+  const body = container.querySelector<HTMLElement>(".glass-sheet__body");
+  expect(body).not.toBeNull();
+  return stubScrollBody(body!, 240);
+}
+
+describe("DaySheet scroll on day change", () => {
+  it("resets the sheet scroll to the top when another day is selected", async () => {
+    const scroll = await renderTwoDays();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Day 2" }));
+
+    expect(scroll.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    expect(scroll.position()).toBe(0);
+  });
+
+  it("jumps to the top without an animation under reduced motion", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
+    const scroll = await renderTwoDays();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Day 2" }));
+
+    expect(scroll.scrollTo).not.toHaveBeenCalled();
+    expect(scroll.position()).toBe(0);
   });
 });

@@ -1,8 +1,10 @@
 import { liveQuery } from 'dexie'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
+import { useFormatters } from '../i18n'
+import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
 import type { SyncEngine } from './sync'
 import { dismissSyncError, useSyncErrors } from './syncState'
@@ -10,13 +12,46 @@ import './sync-warning.css'
 
 type T = TFunction<'offline'>
 
-const TABLES = ['trips', 'days', 'stops', 'places', 'route_legs']
+const TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'stops', 'bookings', 'route_legs']
 
 function tableLabel(table: string, t: T): string {
   return TABLES.includes(table) ? t(`tables.${table}`) : table
 }
 
-const SHOWN = ['title', 'name', 'notes', 'position'] as const
+/** Bookkeeping columns that never count as a difference. */
+const METADATA = ['id', 'version', 'created_at', 'updated_at', 'deleted_at']
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
+const PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Canonical form for comparing a value from the outbox with the server's: empty values (null,
+ * undefined, '') are one thing, object keys are sorted, instants compare as epoch ms whatever their
+ * offset notation, and plain numeric strings equal their number ("12.50" vs 12.5).
+ */
+function canonical(value: unknown): string | null {
+  if (value == null || value === '') return null
+  if (typeof value === 'string') {
+    if (ISO_INSTANT.test(value) && !Number.isNaN(Date.parse(value))) return `@${Date.parse(value)}`
+    if (PLAIN_NUMBER.test(value)) return String(Number(value))
+    return JSON.stringify(value)
+  }
+  if (typeof value === 'number') return String(value)
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v) ?? 'null').join(',')}]`
+  if (typeof value === 'object') {
+    const parts = Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .flatMap(([k, v]) => {
+        const c = canonical(v)
+        return c === null ? [] : [`${JSON.stringify(k)}:${c}`]
+      })
+    return `{${parts.join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
 
 /**
  * Identifies one quarantine episode of an outbox entry. Every edit bumps `rev` and releases the
@@ -24,23 +59,83 @@ const SHOWN = ['title', 'name', 'notes', 'position'] as const
  */
 const episodeId = (entry: OutboxEntry) => `${entry.key}#${entry.rev}`
 
-/** Short human summary of one side of a conflict. */
-function summarize(values: Record<string, unknown>, t: T): string {
-  const parts = SHOWN.filter((k) => values[k] != null && values[k] !== '').map((k) =>
-    k === 'position' ? t('position', { value: String(values[k]) }) : String(values[k]),
-  )
-  return parts.length > 0 ? parts.join(', ') : t('noChanges')
+function entityName(entry: OutboxEntry, row: SyncedRow | undefined, t: T, placeName?: string): string | null {
+  const own = row ?? entry.conflict?.row ?? undefined
+  const pick = (k: string) => {
+    const v = entry.data[k] ?? own?.[k]
+    return typeof v === 'string' && v !== '' ? v : null
+  }
+  if (entry.table === 'days') {
+    const position = entry.data.position ?? own?.position
+    return typeof position === 'number' ? t('dayName', { n: position + 1 }) : null
+  }
+  if (entry.table === 'stays') return placeName ?? null
+  return pick('name') ?? pick('title')
 }
 
-function describeEntry(entry: OutboxEntry, t: T): { label: string; mine: string; theirs: string } {
-  const server: SyncedRow | null = entry.conflict!.row
-  const label = tableLabel(entry.table, t)
-  return {
-    label,
-    mine: entry.deleted ? t('deleted') : summarize(entry.data, t),
-    theirs: !server ? t('notAvailable') : server.deleted_at ? t('deleted') : summarize(server, t),
-  }
+/** Vertical margins of the panel (its box height excludes them). */
+const panelMargins = (el: HTMLElement) => {
+  const style = getComputedStyle(el)
+  return (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
 }
+
+const isOpaque = (field: string, value: unknown) =>
+  field.endsWith('_id') || (typeof value === 'string' && UUID.test(value)) || (typeof value === 'object' && value !== null)
+
+function formatValue(field: string, value: unknown, t: T, f: Formatters, kindLabel: (v: string) => string | null): string {
+  if (value == null || value === '') return t('empty')
+  if (typeof value === 'string') {
+    if (field === 'kind') return kindLabel(value) ?? value
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return f.formatDate(value)
+    if (ISO_INSTANT.test(value) && !Number.isNaN(Date.parse(value))) return f.formatDateTime(value)
+  }
+  if (field === 'position' && typeof value === 'number') return String(value + 1)
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+interface FieldChange {
+  field: string
+  mine: string
+  theirs: string
+  /** Ids, links and structured values: shown as "changed" without their raw content. */
+  summary: boolean
+}
+
+interface ConflictView {
+  entry: OutboxEntry
+  name: string | null
+  /** `rev` of the outbox entry this view was built from. */
+  rev: number
+  changes: FieldChange[]
+}
+
+/** Only fields whose value differs between my edit and the server's row. */
+function differences(entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): FieldChange[] {
+  const server = entry.conflict?.row
+  if (entry.deleted || !server || server.deleted_at) return []
+  return Object.keys(entry.data).filter((f) => !METADATA.includes(f) && !same(entry.data[f], server[f])).map((field) => ({
+    field,
+    mine: formatValue(field, entry.data[field], t, f, kindLabel),
+    theirs: formatValue(field, server[field], t, f, kindLabel),
+    summary: isOpaque(field, entry.data[field]) || isOpaque(field, server[field]),
+  }))
+}
+
+async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): Promise<ConflictView> {
+  const tables = db as unknown as Record<string, { get(id: string): Promise<SyncedRow | undefined> } | undefined>
+  const row = await tables[entry.table]?.get(entry.id)
+  let placeName: string | undefined
+  if (entry.table === 'stays') {
+    const placeId = (entry.data.place_id ?? row?.place_id ?? entry.conflict?.row?.place_id) as string | undefined
+    const place = placeId ? await db.places.get(placeId) : undefined
+    placeName = typeof place?.name === 'string' ? place.name : undefined
+  }
+  return { entry, rev: entry.rev, name: entityName(entry, row, t, placeName), changes: differences(entry, t, f, kindLabel) }
+}
+
+/** A real clash: a deletion or missing row on either side, or at least one differing field. */
+const isReal = (v: ConflictView) =>
+  v.entry.deleted || !v.entry.conflict?.row || !!v.entry.conflict.row.deleted_at || v.changes.length > 0
 
 /**
  * Warns when a local edit collided with a newer server version. Both versions are kept until the
@@ -54,8 +149,15 @@ export function SyncConflictWarning({
   db?: RumboDb
   engine?: SyncEngine
 }) {
-  const { t } = useTranslation('offline')
-  const [conflicts, setConflicts] = useState<OutboxEntry[]>([])
+  const { t, i18n } = useTranslation('offline')
+  const formatters = useFormatters()
+  // Stop kinds and lodging kinds share the field name; a code with no label is shown as is.
+  const kindLabel = useCallback(
+    (v: string) => (i18n.exists(`common:stopKind.${v}`) ? i18n.t(`common:stopKind.${v}`) : i18n.exists(`day:lodging.kind.${v}`) ? i18n.t(`day:lodging.kind.${v}`) : null),
+    [i18n, i18n.language],
+  )
+  const [entries, setEntries] = useState<OutboxEntry[]>([])
+  const [views, setViews] = useState<ConflictView[]>([])
   const [held, setHeld] = useState<OutboxEntry[]>([])
   const [confirming, setConfirming] = useState<string | null>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -75,7 +177,7 @@ export function SyncConflictWarning({
   useEffect(() => {
     const subscription = liveQuery(() =>
       db.outbox.toArray().then((all) => all.filter((e) => e.conflict)),
-    ).subscribe({ next: setConflicts, error: () => setConflicts([]) })
+    ).subscribe({ next: setEntries, error: () => setEntries([]) })
     return () => subscription.unsubscribe()
   }, [db])
 
@@ -87,25 +189,80 @@ export function SyncConflictWarning({
     return () => subscription.unsubscribe()
   }, [db])
 
+  // Name each conflicted row and keep only the fields that differ.
+  useEffect(() => {
+    let live = true
+    void Promise.all(entries.map((e) => describeEntry(db, e, t, formatters, kindLabel))).then((all) => live && setViews(all))
+    return () => {
+      live = false
+    }
+  }, [entries, db, t, formatters, kindLabel])
+  const conflicts = views.filter(isReal)
+  const fieldLabel = (field: string) => (i18n.exists(`offline:fields.${field}`) ? t(`fields.${field}`) : t('fieldOther'))
+
+  // A clash whose values are all equal needs no decision: the server's version is the same, so take it.
+  // Only while the entry is still at the revision the view was built from; a newer edit is left alone.
+  const resolved = useRef(new Set<string>())
+  useEffect(() => {
+    for (const v of views) {
+      const id = `${v.entry.key}#${v.rev}`
+      if (isReal(v) || resolved.current.has(id)) continue
+      resolved.current.add(id)
+      engine.resolveConflict(v.entry.key, 'theirs', v.rev).catch((error: unknown) => {
+        console.error('Could not resolve an unchanged sync conflict', { key: v.entry.key }, error)
+      })
+    }
+  }, [views, engine])
+
+  // Fixed layers of the trip screens start below the panel instead of under it.
+  const panelRef = useRef<HTMLElement>(null)
+  const visible = conflicts.length > 0 || errors.length > 0 || held.some((e) => !dismissed.has(episodeId(e)))
+  useEffect(() => {
+    const root = document.documentElement
+    const panel = panelRef.current
+    if (!visible || !panel) {
+      root.style.removeProperty('--sync-warning-offset')
+      return
+    }
+    const publish = () => root.style.setProperty('--sync-warning-offset', `${panel.offsetHeight + panelMargins(panel)}px`)
+    publish()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish)
+    observer?.observe(panel)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--sync-warning-offset')
+    }
+  })
+
   const quarantined = held.filter((e) => !dismissed.has(episodeId(e)))
   if (conflicts.length === 0 && errors.length === 0 && quarantined.length === 0) return null
 
   return (
-    <section className="sync-warning" role="alert" aria-label={t('problems')}>
+    <section ref={panelRef} className="sync-warning" role="alert" aria-label={t('problems')}>
       {conflicts.length > 0 && (
         <p className="sync-warning__title">
           {t('conflictTitle', { count: conflicts.length })}
         </p>
       )}
       <ul className="sync-warning__list">
-        {conflicts.map((entry) => {
-          const { label, mine, theirs } = describeEntry(entry, t)
+        {conflicts.map(({ entry, name, changes }) => {
+          const label = tableLabel(entry.table, t)
           return (
             <li key={entry.key} className="sync-warning__row">
               <p className="sync-warning__text">
-                <strong>{t('yours', { label })}</strong> {mine}
-                <br />
-                <strong>{t('newer')}</strong> {theirs}
+                <strong>{name ? t('entity', { label, name }) : label}</strong>
+                {entry.deleted && <span className="sync-warning__line">{t('youDeleted')}</span>}
+                {!entry.deleted && entry.conflict?.row?.deleted_at && (
+                  <span className="sync-warning__line">{t('theyDeleted')}</span>
+                )}
+                {!entry.deleted && !entry.conflict?.row && <span className="sync-warning__line">{t('notAvailable')}</span>}
+                {changes.map((c) => (
+                  <span key={c.field} className="sync-warning__line">
+                    {c.summary
+                      ? t('changedField', { field: fieldLabel(c.field) })
+                      : t('change', { field: fieldLabel(c.field), mine: c.mine, theirs: c.theirs })}
+                  </span>
+                ))}
               </p>
               <div className="sync-warning__actions">
                 <button

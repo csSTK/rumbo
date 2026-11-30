@@ -385,3 +385,23 @@ describe("lodging picker while bookings are not loaded", () => {
     expect(onUpdate).toHaveBeenCalledWith("L1", { dayIds: ["d1", "d2"] });
   });
 });
+
+describe("lodging picker loading and retry", () => {
+  it("shows a spinner while the hotel search runs", async () => {
+    const { fetchMock } = await setup();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("Loading…");
+  });
+
+  it("shows an error and searches again on Retry", async () => {
+    const { fetchMock } = await setup();
+    fetchMock.mockImplementationOnce(() => Promise.resolve(Response.json({ code: "bad_gateway", message: "x" }, { status: 502 })));
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Search failed.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    expect(await within(dialog).findByRole("button", { name: /Hotel Alfama/ })).toBeInTheDocument();
+  });
+});

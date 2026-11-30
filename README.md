@@ -195,7 +195,7 @@ Copying the example keeps the development values active. Before going live, edit
 | `RUMBO_DEV_LOGIN` | `false` | keep `false` (never enable it on a real host) |
 | `RUMBO_VAPID_*` | empty | only if you want Web Push: generate the key pair as described in `.env.example`, and keep it stable |
 
-Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys) and the IMAP settings if you want booking import.
+Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys). `ORS_URL` is the OpenRouteService base URL and defaults to the HeiGIT hosted service (`https://api.heigit.org/openrouteservice`); set it only for your own ORS instance. Also set the IMAP settings if you want booking import.
 
 #### Database
 

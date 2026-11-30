@@ -13,5 +13,7 @@
   "updateLater": "Später",
   "updateReload": "Neu laden",
   "settings": "Einstellungen",
-  "back": "Zurück"
+  "back": "Zurück",
+  "loading": "Lädt…",
+  "retry": "Erneut versuchen"
 }

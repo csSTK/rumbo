@@ -111,6 +111,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       me?.id ?? null,
     )
     setTitle('')
+    setPrivateChoice(null)
     if (customMode && chosen && !isPreset(chosen)) setLastCustom(chosen)
     setCustomMode(false)
     setCategory(chosen)

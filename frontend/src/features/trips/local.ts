@@ -915,6 +915,46 @@ export async function writeDeleteStay(db: RumboDb, stayId: string, deleteDays = 
   });
 }
 
+/**
+ * After 'Keep theirs' on a stay conflict: the server stores the stay row only, so the client's own day
+ * creates, deletes and moves for it no longer apply. Drops the queued day writes of the stay (unsynced
+ * creates are forgotten, synced days get their stored row back), then re-derives the rest from the server's
+ * stay: a deleted stay leaves no day pointing at it, a live stay's nights equal its day count (queued when
+ * they differ), and day positions and the trip end date follow. Runs inside the caller's transaction.
+ */
+export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Promise<void> {
+  const stay = await db.stays.get(stayId);
+  if (!stay) return;
+  const tripId = stay.trip_id as string;
+  const mine = (row: SyncedRow | null | undefined) => row?.stay_id === stayId;
+  for (const entry of await db.outbox.where("table").equals("days").toArray()) {
+    const day = await db.days.get(entry.id);
+    if (day?.trip_id !== tripId || !(mine(day) || mine(entry.before))) continue;
+    if (entry.base_version === null) {
+      await removeDay(db, entry.id);
+    } else if (entry.deleted) {
+      if (entry.before) await db.days.put(entry.before);
+      await db.outbox.delete(entry.key);
+    } else if ("stay_id" in entry.data) {
+      // Only the stay link is structural; other queued edits of the day (lodging, title, notes) stay.
+      const { stay_id: _stay, ...rest } = entry.data;
+      await db.days.update(entry.id, { stay_id: entry.before?.stay_id ?? null });
+      if (Object.keys(rest).length > 0) await db.outbox.put({ ...entry, data: rest, rev: entry.rev + 1 });
+      else await db.outbox.delete(entry.key);
+    }
+  }
+  const days = await orderedDays(db, tripId);
+  const own = days.filter((d) => d.stay_id === stayId);
+  if (!live(stay)) {
+    // The server detached the days and the pull brings their new version; show them detached meanwhile.
+    for (const d of own) await db.days.update(d.id, { stay_id: null });
+  } else if (stay.nights !== own.length && own.length > 0) {
+    await enqueueChange(db, "stays", stayId, { nights: own.length });
+  }
+  await numberDays(db, days);
+  await syncEndDate(db, tripId);
+}
+
 // ---- lodgings ----------------------------------------------------------------------------
 //
 // A lodging is a row of its own; which days sleep there is each day's `lodging_id` (the days are

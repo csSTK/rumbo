@@ -200,3 +200,26 @@ describe('CityExplore chip debounce', () => {
     expect(urls[0]).toBe('/api/places/nearby?near=-9.14%2C38.72&category=museum&category=food&radius_km=1.5')
   })
 })
+
+describe('CityExplore loading and retry', () => {
+  it('shows a spinner while searching', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…')
+  })
+
+  it('refetches when Retry is pressed after a failure', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ detail: 'POI search failed' }, { status: 502 }))
+      .mockResolvedValue(Response.json([museum]))
+    vi.stubGlobal('fetch', fetchMock)
+    renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})

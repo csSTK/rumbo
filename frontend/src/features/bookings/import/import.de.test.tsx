@@ -26,7 +26,11 @@ async function renderIn(component: () => React.ReactNode, fetchImpl: (url: strin
 
 describe('booking import in German', () => {
   it('translates the inbox address card', async () => {
-    await renderIn(InboxAddressCard, () => Response.json({ address: 'bookings+tok@rumbo.example' }))
+    await renderIn(InboxAddressCard, (url) =>
+      url.includes('/ai-settings')
+        ? Response.json({ active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null, default_model: null }] })
+        : Response.json({ address: 'bookings+tok@rumbo.example' }),
+    )
     expect(await screen.findByRole('heading', { name: 'Buchungsimport' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Kopieren' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Neue Adresse' })).toBeInTheDocument()

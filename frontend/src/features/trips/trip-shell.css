@@ -2,7 +2,7 @@
    Rail and panel share the --space-7 inset from the top, bottom and left edges. */
 .trip-shell__rail {
   position: fixed;
-  top: var(--space-7);
+  top: calc(var(--space-7) + var(--sync-warning-offset));
   bottom: var(--space-7);
   left: var(--space-7);
   z-index: var(--z-raised-high);
@@ -15,7 +15,7 @@
    sits above the rail's right edge. */
 .trip-shell__panel {
   position: fixed;
-  top: var(--space-7);
+  top: calc(var(--space-7) + var(--sync-warning-offset));
   bottom: var(--space-7);
   left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
   z-index: var(--z-raised-high);
@@ -32,7 +32,7 @@
 .trip-shell__panel::before {
   content: '';
   position: fixed;
-  top: var(--space-7);
+  top: calc(var(--space-7) + var(--sync-warning-offset));
   bottom: var(--space-7);
   left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
   width: var(--size-panel);

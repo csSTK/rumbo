@@ -320,3 +320,12 @@
   letter-spacing: var(--text-title-tracking);
   line-height: var(--text-title-leading);
 }
+
+.bookings__sr {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

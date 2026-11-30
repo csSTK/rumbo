@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { Link } from "@tanstack/react-router";
@@ -62,6 +62,8 @@ interface Props {
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
   retryingLegs: boolean;
+  /** The last leg recompute failed on the routing provider. */
+  routingUnavailable?: boolean;
   /** POI search results to draw on the map. */
   onPoiMarkers: (markers: MapMarker[]) => void;
   /** Charger suggestions to draw on the map. */
@@ -79,14 +81,14 @@ interface Props {
 
 interface Anchor {
   near: [number, number] | null;
-  /** The first area box on the chain last stop, stay place, destination (a point has none). */
+  /** The stay place's box, else the destination's (never a stop's; city trips only). */
   bbox: Bbox | null;
 }
 
 /**
  * Search anchor: the point is the day's last stop, else the day's stay place, else the trip
- * destination. The area box comes from the same chain, falling through to the next place when
- * one has none (a stop is usually a point), so search and Explore stay in the city.
+ * destination. The area box is the stay place's, else the destination's, never the last stop's: a stop
+ * box is a tiny area, so search and Explore stay in the city.
  */
 function anchorOf(
   day: Day | null | undefined,
@@ -99,7 +101,7 @@ function anchorOf(
   return {
     near: point ? [point.longitude, point.latitude] : null,
     // Only city trips are bound to an area; a road trip's stops may lie in other towns.
-    bbox: walking ? (last?.bbox ?? stay?.place.bbox ?? destination?.bbox ?? null) : null,
+    bbox: walking ? (stay?.place.bbox ?? destination?.bbox ?? null) : null,
   };
 }
 
@@ -113,6 +115,10 @@ interface PickerRequest {
 }
 
 /** The day view: day pills, the selected day's stops, add stop, stop detail. */
+function reducedMotion(): boolean {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
 export function DaySheet({
   tripId,
   days,
@@ -126,6 +132,7 @@ export function DaySheet({
   dailyBudget,
   onRetryLegs,
   retryingLegs,
+  routingUnavailable,
   onPoiMarkers,
   onChargerMarkers,
   onPollMarkers,
@@ -152,7 +159,8 @@ export function DaySheet({
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
   const stays = useStays(tripId);
-  const lodgings = useLodgings(tripId) ?? [];
+  const lodgingsLoaded = useLodgings(tripId);
+  const lodgings = lodgingsLoaded ?? [];
   const bookings = useBookings(tripId);
   const transport = useTransportByDay(tripId, tripData, days);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
@@ -161,6 +169,16 @@ export function DaySheet({
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
   // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
   const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
+
+  // Another day starts at its stops, not at the scroll position of the previous one. The sheet body
+  // (GlassSheet) is the scroller and holds the pills, so it is found from the first child.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = top.current?.closest<HTMLElement>(".glass-sheet__body");
+    if (!body) return;
+    if (reducedMotion() || typeof body.scrollTo !== "function") body.scrollTop = 0;
+    else body.scrollTo({ top: 0, behavior: "smooth" });
+  }, [selectedId]);
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
@@ -212,7 +230,7 @@ export function DaySheet({
       onSnapChange={onSnapChange}
       aboveBar={aboveBar}
     >
-      <div className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
+      <div ref={top} className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
         {!overviewByStay && (
           <>
             <button
@@ -349,6 +367,7 @@ export function DaySheet({
             canEdit={canEdit}
             retrying={retryingLegs}
             onRetry={onRetryLegs}
+            routingUnavailable={routingUnavailable}
             tolls={tolls}
             weather={weather}
             walking={walking}
@@ -524,7 +543,8 @@ export function DaySheet({
           <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
-      {optimising && canEdit && selected && (
+      {/* Wait for the local store: a start that settles late would fire a matrix request per intermediate start. */}
+      {optimising && canEdit && selected && stays !== undefined && lodgingsLoaded !== undefined && tripData !== undefined && (
         <OptimiseOrderSheet
           tripId={tripId}
           dayId={selected.id}

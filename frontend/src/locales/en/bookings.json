@@ -42,7 +42,10 @@
     "title": "Bookings",
     "tripLoadError": "Could not load this trip.",
     "add": "Add booking",
-    "empty": "No bookings yet."
+    "empty": "No bookings yet.",
+    "dayOffset": "+{{n}}",
+    "nextDay_one": "next day",
+    "nextDay_other": "{{count}} days later"
   },
   "new": {
     "back": "All bookings",
@@ -70,6 +73,10 @@
       "currency": "Currency must be a 3-letter code such as EUR.",
       "price": "Price must be a number such as 120.50."
     },
+    "timezone": "Time zone",
+    "zoneFixed": "Times are in {{zone}}.",
+    "zoneFixedEnd": "Start times are in {{start}}, end times in {{end}}.",
+    "timezoneHint": "The times above are in this time zone (your device zone by default).",
     "travellers": "Who is it for?",
     "travellersHint": "Nobody selected means everyone."
   },
