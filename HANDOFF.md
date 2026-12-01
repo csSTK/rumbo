@@ -30,6 +30,7 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 ### Niche features (MVP or early follow-up)
 **Road trips**
 - Campsites, fuel / EV charging stops
+- Camper trips: overnight parking (motorhome parking) and dump stations from OSM with their services (2026-12-01, epic `rumbo-dpz`)
 - Daily driving-time limits
 - Tolls & vignette info per country
 
