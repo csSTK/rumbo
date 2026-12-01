@@ -35,7 +35,14 @@
     "addTo": "Hinzufügen zu",
     "day": "Tag {{number}}",
     "addAsStop": "Als Stopp hinzufügen",
-    "details": "Details zu {{name}}"
+    "details": "Details zu {{name}}",
+    "useAsLodging": "Als Unterkunft nutzen",
+    "lodgingDone": "{{name}} ist jetzt deine Unterkunft an Tag {{number}}.",
+    "lodgingFailed": "Die Unterkunft konnte nicht gesetzt werden. Versuch es noch einmal.",
+    "replaceTitle": "Unterkunft ersetzen?",
+    "replaceMessage": "An Tag {{number}} übernachtest du schon bei {{place}}. Dieser Ort ersetzt das.",
+    "replaceConfirm": "Unterkunft ersetzen",
+    "otherPlace": "einem anderen Ort"
   },
   "city": {
     "title": "In der Nähe entdecken",

@@ -145,4 +145,7 @@ test('camper trip finds overnight parking, shows its services and adds a sleep s
   await expect(sheet.getByRole('link', { name: 'Website' })).toHaveAttribute('href', 'https://example.com/park')
   await sheet.getByRole('button', { name: 'Add as stop' }).click()
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sleep'])
+  await sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' }).click()
+  await sheet.getByRole('button', { name: 'Use as lodging' }).click()
+  await expect(sheet.getByRole('status').filter({ hasText: 'is now where you sleep on Day 1' })).toBeVisible()
 })

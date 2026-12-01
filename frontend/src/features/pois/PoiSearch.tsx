@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
 import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
-import type { Day, Leg, VehicleProfile } from "../trips/api";
+import type { Day, Leg, Lodging, VehicleProfile } from "../trips/api";
+import { ConfirmDialog } from "../trips/ConfirmDialog";
 import { ChevronLeftIcon, PlusIcon } from "../trips/day/icons";
 import { legsForDay } from "../trips/day/stats";
 import type { MapMarker } from "../map/TripMap";
@@ -31,6 +32,10 @@ export interface PoiSearchProps {
   /** The trip's vehicle profile; camper trips also search overnight parking and dump stations. */
   vehicleProfile?: VehicleProfile | null;
   onAdd: (dayId: string, poi: Poi, category: PoiCategory) => void;
+  /** The trip's lodgings, to name the one an overnight parking result would replace. */
+  lodgings?: Lodging[];
+  /** Makes an overnight parking result the lodging of a day (editors); resolves to false when the write failed. */
+  onUseAsLodging?: (dayId: string, poi: Poi) => Promise<boolean>;
   /** Collects a result as a candidate for a vote (editors). */
   onAddToVote?: (poi: Poi) => void;
   /** Saves a result to the trip wishlist (editors). */
@@ -45,7 +50,7 @@ const isCategory = (value: string | null): value is PoiCategory =>
   CAMPER_POI_CATEGORIES.includes(value as PoiCategory);
 
 /** Category chips, "near the last stop" or "along a leg", results as list and map markers. Online only. */
-export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfile, onAdd, onAddToVote, onSaveToWishlist, onMarkers }: PoiSearchProps) {
+export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfile, lodgings, onUseAsLodging, onAdd, onAddToVote, onSaveToWishlist, onMarkers }: PoiSearchProps) {
   const { t } = useTranslation("pois");
   const online = useOnlineStatus();
   const scopeName = useId();
@@ -56,6 +61,10 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   const [openId, setOpenId] = useState<string | null>(null);
   const [targetDayId, setTargetDayId] = useState(selected.id);
   const [added, setAdded] = useState<string | null>(null);
+  const [lodgingFailed, setLodgingFailed] = useState(false);
+  const [writingLodging, setWritingLodging] = useState(false);
+  const writing = useRef(false);
+  const [replacing, setReplacing] = useState<Poi | null>(null);
 
   const last = selected.stops[selected.stops.length - 1];
   const near: [number, number] | null = last ? [last.place.longitude, last.place.latitude] : null;
@@ -103,17 +112,51 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
 
   function toggle(c: PoiCategory) {
     setAdded(null);
+    setLodgingFailed(false);
     setOpenId(null);
     setCategories((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
   }
 
   function add(poi: Poi) {
     const category = isCategory(poi.category) ? poi.category : ordered[0];
+    setLodgingFailed(false);
     onAdd(targetDayId, poi, category);
     const index = days.findIndex((d) => d.id === targetDayId);
     setAdded(t("search.added", { name: poi.name, number: index + 1 }));
     setOpenId(null);
   }
+
+  async function useAsLodging(poi: Poi) {
+    setReplacing(null);
+    setLodgingFailed(false);
+    setAdded(null);
+    if (!onUseAsLodging || writing.current) return;
+    writing.current = true;
+    setWritingLodging(true);
+    let ok = false;
+    try {
+      ok = await onUseAsLodging(targetDayId, poi);
+    } finally {
+      writing.current = false;
+      setWritingLodging(false);
+    }
+    if (!ok) {
+      setLodgingFailed(true);
+      return;
+    }
+    const index = days.findIndex((d) => d.id === targetDayId);
+    setAdded(t("search.lodgingDone", { name: poi.name, number: index + 1 }));
+    setOpenId(null);
+  }
+
+  function askLodging(poi: Poi) {
+    const day = days.find((d) => d.id === targetDayId);
+    if (day?.lodging_id) setReplacing(poi);
+    else void useAsLodging(poi);
+  }
+
+  const replacedDay = days.findIndex((d) => d.id === targetDayId);
+  const replacedPlace = lodgings?.find((l) => l.id === days[replacedDay]?.lodging_id)?.place.name ?? t("search.otherPlace");
 
   return (
     <section className="poi-search" aria-label={t("search.title")}>
@@ -179,6 +222,11 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
           {added}
         </p>
       )}
+      {lodgingFailed && (
+        <p role="alert" className="day-sheet__hint">
+          {t("search.lodgingFailed")}
+        </p>
+      )}
       {options && (
         <AsyncListState
           loading={results.isLoading}
@@ -223,6 +271,11 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
               <button type="button" className="day-sheet__primary" onClick={() => add(opened)}>
                 {t("search.addAsStop")}
               </button>
+              {onUseAsLodging && opened.category === "overnight_parking" && (
+                <button type="button" className="day-sheet__secondary" disabled={writingLodging} onClick={() => askLodging(opened)}>
+                  {t("search.useAsLodging")}
+                </button>
+              )}
               {onSaveToWishlist && (
                 <button
                   type="button"
@@ -262,6 +315,15 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
             </button>
           ))}
         </div>
+      )}
+      {replacing && (
+        <ConfirmDialog
+          title={t("search.replaceTitle")}
+          message={t("search.replaceMessage", { number: replacedDay + 1, place: replacedPlace })}
+          confirmLabel={t("search.replaceConfirm")}
+          onCancel={() => setReplacing(null)}
+          onConfirm={() => void useAsLodging(replacing)}
+        />
       )}
     </section>
   );

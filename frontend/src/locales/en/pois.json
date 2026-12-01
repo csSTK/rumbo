@@ -35,7 +35,14 @@
     "addTo": "Add to",
     "day": "Day {{number}}",
     "addAsStop": "Add as stop",
-    "details": "Details for {{name}}"
+    "details": "Details for {{name}}",
+    "useAsLodging": "Use as lodging",
+    "lodgingDone": "{{name}} is now where you sleep on Day {{number}}.",
+    "lodgingFailed": "Could not set the lodging. Try again.",
+    "replaceTitle": "Replace the lodging?",
+    "replaceMessage": "Day {{number}} already sleeps at {{place}}. This place replaces it.",
+    "replaceConfirm": "Replace lodging",
+    "otherPlace": "another place"
   },
   "city": {
     "title": "Explore nearby",
