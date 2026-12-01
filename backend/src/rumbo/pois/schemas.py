@@ -55,12 +55,28 @@ def parse_bbox(value: str) -> tuple[float, float, float, float]:
     return box
 
 
+class PoiServicesOut(BaseModel):
+    """Camper services from OSM tags; null = unknown (tag missing or unclear), never false."""
+
+    water: bool | None = None
+    dump_grey: bool | None = None
+    dump_black: bool | None = None
+    power: bool | None = None
+    toilets: bool | None = None
+    showers: bool | None = None
+    fee: bool | None = None
+    max_stay: str | None = None
+    website: str | None = None
+
+
 class PoiOut(PlaceOut):
     """A place found by a POI search."""
 
     opening_hours: str | None
     # Selected raw OSM tags (charging: capacity, socket:*).
     details: dict[str, str]
+    # Camper services for campsite, overnight_parking and dump_station; null for other categories.
+    services: PoiServicesOut | None = None
 
 
 class ChargerOut(PoiOut):
