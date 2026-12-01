@@ -20,7 +20,7 @@ Maker = async_sessionmaker[AsyncSession]
 # Committed data (the delivery job uses its own sessions); the `maker` fixture deletes users
 # with an `inb-` email at the end, their notifications and subscriptions go by cascade.
 NOW = datetime(2026, 11, 13, 12, tzinfo=UTC)
-EP = "https://push.example.com/send/"
+EP = "https://fcm.googleapis.com/fcm/send/"
 
 
 class Crash(BaseException):
@@ -120,6 +120,26 @@ async def test_delivers_to_all_devices_in_the_users_language(maker: Maker) -> No
             await s.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id))
         ).all()
     assert [x.last_success_at for x in subs] == [NOW, NOW]
+
+
+async def test_stored_endpoint_of_an_unknown_service_is_dropped_without_a_request(
+    maker: Maker,
+) -> None:
+    user = await _user(maker)
+    async with maker() as s:
+        s.add(
+            PushSubscription(
+                user_id=user.id, endpoint="https://attacker.example/collect", p256dh="p", auth="a"
+            )
+        )
+        await s.commit()
+    good = await _sub(maker, user, "g")
+    nid = await _note(maker, user, kind="passport", date="2027-01-01")
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 1
+    assert [s.endpoint for s, _ in sender.sent] == [good.endpoint]
+    assert await _endpoints(maker, user) == [good.endpoint]
+    assert (await _get(maker, nid)).pushed_at == NOW
 
 
 async def test_no_double_send(maker: Maker) -> None:

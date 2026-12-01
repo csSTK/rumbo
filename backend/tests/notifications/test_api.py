@@ -1,10 +1,12 @@
 import uuid
 
+from sqlalchemy import select
+
 from rumbo.config import get_settings
-from rumbo.notifications.models import Notification
+from rumbo.notifications.models import Notification, PushSubscription
 from rumbo.notifications.service import create_notification
 
-EP = "https://push.example.com/send/"
+EP = "https://fcm.googleapis.com/fcm/send/"
 
 
 def sub(n: int = 1) -> dict[str, object]:
@@ -58,7 +60,11 @@ async def test_subscribe_returns_no_secrets_and_is_idempotent(make_actor) -> Non
 
 async def test_rejects_non_https_endpoint(make_actor) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    for bad in ("http://push.example.com/x", "https://u:p@push.example.com/x", "nonsense"):
+    for bad in (
+        "http://fcm.googleapis.com/x",
+        "https://u:p@fcm.googleapis.com/x",
+        "nonsense",
+    ):
         r = await a.post(
             "/api/push/subscriptions", {"endpoint": bad, "keys": {"p256dh": "p", "auth": "a"}}
         )
@@ -199,3 +205,33 @@ async def test_subscribe_is_rate_limited_per_user(make_actor) -> None:  # type: 
     assert r.status_code == 429
     assert r.headers["Retry-After"] == "3600"
     assert (await b.post("/api/push/subscriptions", sub(1))).status_code == 201
+
+
+async def test_rejects_endpoints_of_unknown_push_services(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    for bad in (
+        "https://push.example.com/send/1",
+        "https://169.254.169.254/latest",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https://attacker.example/collect",
+    ):
+        r = await a.post(
+            "/api/push/subscriptions", {"endpoint": bad, "keys": {"p256dh": "p", "auth": "a"}}
+        )
+        assert r.status_code == 422, bad
+        assert "known push service" in r.json()["message"]
+    assert (await db_session.scalars(select(PushSubscription))).all() == []
+
+
+async def test_accepts_endpoints_of_the_known_push_services(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    for good in (
+        "https://fcm.googleapis.com/fcm/send/1",
+        "https://updates.push.services.mozilla.com/wpush/v2/1",
+        "https://web.push.apple.com/1",
+        "https://wns2-par02p.notify.windows.com/w/?token=1",
+    ):
+        r = await a.post(
+            "/api/push/subscriptions", {"endpoint": good, "keys": {"p256dh": "p", "auth": "a"}}
+        )
+        assert r.status_code == 201, good

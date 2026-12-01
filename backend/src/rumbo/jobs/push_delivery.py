@@ -36,6 +36,7 @@ from rumbo.common.db import get_sessionmaker
 from rumbo.config import get_settings
 from rumbo.integrations.push.base import PushResult, PushSender
 from rumbo.integrations.push.base import PushSubscription as SenderSubscription
+from rumbo.integrations.push.hosts import is_known_push_endpoint
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.jobs.runner import Job
 from rumbo.notifications.models import (
@@ -132,6 +133,10 @@ async def _send_all(sender: PushSender, claim: _Claim) -> list[PushResult]:
     payload = render_push(claim.kind, claim.payload, claim.locale, tag=f"n-{claim.id}")
 
     async def one(device: _Device) -> PushResult:
+        if not is_known_push_endpoint(device.endpoint):
+            # Saved before the allowlist existed: never POST there, drop the subscription.
+            logger.warning("push subscription of an unknown service dropped")
+            return PushResult.GONE
         try:
             return await sender.send(
                 SenderSubscription(device.endpoint, device.p256dh, device.auth), payload

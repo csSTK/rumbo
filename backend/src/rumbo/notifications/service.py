@@ -6,7 +6,6 @@ transaction, so a notification exists exactly when the change that caused it doe
 
 import uuid
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select, update
@@ -15,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
+from rumbo.integrations.push.hosts import is_known_push_endpoint
 from rumbo.notifications.models import (
     PUSH_KIND_GROUPS,
     Notification,
@@ -100,23 +100,13 @@ async def mark_all_read(session: AsyncSession, user: User) -> None:
 
 
 def _validate_endpoint(endpoint: str) -> None:
-    """Syntactic check only (https, host, no credentials, bounded): no DNS at subscribe time.
-    The sender re-validates every request with the SSRF-safe client (public https hosts)."""
-    try:
-        parts = urlsplit(endpoint.strip())
-        host = parts.hostname
-        parts.port  # noqa: B018 - raises ValueError on a bad port
-    except ValueError:
-        host = None
-        parts = urlsplit("")
-    if (
-        parts.scheme != "https"
-        or not host
-        or parts.username
-        or parts.password
-        or any(c.isspace() for c in endpoint)
-    ):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "endpoint must be an https URL")
+    """Only endpoints of the known push services (no DNS at subscribe time; the sender also
+    re-validates every request with the SSRF-safe client)."""
+    if not is_known_push_endpoint(endpoint.strip()):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "endpoint must be an https URL of a known push service",
+        )
 
 
 async def subscribe(
