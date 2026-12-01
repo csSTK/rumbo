@@ -89,3 +89,60 @@ test('search chargers along a leg and add one as a stop', async ({ page, api }) 
   await expect(sheet.getByRole('button', { name: 'Remove Ionity Sintra' })).toBeVisible()
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight', 'charging'])
 })
+
+test('camper trip finds overnight parking, shows its services and adds a sleep stop', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: { ...trip, vehicle_profile: 'camper' }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('poi-parking', 'Stellplatz Seeblick', -9.2, 38.75)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  let nearbyUrl = ''
+  await page.route('**/api/places/nearby*', (route) => {
+    nearbyUrl = route.request().url()
+    return route.fulfill({
+      json: [
+        {
+          id: 'poi-parking',
+          name: 'Stellplatz Seeblick',
+          longitude: -9.2,
+          latitude: 38.75,
+          address: null,
+          country_code: 'PT',
+          timezone: 'Europe/Lisbon',
+          category: 'overnight_parking',
+          opening_hours: null,
+          details: {},
+          services: {
+            water: true,
+            dump_grey: null,
+            dump_black: null,
+            power: false,
+            toilets: null,
+            showers: null,
+            fee: false,
+            max_stay: '48h',
+            website: 'https://example.com/park',
+          },
+        },
+      ],
+    })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Overnight parking' }).click()
+  await sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' }).click()
+
+  expect(nearbyUrl).toContain('category=overnight_parking')
+  await expect(sheet.getByText('Water: yes')).toBeVisible()
+  await expect(sheet.getByText('Power: no')).toBeVisible()
+  await expect(sheet.getByText('Free')).toBeVisible()
+  await expect(sheet.getByRole('link', { name: 'Website' })).toHaveAttribute('href', 'https://example.com/park')
+  await sheet.getByRole('button', { name: 'Add as stop' }).click()
+  await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sleep'])
+})

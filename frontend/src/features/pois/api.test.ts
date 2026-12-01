@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../shared/api/queryClient'
-import { poiAlongQuery, poiNearbyQuery } from './api'
+import { CAMPER_POI_CATEGORIES, CITY_POI_CATEGORIES, POI_CATEGORIES, POI_CHIP_LABEL, POI_STOP_KIND, poiAlongQuery, poiCategoriesFor, poiNearbyQuery } from './api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -50,5 +50,28 @@ describe('POI queries and the retry policy', () => {
     await expect(appPolicyClient().fetchQuery(poiNearbyQuery([8.5, 47.3], ['charging']))).rejects.toThrow()
     expect(urls.length).toBeGreaterThan(1)
     expect(urls.length).toBeLessThanOrEqual(4)
+  })
+})
+
+describe('camper POI categories', () => {
+  it('maps overnight parking to a sleep stop and dump stations to other', () => {
+    expect(POI_STOP_KIND.overnight_parking).toBe('sleep')
+    expect(POI_STOP_KIND.dump_station).toBe('other')
+  })
+
+  it('offers the camper chips only for camper trips', () => {
+    expect(poiCategoriesFor('camper')).toEqual(['campsite', 'overnight_parking', 'dump_station', 'fuel', 'charging'])
+    for (const p of ['car', 'ev', 'motorbike', null, undefined] as const) {
+      expect(poiCategoriesFor(p)).toEqual(['campsite', 'fuel', 'charging'])
+    }
+    expect(POI_CATEGORIES).toEqual(['campsite', 'fuel', 'charging'])
+  })
+})
+
+describe('POI_CHIP_LABEL', () => {
+  it('has a label for every road, camper and city category', () => {
+    const all = new Set([...POI_CATEGORIES, ...CAMPER_POI_CATEGORIES, ...CITY_POI_CATEGORIES])
+    for (const c of all) expect(POI_CHIP_LABEL[c]).toBeTruthy()
+    expect(POI_CHIP_LABEL.overnight_parking).toBe('Overnight parking')
   })
 })

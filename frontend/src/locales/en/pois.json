@@ -8,7 +8,9 @@
     "food": "Food",
     "cafe": "Cafes",
     "bar": "Bars",
-    "park": "Parks"
+    "park": "Parks",
+    "overnight_parking": "Overnight parking",
+    "dump_station": "Dump station"
   },
   "placeTypes": "Place types",
   "needsConnection": "Searching places needs a connection.",
@@ -55,5 +57,20 @@
     "fromRoute": "{{distance}} from the route",
     "m": "{{count}} m",
     "km": "{{value}} km"
+  },
+  "services": {
+    "title": "Services",
+    "yes": "{{name}}: yes",
+    "no": "{{name}}: no",
+    "water": "Water",
+    "dump_grey": "Grey water dump",
+    "dump_black": "Black water dump",
+    "power": "Power",
+    "toilets": "Toilets",
+    "showers": "Showers",
+    "fee": "Fee",
+    "free": "Free",
+    "maxStay": "Max stay {{value}}",
+    "website": "Website"
   }
 }

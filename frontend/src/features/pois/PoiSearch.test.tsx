@@ -299,3 +299,139 @@ describe('PoiSearch loading and retry', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 })
+
+const parking = (services: unknown) => ({
+  id: 'poi-p',
+  name: 'Stellplatz Seeblick',
+  longitude: -9.3,
+  latitude: 38.79,
+  address: null,
+  country_code: 'PT',
+  timezone: 'Europe/Lisbon',
+  category: 'overnight_parking',
+  opening_hours: null,
+  details: {},
+  services,
+})
+
+const allNull = {
+  water: null,
+  dump_grey: null,
+  dump_black: null,
+  power: null,
+  toilets: null,
+  showers: null,
+  fee: null,
+  max_stay: null,
+  website: null,
+}
+
+async function openParking(services: unknown) {
+  stubApi([parking(services)])
+  const view = renderSearch({ vehicleProfile: 'camper' })
+  await userEvent.click(screen.getByRole('button', { name: 'Overnight parking' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Details for Stellplatz Seeblick' }))
+  return view
+}
+
+describe('PoiSearch for camper trips', () => {
+  it('shows the Overnight parking and Dump station chips for a camper trip', () => {
+    stubApi()
+    renderSearch({ vehicleProfile: 'camper' })
+    for (const name of ['Campsites', 'Overnight parking', 'Dump station', 'Fuel', 'Chargers']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+  })
+
+  it.each(['car', 'ev', 'motorbike', null, undefined] as const)(
+    'hides the camper chips for profile %s',
+    (vehicleProfile) => {
+      stubApi()
+      renderSearch({ vehicleProfile })
+      expect(screen.getByRole('button', { name: 'Campsites' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Overnight parking' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Dump station' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('requests the new categories near the last stop', async () => {
+    const urls = stubApi()
+    renderSearch({ vehicleProfile: 'camper' })
+    await userEvent.click(screen.getByRole('button', { name: 'Overnight parking' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dump station' }))
+    await waitFor(() =>
+      expect(urls).toContain(
+        '/api/places/nearby?near=-9.4%2C38.8&category=overnight_parking&category=dump_station',
+      ),
+    )
+  })
+
+  it('requests the new categories along a leg', async () => {
+    const urls = stubApi()
+    renderSearch({ vehicleProfile: 'camper' })
+    await userEvent.click(screen.getByRole('radio', { name: 'Along a leg' }))
+    await userEvent.selectOptions(screen.getByLabelText('Leg'), 'leg-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Dump station' }))
+    await waitFor(() =>
+      expect(urls).toContain('/api/trips/trip-1/pois?leg_id=leg-1&category=dump_station'),
+    )
+  })
+
+  it('renders true and false services with explicit wording', async () => {
+    await openParking({
+      ...allNull,
+      water: true,
+      power: false,
+      dump_grey: true,
+      toilets: false,
+      fee: false,
+      max_stay: '48h',
+    })
+    const list = screen.getByRole('list', { name: 'Services' })
+    expect(within(list).getByText('Water: yes')).toBeInTheDocument()
+    expect(within(list).getByText('Power: no')).toBeInTheDocument()
+    expect(within(list).getByText('Grey water dump: yes')).toBeInTheDocument()
+    expect(within(list).getByText('Toilets: no')).toBeInTheDocument()
+    expect(within(list).getByText('Free')).toBeInTheDocument()
+    expect(within(list).getByText('Max stay 48h')).toBeInTheDocument()
+    expect(within(list).queryByText(/Showers/)).not.toBeInTheDocument()
+    expect(within(list).queryByText(/Black water/)).not.toBeInTheDocument()
+  })
+
+  it('shows Fee when the fee is true', async () => {
+    await openParking({ ...allNull, fee: true })
+    expect(within(screen.getByRole('list', { name: 'Services' })).getByText('Fee')).toBeInTheDocument()
+  })
+
+  it('renders no services section when every field is null', async () => {
+    await openParking(allNull)
+    expect(screen.queryByRole('list', { name: 'Services' })).not.toBeInTheDocument()
+  })
+
+  it('renders no services section when services is null', async () => {
+    await openParking(null)
+    expect(screen.queryByRole('list', { name: 'Services' })).not.toBeInTheDocument()
+  })
+
+  it('links an http(s) website in a new tab with noopener noreferrer', async () => {
+    await openParking({ ...allNull, website: 'https://example.com/park' })
+    const link = screen.getByRole('link', { name: 'Website' })
+    expect(link).toHaveAttribute('href', 'https://example.com/park')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it.each(['javascript:alert(1)', 'ftp://example.com', 'data:text/html,x'])(
+    'does not link the website %s',
+    async (website) => {
+      await openParking({ ...allNull, website })
+      expect(screen.queryByRole('link', { name: 'Website' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('adds an overnight parking result with its category', async () => {
+    const { onAdd } = await openParking({ ...allNull, water: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Add as stop' }))
+    expect(onAdd).toHaveBeenCalledWith('d1', expect.objectContaining({ id: 'poi-p' }), 'overnight_parking')
+  })
+})

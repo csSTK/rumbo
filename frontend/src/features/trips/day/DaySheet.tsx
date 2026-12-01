@@ -524,6 +524,7 @@ export function DaySheet({
               selected={selected}
               legs={legs}
               canEdit={canEdit}
+              vehicleProfile={tripData?.vehicle_profile ?? null}
               onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
               onAddToVote={tray.add}
               onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}

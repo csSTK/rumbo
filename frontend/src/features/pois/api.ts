@@ -1,13 +1,22 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
 import { i18n } from "../../shared/i18n";
-import type { Bbox, PlaceResult, StopKind } from "../trips/api";
+import type { Bbox, PlaceResult, StopKind, VehicleProfile } from "../trips/api";
 
 export type CityPoiCategory = "sight" | "museum" | "food" | "cafe" | "bar" | "park";
-export type PoiCategory = "campsite" | "fuel" | "charging" | CityPoiCategory;
+export type CamperPoiCategory = "overnight_parking" | "dump_station";
+export type PoiCategory = "campsite" | "fuel" | "charging" | CamperPoiCategory | CityPoiCategory;
 
 /** Road-trip categories offered as chips in the day view. */
 export const POI_CATEGORIES: PoiCategory[] = ["campsite", "fuel", "charging"];
+
+/** Road-trip chips of a camper trip: sleep-related first. */
+export const CAMPER_POI_CATEGORIES: PoiCategory[] = ["campsite", "overnight_parking", "dump_station", "fuel", "charging"];
+
+/** The chips a trip offers: camper trips also get overnight parking and dump stations. */
+export function poiCategoriesFor(profile: VehicleProfile | null | undefined): PoiCategory[] {
+  return profile === "camper" ? CAMPER_POI_CATEGORIES : POI_CATEGORIES;
+}
 
 /** City-trip categories (the backend accepts them on the same endpoints). */
 export const CITY_POI_CATEGORIES: CityPoiCategory[] = [
@@ -21,7 +30,7 @@ export const CITY_POI_CATEGORIES: CityPoiCategory[] = [
 
 /** Chip label per category, in the active language (read on render; the component must use useTranslation). */
 export const POI_CHIP_LABEL = {} as Record<PoiCategory, string>;
-for (const c of [...POI_CATEGORIES, ...CITY_POI_CATEGORIES]) {
+for (const c of new Set([...CAMPER_POI_CATEGORIES, ...POI_CATEGORIES, ...CITY_POI_CATEGORIES])) {
   Object.defineProperty(POI_CHIP_LABEL, c, { enumerable: true, get: () => i18n.t(`pois:chips.${c}`) });
 }
 
@@ -30,6 +39,8 @@ export const POI_STOP_KIND: Record<PoiCategory, StopKind> = {
   campsite: "sleep",
   fuel: "fuel",
   charging: "charging",
+  overnight_parking: "sleep",
+  dump_station: "other",
   sight: "sight",
   museum: "sight",
   food: "food",
@@ -38,9 +49,23 @@ export const POI_STOP_KIND: Record<PoiCategory, StopKind> = {
   park: "sight",
 };
 
+/** Camper services of a POI; null = unknown. */
+export interface PoiServices {
+  water: boolean | null;
+  dump_grey: boolean | null;
+  dump_black: boolean | null;
+  power: boolean | null;
+  toilets: boolean | null;
+  showers: boolean | null;
+  fee: boolean | null;
+  max_stay: string | null;
+  website: string | null;
+}
+
 export interface Poi extends PlaceResult {
   opening_hours: string | null;
   details: Record<string, string>;
+  services?: PoiServices | null;
 }
 
 function categoryParams(params: URLSearchParams, categories: PoiCategory[]) {
