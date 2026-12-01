@@ -67,11 +67,23 @@ export async function fetchTrack(tripId: string, dayId: string): Promise<Journal
 export class UploadError extends Error {
   readonly status: number
   readonly retryAfter: number | null
-  constructor(status: number, retryAfter: number | null = null) {
+  /** The server's machine-readable error code, when the response had one. */
+  readonly code: string | null
+  constructor(status: number, retryAfter: number | null = null, code: string | null = null) {
     super(`Upload failed (${status})`)
     this.name = 'UploadError'
     this.status = status
     this.retryAfter = retryAfter
+    this.code = code
+  }
+}
+
+function errorCode(body: string): string | null {
+  try {
+    const code = (JSON.parse(body) as { code?: unknown }).code
+    return typeof code === 'string' ? code : null
+  } catch {
+    return null
   }
 }
 
@@ -102,7 +114,7 @@ export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: 
       }
       if (xhr.status === 401) reportUnauthorized(path)
       const retry = Number.parseInt(xhr.getResponseHeader('Retry-After') ?? '', 10)
-      reject(new UploadError(xhr.status, Number.isFinite(retry) ? retry : null))
+      reject(new UploadError(xhr.status, Number.isFinite(retry) ? retry : null, errorCode(xhr.responseText)))
     }
     const body = new FormData()
     body.append('file', file)

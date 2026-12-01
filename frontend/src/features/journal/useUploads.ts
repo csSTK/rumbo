@@ -27,13 +27,14 @@ export function useUploads(tripId: string, dayId: string) {
   )
 
   function explain(item: StoredUpload): string {
-    const { status, retryAfter } = item.failure ?? { status: 0, retryAfter: null }
+    const { status, retryAfter, code } = item.failure ?? { status: 0, retryAfter: null, code: null }
     const name = item.name
     if (item.kind === 'track') {
       if (status === 413) return t('track.tooLarge', { name })
       if (status === 422) return t('track.invalid', { name })
       return t('track.failed', { name })
     }
+    if (code === 'storage_quota_exceeded') return t('upload.quotaExceeded')
     if (status === 413) return t('upload.tooLarge', { name })
     if (status === 415) return t('upload.wrongType', { name })
     if (status === 429) return retryAfter ? t('upload.rateLimited', { count: retryAfter }) : t('upload.rateLimitedNow')

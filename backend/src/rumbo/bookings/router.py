@@ -14,8 +14,9 @@ from rumbo.budget.fx import get_rate_source
 from rumbo.budget.schemas import ExpenseOut
 from rumbo.common.db import get_session
 from rumbo.common.storage import FileStorage
-from rumbo.common.uploads import declared_length
+from rumbo.common.uploads import declared_length, enforce_upload_rate
 from rumbo.config import Settings, get_settings
+from rumbo.documents import quota
 from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
 from rumbo.trips.models import TripMember
@@ -111,7 +112,11 @@ async def upload_attachment(
 ) -> BookingOut:
     # Membership, role and the booking are checked before any of the body is read, and the body
     # is counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
+    enforce_upload_rate(
+        request, access.user.id, "attachment_upload_limiter", settings.upload_rate_limit
+    )
     await service.get_booking(db, access.trip.id, booking_id)
+    await quota.ensure_room(db, access.user.id, settings.user_storage_quota_bytes)
     # Release the pooled connection: the body may take a while to arrive from a slow client.
     # The session starts a fresh short transaction when the file is stored.
     await db.commit()
@@ -160,6 +165,7 @@ async def upload_attachment(
             data,
             file.content_type or "",
             max_bytes=settings.document_max_bytes,
+            quota_bytes=settings.user_storage_quota_bytes,
         )
     finally:
         await form.close()

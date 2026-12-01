@@ -21,7 +21,9 @@ from tests.bookings.conftest import PDF, PNG
 
 
 @pytest.fixture
-async def committed(database_url: str) -> AsyncIterator[tuple[Any, uuid.UUID, uuid.UUID]]:
+async def committed(
+    database_url: str,
+) -> AsyncIterator[tuple[Any, uuid.UUID, uuid.UUID, uuid.UUID]]:
     engine = create_async_engine(database_url, poolclass=NullPool)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     user_id, trip_id, booking_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -34,7 +36,7 @@ async def committed(database_url: str) -> AsyncIterator[tuple[Any, uuid.UUID, uu
         s.add(Booking(id=booking_id, trip_id=trip_id, type="train"))
         await s.commit()
     try:
-        yield maker, trip_id, booking_id
+        yield maker, trip_id, booking_id, user_id
     finally:
         async with maker() as s:
             await s.execute(delete(Trip).where(Trip.id == trip_id))
@@ -48,16 +50,18 @@ def _file_names(root: Path) -> list[str]:
 
 
 async def test_concurrent_uploads_leave_exactly_one_file(committed: Any, tmp_path: Path) -> None:
-    maker, trip_id, booking_id = committed
+    maker, trip_id, booking_id, user_id = committed
     storage = FileStorage(tmp_path / "att")
 
     async def upload(data: bytes, ctype: str) -> None:
         async with maker() as db:
             trip = await db.get(Trip, trip_id)
             assert trip is not None
-            access = TripAccess(trip=trip, user=None, role="owner")  # type: ignore[arg-type]
+            user = await db.get(User, user_id)
+            assert user is not None
+            access = TripAccess(trip=trip, user=user, role="owner")
             await service.set_attachment(
-                db, storage, access, booking_id, data, ctype, max_bytes=10_000
+                db, storage, access, booking_id, data, ctype, max_bytes=10_000, quota_bytes=10**9
             )
 
     await asyncio.gather(upload(PDF, "application/pdf"), upload(PNG, "image/png"))

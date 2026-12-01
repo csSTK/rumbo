@@ -63,6 +63,8 @@ async def purge_booking_attachments(_session: AsyncSession, now: datetime) -> in
                 if booking is None or key is None:
                     continue
                 booking.attachment_key = None
+                booking.attachment_size = None
+                booking.attachment_user_id = None
                 booking.attachment_version += 1
                 await db.commit()
             try:

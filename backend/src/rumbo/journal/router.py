@@ -15,6 +15,7 @@ from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.common.uploads import declared_length
 from rumbo.config import Settings, get_settings
+from rumbo.documents import quota
 from rumbo.journal import photos as service
 from rumbo.journal import tracks
 from rumbo.journal.schemas import PhotoOut, PhotoUpdate, TrackDaysOut, TrackOut
@@ -101,6 +102,7 @@ async def upload_photo(
     # counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
     _rate_limit(request, access.user.id)
     await service.get_day(db, access.trip.id, day_id)
+    await quota.ensure_room(db, access.user.id, settings.user_storage_quota_bytes)
     # Release the pooled connection while a slow client sends the body.
     await db.commit()
     max_body = settings.photo_max_bytes + _MULTIPART_SLACK
@@ -146,6 +148,7 @@ async def upload_photo(
             data,
             file.content_type or "",
             max_bytes=settings.photo_max_bytes,
+            quota_bytes=settings.user_storage_quota_bytes,
         )
         return PhotoOut.model_validate(photo)
     finally:

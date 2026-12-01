@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
+from rumbo.documents import quota
 from rumbo.journal.models import JournalPhoto
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day
@@ -198,6 +199,7 @@ async def add_photo(
     declared_type: str,
     *,
     max_bytes: int,
+    quota_bytes: int,
 ) -> JournalPhoto:
     day = await get_day(db, access.trip.id, day_id)
     declared = declared_type.split(";", 1)[0].strip().lower()
@@ -207,6 +209,11 @@ async def add_photo(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
     try:
         done = await asyncio.to_thread(process_image, data, declared)
+    except HTTPException:
+        await db.rollback()
+        raise
+    try:
+        await quota.ensure_room(db, access.user.id, quota_bytes, len(done.photo) + len(done.thumb))
     except HTTPException:
         await db.rollback()
         raise
@@ -235,6 +242,7 @@ async def add_photo(
         height=done.height,
         taken_at=done.taken_at,
         content_type=done.content_type,
+        size=len(done.photo) + len(done.thumb),
     )
     db.add(photo)
     try:

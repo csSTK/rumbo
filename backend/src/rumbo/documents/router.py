@@ -21,9 +21,9 @@ from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.common.storage import FileStorage
-from rumbo.common.uploads import declared_length
+from rumbo.common.uploads import declared_length, enforce_upload_rate
 from rumbo.config import Settings, get_settings
-from rumbo.documents import service
+from rumbo.documents import quota, service
 from rumbo.documents.schemas import DocumentKind, DocumentOut, DocumentUpdate, Title
 
 # Slack on top of the file limit for the multipart envelope (boundaries, form fields).
@@ -121,6 +121,9 @@ async def upload_document(
 ) -> DocumentOut:
     # Session and CSRF ran above without touching the body, so an unauthenticated client never
     # makes the server read or spool it. The size cap is enforced as the body streams in.
+    enforce_upload_rate(request, user.id, "document_upload_limiter", settings.upload_rate_limit)
+    quota_bytes = settings.user_storage_quota_bytes
+    await quota.ensure_room(db, user.id, quota_bytes)
     max_body = settings.document_max_bytes + _MULTIPART_OVERHEAD
     declared = declared_length(request)
     if declared is not None and declared > max_body:
@@ -152,6 +155,7 @@ async def upload_document(
         data = await _read_limited(file, settings.document_max_bytes)
     finally:
         await form.close()
+    await quota.ensure_room(db, user.id, quota_bytes, len(data))
     meta = service.sniff(data)
     if meta is None:
         raise HTTPException(

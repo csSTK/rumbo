@@ -26,6 +26,7 @@
   },
   "upload": {
     "tooLarge": "{{name}} ist zu groß (höchstens 15 MB).",
+    "quotaExceeded": "Dein Speicherplatz ist voll. Lösche zuerst Dokumente, Tickets oder Fotos.",
     "wrongType": "{{name}} ist kein JPEG-, PNG- oder WebP-Bild.",
     "rateLimited": "Zu viele Uploads. Versuche es in {{count}} Sekunden erneut.",
     "rateLimitedNow": "Zu viele Uploads. Versuche es gleich erneut.",

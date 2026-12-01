@@ -21,6 +21,7 @@ from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, val
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
+from rumbo.documents import quota
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.lodgings_service import LODGING_BOOKING_TYPES, unlink_booking
@@ -346,8 +347,10 @@ async def set_attachment(
     declared_type: str,
     *,
     max_bytes: int,
+    quota_bytes: int,
 ) -> BookingOut:
-    """Seal and store the file, point the booking at it, then delete the file it replaces."""
+    """Seal and store the file, point the booking at it, then delete the file it replaces. The
+    file counts against the uploader's storage quota (a replaced file of theirs is not counted)."""
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     declared = declared_type.split(";", 1)[0].strip().lower()
     declared = _TYPE_ALIASES.get(declared, declared)
@@ -359,6 +362,16 @@ async def set_attachment(
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
         )
+    replaced = (
+        booking.attachment_size or 0
+        if booking.attachment_key is not None and booking.attachment_user_id == access.user.id
+        else 0
+    )
+    try:
+        await quota.ensure_room(db, access.user.id, quota_bytes, len(data), replacing=replaced)
+    except HTTPException:
+        await db.rollback()
+        raise
     try:
         key = await storage.put_with(
             lambda k: get_cipher().encrypt_bytes(data, _context(booking_id, k))
@@ -370,6 +383,8 @@ async def set_attachment(
         raise StorageUnavailable() from exc
     old_key = booking.attachment_key
     booking.attachment_key = key
+    booking.attachment_size = len(data)
+    booking.attachment_user_id = access.user.id
     booking.attachment_version += 1
     try:
         await db.commit()
@@ -392,6 +407,8 @@ async def clear_attachment(
         await db.rollback()
         raise _not_found()
     booking.attachment_key = None
+    booking.attachment_size = None
+    booking.attachment_user_id = None
     booking.attachment_version += 1
     await db.commit()
     await _discard(storage, key)

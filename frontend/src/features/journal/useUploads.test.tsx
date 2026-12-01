@@ -56,6 +56,22 @@ describe('useUploads store', () => {
     expect(second.result.current.items).toHaveLength(0)
   })
 
+  it('explains a full storage quota instead of a size problem', async () => {
+    api.uploadPhoto.mockRejectedValue(new UploadError(413, null, 'storage_quota_exceeded'))
+    const { wrapper } = setup()
+    const view = renderHook(() => useUploads('t1', 'd1'), { wrapper })
+    act(() => view.result.current.addPhotos([file]))
+    await waitFor(() => expect(view.result.current.items[0]?.error).toMatch(/storage is full/i))
+  })
+
+  it('still reports a plain 413 as too large', async () => {
+    api.uploadPhoto.mockRejectedValue(new UploadError(413))
+    const { wrapper } = setup()
+    const view = renderHook(() => useUploads('t1', 'd1'), { wrapper })
+    act(() => view.result.current.addPhotos([file]))
+    await waitFor(() => expect(view.result.current.items[0]?.error).toMatch(/too large/i))
+  })
+
   it('invalidates the photos query on completion even when unmounted', async () => {
     let finish!: () => void
     api.uploadPhoto.mockImplementation(() => new Promise<void>((r) => (finish = r)))

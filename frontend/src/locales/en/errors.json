@@ -14,6 +14,7 @@
     "UNKNOWN_CURRENCY": "{{message}}",
     "INBOX_NOT_CONFIGURED": "{{message}}",
     "storage_unavailable": "{{message}}",
+    "storage_quota_exceeded": "Your storage is full. Delete documents, tickets or photos first.",
     "member_has_budget_entries": "Settle or reassign this member's expenses first.",
     "trip_currency_locked": "The trip currency cannot change once the trip has expenses or settlements.",
     "rate_limited": "{{message}}",

@@ -14,6 +14,7 @@
     "UNKNOWN_CURRENCY": "Diese Währung wird nicht unterstützt.",
     "INBOX_NOT_CONFIGURED": "Der Buchungsimport ist auf diesem Server nicht eingerichtet.",
     "storage_unavailable": "Der Dateispeicher ist nicht erreichbar. Versuch es später noch einmal.",
+    "storage_quota_exceeded": "Dein Speicherplatz ist voll. Lösche zuerst Dokumente, Tickets oder Fotos.",
     "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",

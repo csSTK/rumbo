@@ -11,7 +11,16 @@ Photo files live in storage under `storage_key` (EXIF stripped) with a `thumb_ke
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin, SyncMixin
@@ -40,6 +49,7 @@ class JournalPhoto(IdTimestampMixin, Base):
     __tablename__ = "journal_photos"
     __table_args__ = (
         Index("ix_journal_photos_day_id", "day_id"),
+        Index("ix_journal_photos_uploader_user_id", "uploader_user_id"),
         CheckConstraint(_in("content_type", PHOTO_CONTENT_TYPES), name="content_type"),
         CheckConstraint("width > 0", name="width_positive"),
         CheckConstraint("height > 0", name="height_positive"),
@@ -56,6 +66,8 @@ class JournalPhoto(IdTimestampMixin, Base):
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     caption: Mapped[str | None] = mapped_column(Text, default=None)
     content_type: Mapped[str] = mapped_column(String(50))
+    # Stored bytes of the photo and its thumbnail (storage quota); 0 for rows from before.
+    size: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
 
 class TripTrack(IdTimestampMixin, Base):

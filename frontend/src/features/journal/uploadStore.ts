@@ -10,7 +10,7 @@ export interface StoredUpload {
   /** 0..1 while uploading. */
   progress: number
   /** Raw failure (translated by the hook); null while running. */
-  failure: { status: number; retryAfter: number | null } | null
+  failure: { status: number; retryAfter: number | null; code: string | null } | null
 }
 
 const EMPTY: StoredUpload[] = []
@@ -68,8 +68,8 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
       } catch (error) {
         if (mine !== epoch) return
         const failure = error instanceof UploadError
-          ? { status: error.status, retryAfter: error.retryAfter }
-          : { status: 0, retryAfter: null }
+          ? { status: error.status, retryAfter: error.retryAfter, code: error.code }
+          : { status: 0, retryAfter: null, code: null }
         patch(scope, key, { failure })
       }
     })

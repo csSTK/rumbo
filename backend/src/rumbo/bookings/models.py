@@ -3,6 +3,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
@@ -84,6 +85,12 @@ class Booking(SyncMixin, Base):
     # Bumped whenever the attachment is set, replaced or removed (not on other edits), so offline
     # clients refetch a ticket only when its bytes changed.
     attachment_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Stored size in bytes and the user who uploaded it (whose storage quota it counts against);
+    # both are null without an attachment (and for files stored before the quota existed).
+    attachment_size: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    attachment_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
+    )
     source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
     # Set when the booking was confirmed from an inbound email; deleting the email row only
     # clears this link.

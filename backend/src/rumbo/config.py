@@ -170,6 +170,12 @@ class Settings(BaseSettings):
     photo_max_bytes: int = Field(
         default=15 * 1024 * 1024, gt=0, validation_alias="RUMBO_PHOTO_MAX_BYTES"
     )
+    # Per-user storage quota over documents, booking attachments and journal photos, in MB.
+    user_storage_quota_mb: float = Field(
+        default=1024, gt=0, validation_alias="RUMBO_USER_STORAGE_QUOTA_MB"
+    )
+    # Document and booking-attachment uploads per user per minute.
+    upload_rate_limit: int = Field(default=30, gt=0, validation_alias="RUMBO_UPLOAD_RATE_LIMIT")
     # Largest accepted GPX track upload.
     gpx_max_bytes: int = Field(
         default=2 * 1024 * 1024, gt=0, validation_alias="RUMBO_GPX_MAX_BYTES"
@@ -341,6 +347,10 @@ class Settings(BaseSettings):
         ctx = ssl.create_default_context(cafile=self.db_sslrootcert)
         ctx.check_hostname = self.db_sslmode == "verify-full"
         return {"ssl": ctx}
+
+    @property
+    def user_storage_quota_bytes(self) -> int:
+        return int(self.user_storage_quota_mb * 1024 * 1024)
 
 
 @lru_cache

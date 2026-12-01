@@ -26,6 +26,7 @@
   },
   "upload": {
     "tooLarge": "{{name}} is too large (15 MB at most).",
+    "quotaExceeded": "Your storage is full. Delete documents, tickets or photos first.",
     "wrongType": "{{name}} is not a JPEG, PNG or WebP image.",
     "rateLimited": "Too many uploads. Try again in {{count}} seconds.",
     "rateLimitedNow": "Too many uploads. Try again in a moment.",
