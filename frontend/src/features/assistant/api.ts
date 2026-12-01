@@ -8,6 +8,8 @@ export interface ChatSession {
   title: string | null
   created_at: string
   last_message_at: string
+  /** A reply is being written right now (the turn lease is held). */
+  turn_running?: boolean
 }
 
 export interface ProposalOp {

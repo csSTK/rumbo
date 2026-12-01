@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
-import { ChatSheet } from './ChatSheet'
+import { ChatSheet, RECOVERY } from './ChatSheet'
 import { stubApi } from './testUtil'
 
 afterEach(() => {
@@ -62,9 +62,10 @@ describe('ChatSheet in German', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Das Tageslimit für diese KI-Funktion ist erreicht.')
   })
   it('shows the German text when a turn is already running (409)', async () => {
+    RECOVERY.delays = [5, 5]
     stubApi({
       'GET /api/trips/trip-1/chat-sessions': () =>
-        Response.json([{ id: 's1', trip_id: 'trip-1', title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z' }]),
+        Response.json([{ id: 's1', trip_id: 'trip-1', title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z', turn_running: true }]),
       'GET /api/chat-sessions/s1/messages': () => Response.json([]),
       'POST /api/chat-sessions/s1/messages': () =>
         Response.json({ code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' }, { status: 409 }),

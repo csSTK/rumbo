@@ -151,3 +151,32 @@ test('assistant: a delayed stream shows the working indicator, then the reply', 
   await expect(chat.locator('.chat__bubble', { hasText: 'Here you go.' })).toBeVisible()
   await expect(chat.getByRole('img', { name: 'Thinking…' })).toHaveCount(0)
 })
+
+test('assistant: an aborted stream is followed by the stored reply', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [{ ...session, turn_running: false }] })
+  let sent = false
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() === 'POST') {
+      sent = true
+      return route.abort('connectionreset')
+    }
+    const stored = [
+      { id: 'u1', role: 'user', content: [{ type: 'text', text: 'Hello' }], proposal: null, proposal_status: null, created_at: 'x' },
+      { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'Recovered reply.' }], proposal: null, proposal_status: null, created_at: 'x' },
+    ]
+    await route.fulfill({ json: sent ? stored : [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Recovered reply.' })).toBeVisible({ timeout: 10_000 })
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  await expect(chat.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+})

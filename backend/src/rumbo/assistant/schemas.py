@@ -17,6 +17,8 @@ class ChatSessionOut(BaseModel):
     title: str | None
     created_at: datetime
     last_message_at: datetime
+    # A reply is being written right now (the turn lease is held and not expired).
+    turn_running: bool = False
 
 
 class ChatMessageOut(BaseModel):

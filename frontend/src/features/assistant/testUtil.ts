@@ -15,6 +15,8 @@ export function liveStream() {
     response: new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
     push: (event: string, data: unknown) => controller.enqueue(enc.encode(sse(event, data))),
     close: () => controller.close(),
+    /** Breaks the connection mid-reply (a network error on the reader). */
+    fail: () => controller.error(new TypeError('network error')),
   }
 }
 

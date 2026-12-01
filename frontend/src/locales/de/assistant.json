@@ -10,6 +10,7 @@
   "unreachable": "Der Assistent ist nicht erreichbar.",
   "turnBusy": "Der Assistent antwortet noch auf deine letzte Nachricht.",
   "working": "Denke nach…",
+  "recovering": "Ich arbeite noch an deiner letzten Nachricht…",
   "genericError": "Etwas ist schiefgelaufen.",
   "tool": {
     "search_places": "Orte werden gesucht…",

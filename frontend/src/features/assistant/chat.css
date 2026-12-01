@@ -171,6 +171,18 @@
 }
 
 .chat__button:disabled,
+.chat__input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.chat__working-label {
+  margin-inline-start: var(--space-2);
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+}
+
 .chat__send:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;

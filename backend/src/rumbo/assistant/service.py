@@ -3,7 +3,7 @@
 import asyncio
 import json
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import anyio
@@ -38,6 +38,12 @@ class AppendOnlyViolation(Exception):
 # a lease column on the session row, so it holds across API processes. A lease older than this
 # is a crashed turn and may be taken over.
 TURN_LEASE = timedelta(minutes=10)
+
+
+def turn_running(session: ChatSession) -> bool:
+    """Whether the session's turn lease is held and not yet expired (a reply is being written)."""
+    started = session.turn_started_at
+    return started is not None and started > datetime.now(UTC) - TURN_LEASE
 
 
 async def begin_turn(db: AsyncSession, session_id: uuid.UUID) -> uuid.UUID:
@@ -104,6 +110,7 @@ async def list_sessions(db: AsyncSession, user: User, trip_id: uuid.UUID) -> lis
         select(ChatSession)
         .where(ChatSession.trip_id == trip_id, ChatSession.user_id == user.id)
         .order_by(ChatSession.last_message_at.desc(), ChatSession.id)
+        .execution_options(populate_existing=True)  # the lease changes under a long-lived session
     )
     return list(rows)
 

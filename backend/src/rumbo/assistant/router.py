@@ -12,6 +12,7 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess, require_ai
 from rumbo.ai_settings.metered import metered_client
 from rumbo.assistant import apply, chat, service
+from rumbo.assistant.models import ChatSession
 from rumbo.assistant.schemas import (
     ChatMessageIn,
     ChatMessageOut,
@@ -38,6 +39,13 @@ from rumbo.trips.access import get_trip_access
 
 router = APIRouter(tags=["assistant"])
 
+
+def _session_out(session: ChatSession) -> ChatSessionOut:
+    return ChatSessionOut.model_validate(session).model_copy(
+        update={"turn_running": service.turn_running(session)}
+    )
+
+
 Db = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(current_user)]
 
@@ -45,7 +53,7 @@ CurrentUser = Annotated[User, Depends(current_user)]
 @router.get("/trips/{trip_id}/chat-sessions")
 async def list_sessions(trip_id: uuid.UUID, user: CurrentUser, db: Db) -> list[ChatSessionOut]:
     sessions = await service.list_sessions(db, user, trip_id)
-    return [ChatSessionOut.model_validate(s) for s in sessions]
+    return [_session_out(s) for s in sessions]
 
 
 @router.post("/trips/{trip_id}/chat-sessions", status_code=status.HTTP_201_CREATED)
@@ -53,7 +61,7 @@ async def create_session(
     trip_id: uuid.UUID, body: ChatSessionCreate, user: CurrentUser, db: Db
 ) -> ChatSessionOut:
     session = await service.create_session(db, user, trip_id, body.title)
-    return ChatSessionOut.model_validate(session)
+    return _session_out(session)
 
 
 @router.delete("/chat-sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

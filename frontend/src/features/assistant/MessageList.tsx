@@ -64,6 +64,11 @@ export function MessageList({
             <span className="chat__dot" />
             <span className="chat__dot" />
             <span className="chat__dot" />
+            {workingLabel && (
+              <span className="chat__working-label" aria-hidden="true">
+                {workingLabel}
+              </span>
+            )}
           </div>
         </div>
       )}

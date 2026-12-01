@@ -22,6 +22,23 @@ import { CloseIcon, SendIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import './chat.css'
 
+/** Waits between checks while a reply is still being written elsewhere (about 45 s in all). */
+export const RECOVERY = { delays: [2000, 4000, 8000, 8000, 8000, 8000, 8000] }
+
+/** Resolves after `ms`, or early (false) when `signal` aborts. */
+const wait = (ms: number, signal: AbortSignal) =>
+  new Promise<boolean>((resolve) => {
+    if (signal.aborted) return resolve(false)
+    const done = (ok: boolean) => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      resolve(ok)
+    }
+    const onAbort = () => done(false)
+    const timer = setTimeout(() => done(true), ms)
+    signal.addEventListener('abort', onAbort)
+  })
+
 const TOOLS = ['search_places', 'get_trip', 'get_day', 'get_route_leg', 'run_feasibility', 'propose_changes']
 
 /** The status line for a running tool call, in the active language. */
@@ -68,6 +85,7 @@ export function ChatSheet({
   const [streaming, setStreaming] = useState(false)
   const [tool, setTool] = useState<string | null>(null)
   const [waiting, setWaiting] = useState(false) // streaming, but no text arriving right now
+  const [recovering, setRecovering] = useState(false) // waiting for the server to finish a turn
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [announce, setAnnounce] = useState('')
@@ -75,12 +93,22 @@ export function ChatSheet({
   const abort = useRef<AbortController | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const afterTool = useRef(false)
+  const refocus = useRef(false)
+  const itemsRef = useRef<ChatItem[]>([])
+  itemsRef.current = items
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
   useEffect(() => {
     if (ready) input.current?.focus() // the input is disabled until the conversation has loaded
   }, [ready])
+
+  useEffect(() => {
+    if (!recovering && refocus.current) {
+      refocus.current = false
+      input.current?.focus() // the capped wait gave the text back: continue where it was
+    }
+  }, [recovering])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -145,6 +173,32 @@ export function ChatSheet({
     setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, proposal } : i)))
   }
 
+  /**
+   * Waits (with backoff) until the server has finished or dropped the turn, then returns the
+   * stored messages. Null when the wait is capped. Keeps the working indicator on meanwhile.
+   */
+  async function recover(signal: AbortSignal): Promise<ChatMessage[] | null> {
+    setWaiting(true)
+    setRecovering(true)
+    setAnnounce(t('recovering'))
+    setTool(null)
+    for (const delay of RECOVERY.delays) {
+      if (!(await wait(delay, signal))) return null
+      const id = sessionId.current
+      if (!id) return null
+      try {
+        const sessions = await listSessions(tripId)
+        if (signal.aborted) return null
+        if (sessions.find((s) => s.id === id)?.turn_running) continue
+        const messages = await listMessages(id)
+        return signal.aborted ? null : messages
+      } catch {
+        // offline or a hiccup: try again on the next tick
+      }
+    }
+    return null
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     const message = text.trim()
@@ -165,6 +219,7 @@ export function ChatSheet({
     let reply = ''
     let received = false
     let summary = ''
+    const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
     try {
       if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
@@ -177,19 +232,49 @@ export function ChatSheet({
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        if (!received) {
-          // Nothing was sent or answered: take the message back so it can be retried.
+        const busy = err instanceof ApiError && err.status === 409 // another turn is running in this chat
+        if ((busy || !(err instanceof ApiError)) && !sessionId.current) {
+          // No chat was created, so there is nothing to wait for.
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
           setText(message)
+          setError(t('unreachable'))
+        } else if (busy || !(err instanceof ApiError)) {
+          // The server may still be writing the reply: wait for it, then show what it stored.
+          const stored = await recover(controller.signal)
+          if (controller.signal.aborted) return
+          refocus.current = true
+          if (stored) {
+            const next = toItems(stored)
+            setItems(next)
+            // Stored when the chat now holds more user messages than before this send (never on 409).
+            const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
+            if (!echoed) setText(message)
+            const lastUser = next.map((i) => i.role).lastIndexOf('user')
+            const reply = next
+              .slice(lastUser + 1)
+              .filter((i) => i.role === 'assistant')
+              .map((i) => i.text || i.proposal?.summary || '')
+              .join(' ')
+            setAnnounce(reply)
+          } else {
+            setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
+            setText(message)
+            setError(busy || received ? t('turnBusy') : t('unreachable'))
+          }
+        } else {
+          if (!received) {
+            // Nothing was sent or answered: take the message back so it can be retried.
+            setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
+            setText(message)
+          }
+          setError(apiErrorText(err))
         }
-        // 409: another turn is still running in this chat (double tap, second tab).
-        if (err instanceof ApiError && err.status === 409) setError(t('turnBusy'))
-        else setError(err instanceof ApiError ? apiErrorText(err) : t('unreachable'))
       }
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
       setTool(null)
       setWaiting(false)
+      setRecovering(false)
       if (abort.current === controller) abort.current = null
       if (!controller.signal.aborted) setStreaming(false)
     }
@@ -246,6 +331,7 @@ export function ChatSheet({
           items={items}
           tool={tool}
           working={waiting}
+          workingLabel={recovering ? t('recovering') : undefined}
           canConfirm={canConfirm}
           busyId={busyId}
           onConfirm={(id) => void answer(id, 'confirm')}
@@ -267,7 +353,7 @@ export function ChatSheet({
             aria-label={t('messageLabel')}
             placeholder={t('placeholder')}
             value={text}
-            disabled={!ready}
+            disabled={!ready || recovering}
             onChange={(e) => setText(e.target.value)}
           />
           <button

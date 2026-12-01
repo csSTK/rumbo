@@ -10,6 +10,7 @@
   "unreachable": "Could not reach the assistant.",
   "turnBusy": "Still answering the last message",
   "working": "Thinking…",
+  "recovering": "Still working on your last message…",
   "genericError": "Something went wrong.",
   "tool": {
     "search_places": "Searching places…",

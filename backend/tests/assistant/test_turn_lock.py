@@ -197,3 +197,61 @@ async def test_a_cancelled_stream_releases_the_lease(make_actor, db_session, llm
     llm._stream = llm._stream  # gate stays; the next turn is rejected only if the lease leaked
     _release.set()
     assert (await send_message(a, sid, "two")).status_code == 200
+
+
+async def test_session_list_reports_turn_running_while_the_lease_is_held(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_rest, sid, _p, _o = await setup_chat(make_actor, db_session)
+
+    async def running() -> bool:
+        listed = (await a.get(f"/api/trips/{tid}/chat-sessions")).json()
+        return next(s for s in listed if s["id"] == sid)["turn_running"]
+
+    assert await running() is False
+    llm.script = [reply("first")]
+    entered, release = _gate(llm)
+    first = asyncio.create_task(send_message(a, sid, "one"))
+    await asyncio.wait_for(entered.wait(), 5)
+    assert await running() is True
+    release.set()
+    await first
+    assert await running() is False
+
+
+async def test_expired_lease_is_not_reported_as_running(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from datetime import timedelta
+    from uuid import UUID
+
+    from sqlalchemy import update
+
+    from rumbo.assistant import service
+    from rumbo.assistant.models import ChatSession
+
+    a, tid, *_rest, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await service.begin_turn(db_session, UUID(sid))
+    await db_session.execute(
+        update(ChatSession)
+        .where(ChatSession.id == UUID(sid))
+        .values(turn_started_at=func.now() - service.TURN_LEASE - timedelta(seconds=1))
+    )
+    await db_session.commit()
+    listed = (await a.get(f"/api/trips/{tid}/chat-sessions")).json()
+    assert listed[0]["turn_running"] is False
+
+
+async def test_turn_running_is_not_visible_to_another_trip_member(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_rest, sid, _p, _o = await setup_chat(make_actor, db_session)
+    ed = await make_actor("ed@example.com")
+    assert (await a.invite(tid, "ed@example.com", "editor")).status_code in (200, 201)
+    llm.script = [reply("first")]
+    entered, release = _gate(llm)
+    first = asyncio.create_task(send_message(a, sid, "one"))
+    await asyncio.wait_for(entered.wait(), 5)
+    # The member sees only their own sessions, never the owner's running turn.
+    assert (await ed.get(f"/api/trips/{tid}/chat-sessions")).json() == []
+    assert (await ed.get(f"/api/chat-sessions/{sid}/messages")).status_code == 404
+    release.set()
+    await first
