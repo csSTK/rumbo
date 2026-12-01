@@ -203,6 +203,8 @@ class Settings(BaseSettings):
     )
     # Document and booking-attachment uploads per user per minute.
     upload_rate_limit: int = Field(default=30, gt=0, validation_alias="RUMBO_UPLOAD_RATE_LIMIT")
+    # Journal photos decoded and re-encoded at the same time in one API process (memory bound).
+    image_concurrency: int = Field(default=2, gt=0, validation_alias="RUMBO_IMAGE_CONCURRENCY")
     # Largest accepted GPX track upload.
     gpx_max_bytes: int = Field(
         default=2 * 1024 * 1024, gt=0, validation_alias="RUMBO_GPX_MAX_BYTES"

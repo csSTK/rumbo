@@ -149,6 +149,7 @@ async def upload_photo(
             file.content_type or "",
             max_bytes=settings.photo_max_bytes,
             quota_bytes=settings.user_storage_quota_bytes,
+            image_concurrency=settings.image_concurrency,
         )
         return PhotoOut.model_validate(photo)
     finally:

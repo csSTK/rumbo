@@ -9,7 +9,9 @@ master key like booking attachments, bound to the photo's day and their storage 
 import asyncio
 import io
 import logging
+import math
 import uuid
+import weakref
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -28,11 +30,17 @@ from rumbo.trips.models import Day
 
 logger = logging.getLogger(__name__)
 
-MAX_PIXELS = 50_000_000
+# Decoding needs about 4 bytes per pixel (more with the transposed copy), so this bounds the memory
+# of one upload at roughly 100-200 MB.
+MAX_PIXELS = 25_000_000
 MAX_SIDE = 2560
 THUMB_SIZE = 400
 THUMB_TYPE = "image/webp"
 _FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+# One semaphore per event loop (in production there is one loop, so it is process-wide).
+_SLOTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
 _EXIF_IFD, _DATETIME_ORIGINAL, _OFFSET_ORIGINAL = 0x8769, 0x9003, 0x9011
 
 
@@ -90,6 +98,29 @@ def _encode(img: Image.Image, fmt: str) -> bytes:
     return buf.getvalue()
 
 
+def _draft(img: Image.Image) -> None:
+    """Let the JPEG decoder scale down by 2, 4 or 8 while decoding when the result would be
+    shrunk to MAX_SIDE anyway: far less memory and time for big camera photos. Must run before
+    `load()`; the decoder never goes below the requested size, so quality is unchanged."""
+    ratio = MAX_SIDE / max(img.size)
+    if ratio < 1:
+        img.draft(
+            img.mode, (max(1, math.ceil(img.width * ratio)), max(1, math.ceil(img.height * ratio)))
+        )
+
+
+async def process_image_bounded(data: bytes, declared_type: str, concurrency: int) -> Processed:
+    """`process_image` in a worker thread, at most `concurrency` at a time in this process, so
+    parallel uploads cannot hold many decoded images in memory at once. The wait does not block
+    the event loop."""
+    loop = asyncio.get_running_loop()
+    slots = _SLOTS.get(loop)
+    if slots is None:
+        slots = _SLOTS[loop] = asyncio.Semaphore(concurrency)
+    async with slots:
+        return await asyncio.to_thread(process_image, data, declared_type)
+
+
 def process_image(data: bytes, declared_type: str) -> Processed:
     """Decode, validate and re-encode. Raises HTTPException 415 (not a supported image or the
     declared type disagrees) or 413 (too many pixels)."""
@@ -103,6 +134,8 @@ def process_image(data: bytes, declared_type: str) -> Processed:
             if probe.width * probe.height > MAX_PIXELS:
                 raise _too_large()
             taken_at = _taken_at(probe)
+            if fmt == "JPEG":
+                _draft(probe)
             probe.load()
             img = ImageOps.exif_transpose(probe)
             img.load()
@@ -200,6 +233,7 @@ async def add_photo(
     *,
     max_bytes: int,
     quota_bytes: int,
+    image_concurrency: int,
 ) -> JournalPhoto:
     day = await get_day(db, access.trip.id, day_id)
     declared = declared_type.split(";", 1)[0].strip().lower()
@@ -208,7 +242,7 @@ async def add_photo(
         await db.rollback()
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
     try:
-        done = await asyncio.to_thread(process_image, data, declared)
+        done = await process_image_bounded(data, declared, image_concurrency)
     except HTTPException:
         await db.rollback()
         raise
