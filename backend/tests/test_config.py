@@ -1,4 +1,5 @@
 # ruff: noqa: S106
+import logging
 from pathlib import Path
 
 import pytest
@@ -385,49 +386,82 @@ def test_ors_url_with_invalid_value_is_refused(monkeypatch: pytest.MonkeyPatch, 
 _DB = "postgresql+asyncpg://u:p@h/db"
 
 
-def test_insecure_cookies_with_an_https_app_url_are_refused() -> None:
-    with pytest.raises(ValueError, match="RUMBO_COOKIE_SECURE"):
-        Settings(database_url=_DB, public_app_url="https://rumbo.example.org", cookie_secure=False)
+def _startup_warnings(settings: Settings, caplog: pytest.LogCaptureFixture) -> list[str]:
+    from rumbo.config import check_startup
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        check_startup(settings)  # must never raise
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
-def test_insecure_cookies_are_fine_for_a_plain_http_app_url() -> None:
+def test_insecure_cookies_with_an_https_app_url_load_and_warn_at_startup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    s = Settings(database_url=_DB, public_app_url="https://rumbo.example.org", cookie_secure=False)
+    assert s.cookie_secure is False
+    warnings = _startup_warnings(s, caplog)
+    assert len(warnings) == 1
+    assert "RUMBO_COOKIE_SECURE=true" in warnings[0]
+
+
+def test_insecure_cookies_are_fine_for_a_plain_http_app_url(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     s = Settings(database_url=_DB, public_app_url="http://localhost:5173", cookie_secure=False)
     assert s.cookie_secure is False
+    assert _startup_warnings(s, caplog) == []
 
 
-def test_https_app_url_check_is_case_insensitive() -> None:
-    with pytest.raises(ValueError, match="RUMBO_COOKIE_SECURE"):
-        Settings(database_url=_DB, public_app_url="HTTPS://Rumbo.example.org", cookie_secure=False)
+def test_https_app_url_check_is_case_insensitive(caplog: pytest.LogCaptureFixture) -> None:
+    s = Settings(database_url=_DB, public_app_url="HTTPS://Rumbo.example.org", cookie_secure=False)
+    assert any("RUMBO_COOKIE_SECURE" in w for w in _startup_warnings(s, caplog))
 
 
 @pytest.mark.parametrize(
     "url", ["http://localhost:5173", "http://127.0.0.1:8000", "http://localhost"]
 )
-def test_dev_login_is_allowed_on_localhost(url: str) -> None:
-    assert Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+def test_dev_login_is_allowed_on_localhost_without_warning(
+    url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    s = Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+    assert _startup_warnings(s, caplog) == []
 
 
 @pytest.mark.parametrize(
     "url", ["http://rumbo.example.org", "http://192.168.1.5:5173", "http://localhost.evil.test"]
 )
-def test_dev_login_is_refused_on_other_hosts(url: str) -> None:
-    with pytest.raises(ValueError, match="RUMBO_DEV_LOGIN"):
-        Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+def test_dev_login_on_other_hosts_loads_and_warns_at_startup(
+    url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    s = Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+    assert s.dev_login is True
+    warnings = _startup_warnings(s, caplog)
+    assert len(warnings) == 1
+    assert "RUMBO_DEV_LOGIN" in warnings[0]
 
 
-def test_short_secret_key_is_refused_at_startup_with_a_generation_hint() -> None:
-    from rumbo.config import check_startup
-
+def test_short_secret_key_warns_at_startup_with_a_generation_hint(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     short = Settings(database_url=_DB, secret_key="x" * 31)  # type: ignore[arg-type]
-    with pytest.raises(RuntimeError, match=r"at least 32 characters.*openssl rand -base64 32"):
-        check_startup(short)
-    check_startup(Settings(database_url=_DB, secret_key="x" * 32))  # type: ignore[arg-type]
+    warnings = _startup_warnings(short, caplog)
+    assert len(warnings) == 1
+    assert "at least 32 characters" in warnings[0]
+    assert "openssl rand -base64 32" in warnings[0]
+    assert "x" * 31 not in warnings[0]  # the key itself is never logged
+    assert (
+        _startup_warnings(
+            Settings(database_url=_DB, secret_key="x" * 32),  # type: ignore[arg-type]
+            caplog,
+        )
+        == []
+    )
 
 
-def test_missing_secret_key_is_not_a_startup_refusal() -> None:
-    from rumbo.config import check_startup
-
-    check_startup(Settings(database_url=_DB))  # logged by log_missing_secret_key instead
+def test_missing_secret_key_is_not_a_startup_warning(caplog: pytest.LogCaptureFixture) -> None:
+    # logged as an error by log_missing_secret_key instead
+    assert _startup_warnings(Settings(database_url=_DB), caplog) == []
 
 
 def test_api_docs_default_off() -> None:

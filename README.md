@@ -19,7 +19,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
 
    The root `.env` is shared by docker compose and the backend; there is no separate `backend/.env`. The database location is set with `DB_HOST` (default `localhost`), `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`; the backend builds its connection URL from them (an explicit `DATABASE_URL` overrides).
 
-   The interactive API docs (`/api/docs`, `/api/openapi.json`) are off by default; add `RUMBO_API_DOCS=true` to `.env` in development. The backend refuses to start with a `RUMBO_SECRET_KEY` shorter than 32 characters.
+   The interactive API docs (`/api/docs`, `/api/openapi.json`) are off by default; add `RUMBO_API_DOCS=true` to `.env` in development. The backend starts with a `RUMBO_SECRET_KEY` shorter than 32 characters but logs a warning; use a longer one for new installs.
 
    Session and CSRF cookies are `Secure` by default (`RUMBO_COOKIE_SECURE=true`), so sign-in does not work over plain `http://localhost` unless `.env` sets `RUMBO_COOKIE_SECURE=false`. `.env.example` sets it to `false`, so copying the example is required for local http dev. Do not set it to `false` on a host served over https.
 
@@ -44,7 +44,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js with [pnpm](http
    pnpm install && pnpm dev                  # Install and run dev server
    ```
 
-5. **Sign in.** Enter your email on the sign-in screen and open the magic link from Mailpit at http://localhost:8025. For quicker local testing set `RUMBO_DEV_LOGIN=true` (needs `RUMBO_COOKIE_SECURE=false`; refused otherwise) to get a "Sign in instantly (dev)" button that signs in any email without a link.
+5. **Sign in.** Enter your email on the sign-in screen and open the magic link from Mailpit at http://localhost:8025. For quicker local testing set `RUMBO_DEV_LOGIN=true` (needs `RUMBO_COOKIE_SECURE=false`; refused together with secure cookies) to get a "Sign in instantly (dev)" button that signs in any email without a link.
 
 ### Checks
 
@@ -188,14 +188,14 @@ Copying the example keeps the development values active. Before going live, edit
 
 | Variable | Dev value from the example | Set to |
 | --- | --- | --- |
-| `RUMBO_COOKIE_SECURE` | `false` | `true` (sign-in needs HTTPS; the API and worker refuse to start with `false` while `PUBLIC_APP_URL` is `https://`) |
+| `RUMBO_COOKIE_SECURE` | `false` | `true` (sign-in needs HTTPS; the API and worker log a warning at startup with `false` while `PUBLIC_APP_URL` is `https://`) |
 | `PUBLIC_APP_URL` | `http://localhost:5173` | `https://<your domain>` (magic links point here) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | `localhost`, `1025` (Mailpit) | your mail server (`SMTP_TLS`: `none`, `starttls` or `tls`) |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` (or one `DATABASE_URL`) | `localhost`, `5432`, `rumbo`, `rumbo`, `rumbo` (the app has no default password: without `DB_PASSWORD` or `DATABASE_URL` it refuses to start) | your database server, see [Database](#database) (inside a container `localhost` is the container itself, so set `DB_HOST`) |
 | `DB_SSLMODE` | unset | `require`, `verify-ca` or `verify-full` if the server speaks TLS |
-| `RUMBO_SECRET_KEY` | empty | `openssl rand -base64 32` (or `-hex 32`); required, at least 32 characters (shorter keys are refused at startup) |
+| `RUMBO_SECRET_KEY` | empty | `openssl rand -base64 32` (or `-hex 32`); required, at least 32 characters (a shorter key still starts but logs a warning; changing a key in use makes data encrypted with it unreadable) |
 | `RUMBO_API_DOCS` | unset (off) | keep off; `true` serves the interactive API docs at `/api/docs` and `/api/openapi.json` (turn it on in development only) |
-| `RUMBO_DEV_LOGIN` | `false` | keep `false` (refused at startup unless `PUBLIC_APP_URL` is on `localhost` or `127.0.0.1`) |
+| `RUMBO_DEV_LOGIN` | `false` | keep `false` (a warning is logged at startup unless `PUBLIC_APP_URL` is on `localhost` or `127.0.0.1`; refused together with `RUMBO_COOKIE_SECURE=true`) |
 | `RUMBO_SIGNUP_ALLOWED_EMAILS` | empty (open signup) | on a public instance a comma list of emails and `@domain` entries that may create an account; existing users and pending trip invites always work. An account is created when the login link is used, not when it is requested; `RUMBO_MAGIC_LINK_HOURLY_LIMIT` (default 300) caps login mails per hour for the whole instance |
 | `RUMBO_SESSION_MAX_DAYS` | unset (90) | days after which a session ends however often it is used; a person can end all their sessions with Settings > Sign out on all devices |
 | `RUMBO_VAPID_*` | empty | only if you want Web Push: generate the key pair as described in `.env.example`, and keep it stable |

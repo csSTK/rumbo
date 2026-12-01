@@ -346,21 +346,6 @@ class Settings(BaseSettings):
                 "RUMBO_DEV_LOGIN=true is refused while RUMBO_COOKIE_SECURE=true "
                 "(dev login is for plain-http local testing only)"
             )
-        if self.dev_login and (urlsplit(self.public_app_url).hostname or "") not in LOCAL_HOSTS:
-            raise ValueError(
-                "RUMBO_DEV_LOGIN=true is refused unless PUBLIC_APP_URL is on localhost or "
-                "127.0.0.1 (dev login signs in any email without a link)"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _refuse_insecure_cookies_on_https(self) -> Settings:
-        if not self.cookie_secure and self.public_app_url.strip().lower().startswith("https://"):
-            raise ValueError(
-                "RUMBO_COOKIE_SECURE=false is refused while PUBLIC_APP_URL starts with https:// "
-                "(session cookies would be sent without the Secure flag); set "
-                "RUMBO_COOKIE_SECURE=true"
-            )
         return self
 
     @model_validator(mode="after")
@@ -433,12 +418,28 @@ def log_missing_secret_key(settings: Settings) -> bool:
 
 
 def check_startup(settings: Settings) -> None:
-    """Refuse to start with a set but weak RUMBO_SECRET_KEY (a missing key is only logged by
-    `log_missing_secret_key`). Called by the API lifespan and the worker, not at settings load,
-    so tools that only need the database settings keep working."""
+    """Log one WARNING per weak setting (with the fix) and never refuse to start, so existing
+    deployments keep running after an upgrade: a set but short RUMBO_SECRET_KEY (a missing key
+    is logged by `log_missing_secret_key`), insecure cookies with an https PUBLIC_APP_URL and dev
+    login on a non-local host. Called by the API lifespan and the worker, not at settings load,
+    so tools that only need the database settings keep working. Secret values are never logged."""
     key = settings.secret_key.get_secret_value() if settings.secret_key else ""
     if key and len(key) < MIN_SECRET_KEY_LENGTH:
-        raise RuntimeError(
-            f"RUMBO_SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters long. "
-            "Generate one with: openssl rand -base64 32"
+        _logger.warning(
+            "RUMBO_SECRET_KEY should be at least %d characters long. Generate a new one "
+            "with: openssl rand -base64 32. Changing the key makes data encrypted with the old "
+            "one (AI keys, documents, attachments) unreadable, so plan the change.",
+            MIN_SECRET_KEY_LENGTH,
+        )
+    if not settings.cookie_secure and settings.public_app_url.strip().lower().startswith(
+        "https://"
+    ):
+        _logger.warning(
+            "RUMBO_COOKIE_SECURE=false while PUBLIC_APP_URL starts with https://: session "
+            "cookies are sent without the Secure flag. Set RUMBO_COOKIE_SECURE=true."
+        )
+    if settings.dev_login and (urlsplit(settings.public_app_url).hostname or "") not in LOCAL_HOSTS:
+        _logger.warning(
+            "RUMBO_DEV_LOGIN=true while PUBLIC_APP_URL is not on localhost or 127.0.0.1: dev "
+            "login signs in any email without a link. Set RUMBO_DEV_LOGIN=false."
         )

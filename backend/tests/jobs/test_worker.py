@@ -63,7 +63,7 @@ def test_default_registry_includes_auth_cleanup() -> None:
 
 @pytest.fixture
 def valid_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`main()` refuses a RUMBO_SECRET_KEY under 32 characters (other tests export a short one)."""
+    """A 32-character RUMBO_SECRET_KEY (other tests export a short one, which only warns)."""
     monkeypatch.setenv("RUMBO_SECRET_KEY", "k" * 32)
     get_settings.cache_clear()
     yield
@@ -145,11 +145,54 @@ async def test_main_logs_error_when_secret_key_is_missing(
 
 
 @pytest.mark.asyncio
-async def test_main_refuses_a_short_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RUMBO_SECRET_KEY", "too-short")
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"RUMBO_SECRET_KEY": "too-short"}, "openssl rand -base64 32"),
+        (
+            {
+                "RUMBO_SECRET_KEY": "k" * 32,
+                "PUBLIC_APP_URL": "https://rumbo.example.org",
+                "RUMBO_COOKIE_SECURE": "false",
+            },
+            "RUMBO_COOKIE_SECURE=true",
+        ),
+        (
+            {
+                "RUMBO_SECRET_KEY": "k" * 32,
+                "PUBLIC_APP_URL": "http://rumbo.example.org",
+                "RUMBO_COOKIE_SECURE": "false",
+                "RUMBO_DEV_LOGIN": "true",
+            },
+            "RUMBO_DEV_LOGIN",
+        ),
+    ],
+)
+async def test_main_starts_and_warns_on_weak_config(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    env: dict[str, str],
+    expected: str,
+) -> None:
+    scheduler = FakeScheduler()
+
+    async def fake_dispose() -> None:
+        return None
+
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
     get_settings.cache_clear()
+    monkeypatch.setattr(worker, "AsyncIOScheduler", lambda: scheduler)
+    monkeypatch.setattr(worker, "get_sessionmaker", lambda: object())
+    monkeypatch.setattr(worker, "dispose_engine", fake_dispose, raising=False)
+    monkeypatch.setattr(worker.asyncio, "Event", ReadyEvent)
+
     try:
-        with pytest.raises(RuntimeError, match="openssl rand -base64 32"):
+        with caplog.at_level(logging.INFO):
             await worker.main()
     finally:
         get_settings.cache_clear()
+
+    assert scheduler.shut_down is True
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(expected in w for w in warnings)
