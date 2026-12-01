@@ -125,3 +125,29 @@ test('assistant: focus goes to the input, Escape closes and focus returns to the
   await expect(page.getByRole('region', { name: 'Assistant' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Ask the assistant' })).toBeFocused()
 })
+
+test('assistant: a delayed stream shows the working indicator, then the reply', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse('text', { delta: 'Here you go.' }) + sse('done', { message_id: 'm2', limit_reached: false }),
+    })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByRole('img', { name: 'Thinking…' })).toBeVisible()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Here you go.' })).toBeVisible()
+  await expect(chat.getByRole('img', { name: 'Thinking…' })).toHaveCount(0)
+})

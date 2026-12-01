@@ -33,7 +33,7 @@ const proposal = {
 
 function renderSheet(props: { canConfirm?: boolean; onClose?: () => void; view?: { day_id?: string } } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <ChatSheet tripId={TRIP} canConfirm={props.canConfirm ?? true} view={props.view} onClose={props.onClose ?? (() => {})} />
     </QueryClientProvider>,
@@ -337,6 +337,77 @@ describe('ChatSheet', () => {
     await screen.findByText(/Found it\./)
     expect(document.querySelector('.chat__message--assistant .chat__bubble')?.textContent).toBe('Let me check.\n\nFound it.')
     live.close()
+  })
+
+  describe('working indicator', () => {
+    const working = () => screen.queryByRole('img', { name: 'Thinking…' })
+    const setup = () => {
+      const live = liveStream()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': () => live.response,
+      })
+      return live
+    }
+
+    it('shows after send until the first text, hides when text arrives, shows again after a tool event', async () => {
+      const live = setup()
+      renderSheet()
+      expect(working()).toBeNull()
+      await send('hi')
+      expect(await screen.findByRole('img', { name: 'Thinking…' })).toBeInTheDocument()
+      live.push('text', { delta: 'Let me check.' })
+      await screen.findByText('Let me check.')
+      await waitFor(() => expect(working()).toBeNull())
+      live.push('tool', { id: 't1', name: 'get_trip', status: 'running' })
+      live.push('tool', { id: 't1', name: 'get_trip', status: 'done' })
+      expect(await screen.findByRole('img', { name: 'Thinking…' })).toBeInTheDocument()
+      live.push('text', { delta: 'Found it.' })
+      await screen.findByText(/Found it\./)
+      await waitFor(() => expect(working()).toBeNull())
+      live.close()
+    })
+
+    it('is gone after done', async () => {
+      const live = setup()
+      renderSheet()
+      await send('hi')
+      await screen.findByRole('img', { name: 'Thinking…' })
+      live.push('done', { message_id: 'a1', limit_reached: false })
+      live.close()
+      await waitFor(() => expect(working()).toBeNull())
+    })
+
+    it('is gone after an error event', async () => {
+      const live = setup()
+      renderSheet()
+      await send('hi')
+      await screen.findByRole('img', { name: 'Thinking…' })
+      live.push('error', { code: 'llm_failed', message: 'boom' })
+      live.close()
+      await screen.findByRole('alert')
+      await waitFor(() => expect(working()).toBeNull())
+    })
+
+    it('is gone when the sheet closes mid-reply', async () => {
+      const live = liveStream()
+      const calls = stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': () => live.response,
+      })
+      const onClose = vi.fn()
+      const view = renderSheet({ onClose })
+      await send('hi')
+      await screen.findByRole('img', { name: 'Thinking…' })
+      await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+      expect(onClose).toHaveBeenCalled()
+      view.unmount()
+      const post = calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')
+      expect(post?.init?.signal?.aborted).toBe(true)
+      expect(working()).toBeNull()
+    })
   })
 
   it('announces a proposal-only reply', async () => {

@@ -233,6 +233,44 @@
   white-space: nowrap;
 }
 
+.chat__working {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.chat__dot {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  animation: chat-pulse var(--duration-slow) var(--ease-out) infinite alternate;
+}
+
+.chat__dot:nth-child(2) {
+  animation-delay: var(--duration-fast);
+}
+
+.chat__dot:nth-child(3) {
+  animation-delay: var(--duration-base);
+}
+
+@keyframes chat-pulse {
+  from {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat__dot {
+    animation: none;
+  }
+}
+
 @keyframes chat-in {
   from {
     opacity: 0;

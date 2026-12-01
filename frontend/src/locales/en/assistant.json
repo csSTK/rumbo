@@ -9,6 +9,7 @@
   "loadFailed": "Could not load the conversation.",
   "unreachable": "Could not reach the assistant.",
   "turnBusy": "Still answering the last message",
+  "working": "Thinking…",
   "genericError": "Something went wrong.",
   "tool": {
     "search_places": "Searching places…",

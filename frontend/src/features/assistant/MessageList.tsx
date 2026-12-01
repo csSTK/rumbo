@@ -13,6 +13,8 @@ export interface ChatItem {
 export function MessageList({
   items,
   tool,
+  working = false,
+  workingLabel,
   canConfirm,
   busyId,
   onConfirm,
@@ -20,6 +22,10 @@ export function MessageList({
 }: {
   items: ChatItem[]
   tool: string | null
+  /** The assistant is answering but no text is streaming right now. */
+  working?: boolean
+  /** Accessible status text of the indicator; defaults to 'Thinking…'. One slot for per-tool phrases. */
+  workingLabel?: string
   canConfirm: boolean
   busyId: string | null
   onConfirm: (messageId: string) => void
@@ -30,7 +36,7 @@ export function MessageList({
   const size = items.length + items.reduce((n, i) => n + i.text.length, 0)
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
-  }, [size, tool])
+  }, [size, tool, working])
 
   return (
     <div className="chat__list">
@@ -52,6 +58,15 @@ export function MessageList({
           )}
         </div>
       ))}
+      {working && (
+        <div className="chat__message chat__message--assistant">
+          <div className="chat__working" role="img" aria-label={workingLabel ?? t('working')}>
+            <span className="chat__dot" />
+            <span className="chat__dot" />
+            <span className="chat__dot" />
+          </div>
+        </div>
+      )}
       {tool && <p className="chat__tool">{tool}</p>}
       <div ref={end} />
     </div>

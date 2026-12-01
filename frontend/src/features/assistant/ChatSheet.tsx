@@ -67,6 +67,7 @@ export function ChatSheet({
   const [text, setText] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [tool, setTool] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false) // streaming, but no text arriving right now
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [announce, setAnnounce] = useState('')
@@ -116,6 +117,7 @@ export function ChatSheet({
   function apply(draftKey: string, event: StreamEvent) {
     if (event.type === 'text') {
       setTool(null)
+      setWaiting(false)
       // Text after a tool call starts a new paragraph.
       const gap = afterTool.current ? '\n\n' : ''
       afterTool.current = false
@@ -124,6 +126,7 @@ export function ChatSheet({
       )
     } else if (event.type === 'tool') {
       afterTool.current = true
+      setWaiting(true)
       setTool(event.status === 'running' ? toolLabel(event.name) : null)
     } else if (event.type === 'proposal') {
       patchDraft(draftKey, {
@@ -150,6 +153,7 @@ export function ChatSheet({
     setError(null)
     setAnnounce('')
     setStreaming(true)
+    setWaiting(true)
     const draftKey = `draft-${Date.now()}`
     setItems((all) => [
       ...all,
@@ -185,6 +189,7 @@ export function ChatSheet({
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
       setTool(null)
+      setWaiting(false)
       if (abort.current === controller) abort.current = null
       if (!controller.signal.aborted) setStreaming(false)
     }
@@ -240,6 +245,7 @@ export function ChatSheet({
         <MessageList
           items={items}
           tool={tool}
+          working={waiting}
           canConfirm={canConfirm}
           busyId={busyId}
           onConfirm={(id) => void answer(id, 'confirm')}
