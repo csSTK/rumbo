@@ -1,17 +1,18 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { blockTiles, mapGestures, settled, type Point } from './fixtures/phone'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
 
-const trip = {
+const baseTrip = {
   id: TRIP_ID,
   title: 'Lisbon weekend',
   start_date: null,
   end_date: null,
   travel_style: 'city_trip',
-  vehicle_profile: null,
+  vehicle_profile: null as string | null,
   max_drive_minutes_per_day: null,
   ev_range_km: null,
   daily_budget_minor: null,
@@ -23,57 +24,10 @@ const trip = {
   role: 'owner',
 }
 
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({
-          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
-        })
-      : route.fulfill({ status: 200, body: '' }),
-  )
-}
+type Style = 'city_trip' | 'road_trip' | 'backpacking'
 
-async function center(marker: Locator) {
-  const box = await marker.boundingBox()
-  if (!box) throw new Error('marker not visible')
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-}
-
-type Point = { x: number; y: number }
-
-/** Real touch input through CDP: each finger is a list of positions, moved in lockstep. */
-async function touch(page: Page, fingers: Point[][]) {
-  const cdp = await page.context().newCDPSession(page)
-  const at = (i: number) => fingers.map((f, id) => ({ ...f[i], id }))
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
-  for (let i = 1; i < fingers[0].length; i++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) })
-    await page.waitForTimeout(16)
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await cdp.detach()
-}
-
-function line(from: Point, to: Point, steps = 12): Point[] {
-  return Array.from({ length: steps + 1 }, (_, i) => ({
-    x: from.x + ((to.x - from.x) * i) / steps,
-    y: from.y + ((to.y - from.y) * i) / steps,
-  }))
-}
-
-/** Waits until the marker stops moving (the initial fit and any animation are done). */
-async function settled(marker: Locator) {
-  let last = await center(marker)
-  let still = 0
-  while (still < 5) {
-    await marker.page().waitForTimeout(100)
-    const now = await center(marker)
-    still = Math.hypot(now.x - last.x, now.y - last.y) < 0.5 ? still + 1 : 0
-    last = now
-  }
-}
-
-async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
+async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api'], style: Style = 'city_trip') {
+  const trip = { ...baseTrip, travel_style: style, vehicle_profile: style === 'road_trip' ? 'car' : null }
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
@@ -101,57 +55,21 @@ async function gestures(page: Page) {
   await page.getByRole('navigation', { name: 'Trip' }).getByRole('button', { name: 'Map' }).click()
   await settled(marker)
   const area = await freeMapPoint(page)
-  // The map must be reachable: nothing but the canvas sits at the gesture point.
   await expect(page.locator('.maplibregl-canvas')).toBeVisible()
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, area)).toContain('maplibregl-canvas')
-  const start = await center(marker)
-
-  // One-finger drag moves the map.
-  await touch(page, [line(area, { x: area.x + 80, y: area.y + 20 })])
-  await page.waitForTimeout(800)
-  const dragged = await center(marker)
-  expect(dragged.x - start.x).toBeGreaterThan(40)
-
-  // The view is not reset to the city afterwards.
-  await page.waitForTimeout(1500)
-  const later = await center(marker)
-  expect(Math.abs(later.x - dragged.x)).toBeLessThan(2)
-
-  await pinch(page, marker, area)
-
-  // Double tap zooms in.
-  const other = page.getByRole('img', { name: 'Belem' })
-  const spread = async () => {
-    const [a, b] = [await center(marker), await center(other)]
-    return Math.hypot(a.x - b.x, a.y - b.y)
-  }
-  const before = await spread()
-  await touch(page, [[area]])
-  await page.waitForTimeout(60)
-  await touch(page, [[area]])
-  await page.waitForTimeout(800)
-  expect(await spread()).toBeGreaterThan(before * 1.3)
+  await mapGestures(page, marker, page.getByRole('img', { name: 'Belem' }), area)
 }
 
-async function pinch(page: Page, marker: Locator, c: Point) {
-  // Pinch out zooms in: the two markers move apart.
-  const other = page.getByRole('img', { name: 'Belem' })
-  const gap = async () => Math.hypot((await center(marker)).x - (await center(other)).x, (await center(marker)).y - (await center(other)).y)
-  const before = await gap()
-  await touch(page, [line({ x: c.x - 20, y: c.y }, { x: c.x - 90, y: c.y }), line({ x: c.x + 20, y: c.y }, { x: c.x + 90, y: c.y })])
-  await page.waitForTimeout(800)
-  expect(await gap()).toBeGreaterThan(before * 1.3)
+for (const style of ['city_trip', 'road_trip', 'backpacking'] as const) {
+  test.describe(`map gestures on a phone (${style})`, () => {
+    test('overview: drag and pinch', async ({ page, api }) => {
+      await setup(page, api, style)
+      await gestures(page)
+    })
+
+    test('day view: drag and pinch', async ({ page, api }) => {
+      await setup(page, api, style)
+      await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1' }).click()
+      await gestures(page)
+    })
+  })
 }
-
-test.describe('map gestures on a phone (city trip)', () => {
-  test('overview: drag and pinch', async ({ page, api }) => {
-    await setup(page, api)
-    await gestures(page)
-  })
-
-  test('day view: drag and pinch', async ({ page, api }) => {
-    await setup(page, api)
-    await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1' }).click()
-    await gestures(page)
-  })
-})

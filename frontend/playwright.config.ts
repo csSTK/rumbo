@@ -56,9 +56,21 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: previewURL },
     },
     // Real touch gestures on a phone viewport (iPhone 13, 390x844, hasTouch), against the dev server.
+    // The dev server is cold on every run: the setup project warms it first (see the file), so the
+    // parallel phone specs never hit Vite's dependency re-optimization reload.
+    {
+      name: 'phone-warmup',
+      testMatch: /phone-warmup\.phone\.setup\.ts/,
+      use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' },
+    },
     {
       name: 'phone',
       testMatch: /phone.*\.spec\.ts/,
+      dependencies: ['phone-warmup'],
+      // Each test renders a WebGL map in software (several busy threads per browser): with the default
+      // worker count the phone run saturates the CPU (load 16 on 16 cores), pages then stay blank
+      // because the Vite dev server answers too late. Two workers keep it deterministic.
+      workers: 2,
       use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' },
     },
     // Only defined inside the Docker image (e2e-config/visual-docker.sh sets E2E_VISUAL=1), so a
