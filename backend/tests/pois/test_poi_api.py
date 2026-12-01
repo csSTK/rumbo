@@ -481,3 +481,19 @@ async def test_nearby_rejects_invalid_bbox(alice, source, bbox: str) -> None:  #
     r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={bbox}")
     assert r.status_code == 422
     assert source.calls == []
+
+
+@pytest.mark.parametrize(
+    ("category", "fallback"),
+    [
+        (PoiCategory.OVERNIGHT_PARKING, "Overnight parking"),
+        (PoiCategory.DUMP_STATION, "Dump station"),
+    ],
+)
+async def test_unnamed_camper_result_gets_a_fallback_name(  # type: ignore[no-untyped-def]
+    alice, source, category: PoiCategory, fallback: str
+) -> None:
+    source.by_category[category] = [_poi("node/70", category, name=None)]
+    res = await alice.get(f"{NEARBY}?near=-9.1,38.7&category={category.value}")
+    assert res.status_code == 200
+    assert [(i["name"], i["category"]) for i in res.json()] == [(fallback, category.value)]

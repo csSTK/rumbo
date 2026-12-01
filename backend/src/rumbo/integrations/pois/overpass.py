@@ -20,6 +20,7 @@ from rumbo.integrations.pois.base import (
     PoiResults,
     PoiTimeoutError,
 )
+from rumbo.integrations.pois.services import parse_services
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,14 @@ MAX_RADIUS_M = 50_000
 # Overpass selectors per category (nodes and ways via `nw`; relations are not used).
 # A category may need several selectors (Overpass cannot OR different keys in one filter).
 _SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
-    PoiCategory.CAMPSITE: ('["tourism"~"^(camp_site|caravan_site)$"]',),
+    PoiCategory.CAMPSITE: ('["tourism"="camp_site"]',),
+    PoiCategory.OVERNIGHT_PARKING: ('["tourism"="caravan_site"]',),
+    PoiCategory.DUMP_STATION: (
+        '["amenity"="sanitary_dump_station"]',
+        '["amenity"="water_point"]',
+        '["amenity"="drinking_water"]["caravans"="yes"]',
+        '["amenity"="drinking_water"]["motorhome"="yes"]',
+    ),
     PoiCategory.FUEL: ('["amenity"="fuel"]',),
     PoiCategory.CHARGING: ('["amenity"="charging_station"]',),
     PoiCategory.HOSTEL: ('["tourism"="hostel"]',),
@@ -284,8 +292,14 @@ def _sample(line: list[LonLat], max_points: int) -> list[LonLat]:
 def _category(tags: dict[str, Any]) -> PoiCategory | None:
     tourism, amenity = tags.get("tourism"), tags.get("amenity")
     historic, leisure = tags.get("historic"), tags.get("leisure")
-    if tourism in ("camp_site", "caravan_site"):
+    if tourism == "camp_site":
         return PoiCategory.CAMPSITE
+    if tourism == "caravan_site":
+        return PoiCategory.OVERNIGHT_PARKING
+    if amenity in ("sanitary_dump_station", "water_point") or (
+        amenity == "drinking_water" and "yes" in (tags.get("caravans"), tags.get("motorhome"))
+    ):
+        return PoiCategory.DUMP_STATION
     if tourism == "hostel":
         return PoiCategory.HOSTEL
     if tourism == "guest_house":
@@ -351,6 +365,7 @@ def _parse_element(element: Any) -> PoiResult | None:
             opening_hours=str(hours)[:300] if hours else None,
             country_code=normalize_country(tags.get("addr:country")),
             details=details,
+            services=parse_services(tags, category),
         )
     except KeyError, TypeError, ValueError, AttributeError:
         return None

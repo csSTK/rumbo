@@ -8,6 +8,7 @@ from rumbo.integrations.pois import (
     PoiCategory,
     PoiError,
     PoiRateLimitedError,
+    PoiServices,
     PoiTimeoutError,
 )
 
@@ -53,7 +54,8 @@ async def test_around_query_shape_per_category() -> None:
     q = _query(seen[0])
     assert seen[0].method == "POST"
     assert "[out:json]" in q
-    assert "camp_site|caravan_site" in q
+    assert 'nw["tourism"="camp_site"](around:5000,38.7,-9.1);' in q
+    assert "caravan_site" not in q
     assert '"amenity"="fuel"' in q
     assert "charging_station" not in q
     assert "(around:5000,38.7,-9.1)" in q
@@ -486,3 +488,79 @@ async def test_lodging_name_body_is_a_well_formed_ql_string(name: str) -> None:
         assert body[i] != '"', "unescaped quote"
         i += 2 if body[i] == "\\" else 1
     assert i == len(body), "trailing backslash escapes the closing quote"
+
+
+async def test_overnight_parking_and_dump_station_selectors() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    await c.search_around((0, 0), 1000, [PoiCategory.OVERNIGHT_PARKING])
+    await c.search_around((0, 0), 1000, [PoiCategory.DUMP_STATION])
+    parking, dump = _query(seen[0]), _query(seen[1])
+    assert 'nw["tourism"="caravan_site"](around:1000,0.0,0.0);' in parking
+    assert "camp_site" not in parking
+    for selector in (
+        '["amenity"="sanitary_dump_station"]',
+        '["amenity"="water_point"]',
+        '["amenity"="drinking_water"]["caravans"="yes"]',
+        '["amenity"="drinking_water"]["motorhome"="yes"]',
+    ):
+        assert f"nw{selector}(around:1000,0.0,0.0);" in dump
+    # drinking_water is never selected on its own
+    assert dump.count('"drinking_water"') == 2
+    assert dump.count('"drinking_water"]["') == 2
+
+
+@pytest.mark.parametrize(
+    ("tags", "category"),
+    [
+        ({"tourism": "caravan_site"}, PoiCategory.OVERNIGHT_PARKING),
+        ({"tourism": "camp_site"}, PoiCategory.CAMPSITE),
+        ({"amenity": "sanitary_dump_station"}, PoiCategory.DUMP_STATION),
+        ({"amenity": "water_point"}, PoiCategory.DUMP_STATION),
+        ({"amenity": "drinking_water", "caravans": "yes"}, PoiCategory.DUMP_STATION),
+        ({"amenity": "drinking_water", "motorhome": "yes"}, PoiCategory.DUMP_STATION),
+    ],
+)
+async def test_camper_elements_are_categorised_and_unnamed_kept(
+    tags: dict[str, str], category: PoiCategory
+) -> None:
+    element = {"type": "node", "id": 5, "lat": 1, "lon": 2, "tags": tags}
+    out = await _client(_ok([element])).search_around((0, 0), 1000, [category])
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/5", None, category)]
+    assert isinstance(out[0].services, PoiServices)
+
+
+async def test_plain_drinking_water_is_not_a_poi() -> None:
+    elements = [
+        {"type": "node", "id": 1, "lat": 1, "lon": 2, "tags": {"amenity": "drinking_water"}},
+        {
+            "type": "node",
+            "id": 2,
+            "lat": 1,
+            "lon": 2,
+            "tags": {"amenity": "drinking_water", "caravans": "no"},
+        },
+    ]
+    assert await _client(_ok(elements)).search_around((0, 0), 1000, list(PoiCategory)) == []
+
+
+async def test_services_parsed_for_camper_categories_only_and_details_unchanged() -> None:
+    camp = {
+        **CAMP,
+        "tags": {**CAMP["tags"], "power_supply": "yes", "capacity": "40", "maxstay": "3 nights"},
+    }  # type: ignore[dict-item]
+    parking = {
+        "type": "way",
+        "id": 7,
+        "center": {"lat": 1, "lon": 2},
+        "tags": {"tourism": "caravan_site", "drinking_water": "yes", "fee": "no"},
+    }
+    fuel = {**_fuel(3), "tags": {"amenity": "fuel", "power_supply": "yes"}}
+    c, p, f = await _client(_ok([camp, parking, fuel])).search_around(
+        (0, 0), 1000, list(PoiCategory)
+    )
+    assert c.services == PoiServices(power=True, max_stay="3 nights")
+    assert c.details == {"capacity": "40"}
+    assert p.services == PoiServices(water=True, fee=False)
+    assert p.details == {}
+    assert f.services is None

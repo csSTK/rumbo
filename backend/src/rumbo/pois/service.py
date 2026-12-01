@@ -131,6 +131,8 @@ POI_CACHE_SIZE = 512
 
 _FALLBACK_NAMES = {
     PoiCategory.CAMPSITE: "Campsite",
+    PoiCategory.OVERNIGHT_PARKING: "Overnight parking",
+    PoiCategory.DUMP_STATION: "Dump station",
     PoiCategory.FUEL: "Fuel station",
     PoiCategory.CHARGING: "Charging station",
     PoiCategory.HOSTEL: "Hostel",
