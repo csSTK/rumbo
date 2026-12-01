@@ -2,6 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -81,7 +82,9 @@ async def send_message(
     photon: Annotated[PhotonAccommodationSearch | None, Depends(get_accommodation_search)],
     request: Request,
 ) -> StreamingResponse:
-    """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`."""
+    """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`, with a
+    `: ping` comment line after 15 s of silence. A dropped client cancels the turn and frees its
+    lease at once (see `chat.with_heartbeat`)."""
     session = await service.get_own_session(db, user, session_id)
     # One in-flight turn per session (409). Freed when the stream ends, fails or is dropped.
     session_id = session.id  # read now: a rollback later expires the ORM object
@@ -118,20 +121,23 @@ async def send_message(
             async with metered_client(
                 db, ai, "chat", settings, check_limit=False, reservation=reservation
             ) as client:
-                async for chunk in chat.event_stream(
-                    db=db,
-                    session=session,
-                    access=access,
-                    client=client,
-                    geocoder=geocoder,
-                    lodging_search=lodging_search,
-                    user_text=body.text,
-                    context=context,
-                    locale=user.locale,
+                async for chunk in chat.with_heartbeat(
+                    chat.event_stream(
+                        db=db,
+                        session=session,
+                        access=access,
+                        client=client,
+                        geocoder=geocoder,
+                        lodging_search=lodging_search,
+                        user_text=body.text,
+                        context=context,
+                        locale=user.locale,
+                    )
                 ):
                     yield chunk
         finally:
-            await finish()
+            with anyio.CancelScope(shield=True):  # a client disconnect cancels this task
+                await finish()
 
     async def cleanup() -> None:
         # Fallback when the response ended without the stream ever starting (client gone).

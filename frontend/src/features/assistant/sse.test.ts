@@ -26,6 +26,14 @@ describe('readSse', () => {
     ])
   })
 
+  it('ignores comment heartbeat lines between and inside events', async () => {
+    const events = await collect([': ping\n\nevent: text\ndata: {"delta":"a"}\n\n: ping\n\n', 'event: done\n: ping\ndata: {"message_id":"m1"}\n\n'])
+    expect(events).toEqual([
+      { event: 'text', data: { delta: 'a' } },
+      { event: 'done', data: { message_id: 'm1' } },
+    ])
+  })
+
   it('drops events with malformed JSON', async () => {
     const events = await collect(['event: text\ndata: {nope\n\nevent: text\ndata: {"delta":"ok"}\n\n'])
     expect(events).toEqual([{ event: 'text', data: { delta: 'ok' } }])

@@ -10,12 +10,14 @@ used tools saves the assistant message (all blocks, including opaque thinking pa
 with its tool-result message in ONE commit, so a stored tool_use always has its result.
 """
 
+import asyncio
 import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
+import anyio
 from fastapi import HTTPException, status
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
@@ -390,6 +392,57 @@ def _event_ops(proposal: dict[str, Any]) -> list[dict[str, Any]]:
             item.update(display[i])
         out.append(item)
     return out
+
+
+HEARTBEAT_SECONDS = 15.0
+"""Silence after which the stream gets an SSE comment line, so proxies and QUIC/HTTP3 clients
+do not drop a response that is only waiting for the model or a tool."""
+
+
+async def with_heartbeat(
+    stream: AsyncIterator[str], interval: float | None = None
+) -> AsyncIterator[str]:
+    """Pass `stream` through and add ``: ping`` comment lines after `interval` seconds without
+    a chunk (events are never reordered or dropped; clients ignore comment lines).
+
+    A client disconnect cancels the consumer: the source is cancelled and closed before this
+    returns, so the turn ends with the connection. That is safe for the stored history: a model
+    iteration is stored in one commit (the assistant tool_use message and its tool results
+    together), so a cancelled turn leaves the user message and whole earlier iterations, never
+    a tool_use without its result. The caller's ``finish()`` then frees the turn lease."""
+    # Each `__anext__` runs in its own task, so the source must not hold a cancel scope or
+    # `asyncio.timeout` open across a yield.
+    wait = HEARTBEAT_SECONDS if interval is None else interval
+    iterator = stream.__aiter__()
+
+    async def advance() -> str:
+        return await iterator.__anext__()
+
+    pending: asyncio.Future[str] | None = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(advance())
+            done, _ = await asyncio.wait({pending}, timeout=wait)
+            if not done:
+                yield ": ping\n\n"
+                continue
+            try:
+                chunk = pending.result()
+            except StopAsyncIteration:
+                pending = None
+                return
+            pending = None
+            yield chunk
+    finally:
+        # Shielded: the cancelling scope would otherwise abort this cleanup too.
+        with anyio.CancelScope(shield=True):
+            if pending is not None and not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            aclose = getattr(iterator, "aclose", None)
+            if aclose is not None:
+                await aclose()
 
 
 async def event_stream(

@@ -249,6 +249,8 @@ Your proxy terminates HTTPS and forwards to `127.0.0.1:8080`. It must set `X-For
 
 Apply the log rules from [Behind a reverse proxy](#behind-a-reverse-proxy) to either proxy: share, calendar and magic-link URLs carry tokens (for nginx: the redacting `access_log` and the token-route location with `error_log ... crit` shown there).
 
+Chat replies and AI drafts are streamed (server-sent events) and can be silent for a while, so your proxy must not buffer `/api` responses (nginx: `proxy_buffering off`) and needs an idle/read timeout of at least 330 s (nginx: `proxy_read_timeout 330s`), matching the `web` container's own `/api` proxy. The chat stream sends a `: ping` comment line every 15 s while the model works, so a proxy that closes idle connections sooner (or cuts HTTP/3 streams) drops the reply; the turn then ends on the server and the chat can be resent.
+
 Caddy:
 
 ```caddy

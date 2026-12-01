@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import anyio
 from fastapi import HTTPException, status
 from sqlalchemy import delete, event, func, or_, select, update
 from sqlalchemy.engine import Connection
@@ -86,7 +87,11 @@ async def end_turn(db: AsyncSession, session_id: uuid.UUID, token: uuid.UUID) ->
     """Release the lease taken with `token` (idempotent; a lease since taken by another turn is
     left alone). Shielded, so a cancelled stream still frees the session."""
     task = asyncio.ensure_future(_release(db, session_id, token))
-    await asyncio.shield(task)
+    # The anyio shield keeps a response task group's level-triggered cancel (client disconnect)
+    # from interrupting the wait; asyncio.shield keeps a plain task.cancel() from stopping the
+    # release itself.
+    with anyio.CancelScope(shield=True):
+        await asyncio.shield(task)
 
 
 def _not_found() -> HTTPException:
