@@ -120,16 +120,37 @@ export function ChatSheet({
 
   useEffect(() => {
     let live = true
-    listSessions(tripId)
-      .then(async (sessions) => {
+    ;(async () => {
+      let running = false
+      try {
+        const sessions = await listSessions(tripId)
         const latest = [...sessions].sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))[0]
-        if (!latest) return []
-        sessionId.current = latest.id
-        return listMessages(latest.id)
-      })
-      .then((messages) => live && setItems(toItems(messages)))
-      .catch(() => live && setError(t('loadFailed')))
-      .finally(() => live && setReady(true))
+        if (latest) {
+          sessionId.current = latest.id
+          running = latest.turn_running === true
+          const messages = await listMessages(latest.id)
+          if (live) setItems(toItems(messages))
+        }
+      } catch {
+        if (live) setError(t('loadFailed'))
+      }
+      if (!live) return
+      setReady(true)
+      if (!running) return
+      // A reply is still being written (another tab, or a stream that dropped): wait for it.
+      const controller = new AbortController()
+      abort.current = controller
+      setStreaming(true)
+      const result = await recover(controller.signal)
+      if (controller.signal.aborted) return
+      if (result.messages) setItems(toItems(result.messages))
+      else setError(result.unreachable ? t('unreachable') : t('turnBusy'))
+      refocus.current = true
+      setWaiting(false)
+      setRecovering(false)
+      setStreaming(false)
+      if (abort.current === controller) abort.current = null
+    })()
     return () => {
       live = false
       abort.current?.abort() // closing the sheet stops the reply
@@ -177,26 +198,31 @@ export function ChatSheet({
    * Waits (with backoff) until the server has finished or dropped the turn, then returns the
    * stored messages. Null when the wait is capped. Keeps the working indicator on meanwhile.
    */
-  async function recover(signal: AbortSignal): Promise<ChatMessage[] | null> {
+  async function recover(signal: AbortSignal): Promise<{ messages: ChatMessage[] | null; unreachable: boolean }> {
     setWaiting(true)
     setRecovering(true)
     setAnnounce(t('recovering'))
     setTool(null)
+    if (!navigator.onLine) return { messages: null, unreachable: true } // nothing to wait for
+    let failures = 0
     for (const delay of RECOVERY.delays) {
-      if (!(await wait(delay, signal))) return null
+      if (!(await wait(delay, signal))) return { messages: null, unreachable: false }
       const id = sessionId.current
-      if (!id) return null
+      if (!id) return { messages: null, unreachable: true }
       try {
         const sessions = await listSessions(tripId)
-        if (signal.aborted) return null
-        if (sessions.find((s) => s.id === id)?.turn_running) continue
+        if (signal.aborted) return { messages: null, unreachable: false }
+        if (sessions.find((s) => s.id === id)?.turn_running) {
+          failures = 0
+          continue
+        }
         const messages = await listMessages(id)
-        return signal.aborted ? null : messages
+        return { messages: signal.aborted ? null : messages, unreachable: false }
       } catch {
-        // offline or a hiccup: try again on the next tick
+        failures += 1 // offline or a hiccup: try again on the next tick
       }
     }
-    return null
+    return { messages: null, unreachable: failures === RECOVERY.delays.length }
   }
 
   async function submit(e: FormEvent) {
@@ -240,7 +266,7 @@ export function ChatSheet({
           setError(t('unreachable'))
         } else if (busy || !(err instanceof ApiError)) {
           // The server may still be writing the reply: wait for it, then show what it stored.
-          const stored = await recover(controller.signal)
+          const { messages: stored, unreachable } = await recover(controller.signal)
           if (controller.signal.aborted) return
           refocus.current = true
           if (stored) {
@@ -248,7 +274,6 @@ export function ChatSheet({
             setItems(next)
             // Stored when the chat now holds more user messages than before this send (never on 409).
             const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
-            if (!echoed) setText(message)
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
@@ -256,10 +281,17 @@ export function ChatSheet({
               .map((i) => i.text || i.proposal?.summary || '')
               .join(' ')
             setAnnounce(reply)
+            if (!echoed) setText(message)
+            else if (!reply) {
+              // The turn was cut off before any reply was stored: send the message again.
+              setText(message)
+              setError(t('interrupted'))
+            }
           } else {
-            setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
+            // Nothing to show: drop the question and the half-written reply, give the text back.
+            setItems((all) => all.filter((i) => i.key !== `user-${draftKey}` && i.key !== draftKey))
             setText(message)
-            setError(busy || received ? t('turnBusy') : t('unreachable'))
+            setError(unreachable ? t('unreachable') : t('turnBusy'))
           }
         } else {
           if (!received) {

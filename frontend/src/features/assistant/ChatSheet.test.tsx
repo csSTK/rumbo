@@ -235,12 +235,15 @@ describe('ChatSheet', () => {
     const working = () => screen.queryByRole('img', { name: /Thinking…|Still working/ })
 
     it('keeps the indicator on a 409, polls, then frees the input with the text restored', async () => {
-      let running = 2
+      let running = 0 // set when the send is rejected: the other turn runs for two polls
       const calls = stubApi({
         [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: running-- > 0 }]),
         'GET /api/chat-sessions/s1/messages': () =>
           json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'first' }] }), msg({ id: 'a', content: [{ type: 'text', text: 'Stored reply' }] })]),
-        'POST /api/chat-sessions/s1/messages': busy,
+        'POST /api/chat-sessions/s1/messages': () => {
+          running = 2
+          return busy()
+        },
       })
       renderSheet()
       await send('second message')
@@ -336,6 +339,90 @@ describe('ChatSheet', () => {
       await send('second message')
       await screen.findByRole('alert')
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('tells the user when the stored history ends with their message and no reply', async () => {
+      const live = liveStream()
+      let stored = false
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(stored ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          stored = true
+          return live.response
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      live.fail()
+      expect(await screen.findByRole('alert')).toHaveTextContent('The answer was interrupted. Send your message again.')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Plan day 1'))
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+    })
+
+    it('drops the question and the half-written reply after a capped wait', async () => {
+      const live = liveStream()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: true }]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': () => live.response,
+      })
+      renderSheet()
+      await send('Where to eat?')
+      live.push('text', { delta: 'Try ' })
+      await screen.findByText('Try')
+      live.fail()
+      await screen.findByRole('alert')
+      expect(screen.queryByText('Try')).toBeNull()
+      expect(screen.queryByText('Where to eat?', { selector: '.chat__bubble' })).toBeNull()
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Where to eat?')
+    })
+
+    it('does not wait when the device is offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      const calls = stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': busy,
+      })
+      renderSheet()
+      await send('hi')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the assistant.')
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('hi')
+      expect(calls.filter((c) => c.key.startsWith('GET')).length).toBe(2) // only the initial load
+    })
+
+    it('ends with unreachable when every poll fails', async () => {
+      let loaded = false
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => {
+          if (!loaded) {
+            loaded = true
+            return json([session])
+          }
+          throw new TypeError('network error')
+        },
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': busy,
+      })
+      renderSheet()
+      await send('hi')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the assistant.')
+    })
+
+    it('starts in the recovering state when the session already has a running turn', async () => {
+      let polls = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: polls++ < 2 }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(polls > 2 ? [msg({ id: 'a', content: [{ type: 'text', text: 'Done now' }] })] : []),
+      })
+      renderSheet()
+      expect(await screen.findByRole('img', { name: 'Still working on your last message…' })).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+      expect(await screen.findByText('Done now')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled())
     })
 
     it('stops polling when the sheet closes', async () => {
