@@ -100,3 +100,26 @@ async def test_route_leg_cascades_with_trip_and_stop(db_session: AsyncSession) -
     await db_session.flush()
     db_session.expire_all()
     assert (await db_session.execute(select(RouteLeg))).first() is None
+
+
+async def test_route_leg_surface_and_ferry_default_to_null(db_session: AsyncSession) -> None:
+    trip, a, b = await _two_stops(db_session)
+    db_session.add(_leg(trip, a, b))
+    await db_session.flush()
+    db_session.expire_all()
+    loaded = (await db_session.execute(select(RouteLeg))).scalar_one()
+    assert loaded.unpaved_m is None
+    assert loaded.has_ferry is None
+
+
+async def test_route_leg_accepts_zero_and_rejects_negative_unpaved_metres(
+    db_session: AsyncSession,
+) -> None:
+    trip, a, b = await _two_stops(db_session)
+    async with db_session.begin_nested():
+        db_session.add(_leg(trip, a, b, unpaved_m=0, has_ferry=True))
+        await db_session.flush()
+    async with db_session.begin_nested():
+        db_session.add(_leg(trip, a, b, unpaved_m=-1))
+        with pytest.raises(IntegrityError, match="ck_route_legs_unpaved_m"):
+            await db_session.flush()

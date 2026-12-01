@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -10,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     Time,
@@ -130,6 +132,22 @@ class Trip(SyncMixin, Base):
         CheckConstraint(
             "daily_budget_minor IS NULL OR daily_budget_minor >= 0", name="daily_budget_minor"
         ),
+        CheckConstraint(
+            "vehicle_height_m IS NULL OR vehicle_height_m BETWEEN 1.5 AND 4.5",
+            name="vehicle_height_m",
+        ),
+        CheckConstraint(
+            "vehicle_width_m IS NULL OR vehicle_width_m BETWEEN 1.5 AND 3.0",
+            name="vehicle_width_m",
+        ),
+        CheckConstraint(
+            "vehicle_length_m IS NULL OR vehicle_length_m BETWEEN 2.5 AND 20.0",
+            name="vehicle_length_m",
+        ),
+        CheckConstraint(
+            "vehicle_weight_t IS NULL OR vehicle_weight_t BETWEEN 0.5 AND 40.0",
+            name="vehicle_weight_t",
+        ),
     )
 
     title: Mapped[str] = mapped_column(String(200))
@@ -141,6 +159,11 @@ class Trip(SyncMixin, Base):
     ev_range_km: Mapped[int | None] = mapped_column(default=None)
     daily_budget_minor: Mapped[int | None] = mapped_column(default=None)
     daily_budget_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # Camper dimensions for routing (metres, tonnes); NULL means unknown, not zero.
+    vehicle_height_m: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), default=None)
+    vehicle_width_m: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), default=None)
+    vehicle_length_m: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), default=None)
+    vehicle_weight_t: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), default=None)
     # The currency expenses, shares, balances and settlements are held in. Set at creation (the
     # owner's home currency); locked once the trip has expenses or settlements.
     currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
@@ -358,6 +381,7 @@ class RouteLeg(SyncMixin, Base):
         CheckConstraint(_in("mode", LEG_MODES), name="mode"),
         CheckConstraint("distance_m >= 0", name="distance_m"),
         CheckConstraint("duration_s >= 0", name="duration_s"),
+        CheckConstraint("unpaved_m IS NULL OR unpaved_m >= 0", name="unpaved_m"),
         CheckConstraint(
             "(origin_end IS NULL AND from_stop_id IS NOT NULL AND to_stop_id IS NOT NULL)"
             " OR (origin_end IS NOT NULL AND origin_end = 'start'"
@@ -395,6 +419,9 @@ class RouteLeg(SyncMixin, Base):
     toll_countries: Mapped[list[str]] = mapped_column(
         ARRAY(String(2)), default=list, server_default=text("'{}'")
     )
+    # Metres on unpaved roads and whether the leg takes a ferry; NULL = not known (older legs).
+    unpaved_m: Mapped[int | None] = mapped_column(default=None)
+    has_ferry: Mapped[bool | None] = mapped_column(Boolean, default=None)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
