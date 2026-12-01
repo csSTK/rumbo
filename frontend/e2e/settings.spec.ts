@@ -52,3 +52,38 @@ test('settings: the saved dark theme applies on load without opening Settings', 
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
+
+test('settings: sign out on all devices asks first, then ends every session and returns to sign-in', async ({ page, api, context }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/logout-all', { status: 204 })
+  await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Sign out on all devices' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('every device, including this one')
+
+  // Cancel keeps the session.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+
+  api.mock('GET', '/api/auth/me', { status: 401, body: { code: 'unauthorized', message: 'Not signed in' } }) // the session is gone
+  const request = page.waitForRequest((r) => r.url().endsWith('/api/auth/logout-all'))
+  await page.getByRole('button', { name: 'Sign out on all devices' }).click()
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click()
+  expect((await request).headers()['x-csrf-token']).toBe('csrf-123')
+  await expect(page).toHaveURL(/\/login$/)
+})
+
+test('settings: a failed sign-out on all devices keeps the user signed in and says so', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('POST', '/api/auth/logout-all', { status: 500, body: { code: 'internal_error', message: 'x' } })
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Sign out on all devices' }).click()
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not sign you out')
+  await expect(page).toHaveURL(/\/settings$/)
+})

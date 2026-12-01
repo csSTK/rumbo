@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
@@ -7,6 +7,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { NotificationsCard } from './NotificationsCard'
+import { SignOutEverywhereCard } from './SignOutEverywhereCard'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -32,6 +33,7 @@ export function SettingsPage() {
 function SettingsForm({ user }: { user: CurrentUser }) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
+  const navigate = useNavigate()
   const [name, setName] = useState(user.display_name ?? '')
   const [currency, setCurrency] = useState(user.home_currency)
   const [saved, setSaved] = useState(false)
@@ -155,6 +157,8 @@ function SettingsForm({ user }: { user: CurrentUser }) {
       </div>
 
       <NotificationsCard />
+
+      <SignOutEverywhereCard onSignedOut={() => void navigate({ to: '/login' })} />
 
       <InboxAddressCard />
 

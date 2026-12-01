@@ -137,6 +137,18 @@ async def update_me(
     return UserOut.model_validate(user)
 
 
+@router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_all(
+    session: Annotated[Session, Depends(current_session)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    await service.delete_all_sessions(db, session.user_id)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response, settings)
+    return response
+
+
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
     session: Annotated[Session, Depends(current_session)],

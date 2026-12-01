@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,6 +138,12 @@ async def create_session(db: AsyncSession, user: User) -> str:
 
 async def delete_session(db: AsyncSession, session: Session) -> None:
     await db.delete(session)
+    await db.commit()
+
+
+async def delete_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Sign the user out everywhere: every session of the account, this one included."""
+    await db.execute(delete(Session).where(Session.user_id == user_id))
     await db.commit()
 
 

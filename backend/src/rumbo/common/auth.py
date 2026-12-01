@@ -92,8 +92,13 @@ async def current_session(
     if not token:
         raise _unauthorized()
     now = datetime.now(UTC)
+    max_age = timedelta(days=settings.session_max_days)
     session = await db.scalar(
-        select(Session).where(Session.session_hash == hash_token(token), Session.expires_at > now)
+        select(Session).where(
+            Session.session_hash == hash_token(token),
+            Session.expires_at > now,
+            Session.created_at > now - max_age,
+        )
     )
     if session is None:
         raise _unauthorized()
@@ -115,7 +120,8 @@ async def current_session(
 
     if now - session.last_seen_at > SESSION_REFRESH_AFTER:
         session.last_seen_at = now
-        session.expires_at = now + SESSION_TTL
+        # Sliding window, but never past the absolute end of the session.
+        session.expires_at = min(now + SESSION_TTL, session.created_at + max_age)
         await db.commit()
         set_session_cookies(response, settings, token)
     return session

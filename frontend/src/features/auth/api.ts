@@ -109,6 +109,11 @@ export function devLogin(email: string): Promise<void> {
   return apiFetch<void>('/auth/dev-login', { method: 'POST', body: JSON.stringify({ email }) })
 }
 
+/** Ends every session of the account, this one included. */
+export function logoutAll(): Promise<void> {
+  return apiFetch<void>('/auth/logout-all', { method: 'POST' })
+}
+
 export function logout(): Promise<void> {
   return apiFetch<void>('/auth/logout', { method: 'POST' })
 }

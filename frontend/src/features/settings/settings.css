@@ -93,6 +93,11 @@
   transform: scale(var(--press-scale));
 }
 
+.settings__button--danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
 .settings__button:disabled {
   opacity: 0.6;
   cursor: default;

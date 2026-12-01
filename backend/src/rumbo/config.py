@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     # Session/CSRF cookies are Secure; only switch off for plain-http local dev.
     cookie_secure: bool = Field(default=True, validation_alias="RUMBO_COOKIE_SECURE")
 
+    # A session ends this many days after sign-in however often it is used (the sliding 30-day
+    # window cannot extend it past this).
+    session_max_days: int = Field(default=90, gt=0, validation_alias="RUMBO_SESSION_MAX_DAYS")
+
     # Dev-only: POST /auth/dev-login signs in any email without a magic link. Never enable on
     # a real host; refused together with Secure cookies.
     dev_login: bool = Field(default=False, validation_alias="RUMBO_DEV_LOGIN")

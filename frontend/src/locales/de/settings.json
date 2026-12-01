@@ -14,6 +14,18 @@
   "assistant": "Assistent",
   "aiSettings": "KI-Einstellungen",
   "documents": "Dokumente",
+  "signOutAll": {
+    "heading": "Sitzungen",
+    "text": "Auf anderen Geräten angemeldet oder eines verloren? Beende alle Sitzungen deines Kontos auf einmal.",
+    "button": "Auf allen Geräten abmelden",
+    "error": "Abmelden fehlgeschlagen. Du bist weiterhin angemeldet; versuche es erneut.",
+    "confirmTitle": "Auf allen Geräten abmelden?",
+    "confirmText": "Damit endet deine Sitzung auf jedem Gerät, auch auf diesem. Überall brauchst du dann einen neuen Anmeldelink.",
+    "unsynced_one": "{{count}} noch nicht synchronisierte Änderung geht verloren.",
+    "unsynced_other": "{{count}} noch nicht synchronisierte Änderungen gehen verloren.",
+    "cancel": "Abbrechen",
+    "confirm": "Überall abmelden"
+  },
   "saveError": "Deine Änderungen konnten nicht gespeichert werden. Prüfe die Werte und versuche es erneut.",
   "ai": {
     "title": "KI-Einstellungen",
