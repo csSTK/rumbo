@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import MagicLinkToken, Session, User, new_inbox_token
 from rumbo.common.auth import SESSION_TTL, hash_token
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings
 from rumbo.integrations.email import MailError, get_mailer, render_magic_link
+from rumbo.trips.models import TripInvite
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +38,39 @@ async def rotate_inbox_token(db: AsyncSession, user_id: uuid.UUID) -> str:
     return token
 
 
-async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -> None:
-    """Create the user if needed and mail a single-use login link.
+async def _may_sign_up(db: AsyncSession, settings: Settings, email: str) -> bool:
+    """A new account needs an open instance, an allowlist match or a pending trip invite."""
+    if settings.signup_allowed(email):
+        return True
+    invited = await db.scalar(
+        select(TripInvite.id)
+        .where(TripInvite.email == email, TripInvite.status == "pending")
+        .limit(1)
+    )
+    return invited is not None
 
-    Never raises for mail problems and behaves the same for new and known users, so the caller
-    cannot be used to find out which addresses have an account.
-    """
-    user = await get_or_create_user(db, email)
-    user_id = user.id
-    locale = user.locale
+
+async def request_magic_link(
+    db: AsyncSession, settings: Settings, email: str, *, mail_cap: RateLimiter | None = None
+) -> None:
+    """Mail a single-use login link. A new address gets no user row yet: the account is created
+    when the link is used. Never raises for mail problems and does the same (and answers the
+    same) for new, known and not-allowed addresses, so the caller cannot be used to find out
+    which addresses have an account. `mail_cap` is the instance-wide hourly limit on login mails;
+    over it, or for an address the allowlist rejects, nothing is stored or sent."""
+    user = await db.scalar(select(User).where(User.email == email))
+    if user is None and not await _may_sign_up(db, settings, email):
+        logger.info("Login link not sent: address is not on the signup allowlist")
+        return
+    if mail_cap is not None and not mail_cap.allow("instance"):
+        logger.warning("Login link not sent: the instance-wide hourly mail cap is reached")
+        return
+    locale = user.locale if user is not None else "en"
     token = secrets.token_urlsafe(32)
     db.add(
         MagicLinkToken(
-            user_id=user_id,
+            user_id=user.id if user is not None else None,
+            email=email,
             token_hash=hash_token(token),
             expires_at=datetime.now(UTC) + MAGIC_LINK_TTL,
         )
@@ -64,23 +86,36 @@ async def request_magic_link(db: AsyncSession, settings: Settings, email: str) -
 
 
 async def consume_magic_link(db: AsyncSession, token: str) -> User | None:
-    """Atomically use a valid token once. Unknown, used and expired tokens all give None."""
+    """Atomically use a valid token once and return its user, creating the account on first use.
+    Unknown, used and expired tokens all give None."""
     now = datetime.now(UTC)
-    user_id = await db.scalar(
-        update(MagicLinkToken)
-        .where(
-            MagicLinkToken.token_hash == hash_token(token),
-            MagicLinkToken.used_at.is_(None),
-            MagicLinkToken.expires_at > now,
+    row = (
+        await db.execute(
+            update(MagicLinkToken)
+            .where(
+                MagicLinkToken.token_hash == hash_token(token),
+                MagicLinkToken.used_at.is_(None),
+                MagicLinkToken.expires_at > now,
+            )
+            .values(used_at=now)
+            .returning(MagicLinkToken.user_id, MagicLinkToken.email)
         )
-        .values(used_at=now)
-        .returning(MagicLinkToken.user_id)
-    )
-    if user_id is None:
+    ).one_or_none()
+    if row is None:
+        await db.rollback()
+        return None
+    user_id, email = row
+    if user_id is not None:
+        user = await db.get(User, user_id)
+    elif email is not None:
+        user = await get_or_create_user(db, email)
+    else:
+        user = None
+    if user is None:
         await db.rollback()
         return None
     await db.commit()
-    return await db.get(User, user_id)
+    return user
 
 
 async def create_session(db: AsyncSession, user: User) -> str:

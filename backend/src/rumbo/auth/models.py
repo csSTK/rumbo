@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin
@@ -27,10 +27,16 @@ class MagicLinkToken(IdTimestampMixin, Base):
     """A login link. Only the SHA-256 hash of the emailed token is stored."""
 
     __tablename__ = "magic_link_tokens"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    __table_args__ = (
+        CheckConstraint("user_id IS NOT NULL OR email IS NOT NULL", name="user_or_email"),
     )
+
+    # Links requested for an address without an account have no user yet: the account is created
+    # when the link is used (`email`). Links issued before that change carry `user_id` only.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, default=None
+    )
+    email: Mapped[str | None] = mapped_column(String(320), default=None)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

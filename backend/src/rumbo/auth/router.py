@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service
+from rumbo.auth.limits import link_limiters
 from rumbo.auth.models import Session, User
 from rumbo.auth.schemas import AuthConfig, LinkRequest, SettingsUpdate, UserOut
 from rumbo.common.auth import (
@@ -15,29 +16,12 @@ from rumbo.common.auth import (
 )
 from rumbo.common.client_ip import client_ip
 from rumbo.common.db import get_session
-from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 # Mounted at /api by main.py, so the path is /api/me. Write-only: the current user is read
 # from GET /api/auth/me, which PATCH returns in the same shape.
 me_router = APIRouter(prefix="/me", tags=["auth"])
-
-# Silent limits (the response never changes, so they leak nothing). Per process.
-_EMAIL_LIMIT = 5
-_IP_LIMIT = 20
-_WINDOW_SECONDS = 3600
-
-
-def _limiters(request: Request) -> tuple[RateLimiter, RateLimiter]:
-    state = request.app.state
-    if not hasattr(state, "link_limiters"):
-        state.link_limiters = (
-            RateLimiter(_EMAIL_LIMIT, _WINDOW_SECONDS),
-            RateLimiter(_IP_LIMIT, _WINDOW_SECONDS),
-        )
-    limiters: tuple[RateLimiter, RateLimiter] = state.link_limiters
-    return limiters
 
 
 @router.post("/link", status_code=status.HTTP_202_ACCEPTED)
@@ -47,13 +31,13 @@ async def request_link(
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
-    by_email, by_ip = _limiters(request)
+    limiters = link_limiters(request, settings)
     ip = client_ip(request, settings)
     # Evaluate both so each records the attempt.
-    email_ok = by_email.allow(body.email)
-    ip_ok = by_ip.allow(ip)
+    email_ok = limiters.by_email.allow(body.email)
+    ip_ok = limiters.by_ip.allow(ip)
     if email_ok and ip_ok:
-        await service.request_magic_link(db, settings, body.email)
+        await service.request_magic_link(db, settings, body.email, mail_cap=limiters.instance)
     return {"status": "accepted"}
 
 

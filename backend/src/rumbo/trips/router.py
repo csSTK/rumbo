@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.auth.limits import link_limiters
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
@@ -80,7 +81,14 @@ async def invite_member(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> InviteOut:
     enforce_invite_limits(request, settings, access.user.id, body.email)
-    return await invites.invite_member(db, settings, access, body.email, body.role)
+    return await invites.invite_member(
+        db,
+        settings,
+        access,
+        body.email,
+        body.role,
+        mail_cap=link_limiters(request, settings).instance,
+    )
 
 
 @router.get("/{trip_id}/invites")

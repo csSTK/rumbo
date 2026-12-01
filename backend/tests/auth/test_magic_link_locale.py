@@ -3,6 +3,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.auth.service import get_or_create_user
 from tests.auth.conftest import FakeMailer
 
 
@@ -16,7 +17,7 @@ async def test_new_user_gets_english_mail(auth_client: AsyncClient, mailer: Fake
 async def test_known_user_with_german_locale_gets_german_mail(
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
-    await auth_client.post("/api/auth/link", json={"email": "de@example.com"})
+    await get_or_create_user(db_session, "de@example.com")
     await db_session.execute(update(User).where(User.email == "de@example.com").values(locale="de"))
     await db_session.commit()
 

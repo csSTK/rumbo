@@ -61,6 +61,16 @@ class Settings(BaseSettings):
     # a real host; refused together with Secure cookies.
     dev_login: bool = Field(default=False, validation_alias="RUMBO_DEV_LOGIN")
 
+    # Who may create a new account: comma-separated emails and `@domain` entries (case-insensitive,
+    # a domain entry matches that exact domain only). Empty = open signup. Existing users and
+    # addresses with a pending trip invite can always sign in.
+    signup_allowed_emails: str = Field(default="", validation_alias="RUMBO_SIGNUP_ALLOWED_EMAILS")
+    # Instance-wide cap on login mails per hour (all addresses together), on top of the per-address
+    # and per-IP limits; a mail over the cap is dropped silently (the answer never changes).
+    magic_link_hourly_limit: int = Field(
+        default=300, gt=0, validation_alias="RUMBO_MAGIC_LINK_HOURLY_LIMIT"
+    )
+
     # Outgoing mail (Mailpit in dev: localhost:1025, no TLS, no auth).
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT")
@@ -356,6 +366,15 @@ class Settings(BaseSettings):
         ctx = ssl.create_default_context(cafile=self.db_sslrootcert)
         ctx.check_hostname = self.db_sslmode == "verify-full"
         return {"ssl": ctx}
+
+    def signup_allowed(self, email: str) -> bool:
+        """Whether `email` matches RUMBO_SIGNUP_ALLOWED_EMAILS (true when the list is empty).
+        Entries are `name@host` or `@host`; matching is case-insensitive and exact."""
+        entries = {e.strip().lower() for e in self.signup_allowed_emails.split(",") if e.strip()}
+        if not entries:
+            return True
+        address = email.strip().lower()
+        return address in entries or f"@{address.rpartition('@')[2]}" in entries
 
     @property
     def user_storage_quota_bytes(self) -> int:

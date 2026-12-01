@@ -19,8 +19,10 @@ async def test_link_returns_202_and_mails_link_for_new_and_known_user(
     assert new.content == known.content
     assert [m["to"] for m in mailer.sent] == ["new@example.com"] * 2
     assert "https://app.test/api/auth/verify?token=" in mailer.sent[0]["text"]
-    users = (await db_session.scalars(select(User))).all()
-    assert len(users) == 1
+    # The account appears when the link is used, not when it is requested.
+    assert (await db_session.scalars(select(User))).all() == []
+    await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
+    assert len((await db_session.scalars(select(User))).all()) == 1
 
 
 async def test_link_stores_only_token_hash(

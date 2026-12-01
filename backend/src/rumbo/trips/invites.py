@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service as auth_service
 from rumbo.auth.models import User
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings
 from rumbo.notifications.service import create_notification
 from rumbo.trips.access import TripAccess
@@ -32,7 +33,13 @@ def _out_invite(invite: TripInvite) -> InviteOut:
 
 
 async def invite_member(
-    db: AsyncSession, settings: Settings, access: TripAccess, email: str, role: str
+    db: AsyncSession,
+    settings: Settings,
+    access: TripAccess,
+    email: str,
+    role: str,
+    *,
+    mail_cap: RateLimiter | None = None,
 ) -> InviteOut:
     """Create (or update the role of) the pending invite and mail the address a login link.
     Mailing is the same for known and unknown addresses."""
@@ -70,7 +77,7 @@ async def invite_member(
     if invite is None:
         raise _not_found()
     out = _out_invite(invite)
-    await auth_service.request_magic_link(db, settings, email)
+    await auth_service.request_magic_link(db, settings, email, mail_cap=mail_cap)
     return out
 
 
