@@ -32,6 +32,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import status
 from sqlalchemy import select
@@ -47,6 +48,7 @@ from rumbo.integrations.routing import (
     RoutingError,
     RoutingNotConfiguredError,
     RoutingQuotaError,
+    VehicleDimensions,
 )
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
@@ -62,34 +64,41 @@ PairKey = tuple[uuid.UUID | None, uuid.UUID | None]
 # Quota protection for the recompute endpoint: at most this many ORS calls per request (the rest
 # stays `uncomputed`, the client calls again), and pairs ORS reported as unroutable are not
 # retried for the cooldown. The cooldown is per process and in memory (a restart or another
-# worker may retry once more); it needs no schema. The key includes the coordinates, so moving a
-# place makes the pair eligible again.
+# worker may retry once more); it needs no schema. The key includes the coordinates, the routing
+# profile and the vehicle dimensions, so moving a place or changing the dimensions makes the pair
+# eligible again.
 MAX_RECOMPUTE_PER_CALL = 10
 UNROUTABLE_COOLDOWN_S = 3600.0
 _MAX_COOLDOWN_ENTRIES = 5000
-_unroutable_until: dict[tuple[PairKey, LonLat, LonLat], float] = {}
+_CooldownKey = tuple[PairKey, LonLat, LonLat, Profile | None, VehicleDimensions | None]
+_unroutable_until: dict[_CooldownKey, float] = {}
 
 
 def _now() -> float:
     return time.monotonic()
 
 
-def _cooldown_key(pair: Pair) -> tuple[PairKey, LonLat, LonLat]:
-    return (pair.key, pair.origin, pair.destination)
+def _cooldown_key(
+    pair: Pair, profile: Profile | None, dimensions: VehicleDimensions | None
+) -> _CooldownKey:
+    return (pair.key, pair.origin, pair.destination, profile, dimensions)
 
 
-def _remember_unroutable(pair: Pair) -> None:
+def _remember_unroutable(
+    pair: Pair, profile: Profile | None, dimensions: VehicleDimensions | None
+) -> None:
     now = _now()
     if len(_unroutable_until) >= _MAX_COOLDOWN_ENTRIES:
         for key in [k for k, until in _unroutable_until.items() if until <= now]:
             del _unroutable_until[key]
         if len(_unroutable_until) >= _MAX_COOLDOWN_ENTRIES:
             _unroutable_until.clear()
-    _unroutable_until[_cooldown_key(pair)] = now + UNROUTABLE_COOLDOWN_S
+    _unroutable_until[_cooldown_key(pair, profile, dimensions)] = now + UNROUTABLE_COOLDOWN_S
 
 
-def _cooling_down(pair: Pair) -> bool:
-    until = _unroutable_until.get(_cooldown_key(pair))
+def _cooling_down(pair: Pair, trip: Trip) -> bool:
+    key = _cooldown_key(pair, _profile(trip), routing_dimensions(trip))
+    until = _unroutable_until.get(key)
     return until is not None and until > _now()
 
 
@@ -219,7 +228,9 @@ async def prepare(
         # Origin legs follow the first and last stop; the ones still missing are retried here
         # unless ORS reported them unroutable recently.
         todo += [
-            p for p in await _sync_origin_legs(db, trip, live, dirty_stops) if not _cooling_down(p)
+            p
+            for p in await _sync_origin_legs(db, trip, live, dirty_stops)
+            if not _cooling_down(p, trip)
         ]
     return todo
 
@@ -272,6 +283,7 @@ async def compute(
 ) -> ComputeOutcome:
     """Phase 3. Never raises for routing problems; the outcome tells callers that care."""
     profile = _profile(trip)
+    dimensions = routing_dimensions(trip)
     # Bulk writes (planner apply, poll close) must not spend the ORS quota in one request: the
     # rest stays uncomputed and is filled by the recompute endpoint.
     pairs = [p for p in pairs if not p.transfer][:MAX_RECOMPUTE_PER_CALL]
@@ -281,7 +293,9 @@ async def compute(
     results: list[tuple[Pair, RoutedLeg]] = []
     for pair in pairs:
         try:
-            routed = await router.route(pair.origin, pair.destination, profile)
+            routed = await router.route(
+                pair.origin, pair.destination, profile, dimensions=dimensions
+            )
         except (RoutingNotConfiguredError, RoutingQuotaError) as exc:
             logger.warning("Leg routing stopped: %s", type(exc).__name__)
             provider_failed = False  # quota / not configured keep their own behaviour
@@ -292,9 +306,11 @@ async def compute(
             continue
         if isinstance(routed, RoutedLeg):
             results.append((pair, routed))
-            _unroutable_until.pop(_cooldown_key(pair), None)  # routable now: no stale cooldown
+            _unroutable_until.pop(
+                _cooldown_key(pair, profile, dimensions), None
+            )  # routable now: no stale cooldown
         else:
-            _remember_unroutable(pair)
+            _remember_unroutable(pair, profile, dimensions)
     outcome = ComputeOutcome(provider_failed=provider_failed, routed=len(results))
     if not results:
         return outcome
@@ -330,6 +346,9 @@ async def compute(
                         toll_countries=(
                             [] if profile == "foot" else countries_needing_tolls(routed.countries)
                         ),
+                        # Walking legs have no surface or ferry data worth showing.
+                        unpaved_m=None if profile == "foot" else routed.unpaved_m,
+                        has_ferry=None if profile == "foot" else routed.has_ferry,
                         computed_at=now,
                     )
                 )
@@ -349,6 +368,26 @@ def routing_profile(travel_style: str, vehicle_profile: str | None) -> Profile |
     if travel_style == "city_trip":
         return "foot"
     return vehicle_profile  # type: ignore[return-value]
+
+
+def routing_dimensions(trip: Trip) -> VehicleDimensions | None:
+    """The trip's camper dimensions for routing; None unless it is a camper on a non-city trip
+    (other profiles ignore dimensions) or when no dimension is set."""
+    return vehicle_dimensions(trip.travel_style, trip.vehicle_profile, trip)
+
+
+def vehicle_dimensions(
+    travel_style: str, vehicle_profile: str | None, source: Any
+) -> VehicleDimensions | None:
+    if travel_style == "city_trip" or vehicle_profile != "camper":
+        return None
+    values = [
+        None if (v := getattr(source, name, None)) is None else float(v)
+        for name in ("vehicle_height_m", "vehicle_width_m", "vehicle_length_m", "vehicle_weight_t")
+    ]
+    if all(v is None for v in values):
+        return None
+    return VehicleDimensions(*values)
 
 
 def _profile(trip: Trip) -> Profile | None:
@@ -373,6 +412,8 @@ def _leg_out(pair: Pair, leg: RouteLeg | None, applicable: bool) -> LegOut:
         duration_s=leg.duration_s,
         geometry=leg.geometry,
         toll_countries=leg.toll_countries,
+        unpaved_m=leg.unpaved_m,
+        has_ferry=leg.has_ferry,
         computed_at=leg.computed_at,
         version=leg.version,
     )
@@ -401,7 +442,9 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     pairs = await consecutive_pairs(db, trip.id)
     existing = await _live_legs(db, trip.id)
     pairs += await origin_pairs(db, trip)
-    todo = [p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p)]
+    todo = [
+        p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p, trip)
+    ]
     outcome = await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
     if outcome.provider_failed and outcome.routed == 0:
         # Nothing was routed: tell the client the provider is down.

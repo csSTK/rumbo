@@ -203,8 +203,8 @@ async def test_leg_routed_for_a_place_that_changed_meanwhile_is_not_stored(
     router.error = None
     original_route = router.route
 
-    async def route_then_change_place(origin, destination, profile):  # type: ignore[no-untyped-def]
-        result = await original_route(origin, destination, profile)
+    async def route_then_change_place(origin, destination, profile, **kw):  # type: ignore[no-untyped-def]
+        result = await original_route(origin, destination, profile, **kw)
         stop = await db_session.get(Stop, uuid.UUID(s2["id"]))
         stop.place_id = other.id
         await db_session.commit()
@@ -237,19 +237,23 @@ async def test_successful_route_clears_the_unroutable_cooldown(  # type: ignore[
     from rumbo.trips import legs as legs_module
 
     legs_module._unroutable_until.clear()
-    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, n=1, vehicle_profile="camper"
+    )
     router.unroutable = True
     await _stop(a, t, d["id"], place)  # the pair is remembered as unroutable
     assert legs_module._unroutable_until
-    # The pair becomes routable: a successful route (here a profile change) clears its cooldown.
+    # The pair becomes routable: a successful route (here after dropping and re-setting the
+    # profile, which routes without consulting the cooldown) clears its cooldown.
     router.unroutable = False
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": None})).status_code == 200
     assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "camper"})).status_code == 200
     assert [leg["status"] for leg in await _legs(a, t)] == ["computed"]
     assert legs_module._unroutable_until == {}
     # Once the leg is gone and routing fails, a recompute must retry the pair, not skip it.
     assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": None})).status_code == 200
     router.error = RoutingError("x")
-    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "car"})).status_code == 200
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_profile": "camper"})).status_code == 200
     assert [leg["status"] for leg in await _legs(a, t)] == ["uncomputed"]
     router.error = None
     router.calls.clear()
@@ -571,10 +575,10 @@ async def test_recompute_keeps_partial_success_as_200(make_actor, db_session) ->
     original = router.route
     state = {"n": 0}
 
-    async def flaky(origin, destination, profile):  # type: ignore[no-untyped-def]
+    async def flaky(origin, destination, profile, **kw):  # type: ignore[no-untyped-def]
         state["n"] += 1
         router.error = RoutingError("x") if state["n"] == 1 else None
-        return await original(origin, destination, profile)
+        return await original(origin, destination, profile, **kw)
 
     router.route = flaky  # type: ignore[method-assign]
     r = await a.post(f"/api/trips/{t}/legs/recompute")
@@ -628,3 +632,115 @@ async def test_dimension_change_on_car_trip_keeps_legs(make_actor, db_session) -
     assert r.status_code == 200, r.text
     assert router.calls == []
     assert len((await db_session.scalars(select(RouteLeg))).all()) == 2
+
+
+# --- camper dimensions, unpaved metres and ferry flag (rumbo-02o.4) ---------------------------
+
+
+DIMS = {
+    "vehicle_height_m": 3.1,
+    "vehicle_width_m": 2.3,
+    "vehicle_length_m": 7.0,
+    "vehicle_weight_t": 3.5,
+}
+
+
+async def test_camper_trip_routes_with_its_dimensions(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.integrations.routing import VehicleDimensions
+
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, vehicle_profile="camper", **DIMS
+    )
+    assert router.dimensions == [VehicleDimensions(3.1, 2.3, 7.0, 3.5)] * 2
+
+
+async def test_car_and_city_trips_route_without_dimensions(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, vehicle_profile="car", **DIMS
+    )
+    assert router.dimensions == [None, None]
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, travel_style="city_trip", **DIMS
+    )
+    assert router.calls and {c[2] for c in router.calls} == {"foot"}
+    assert router.dimensions == [None, None]
+
+
+async def test_camper_without_dimensions_routes_with_none(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="camper")
+    assert router.dimensions == [None, None]
+
+
+async def test_leg_stores_unpaved_metres_and_ferry_flag(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    router.unpaved_m, router.has_ferry = 1500, True
+    _use(a, router)
+    t = await _trip(a, vehicle_profile="camper")
+    d = await _day(a, t)
+    place = await _place(db_session)
+    for _ in range(2):
+        await _stop(a, t, d["id"], place)
+    leg = (await _legs(a, t))[0]
+    assert leg["unpaved_m"] == 1500 and leg["has_ferry"] is True
+
+
+async def test_walking_leg_stores_null_unpaved_and_ferry(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    router.unpaved_m, router.has_ferry = 1500, True
+    _use(a, router)
+    t = await _trip(a, travel_style="city_trip")
+    d = await _day(a, t)
+    place = await _place(db_session)
+    for _ in range(2):
+        await _stop(a, t, d["id"], place)
+    leg = (await _legs(a, t))[0]
+    assert leg["mode"] == "walk" and leg["unpaved_m"] is None and leg["has_ferry"] is None
+    row = await db_session.scalar(select(RouteLeg))
+    assert row is not None and row.unpaved_m is None and row.has_ferry is None
+
+
+async def test_unroutable_pair_is_retried_after_a_dimension_change(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.integrations.routing import VehicleDimensions
+    from rumbo.trips import legs as legs_module
+
+    legs_module._unroutable_until.clear()
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, n=1, vehicle_profile="camper", vehicle_height_m=3.5
+    )
+    router.unroutable = True
+    await _stop(a, t, d["id"], place)  # cooled down as unroutable for height 3.5
+    # Change the height while routing fails: no leg and no cooldown entry for the new height.
+    router.unroutable = False
+    router.error = RoutingError("x")
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_height_m": 2.9})).status_code == 200
+    assert [leg["status"] for leg in await _legs(a, t)] == ["uncomputed"]
+    router.error = None
+    router.calls.clear()
+    router.dimensions.clear()
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert [leg["status"] for leg in r.json()] == ["computed"]
+    assert router.dimensions == [VehicleDimensions(height_m=2.9)]
+    # Without a change an unroutable pair stays cooled down.
+    router.unroutable = True
+    assert (await a.patch(f"/api/trips/{t}", json={"vehicle_height_m": 2.8})).status_code == 200
+    router.unroutable = False
+    router.calls.clear()
+    await a.post(f"/api/trips/{t}/legs/recompute")
+    assert router.calls == []
+
+
+async def test_cooldown_key_differs_by_profile_and_dimensions() -> None:
+    from rumbo.integrations.routing import VehicleDimensions
+    from rumbo.trips import legs as legs_module
+    from rumbo.trips.legs import Pair
+
+    pair = Pair(None, None, (1.0, 2.0), (3.0, 4.0))
+    car = legs_module._cooldown_key(pair, "car", None)
+    camper = legs_module._cooldown_key(pair, "camper", VehicleDimensions(height_m=3.0))
+    taller = legs_module._cooldown_key(pair, "camper", VehicleDimensions(height_m=3.5))
+    assert len({car, camper, taller}) == 3
+    assert camper == legs_module._cooldown_key(pair, "camper", VehicleDimensions(height_m=3.0))

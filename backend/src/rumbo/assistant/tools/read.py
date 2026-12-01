@@ -351,6 +351,8 @@ async def get_route_leg(ctx: ToolContext, args: LegArgs) -> Output:
                     if leg.duration_s is not None
                     else None,
                     "toll_countries": leg.toll_countries or None,
+                    "unpaved_m": leg.unpaved_m,
+                    "has_ferry": leg.has_ferry,
                 }
             )
     raise ToolError("These stops are not consecutive in the itinerary, so there is no leg.")

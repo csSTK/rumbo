@@ -221,6 +221,8 @@ async def test_get_route_leg(db_session) -> None:
             duration_s=900,
             geometry=[(-8.6, 41.1), (-8.5, 41.2)],
             toll_countries=["PT"],
+            unpaved_m=800,
+            has_ferry=True,
             computed_at=datetime.now(UTC),
         )
     )
@@ -231,6 +233,7 @@ async def test_get_route_leg(db_session) -> None:
     )
     assert data["status"] == "computed" and data["distance_km"] == 12.3
     assert data["duration_min"] == 15 and data["toll_countries"] == ["PT"]
+    assert data["unpaved_m"] == 800 and data["has_ferry"] is True
     assert "geometry" not in data
     r, data = await _run(
         ctx, "get_route_leg", {"from_stop_id": str(stops[1].id), "to_stop_id": str(stops[2].id)}

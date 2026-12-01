@@ -233,5 +233,8 @@ class LegOut(BaseModel):
     duration_s: int | None = None
     geometry: list[tuple[float, float]] | None = None
     toll_countries: list[str] = []
+    # Metres on unpaved roads and a ferry crossing; None = not known (older legs, walking legs).
+    unpaved_m: int | None = None
+    has_ferry: bool | None = None
     computed_at: datetime | None = None
     version: int | None = None

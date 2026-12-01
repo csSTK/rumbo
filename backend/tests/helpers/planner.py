@@ -39,9 +39,11 @@ class FakeRouter:
         self.duration_s = duration_s
         self.countries = countries
         self.result = None
+        self.dimensions: list = []  # the `dimensions` of every call, parallel to `calls`
 
     async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
         self.calls.append((origin, destination, profile))
+        self.dimensions.append(dimensions)
         if isinstance(self.result, Exception):
             raise self.result
         if self.result is not None:

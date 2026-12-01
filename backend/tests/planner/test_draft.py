@@ -55,7 +55,7 @@ def draft_json(days: int = 2, tag: str = "a", **stop_extra: object) -> str:
     return json.dumps({"region": "Portugal", "days": out, "assumptions": ["Campsites"]})
 
 
-async def _start(make_actor, db, llm, *, vehicle="camper", style="road_trip"):  # type: ignore[no-untyped-def]
+async def _start(make_actor, db, llm, *, vehicle="camper", style="road_trip", extra=None):  # type: ignore[no-untyped-def]
     """Real AI access (key saved), a trip and a run; returns (actor, job, run_id)."""
     a = await make_actor("a@example.com")
     a.app.dependency_overrides.pop(draft_ai)
@@ -63,7 +63,7 @@ async def _start(make_actor, db, llm, *, vehicle="camper", style="road_trip"):  
         "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
     )
     assert r.status_code == 200, r.text
-    body = {"title": "Portugal", "travel_style": style, "vehicle_profile": vehicle}
+    body = {"title": "Portugal", "travel_style": style, "vehicle_profile": vehicle, **(extra or {})}
     t = (await a.post("/api/trips", body)).json()["id"]
     r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "10 days Portugal by van"})
     assert r.status_code == 201, r.text
@@ -370,6 +370,32 @@ async def test_road_trip_draft_uses_its_vehicle_profile(make_actor, db_session, 
     router = FakeRouter()
     await _run(db_session, job, FakeGeocoder(), router, rid)
     assert router.calls and {c[2] for c in router.calls} == {"camper"}
+
+
+async def test_camper_draft_routes_with_the_trip_dimensions(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.integrations.routing import VehicleDimensions
+
+    extra = {"vehicle_height_m": 3.1, "vehicle_weight_t": 3.5}
+    a, job, rid = await _start(make_actor, db_session, llm, vehicle="camper", extra=extra)
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter()
+    await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert router.dimensions and set(router.dimensions) == {
+        VehicleDimensions(height_m=3.1, weight_t=3.5)
+    }
+    # the dimensions steer routing only; they are not part of the prompt data
+    prompt_data = job.trip.for_prompt()
+    assert "dimensions" not in prompt_data and prompt_data["vehicle_profile"] == "camper"
+
+
+async def test_car_draft_routes_without_dimensions(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(
+        make_actor, db_session, llm, vehicle="car", extra={"vehicle_height_m": 3.1}
+    )
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter()
+    await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert router.dimensions and set(router.dimensions) == {None}
 
 
 async def test_trip_without_vehicle_gets_no_legs(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]

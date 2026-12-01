@@ -141,6 +141,8 @@ class RouteLegRow(SyncRow):
     duration_s: int
     geometry: list[tuple[float, float]] | None
     toll_countries: list[str]
+    unpaved_m: int | None = None
+    has_ferry: bool | None = None
     computed_at: datetime
 
 
