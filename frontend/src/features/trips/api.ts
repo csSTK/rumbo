@@ -256,6 +256,10 @@ export interface Leg {
   /** [lon, lat] pairs along the road. */
   geometry: [number, number][] | null;
   toll_countries: string[];
+  /** Metres of unpaved road on the leg; null when unknown. */
+  unpaved_m?: number | null;
+  /** The leg crosses a ferry; null when unknown. */
+  has_ferry?: boolean | null;
 }
 
 /**
@@ -282,6 +286,8 @@ export type IssueCode =
   | "budget"
   | "unresolved_place"
   | "stop_outside_presence"
+  | "unpaved_road"
+  | "ferry_on_leg"
   | "weather";
 
 export interface Issue {

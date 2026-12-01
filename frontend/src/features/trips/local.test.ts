@@ -161,11 +161,11 @@ describe('reading', () => {
 
   it('reads legs between live stops only', async () => {
     await db.route_legs.bulkPut([
-      { id: 'l1', version: 1, trip_id: T, from_stop_id: 's1', to_stop_id: 's2', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], deleted_at: null },
+      { id: 'l1', version: 1, trip_id: T, from_stop_id: 's1', to_stop_id: 's2', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true, deleted_at: null },
       { id: 'l2', version: 1, trip_id: T, from_stop_id: 's2', to_stop_id: 's3', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [], deleted_at: NOW },
     ])
     expect(await readLegs(db, T)).toEqual([
-      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'] },
+      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true },
     ])
   })
 })

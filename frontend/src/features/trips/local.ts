@@ -322,6 +322,8 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
       duration_s: l.duration_s as number,
       geometry: (l.geometry as [number, number][] | null) ?? null,
       toll_countries: (l.toll_countries as string[]) ?? [],
+      unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
+      has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
     }));
 }
 

@@ -4,7 +4,11 @@ import type { Leg, Stop } from "../api";
 import { TransitPlanPanel } from "../transit/TransitPlanPanel";
 import { useTransitAvailable } from "../transit/api";
 import { transitUrl } from "../today/pickToday";
+import { useFormatters } from "../../../shared/i18n";
 import { formatDuration } from "./stats";
+
+/** Unpaved stretches shorter than this are not worth a badge. */
+const UNPAVED_BADGE_MIN_M = 1000;
 
 interface Props {
   tripId: string;
@@ -24,17 +28,36 @@ interface Props {
  */
 export function LegConnector({ tripId, from, to, leg, date, zone }: Props) {
   const { t } = useTranslation("day");
+  const { formatNumber } = useFormatters();
   const { available } = useTransitAvailable();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const known = leg?.status === "computed" && leg.duration_s !== null;
   const url = transitUrl(from.place, to.place);
+  // Road facts only mean something off the walking profile; null is unknown and shows nothing.
+  const walking = leg?.mode === "walk" || leg?.mode?.startsWith("foot") === true;
+  const unpavedKm = !walking && leg?.unpaved_m != null && leg.unpaved_m > UNPAVED_BADGE_MIN_M ? formatNumber(Math.round(leg.unpaved_m / 100) / 10) : null;
+  const ferry = !walking && leg?.has_ferry === true;
   const canPlan = available && date !== null;
   return (
     <li className="leg-connector" data-testid="leg-connector">
       <span className="leg-connector__walk">
         {known ? t("leg.walk", { duration: formatDuration(leg.duration_s as number) }) : t("stats.timeUnknownWalking")}
       </span>
+      {(unpavedKm !== null || ferry) && (
+        <span className="leg-connector__badges">
+          {unpavedKm !== null && (
+            <span className="leg-connector__badge" data-testid="leg-badge" aria-label={t("leg.unpavedLabel", { km: unpavedKm })}>
+              {t("leg.unpaved", { km: unpavedKm })}
+            </span>
+          )}
+          {ferry && (
+            <span className="leg-connector__badge" data-testid="leg-badge" aria-label={t("leg.ferryLabel")}>
+              {t("leg.ferry")}
+            </span>
+          )}
+        </span>
+      )}
       <span className="leg-connector__actions">
         {canPlan && (
           <button

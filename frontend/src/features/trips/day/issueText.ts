@@ -64,6 +64,12 @@ export function useIssueText(): (issue: IssueLike) => string {
         return t(key("toll"), {
           countries: String(p.countries).split(",").map(countryName).join(", "),
         });
+      case "unpaved_road":
+      case "ferry_on_leg": {
+        // The server sends "" for the trip origin and English "A stop" for an unnamed stop.
+        const side = (name: unknown) => (name === "" ? t("trips:origin.label") : name === "A stop" ? t(key("aStop")) : String(name));
+        return t(key(issue.code), { day: p.day, from: side(p.from), to: side(p.to), km: hours(p.km) });
+      }
       case "unresolved_place":
         if (p.stay) return t(key("stay_unresolved"), { name: p.name });
         return t(key("unresolved_place"), { name: p.name || t(key("aStop")) });
