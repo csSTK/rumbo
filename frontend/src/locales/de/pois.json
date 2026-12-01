@@ -8,7 +8,9 @@
     "food": "Essen",
     "cafe": "Cafés",
     "bar": "Bars",
-    "park": "Parks"
+    "park": "Parks",
+    "overnight_parking": "Stellplätze",
+    "dump_station": "Entsorgung"
   },
   "placeTypes": "Ortstypen",
   "needsConnection": "Zum Suchen von Orten brauchst du eine Verbindung.",
@@ -33,7 +35,14 @@
     "addTo": "Hinzufügen zu",
     "day": "Tag {{number}}",
     "addAsStop": "Als Stopp hinzufügen",
-    "details": "Details zu {{name}}"
+    "details": "Details zu {{name}}",
+    "useAsLodging": "Als Unterkunft nutzen",
+    "lodgingDone": "{{name}} ist jetzt deine Unterkunft an Tag {{number}}.",
+    "lodgingFailed": "Die Unterkunft konnte nicht gesetzt werden. Versuch es noch einmal.",
+    "replaceTitle": "Unterkunft ersetzen?",
+    "replaceMessage": "An Tag {{number}} übernachtest du schon bei {{place}}. Dieser Ort ersetzt das.",
+    "replaceConfirm": "Unterkunft ersetzen",
+    "otherPlace": "einem anderen Ort"
   },
   "city": {
     "title": "In der Nähe entdecken",
@@ -55,5 +64,20 @@
     "fromRoute": "{{distance}} von der Route",
     "m": "{{count}} m",
     "km": "{{value}} km"
+  },
+  "services": {
+    "title": "Ausstattung",
+    "yes": "{{name}}: ja",
+    "no": "{{name}}: nein",
+    "water": "Wasser",
+    "dump_grey": "Grauwasserentsorgung",
+    "dump_black": "Schwarzwasserentsorgung",
+    "power": "Strom",
+    "toilets": "Toiletten",
+    "showers": "Duschen",
+    "fee": "Kostenpflichtig",
+    "free": "Kostenlos",
+    "maxStay": "Max. Aufenthalt {{value}}",
+    "website": "Website"
   }
 }

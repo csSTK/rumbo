@@ -232,3 +232,22 @@ describe('BudgetIdeas loading and retry', () => {
     expect(calls.filter((c) => c.key === `GET ${HINTS}`).length).toBeGreaterThanOrEqual(2)
   })
 })
+
+describe('BudgetIdeas overnight parking', () => {
+  it('shows the overnight parking kind as a label', async () => {
+    stubApi({
+      [`GET ${HINTS}`]: () =>
+        Response.json({ ...hints, options: [{ ...poi, id: 'p1', name: 'Praia Stellplatz', category: 'overnight_parking' }] }),
+      'GET /api/ai-settings': ai('invalid'),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <BudgetIdeas tripId="t1" dayId="d1" canEdit={false} onAdd={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Praia Stellplatz')).toBeInTheDocument()
+    expect(screen.getByText('Overnight parking')).toBeInTheDocument()
+    expect(screen.queryByText('overnight_parking')).toBeNull()
+  })
+})

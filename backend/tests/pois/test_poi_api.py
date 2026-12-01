@@ -12,6 +12,7 @@ from rumbo.integrations.pois import (
     PoiError,
     PoiResult,
     PoiResults,
+    PoiServices,
     PoiTimeoutError,
     get_poi_source,
 )
@@ -481,3 +482,117 @@ async def test_nearby_rejects_invalid_bbox(alice, source, bbox: str) -> None:  #
     r = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=sight&bbox={bbox}")
     assert r.status_code == 422
     assert source.calls == []
+
+
+@pytest.mark.parametrize(
+    ("category", "fallback"),
+    [
+        (PoiCategory.OVERNIGHT_PARKING, "Overnight parking"),
+        (PoiCategory.DUMP_STATION, "Dump station"),
+    ],
+)
+async def test_unnamed_camper_result_gets_a_fallback_name(  # type: ignore[no-untyped-def]
+    alice, source, category: PoiCategory, fallback: str
+) -> None:
+    source.by_category[category] = [_poi("node/70", category, name=None)]
+    res = await alice.get(f"{NEARBY}?near=-9.1,38.7&category={category.value}")
+    assert res.status_code == 200
+    assert [(i["name"], i["category"]) for i in res.json()] == [(fallback, category.value)]
+
+
+SERVICE_KEYS = {
+    "water",
+    "dump_grey",
+    "dump_black",
+    "power",
+    "toilets",
+    "showers",
+    "fee",
+    "max_stay",
+    "website",
+}
+
+
+async def test_overnight_parking_returns_services_with_unknowns_null(  # type: ignore[no-untyped-def]
+    alice, source
+) -> None:
+    source.by_category[PoiCategory.OVERNIGHT_PARKING] = [
+        _poi(
+            "node/30",
+            PoiCategory.OVERNIGHT_PARKING,
+            services=PoiServices(water=True, fee=False, max_stay="48 h"),
+        )
+    ]
+    res = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=overnight_parking")
+    assert res.status_code == 200, res.text
+    [item] = res.json()
+    assert set(item["services"]) == SERVICE_KEYS
+    assert item["services"]["water"] is True
+    assert item["services"]["fee"] is False
+    assert item["services"]["max_stay"] == "48 h"
+    # Unknown tags stay null, never false.
+    assert item["services"]["dump_black"] is None
+    assert item["services"]["power"] is None
+
+
+async def test_dump_station_returns_its_services_on_nearby(alice, source) -> None:  # type: ignore[no-untyped-def]
+    source.by_category[PoiCategory.DUMP_STATION] = [
+        _poi(
+            "node/31",
+            PoiCategory.DUMP_STATION,
+            services=PoiServices(
+                dump_black=True,
+                dump_grey=False,
+                water=True,
+                website="https://example.com/dump",
+            ),
+        )
+    ]
+    res = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=dump_station")
+    assert res.status_code == 200, res.text
+    [item] = res.json()
+    assert item["category"] == "dump_station"
+    assert item["services"]["dump_black"] is True
+    assert item["services"]["dump_grey"] is False
+    assert item["services"]["website"] == "https://example.com/dump"
+    assert item["services"]["showers"] is None
+
+
+async def test_trip_pois_return_services_for_dump_stations(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    source.by_category[PoiCategory.DUMP_STATION] = [
+        _poi("way/32", PoiCategory.DUMP_STATION, services=PoiServices(dump_black=True))
+    ]
+    r = await alice.get(f"/api/trips/{trip_id}/pois?category=dump_station&leg_id={leg_id}")
+    assert r.status_code == 200, r.text
+    [item] = r.json()
+    assert source.calls[0][0] == "along"
+    assert item["services"]["dump_black"] is True
+    assert item["services"]["water"] is None
+
+
+async def test_cache_hit_returns_the_same_services(alice, source) -> None:  # type: ignore[no-untyped-def]
+    source.by_category[PoiCategory.OVERNIGHT_PARKING] = [
+        _poi(
+            "node/33",
+            PoiCategory.OVERNIGHT_PARKING,
+            services=PoiServices(power=True, toilets=False),
+        )
+    ]
+    url = f"{NEARBY}?near=-9.1,38.7&category=overnight_parking"
+    first = (await alice.get(url)).json()
+    second = (await alice.get(url)).json()
+    assert first[0]["services"]["power"] is True
+    assert first[0]["services"]["toilets"] is False
+    assert second == first
+    assert len(source.calls) == 1
+
+
+async def test_category_without_services_returns_null_services(alice, source) -> None:  # type: ignore[no-untyped-def]
+    res = await alice.get(f"{NEARBY}?near=-9.1,38.7&category=fuel")
+    assert res.status_code == 200, res.text
+    [item] = res.json()
+    assert "services" in item
+    assert item["services"] is None

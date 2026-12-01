@@ -8,6 +8,8 @@ BBox = tuple[float, float, float, float]  # (min_lon, min_lat, max_lon, max_lat)
 
 class PoiCategory(StrEnum):
     CAMPSITE = "campsite"
+    OVERNIGHT_PARKING = "overnight_parking"  # tourism=caravan_site
+    DUMP_STATION = "dump_station"  # sanitary dump stations and water points for campers
     FUEL = "fuel"
     CHARGING = "charging"
     HOSTEL = "hostel"
@@ -36,6 +38,21 @@ class PoiRateLimitedError(PoiError):
 
 
 @dataclass(frozen=True)
+class PoiServices:
+    """Camper services parsed from OSM tags. None = unknown (never guessed as False)."""
+
+    water: bool | None = None
+    dump_grey: bool | None = None
+    dump_black: bool | None = None
+    power: bool | None = None
+    toilets: bool | None = None
+    showers: bool | None = None
+    fee: bool | None = None
+    max_stay: str | None = None  # free text, capped at 50 chars
+    website: str | None = None  # http(s) URL only
+
+
+@dataclass(frozen=True)
 class PoiResult:
     osm_id: str  # "node/123", "way/456"
     name: str | None
@@ -46,6 +63,8 @@ class PoiResult:
     country_code: str | None = None  # ISO alpha-2 from the OSM addr:country tag, if present
     # Selected raw OSM tags (charging: capacity, socket:*).
     details: dict[str, str] = field(default_factory=dict)
+    # Set for campsite, overnight_parking and dump_station; None for other categories.
+    services: PoiServices | None = None
 
 
 class PoiResults(list[PoiResult]):

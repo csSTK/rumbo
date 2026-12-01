@@ -116,3 +116,47 @@ async def test_uncached_hints_are_rate_limited(alice, source, db_session, settin
     r = await alice.get(_url(trip_id, d0))
     assert r.status_code == 429
     assert source.calls and all(c[2] == [PoiCategory.CAMPSITE] for c in source.calls)
+
+
+async def _set_vehicle(alice, trip_id: str, profile: str) -> None:  # type: ignore[no-untyped-def]
+    r = await alice.patch(f"/api/trips/{trip_id}", {"vehicle_profile": profile})
+    assert r.status_code == 200, r.text
+
+
+async def test_camper_hints_add_overnight_parking(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, d0, _ = await _setup(alice, db_session)
+    await _set_vehicle(alice, trip_id, "camper")
+    await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
+    body = (await alice.get(_url(trip_id, d0))).json()
+    categories = {o["category"] for o in body["options"]}
+    assert {"overnight_parking", "campsite", "hostel", "guest_house"} <= categories
+    requested = {c for call in source.calls for c in call[2]}
+    assert PoiCategory.OVERNIGHT_PARKING in requested
+    assert PoiCategory.CAMPSITE in requested
+
+
+async def test_car_hints_do_not_request_overnight_parking(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, d0, _ = await _setup(alice, db_session)
+    await _set_vehicle(alice, trip_id, "car")
+    await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
+    body = (await alice.get(_url(trip_id, d0))).json()
+    requested = {c for call in source.calls for c in call[2]}
+    assert PoiCategory.OVERNIGHT_PARKING not in requested
+    assert "overnight_parking" not in {o["category"] for o in body["options"]}
+
+
+async def test_non_road_trip_camper_hints_skip_overnight_parking(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    for i, style in enumerate(["city_trip", "backpacking"]):
+        source.calls.clear()
+        body = {"title": style, "travel_style": style, "start_date": "2026-05-01"}
+        trip = (await alice.post("/api/trips", {**body, "vehicle_profile": "camper"})).json()
+        d0 = Day(trip_id=uuid.UUID(trip["id"]), position=0)
+        db_session.add(d0)
+        await db_session.flush()
+        # A different spot per style, so the shared cache cannot answer for the second trip.
+        await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0 - i, 38.0 - i))
+        r = await alice.get(_url(trip["id"], d0))
+        assert r.status_code == 200, r.text
+        requested = {c for call in source.calls for c in call[2]}
+        assert PoiCategory.CAMPSITE in requested, style
+        assert PoiCategory.OVERNIGHT_PARKING not in requested, style

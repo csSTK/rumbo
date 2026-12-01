@@ -15,7 +15,7 @@ import './hints.css'
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
 
 // Kinds the hints search asks for (backend HINT_CATEGORIES); anything else gets the generic label.
-const KNOWN_KINDS = new Set(['hostel', 'guest_house', 'campsite'])
+const KNOWN_KINDS = new Set(['hostel', 'guest_house', 'campsite', 'overnight_parking'])
 
 interface Props {
   tripId: string

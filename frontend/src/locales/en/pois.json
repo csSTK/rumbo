@@ -8,7 +8,9 @@
     "food": "Food",
     "cafe": "Cafes",
     "bar": "Bars",
-    "park": "Parks"
+    "park": "Parks",
+    "overnight_parking": "Overnight parking",
+    "dump_station": "Dump station"
   },
   "placeTypes": "Place types",
   "needsConnection": "Searching places needs a connection.",
@@ -33,7 +35,14 @@
     "addTo": "Add to",
     "day": "Day {{number}}",
     "addAsStop": "Add as stop",
-    "details": "Details for {{name}}"
+    "details": "Details for {{name}}",
+    "useAsLodging": "Use as lodging",
+    "lodgingDone": "{{name}} is now where you sleep on Day {{number}}.",
+    "lodgingFailed": "Could not set the lodging. Try again.",
+    "replaceTitle": "Replace the lodging?",
+    "replaceMessage": "Day {{number}} already sleeps at {{place}}. This place replaces it.",
+    "replaceConfirm": "Replace lodging",
+    "otherPlace": "another place"
   },
   "city": {
     "title": "Explore nearby",
@@ -55,5 +64,20 @@
     "fromRoute": "{{distance}} from the route",
     "m": "{{count}} m",
     "km": "{{value}} km"
+  },
+  "services": {
+    "title": "Services",
+    "yes": "{{name}}: yes",
+    "no": "{{name}}: no",
+    "water": "Water",
+    "dump_grey": "Grey water dump",
+    "dump_black": "Black water dump",
+    "power": "Power",
+    "toilets": "Toilets",
+    "showers": "Showers",
+    "fee": "Fee",
+    "free": "Free",
+    "maxStay": "Max stay {{value}}",
+    "website": "Website"
   }
 }

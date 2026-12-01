@@ -13,7 +13,7 @@ from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
 from rumbo.integrations.routing import Router
-from rumbo.pois.schemas import PlaceOut, PoiOut
+from rumbo.pois.schemas import PlaceOut, PoiOut, PoiServicesOut
 from rumbo.trips.models import Place
 
 _PENDING = "origin_reroutes"
@@ -131,6 +131,8 @@ POI_CACHE_SIZE = 512
 
 _FALLBACK_NAMES = {
     PoiCategory.CAMPSITE: "Campsite",
+    PoiCategory.OVERNIGHT_PARKING: "Overnight parking",
+    PoiCategory.DUMP_STATION: "Dump station",
     PoiCategory.FUEL: "Fuel station",
     PoiCategory.CHARGING: "Charging station",
     PoiCategory.HOSTEL: "Hostel",
@@ -251,7 +253,14 @@ async def find_pois(
     for (r, _), place in zip(prepared, places, strict=True):
         out.append(
             PoiOut(
-                **to_out(place).model_dump(), opening_hours=place.opening_hours, details=r.details
+                **to_out(place).model_dump(),
+                opening_hours=place.opening_hours,
+                details=r.details,
+                services=(
+                    None
+                    if r.services is None
+                    else PoiServicesOut.model_validate(r.services, from_attributes=True)
+                ),
             )
         )
     await db.flush()

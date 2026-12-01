@@ -11,6 +11,7 @@
     "hostel": "Hostel",
     "guest_house": "Pension",
     "campsite": "Campingplatz",
+    "overnight_parking": "Stellplatz",
     "generic": "Unterkunft"
   },
   "addAsStop": "{{name}} als Stopp hinzufügen",
