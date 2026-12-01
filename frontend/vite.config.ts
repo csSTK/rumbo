@@ -1,7 +1,9 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { securityHeaders } from './e2e-config/securityHeaders.ts'
 import { manifest } from './pwa-manifest.ts'
 
 export default defineConfig({
@@ -33,6 +35,8 @@ export default defineConfig({
   },
   // MapLibre spawns its worker from its own bundle; pre-bundling breaks that URL in dev.
   optimizeDeps: { exclude: ['maplibre-gl'] },
+  // The PWA e2e project runs the production build under the same headers as the web image.
+  preview: { headers: securityHeaders(fileURLToPath(new URL('.', import.meta.url))) },
   server: {
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: true },

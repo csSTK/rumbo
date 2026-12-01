@@ -49,6 +49,18 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
 }) => {
   api.signedIn()
   await fakeTileHost(context)
+  // The web image's Content-Security-Policy has no blob: in connect-src (the app never fetches a
+  // blob URL), so the test reads a ticket's bytes from the Blob the page created, not by fetching it.
+  await page.addInitScript(() => {
+    const blobs = new Map<string, Blob>()
+    const create = URL.createObjectURL.bind(URL)
+    URL.createObjectURL = (object: Blob | MediaSource) => {
+      const url = create(object)
+      if (object instanceof Blob) blobs.set(url, object)
+      return url
+    }
+    ;(window as unknown as { __blobText: (url: string) => Promise<string> }).__blobText = (url) => blobs.get(url)!.text()
+  })
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
@@ -102,7 +114,9 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
   await page.goto(`/trips/${TRIP_ID}/bookings/b-pdf`)
   const link = page.getByRole('link', { name: 'Open ticket' })
   await expect(link).toHaveAttribute('href', /^blob:/)
-  const bytes = await link.evaluate(async (a: HTMLAnchorElement) => (await (await fetch(a.href)).text()).slice(0, 5))
+  const bytes = await link.evaluate(async (a: HTMLAnchorElement) =>
+    (await (window as unknown as { __blobText: (url: string) => Promise<string> }).__blobText(a.href)).slice(0, 5),
+  )
   expect(bytes).toBe('%PDF-')
   expect(attachmentRequests.length).toBe(before)
 

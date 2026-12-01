@@ -83,3 +83,68 @@ describe('nginx token-route error log', () => {
     expect(dockerfile).toContain('COPY nginx/api-proxy.conf /etc/nginx/rumbo-api-proxy.conf')
   })
 })
+
+describe('nginx security headers', () => {
+  const headers = readFileSync(resolve(__dirname, '../nginx/security-headers.conf'), 'utf8')
+  const mapStyle = readFileSync(resolve(__dirname, '../src/features/map/mapStyle.ts'), 'utf8')
+
+  const header = (name: string) => new RegExp(`add_header\\s+${name}\\s+"([^"]*)"\\s+always;`).exec(headers)?.[1]
+  const csp = header('Content-Security-Policy') ?? ''
+  const directive = (name: string) => new RegExp(`(?:^|;\\s*)${name}\\s+([^;]*)`).exec(csp)?.[1]?.split(/\s+/) ?? []
+
+  it('sends nosniff, a referrer policy and denies framing', () => {
+    expect(header('X-Content-Type-Options')).toBe('nosniff')
+    expect(header('Referrer-Policy')).toBe('strict-origin-when-cross-origin')
+    expect(header('X-Frame-Options')).toBe('DENY')
+  })
+
+  it('has a Content-Security-Policy that blocks framing, plugins and base-tag injection', () => {
+    expect(directive('frame-ancestors')).toEqual(["'none'"])
+    expect(directive('object-src')).toEqual(["'none'"])
+    expect(directive('base-uri')).toEqual(["'self'"])
+    expect(directive('default-src')).toEqual(["'self'"])
+    expect(directive('form-action')).toEqual(["'self'"])
+  })
+
+  it('allows no inline or eval script', () => {
+    expect(directive('script-src')).toEqual(["'self'"])
+    expect(csp).not.toContain('unsafe-eval')
+  })
+
+  it('lets MapLibre run: blob workers and the tile host in connect-src', () => {
+    expect(directive('worker-src')).toEqual(expect.arrayContaining(["'self'", 'blob:']))
+    const tileHost = new URL(/TILEJSON_URL = '([^']+)'/.exec(mapStyle)![1]!).origin
+    expect(directive('connect-src')).toEqual(expect.arrayContaining(["'self'", tileHost]))
+    expect(new URL(/GLYPHS_URL = '([^']+)'/.exec(mapStyle)![1]!).origin).toBe(tileHost)
+  })
+
+  it('lets the app show its own photos, tickets and PDFs', () => {
+    expect(directive('img-src')).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:']))
+    expect(directive('frame-src')).toEqual(expect.arrayContaining(["'self'", 'blob:']))
+    expect(directive('font-src')).toEqual(expect.arrayContaining(["'self'", 'data:']))
+    expect(directive('manifest-src')).toEqual(["'self'"])
+  })
+
+  it('is one line (an nginx header value must not contain a newline)', () => {
+    expect(csp).not.toContain('\n')
+    expect(csp.length).toBeGreaterThan(100)
+  })
+
+  it('is included in every location, also the ones with their own add_header', () => {
+    const proxy = readFileSync(resolve(__dirname, '../nginx/api-proxy.conf'), 'utf8')
+    const include = 'include /etc/nginx/rumbo-security-headers.conf;'
+    const starts = [...conf.matchAll(/^\s{4}location\s[^{]*\{/gm)]
+    expect(starts.length).toBeGreaterThanOrEqual(4)
+    for (const [i, m] of starts.entries()) {
+      const body = conf.slice(m.index, starts[i + 1]?.index ?? conf.length)
+      const viaProxy = body.includes('rumbo-api-proxy.conf') && proxy.includes(include)
+      expect(body.includes(include) || viaProxy, m[0]).toBe(true)
+    }
+  })
+
+  it('leaves HSTS to the TLS proxy (the web container only speaks http)', () => {
+    expect(headers).not.toMatch(/Strict-Transport-Security/i)
+    const readme = readFileSync(resolve(__dirname, '../../README.md'), 'utf8')
+    expect(readme).toMatch(/Strict-Transport-Security/)
+  })
+})
