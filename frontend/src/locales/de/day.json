@@ -26,6 +26,8 @@
   },
   "leg": {
     "walk": "{{duration}} zu Fuß",
+    "drive": "{{duration}} Fahrt · {{distance}}",
+    "driveTime": "{{duration}} Fahrt",
     "takeTransit": "Mit ÖPNV fahren",
     "takeTransitTo": "Mit ÖPNV fahren nach {{place}}",
     "unpaved": "{{km}} km unbefestigt",

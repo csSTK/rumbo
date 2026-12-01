@@ -26,6 +26,8 @@
   },
   "leg": {
     "walk": "Walk {{duration}}",
+    "drive": "Drive {{duration}} · {{distance}}",
+    "driveTime": "Drive {{duration}}",
     "takeTransit": "Take transit",
     "takeTransitTo": "Take transit to {{place}}",
     "unpaved": "{{km}} km unpaved",

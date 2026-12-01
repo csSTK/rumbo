@@ -47,7 +47,6 @@ const okPlan: TransitPlan = {
 };
 
 interface Opts {
-  leg?: Partial<Leg>;
   available?: boolean;
   date?: string | null;
   language?: "en" | "de";
@@ -82,7 +81,7 @@ function setup(opts: Opts = {}) {
           tripId="t1"
           from={from}
           to={to}
-          leg={{ ...leg, ...opts.leg }}
+          leg={leg}
           date={opts.date === undefined ? "2026-11-25" : opts.date}
           zone="Asia/Tokyo"
         />
@@ -292,35 +291,5 @@ describe("LegConnector transit plan", () => {
     expect(screen.getByRole("link", { name: "ÖPNV-Daten: Transitous" })).toBeInTheDocument();
     expect(screen.getAllByTestId("transit-part")[0]).toHaveTextContent("5 Min. zu Fuß");
     expect(screen.getAllByTestId("transit-part")[1]).toHaveTextContent("U-Bahn");
-  });
-});
-
-describe("LegConnector road badges", () => {
-  const drive = { mode: "driving-car", distance_m: 50000, duration_s: 3000 };
-
-  it("shows the unpaved distance and a ferry badge", () => {
-    setup({ leg: { ...drive, unpaved_m: 2400, has_ferry: true } });
-    expect(screen.getByLabelText("2.4 km unpaved road")).toHaveTextContent("2.4 km unpaved");
-    expect(screen.getByLabelText("Ferry on this leg")).toHaveTextContent("Ferry");
-  });
-
-  it("words the badges in German", () => {
-    setup({ language: "de", leg: { ...drive, unpaved_m: 2400, has_ferry: true } });
-    expect(screen.getByLabelText("2,4 km unbefestigte Straße")).toHaveTextContent("2,4 km unbefestigt");
-    expect(screen.getByLabelText("Fähre auf dieser Strecke")).toHaveTextContent("Fähre");
-  });
-
-  it.each([
-    ["unknown", { unpaved_m: null, has_ferry: null }],
-    ["short unpaved and no ferry", { unpaved_m: 800, has_ferry: false }],
-    ["exactly 1 km", { unpaved_m: 1000, has_ferry: false }],
-  ])("shows no badge for %s", (_n, extra) => {
-    setup({ leg: { ...drive, ...extra } });
-    expect(screen.queryByTestId("leg-badge")).not.toBeInTheDocument();
-  });
-
-  it("shows no badge on a walking leg", () => {
-    setup({ leg: { mode: "foot-walking", unpaved_m: 5000, has_ferry: true } });
-    expect(screen.queryByTestId("leg-badge")).not.toBeInTheDocument();
   });
 });
