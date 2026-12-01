@@ -253,3 +253,59 @@ def test_walk_legs_never_count_as_drive_time() -> None:
     assert codes(f.run_checks(t, days(D0, D1), stops, [walk])) == ["no_overnight"]
     assert f.check_drive_time(trip(), days(D0, D1), stops, [walk]) == []
     assert f.check_day_overfull(t, days(D0, D1), stops, [walk]) == []
+
+
+# unpaved_road / ferry_on_leg
+def _road_leg(a: int, b: int, mode: str = "drive", **kw) -> f.LegData:  # type: ignore[no-untyped-def]
+    return f.LegData(S[a], S[b], mode, 50_000, 3600, **kw)
+
+
+def _road_stops() -> list[f.StopData]:
+    return [stop(0, D0, 0, name="Camp"), stop(1, D0, 1, name="Pass")]
+
+
+def test_unpaved_road_warns_with_km() -> None:
+    out = f.check_leg_hazards(trip(), days(D0), _road_stops(), [_road_leg(0, 1, unpaved_m=1500)])
+    assert codes(out) == ["unpaved_road"]
+    assert out[0].severity == "warning" and out[0].day_id == D0 and out[0].stop_id == S[1]
+    assert out[0].params == {"day": 1, "from": "Camp", "to": "Pass", "km": 1.5}
+
+
+@pytest.mark.parametrize("unpaved", [1000, 0, None])
+def test_unpaved_road_not_at_threshold_or_unknown(unpaved: int | None) -> None:
+    legs = [_road_leg(0, 1, unpaved_m=unpaved)]
+    assert f.check_leg_hazards(trip(), days(D0), _road_stops(), legs) == []
+
+
+def test_ferry_on_leg_warns() -> None:
+    out = f.check_leg_hazards(trip(), days(D0), _road_stops(), [_road_leg(0, 1, has_ferry=True)])
+    assert codes(out) == ["ferry_on_leg"]
+    assert out[0].params == {"day": 1, "from": "Camp", "to": "Pass"}
+    assert "ferry" in out[0].message.lower()
+
+
+@pytest.mark.parametrize("ferry", [False, None])
+def test_ferry_on_leg_not_without_ferry(ferry: bool | None) -> None:
+    legs = [_road_leg(0, 1, has_ferry=ferry)]
+    assert f.check_leg_hazards(trip(), days(D0), _road_stops(), legs) == []
+
+
+def test_origin_legs_are_checked() -> None:
+    legs = [
+        f.LegData(None, S[0], "drive", 1000, 60, "start", unpaved_m=2000),
+        f.LegData(S[1], None, "drive", 1000, 60, "end", has_ferry=True),
+    ]
+    out = f.check_leg_hazards(trip(), days(D0), _road_stops(), legs)
+    assert codes(out) == ["unpaved_road", "ferry_on_leg"]
+    assert out[0].params == {"day": 1, "from": "", "to": "Camp", "origin_end": "start", "km": 2.0}
+    assert out[1].params == {"day": 1, "from": "Pass", "to": "", "origin_end": "end"}
+
+
+def test_hazards_skip_walk_legs_and_city_trips() -> None:
+    walk = [_road_leg(0, 1, "walk", unpaved_m=5000, has_ferry=True)]
+    assert f.run_checks(trip(), days(D0), _road_stops(), walk) == []
+    drive = [_road_leg(0, 1, unpaved_m=5000, has_ferry=True)]
+    city = f.run_checks(trip(travel_style="city_trip"), days(D0), _road_stops(), drive)
+    assert not {"unpaved_road", "ferry_on_leg"} & set(codes(city))
+    road = f.run_checks(trip(), days(D0), _road_stops(), drive)
+    assert {"unpaved_road", "ferry_on_leg"} <= set(codes(road))
