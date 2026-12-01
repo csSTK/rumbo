@@ -61,8 +61,19 @@ def test_default_registry_includes_auth_cleanup() -> None:
     assert "auth_cleanup" in {job.name for job in JOBS}
 
 
+@pytest.fixture
+def valid_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`main()` refuses a RUMBO_SECRET_KEY under 32 characters (other tests export a short one)."""
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "k" * 32)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.mark.asyncio
-async def test_main_disposes_db_engine_on_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_main_disposes_db_engine_on_exit(
+    monkeypatch: pytest.MonkeyPatch, valid_secret_key: None
+) -> None:
     scheduler = FakeScheduler()
     disposed: list[bool] = []
 
@@ -82,7 +93,7 @@ async def test_main_disposes_db_engine_on_exit(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.asyncio
 async def test_main_disposes_db_engine_even_if_scheduler_shutdown_fails(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, valid_secret_key: None
 ) -> None:
     scheduler: Any = FakeScheduler()
     disposed: list[bool] = []
@@ -131,3 +142,14 @@ async def test_main_logs_error_when_secret_key_is_missing(
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1
     assert "RUMBO_SECRET_KEY is not set" in errors[0].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_main_refuses_a_short_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "too-short")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="openssl rand -base64 32"):
+            await worker.main()
+    finally:
+        get_settings.cache_clear()
