@@ -7,9 +7,11 @@ from fastapi import Depends
 from tzfpy import get_tz
 
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.daily_cap import DailyCap, shared_cap
 from rumbo.integrations.geocoding.base import (
     BBox,
     GeocodedPlace,
+    GeocodingDailyLimitError,
     GeocodingError,
     GeocodingNotConfiguredError,
     SearchScope,
@@ -44,7 +46,9 @@ class MapTilerGeocoder:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 10,
+        daily_cap: DailyCap | None = None,
     ) -> None:
+        self._daily_cap = daily_cap or DailyCap(2**31)
         self._api_key = api_key
         self._transport = transport
         self._timeout = timeout
@@ -61,6 +65,8 @@ class MapTilerGeocoder:
     ) -> list[GeocodedPlace]:
         if not self._api_key:
             raise GeocodingNotConfiguredError("Place search is not configured")
+        if not self._daily_cap.take():
+            raise GeocodingDailyLimitError("Place search daily limit reached")
         params: dict[str, str] = {
             "key": self._api_key,
             "limit": str(MAX_RESULTS),
@@ -139,4 +145,7 @@ def _country_code(feature: dict[str, Any]) -> str | None:
 def get_geocoder(settings: Annotated[Settings, Depends(get_settings)]) -> MapTilerGeocoder:
     """FastAPI dependency (override in tests). Without a key, `search` raises."""
     key = settings.maptiler_key
-    return MapTilerGeocoder(key.get_secret_value() if key else None)
+    return MapTilerGeocoder(
+        key.get_secret_value() if key else None,
+        daily_cap=shared_cap("geocoding", settings.geocoding_daily_limit),
+    )

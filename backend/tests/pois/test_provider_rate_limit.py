@@ -43,3 +43,12 @@ async def test_other_provider_failure_stays_502_without_retry_after(alice, sourc
     r = await alice.get(NEARBY)
     assert r.status_code == 502
     assert "Retry-After" not in r.headers
+
+
+async def test_daily_cap_is_429_with_its_own_code(alice, source) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.integrations.pois import PoiDailyLimitError
+
+    source.error = PoiDailyLimitError("daily cap")
+    r = await alice.get(NEARBY)
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "poi_daily_limit"

@@ -7,11 +7,13 @@ import httpx
 from fastapi import Depends
 
 from rumbo.config import DEFAULT_ORS_URL, Settings, get_settings
+from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER, DailyCap, shared_cap
 from rumbo.integrations.routing.base import (
     MAX_MATRIX_POINTS,
     LonLat,
     Profile,
     RoutedLeg,
+    RoutingDailyLimitError,
     RoutingError,
     RoutingNotConfiguredError,
     RoutingQuotaError,
@@ -101,7 +103,11 @@ class OrsRouter:
         base_url: str = DEFAULT_ORS_URL,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20,
+        daily_cap: DailyCap | None = None,
+        matrix_daily_cap: DailyCap | None = None,
     ) -> None:
+        self._daily_cap = daily_cap or DailyCap(2**31)
+        self._matrix_daily_cap = matrix_daily_cap or DailyCap(2**31)
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._transport = transport
@@ -115,6 +121,10 @@ class OrsRouter:
     ) -> RoutedLeg | Unroutable:
         if not self._api_key:
             raise RoutingNotConfiguredError("Routing is not configured")
+        if not self._daily_cap.take():
+            raise RoutingDailyLimitError(
+                "Routing daily limit reached", retry_after=DAILY_RETRY_AFTER
+            )
         url = f"{self._base_url}/v2/directions/{ORS_PROFILES[profile]}/geojson"
         body: dict[str, Any] = {"coordinates": [list(origin), list(destination)]}
         if profile != "foot":  # country ids only feed toll lookup; walking has no tolls
@@ -141,6 +151,10 @@ class OrsRouter:
             raise RoutingNotConfiguredError("Routing is not configured")
         if len(points) > MAX_MATRIX_POINTS:
             raise RoutingError("Too many points for a travel-time matrix")
+        if not self._matrix_daily_cap.take():
+            raise RoutingDailyLimitError(
+                "Routing daily limit reached", retry_after=DAILY_RETRY_AFTER
+            )
         url = f"{self._base_url}/v2/matrix/{ORS_PROFILES[profile]}"
         body: dict[str, Any] = {"locations": [list(p) for p in points], "metrics": ["duration"]}
         try:
@@ -247,4 +261,9 @@ def _countries(feature: Any) -> tuple[str, ...]:
 def get_router(settings: Annotated[Settings, Depends(get_settings)]) -> OrsRouter:
     """FastAPI dependency (override in tests). Without a key, `route` raises."""
     key = settings.ors_key
-    return OrsRouter(key.get_secret_value() if key else None, base_url=settings.ors_url)
+    return OrsRouter(
+        key.get_secret_value() if key else None,
+        base_url=settings.ors_url,
+        daily_cap=shared_cap("ors-route", settings.routing_daily_limit),
+        matrix_daily_cap=shared_cap("ors-matrix", settings.routing_matrix_daily_limit),
+    )

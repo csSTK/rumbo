@@ -315,3 +315,15 @@ async def test_search_rejects_unknown_scope(
     r = await auth_client.get("/api/places/search", params={"q": "lis", "scope": "hotel"})
     assert r.status_code == 422
     assert geocoder.calls == []
+
+
+async def test_daily_limit_of_the_geocoder_is_429_with_its_own_code(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder
+) -> None:
+    from rumbo.integrations.geocoding import GeocodingDailyLimitError
+
+    await sign_in(auth_client, mailer)
+    geocoder.error = GeocodingDailyLimitError("daily cap")
+    r = await auth_client.get("/api/places/search", params={"q": "cabo"})
+    assert r.status_code == 429
+    assert r.json()["code"] == "geocoding_daily_limit"

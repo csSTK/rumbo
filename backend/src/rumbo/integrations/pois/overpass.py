@@ -8,12 +8,14 @@ from fastapi import Depends
 
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.country import normalize_country
+from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER, DailyCap, shared_cap
 from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.geocoding.photon import ACCOMMODATION_TYPES
 from rumbo.integrations.pois.base import (
     BBox,
     LonLat,
     PoiCategory,
+    PoiDailyLimitError,
     PoiError,
     PoiRateLimitedError,
     PoiResult,
@@ -95,7 +97,9 @@ class OverpassClient:
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 30,
         query_timeout: int = 25,
+        daily_cap: DailyCap | None = None,
     ) -> None:
+        self._daily_cap = daily_cap or DailyCap(2**31)
         self._url = url
         self._transport = transport
         self._timeout = timeout
@@ -179,6 +183,8 @@ class OverpassClient:
 
     async def _fetch(self, query: str) -> list[Any]:
         """POST one Overpass query; the raw elements, or a mapped `PoiError`."""
+        if not self._daily_cap.take():
+            raise PoiDailyLimitError("POI daily limit reached", DAILY_RETRY_AFTER)
         try:
             async with httpx.AsyncClient(
                 transport=self._transport, timeout=self._timeout, headers={"User-Agent": USER_AGENT}
@@ -377,4 +383,5 @@ def get_poi_source(settings: Annotated[Settings, Depends(get_settings)]) -> Over
         settings.overpass_url,
         timeout=settings.overpass_timeout,
         query_timeout=settings.overpass_query_timeout,
+        daily_cap=shared_cap("overpass", settings.poi_daily_limit),
     )

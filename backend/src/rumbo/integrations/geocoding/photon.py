@@ -6,7 +6,12 @@ from fastapi import Depends
 from tzfpy import get_tz
 
 from rumbo.config import Settings, get_settings
-from rumbo.integrations.geocoding.base import GeocodedPlace, GeocodingError
+from rumbo.integrations.daily_cap import DailyCap, shared_cap
+from rumbo.integrations.geocoding.base import (
+    GeocodedPlace,
+    GeocodingDailyLimitError,
+    GeocodingError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +41,9 @@ class PhotonAccommodationSearch:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 5,
+        daily_cap: DailyCap | None = None,
     ) -> None:
+        self._daily_cap = daily_cap or DailyCap(2**31)
         self._url = url.rstrip("/")
         self._transport = transport
         self._timeout = timeout
@@ -66,6 +73,8 @@ class PhotonAccommodationSearch:
         if near is not None:
             params += [("lon", str(near[0])), ("lat", str(near[1]))]
         params += [("osm_tag", f"tourism:{t}") for t in ACCOMMODATION_TYPES]
+        if not self._daily_cap.take():
+            raise GeocodingDailyLimitError("Lodging search daily limit reached")
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
                 response = await c.get(f"{self._url}/api", params=params)
@@ -130,4 +139,8 @@ def get_accommodation_search(
     """FastAPI dependency (override in tests). None while PHOTON_URL is unset (Photon off)."""
     if not settings.photon_url:
         return None
-    return PhotonAccommodationSearch(settings.photon_url, timeout=settings.photon_timeout)
+    return PhotonAccommodationSearch(
+        settings.photon_url,
+        timeout=settings.photon_timeout,
+        daily_cap=shared_cap("photon", settings.poi_daily_limit),
+    )

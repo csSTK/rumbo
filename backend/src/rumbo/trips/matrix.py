@@ -13,10 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings
+from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER
 from rumbo.integrations.routing import (
     MAX_MATRIX_POINTS,
     LonLat,
     MatrixRouter,
+    RoutingDailyLimitError,
     RoutingError,
     RoutingNotConfiguredError,
     RoutingQuotaError,
@@ -140,6 +142,13 @@ async def travel_matrix(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "routing_unavailable",
             "Routing is not configured",
+        ) from None
+    except RoutingDailyLimitError:
+        raise CodedHTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "routing_daily_limit",
+            "The daily routing limit of this server is reached",
+            {"Retry-After": str(DAILY_RETRY_AFTER)},
         ) from None
     except RoutingQuotaError as exc:
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None

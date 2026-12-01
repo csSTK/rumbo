@@ -27,6 +27,10 @@ class RoutingQuotaError(RoutingError):
         self.retry_after = retry_after  # seconds, from the provider's Retry-After when present
 
 
+class RoutingDailyLimitError(RoutingQuotaError):
+    """The operator's daily cap on routing requests for the whole instance is reached."""
+
+
 @dataclass(frozen=True)
 class RoutedLeg:
     distance_m: int

@@ -135,6 +135,15 @@ class Settings(BaseSettings):
     routing_matrix_rate_limit: int = Field(
         default=30, gt=0, validation_alias="ROUTING_MATRIX_RATE_LIMIT"
     )
+    # Instance-wide caps on upstream requests per 24 h (sliding window, per process) so farmed
+    # accounts cannot use up the shared quotas. The defaults match the free tiers (MapTiler,
+    # HeiGIT ORS directions and matrix); raise them for a paid plan or a self-hosted instance.
+    geocoding_daily_limit: int = Field(default=3000, gt=0, validation_alias="GEOCODING_DAILY_LIMIT")
+    routing_daily_limit: int = Field(default=2000, gt=0, validation_alias="ROUTING_DAILY_LIMIT")
+    routing_matrix_daily_limit: int = Field(
+        default=500, gt=0, validation_alias="ROUTING_MATRIX_DAILY_LIMIT"
+    )
+    poi_daily_limit: int = Field(default=5000, gt=0, validation_alias="POI_DAILY_LIMIT")
     # Open-Meteo daily forecast (weather warnings); keyless; own instance possible.
     open_meteo_url: str = Field(
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"

@@ -37,6 +37,10 @@ class PoiRateLimitedError(PoiError):
         self.retry_after = retry_after
 
 
+class PoiDailyLimitError(PoiRateLimitedError):
+    """The operator's daily cap on POI requests for the whole instance is reached."""
+
+
 @dataclass(frozen=True)
 class PoiServices:
     """Camper services parsed from OSM tags. None = unknown (never guessed as False)."""

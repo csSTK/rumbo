@@ -1,6 +1,7 @@
 from rumbo.integrations.geocoding.base import (
     GeocodedPlace,
     Geocoder,
+    GeocodingDailyLimitError,
     GeocodingError,
     GeocodingNotConfiguredError,
 )
@@ -10,6 +11,7 @@ from rumbo.integrations.geocoding.photon import PhotonAccommodationSearch, get_a
 __all__ = [
     "GeocodedPlace",
     "Geocoder",
+    "GeocodingDailyLimitError",
     "GeocodingError",
     "GeocodingNotConfiguredError",
     "MapTilerGeocoder",

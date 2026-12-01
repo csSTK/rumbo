@@ -11,6 +11,10 @@ class GeocodingNotConfiguredError(GeocodingError):
     """No provider key is configured."""
 
 
+class GeocodingDailyLimitError(GeocodingError):
+    """The operator's daily cap on geocoding requests for the whole instance is reached."""
+
+
 # (min_lon, min_lat, max_lon, max_lat). A box that crosses the antimeridian (Fiji, Chukotka) has
 # min_lon > max_lon and spans east from min_lon over +-180 to max_lon.
 BBox = tuple[float, float, float, float]

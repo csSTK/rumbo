@@ -10,10 +10,13 @@ from rumbo.ai_settings.deps import AiAccess, optional_ai
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
+from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER
 from rumbo.integrations.geocoding import (
     Geocoder,
+    GeocodingDailyLimitError,
     GeocodingError,
     GeocodingNotConfiguredError,
     PhotonAccommodationSearch,
@@ -24,6 +27,7 @@ from rumbo.integrations.geocoding.base import SearchScope, valid_bbox
 from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
+    PoiDailyLimitError,
     PoiError,
     PoiRateLimitedError,
     PoiResult,
@@ -144,6 +148,13 @@ async def search_places(
     except GeocodingNotConfiguredError:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Place search unavailable"
+        ) from None
+    except GeocodingDailyLimitError:
+        raise CodedHTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "geocoding_daily_limit",
+            "The daily place-search limit of this server is reached",
+            {"Retry-After": str(DAILY_RETRY_AFTER)},
         ) from None
     except GeocodingError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Place search failed") from None
@@ -347,6 +358,13 @@ async def _get_leg(session: AsyncSession, access: TripAccess, leg_id: uuid.UUID)
 def _provider_failure(exc: PoiError) -> HTTPException:
     """A provider rate limit is a 429 (with Retry-After when the provider gave one); any other
     provider failure is a 502."""
+    if isinstance(exc, PoiDailyLimitError):
+        return CodedHTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "poi_daily_limit",
+            "The daily place-search limit of this server is reached",
+            {"Retry-After": str(DAILY_RETRY_AFTER)},
+        )
     if isinstance(exc, PoiRateLimitedError):
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
         return HTTPException(

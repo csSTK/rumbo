@@ -213,3 +213,13 @@ async def test_rejects_place_without_row(make_actor, db_session) -> None:  # typ
     a, fake, t, d, stops = await _setup(make_actor, db_session)
     r = await a.post(_url(t, d), {"stop_ids": stops, "start_place_id": str(uuid.uuid4())})
     assert r.status_code == 422 and fake.calls == []
+
+
+async def test_daily_cap_is_429_with_its_own_code(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.integrations.routing import RoutingDailyLimitError
+
+    a, fake, t, d, stops = await _setup(make_actor, db_session)
+    fake.error = RoutingDailyLimitError("daily cap")
+    r = await a.post(_url(t, d), {"stop_ids": stops})
+    assert r.status_code == 429
+    assert r.json()["code"] == "routing_daily_limit"
