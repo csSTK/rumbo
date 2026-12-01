@@ -574,7 +574,7 @@ class RecordingRouter:
         self.db = db
         self.committed_at_call: list[bool] = []
 
-    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+    async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
         from rumbo.integrations.routing import RoutedLeg
 
         # After a commit the session has no open transaction (nothing pending, nothing locked).

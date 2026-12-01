@@ -10,7 +10,7 @@ class FakeRouter:
         self.unroutable = False
         self.countries: tuple[str, ...] = ()
 
-    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+    async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
         self.calls.append((origin, destination, profile))
         if self.error:
             raise self.error

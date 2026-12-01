@@ -40,7 +40,7 @@ class FakeRouter:
         self.countries = countries
         self.result = None
 
-    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+    async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
         self.calls.append((origin, destination, profile))
         if isinstance(self.result, Exception):
             raise self.result

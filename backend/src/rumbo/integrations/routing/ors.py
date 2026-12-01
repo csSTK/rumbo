@@ -18,6 +18,7 @@ from rumbo.integrations.routing.base import (
     RoutingNotConfiguredError,
     RoutingQuotaError,
     Unroutable,
+    VehicleDimensions,
 )
 from rumbo.integrations.routing.simplify import simplify_line
 
@@ -89,6 +90,12 @@ ORS_COUNTRY_IDS: dict[int, str] = {
     213: "GB",  # United Kingdom
     218: "VA",  # Vatican City
 }
+# ORS `surface` ids that count as unpaved: unpaved, compacted gravel, fine gravel, gravel, dirt,
+# ground, ice, sand, woodchips, grass.
+ORS_UNPAVED_SURFACES = frozenset({2, 8, 9, 10, 11, 12, 13, 15, 16, 17})
+ORS_WAYTYPE_FERRY = 9
+ORS_WAYCATEGORY_FERRY = 4  # waycategory is a bit field
+_DRIVING_EXTRA_INFO = ("countryinfo", "surface", "waytype", "waycategory")
 # Geometry is only drawn on a map and stored for offline use: 100 m is invisible at trip zoom.
 SIMPLIFY_TOLERANCE_M = 100.0
 
@@ -117,7 +124,12 @@ class OrsRouter:
         return "OrsRouter()"
 
     async def route(
-        self, origin: LonLat, destination: LonLat, profile: Profile
+        self,
+        origin: LonLat,
+        destination: LonLat,
+        profile: Profile,
+        *,
+        dimensions: VehicleDimensions | None = None,
     ) -> RoutedLeg | Unroutable:
         if not self._api_key:
             raise RoutingNotConfiguredError("Routing is not configured")
@@ -127,8 +139,12 @@ class OrsRouter:
             )
         url = f"{self._base_url}/v2/directions/{ORS_PROFILES[profile]}/geojson"
         body: dict[str, Any] = {"coordinates": [list(origin), list(destination)]}
-        if profile != "foot":  # country ids only feed toll lookup; walking has no tolls
-            body["extra_info"] = ["countryinfo"]
+        if profile != "foot":  # countries feed toll lookup; walking has no tolls, ferries, tracks
+            body["extra_info"] = list(_DRIVING_EXTRA_INFO)
+        if profile == "camper" and dimensions is not None:
+            restrictions = _restrictions(dimensions)
+            if restrictions:
+                body["options"] = {"profile_params": {"restrictions": restrictions}}
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
                 response = await c.post(url, json=body, headers={"Authorization": self._api_key})
@@ -143,7 +159,7 @@ class OrsRouter:
                 return Unroutable()
             logger.warning("ORS returned status %s", response.status_code)
             raise RoutingError("Routing provider unavailable")
-        return _parse(response, with_countries=profile != "foot")
+        return _parse(response, with_extras=profile != "foot")
 
     async def matrix(self, points: Sequence[LonLat], profile: Profile) -> list[list[float | None]]:
         """Durations in seconds between all pairs of points (None = unreachable)."""
@@ -214,7 +230,18 @@ def _error_code(response: httpx.Response) -> int | None:
     return code if isinstance(code, int) else None
 
 
-def _parse(response: httpx.Response, *, with_countries: bool = True) -> RoutedLeg:
+def _restrictions(dims: VehicleDimensions) -> dict[str, float]:
+    """ORS `restrictions` (metres, tonnes) with only the dimensions that are set."""
+    pairs = (
+        ("height", dims.height_m),
+        ("width", dims.width_m),
+        ("length", dims.length_m),
+        ("weight", dims.weight_t),
+    )
+    return {key: value for key, value in pairs if value is not None}
+
+
+def _parse(response: httpx.Response, *, with_extras: bool = True) -> RoutedLeg:
     """Untrusted provider data: anything malformed is an error."""
     try:
         feature: Any = response.json()["features"][0]
@@ -225,10 +252,103 @@ def _parse(response: httpx.Response, *, with_countries: bool = True) -> RoutedLe
         line = [(float(c[0]), float(c[1])) for c in coords]
         if len(line) < 2 or distance_m < 0 or duration_s < 0:
             raise ValueError
-        countries = _countries(feature) if with_countries else ()
+        countries = _countries(feature) if with_extras else ()
+        unpaved_m = _unpaved_m(feature) if with_extras else None
+        has_ferry = _has_ferry(feature) if with_extras else None
     except ValueError, KeyError, IndexError, TypeError:
         raise RoutingError("Routing provider returned an invalid response") from None
-    return RoutedLeg(distance_m, duration_s, simplify_line(line, SIMPLIFY_TOLERANCE_M), countries)
+    return RoutedLeg(
+        distance_m,
+        duration_s,
+        simplify_line(line, SIMPLIFY_TOLERANCE_M),
+        countries,
+        unpaved_m,
+        has_ferry,
+    )
+
+
+def _extra(feature: Any, name: str) -> Any:
+    """One `extras` entry, None when absent. A non-object `extras` raises ValueError."""
+    extras = feature["properties"].get("extras")
+    if extras is None:
+        return None
+    if not isinstance(extras, dict):
+        raise ValueError
+    return extras.get(name)
+
+
+def _int(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError
+    return value
+
+
+def _summary(info: Any) -> list[tuple[int, float]]:
+    """`(value, distance)` pairs of an extra's `summary`; malformed entries raise ValueError."""
+    if not isinstance(info, dict):
+        raise ValueError
+    summary = info.get("summary")
+    if summary is None:
+        return []
+    if not isinstance(summary, list):
+        raise ValueError
+    out: list[tuple[int, float]] = []
+    for item in summary:
+        if not isinstance(item, dict):
+            raise ValueError
+        distance = item["distance"]
+        if (
+            isinstance(distance, bool)
+            or not isinstance(distance, int | float)
+            or not math.isfinite(distance)
+            or distance < 0
+        ):
+            raise ValueError
+        out.append((_int(item["value"]), float(distance)))
+    return out
+
+
+def _triples(info: Any) -> list[int]:
+    """Third element of each `values` triple; malformed triples raise ValueError."""
+    if not isinstance(info, dict):
+        raise ValueError
+    values = info.get("values")
+    if values is None:
+        return []
+    if not isinstance(values, list):
+        raise ValueError
+    out: list[int] = []
+    for triple in values:
+        if not (isinstance(triple, list) and len(triple) == 3):
+            raise ValueError
+        out.append(_int(triple[2]))
+    return out
+
+
+def _unpaved_m(feature: Any) -> int | None:
+    """Metres on unpaved surfaces from `extras.surface.summary`; None without surface data."""
+    info = _extra(feature, "surface")
+    if info is None:
+        return None
+    summary = _summary(info)
+    if "summary" not in info:
+        raise ValueError
+    return round(sum(d for value, d in summary if value in ORS_UNPAVED_SURFACES))
+
+
+def _has_ferry(feature: Any) -> bool | None:
+    """Ferry on the route from waytype (id 9) or waycategory (bit 4); None when neither is known."""
+    waytype = _extra(feature, "waytype")
+    waycategory = _extra(feature, "waycategory")
+    if waytype is None and waycategory is None:
+        return None
+    ferry = False
+    if waytype is not None:
+        ids = [v for v, _ in _summary(waytype)] + _triples(waytype)
+        ferry = ORS_WAYTYPE_FERRY in ids
+    if waycategory is not None:
+        ferry = any(c & ORS_WAYCATEGORY_FERRY for c in _triples(waycategory)) or ferry
+    return ferry
 
 
 def _countries(feature: Any) -> tuple[str, ...]:
