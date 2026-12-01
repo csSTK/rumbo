@@ -593,3 +593,38 @@ async def test_recompute_quota_and_unconfigured_keep_200(make_actor, db_session)
         r = await a.post(f"/api/trips/{t}/legs/recompute")
         assert r.status_code == 200
         assert [leg["status"] for leg in r.json()] == ["uncomputed"]
+
+
+async def test_camper_dimension_change_recomputes_all_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, vehicle_profile="camper", vehicle_height_m=3.0
+    )
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", {"vehicle_height_m": 3.4})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["camper", "camper"]
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert len(live) == 2
+    assert len((await db_session.scalars(select(RouteLeg))).all()) == 4
+
+
+async def test_same_dimension_value_and_other_fields_keep_camper_legs(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, d, place, stops, router = await _setup(
+        make_actor, db_session, vehicle_profile="camper", vehicle_height_m=3.0
+    )
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", {"title": "Renamed", "vehicle_height_m": 3.0})
+    assert r.status_code == 200, r.text
+    assert router.calls == []
+    assert len((await db_session.scalars(select(RouteLeg))).all()) == 2
+
+
+async def test_dimension_change_on_car_trip_keeps_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, vehicle_profile="car")
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}", {"vehicle_height_m": 3.4, "vehicle_weight_t": 3.5})
+    assert r.status_code == 200, r.text
+    assert router.calls == []
+    assert len((await db_session.scalars(select(RouteLeg))).all()) == 2
