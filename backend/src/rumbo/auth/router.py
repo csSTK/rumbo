@@ -1,4 +1,5 @@
 from typing import Annotated
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth import service
 from rumbo.auth.limits import link_limiters
 from rumbo.auth.models import Session, User
-from rumbo.auth.schemas import AuthConfig, LinkRequest, SettingsUpdate, UserOut
+from rumbo.auth.schemas import AuthConfig, LinkRequest, SettingsUpdate, UserOut, VerifyRequest
 from rumbo.common.auth import (
     clear_session_cookies,
     current_session,
@@ -16,6 +17,7 @@ from rumbo.common.auth import (
 )
 from rumbo.common.client_ip import client_ip
 from rumbo.common.db import get_session
+from rumbo.common.errors import CodedHTTPException
 from rumbo.config import Settings, get_settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -43,17 +45,46 @@ async def request_link(
 
 @router.get("/verify")
 async def verify(
-    token: str,
+    token: str, settings: Annotated[Settings, Depends(get_settings)]
+) -> RedirectResponse:
+    """Links mailed before the sign-in page existed point here. Following one (a person, a mail
+    scanner, a link preview) must not use the token, so it only forwards to the sign-in page."""
+    base = settings.public_app_url.rstrip("/")
+    return RedirectResponse(f"{base}/login/confirm#token={quote(token)}", status.HTTP_303_SEE_OTHER)
+
+
+def require_same_origin(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> None:
+    """Only the app's own page may sign a browser in with a token (login CSRF): a request the
+    browser marks as cross-site, or whose Origin is not the public URL, is refused."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site not in ("same-origin", "none"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site request refused")
+    origin = request.headers.get("origin")
+    parts = urlsplit(settings.public_app_url)
+    if origin is not None and origin != f"{parts.scheme}://{parts.netloc}":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site request refused")
+
+
+@router.post(
+    "/verify",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_same_origin)],
+)
+async def confirm_link(
+    body: VerifyRequest,
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> RedirectResponse:
-    base = settings.public_app_url.rstrip("/")
-    user = await service.consume_magic_link(db, token)
+) -> Response:
+    user = await service.consume_magic_link(db, body.token)
     if user is None:
         # Same answer for unknown, used and expired tokens.
-        return RedirectResponse(f"{base}/login?error=invalid_link", status.HTTP_303_SEE_OTHER)
+        raise CodedHTTPException(
+            status.HTTP_400_BAD_REQUEST, "invalid_link", "This sign-in link is invalid or expired"
+        )
     session_token = await service.create_session(db, user)
-    response = RedirectResponse(f"{base}/", status.HTTP_303_SEE_OTHER)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
     return response
 

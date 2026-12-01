@@ -18,10 +18,10 @@ async def test_link_returns_202_and_mails_link_for_new_and_known_user(
     assert known.status_code == 202
     assert new.content == known.content
     assert [m["to"] for m in mailer.sent] == ["new@example.com"] * 2
-    assert "https://app.test/api/auth/verify?token=" in mailer.sent[0]["text"]
+    assert "https://app.test/login/confirm#token=" in mailer.sent[0]["text"]
     # The account appears when the link is used, not when it is requested.
     assert (await db_session.scalars(select(User))).all() == []
-    await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
+    await auth_client.post("/api/auth/verify", json={"token": mailer.last_token()})
     assert len((await db_session.scalars(select(User))).all()) == 1
 
 
@@ -72,13 +72,12 @@ async def test_link_rate_limited_per_ip(auth_client: AsyncClient, mailer: FakeMa
     assert len(mailer.sent) < 60
 
 
-async def test_verify_sets_session_cookies_and_redirects(
+async def test_verify_sets_session_cookies(
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
     await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
-    r = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
-    assert r.status_code == 303
-    assert r.headers["location"] == "https://app.test/"
+    r = await auth_client.post("/api/auth/verify", json={"token": mailer.last_token()})
+    assert r.status_code == 204
     cookies = r.headers.get_list("set-cookie")
     session_cookie = next(c for c in cookies if c.startswith("rumbo_session="))
     assert "HttpOnly" in session_cookie
@@ -100,15 +99,16 @@ async def test_verify_sets_session_cookies_and_redirects(
 async def test_unknown_used_and_expired_tokens_rejected_identically(
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
-    unknown = await auth_client.get("/api/auth/verify", params={"token": "nope"})
+    async def verify(token: str):  # type: ignore[no-untyped-def]
+        return await auth_client.post("/api/auth/verify", json={"token": token})
+
+    unknown = await verify("nope")
 
     await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     used_token = mailer.last_token()
-    assert (
-        await auth_client.get("/api/auth/verify", params={"token": used_token})
-    ).status_code == 303
+    assert (await verify(used_token)).status_code == 204
     auth_client.cookies.clear()
-    used = await auth_client.get("/api/auth/verify", params={"token": used_token})
+    used = await verify(used_token)
 
     await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     await db_session.execute(
@@ -116,13 +116,13 @@ async def test_unknown_used_and_expired_tokens_rejected_identically(
         .where(MagicLinkToken.token_hash == hash_token(mailer.last_token()))
         .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
     )
-    expired = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
+    expired = await verify(mailer.last_token())
 
     for r in (unknown, used, expired):
-        assert r.status_code == unknown.status_code == 303
-        assert r.headers["location"] == unknown.headers["location"]
+        assert r.status_code == unknown.status_code == 400
+        assert r.json() == unknown.json()
         assert "set-cookie" not in r.headers
-    assert "error" in unknown.headers["location"]
+    assert unknown.json()["code"] == "invalid_link"
 
 
 async def test_verify_without_token_is_rejected(auth_client: AsyncClient) -> None:

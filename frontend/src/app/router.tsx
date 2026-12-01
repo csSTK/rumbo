@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   createRootRoute,
@@ -19,6 +20,8 @@ import { WishlistPage } from '../features/wishlist/WishlistPage'
 import { StoryPage } from '../features/journal/StoryPage'
 import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
+import { clearConfirmToken, readConfirmToken } from '../features/auth/confirmToken'
+import { ConfirmSignInPage } from '../features/auth/ConfirmSignInPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
@@ -260,8 +263,28 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
+  // The page the mailed link opens: public, no guard (a signed-in person may also use a link).
+  const confirmRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login/confirm',
+    component: function ConfirmSignIn() {
+      const navigate = useNavigate()
+      // The token lives in the fragment; hold it in state, then take it out of the address bar.
+      const [token] = useState(readConfirmToken)
+      useEffect(clearConfirmToken, [])
+      return (
+        <ConfirmSignInPage
+          token={token}
+          // A full load, like the former redirect from the API: fresh session, nothing stale in memory.
+          onSignedIn={() => window.location.replace('/')}
+          onNewLink={() => void navigate({ to: '/login' })}
+        />
+      )
+    },
+  })
+
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

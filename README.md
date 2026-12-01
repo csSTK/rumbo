@@ -94,7 +94,7 @@ The production image runs uvicorn with `--no-proxy-headers`, so in a container t
 
 The public share page `/shared/<token>` is served by whatever serves the frontend, so your proxy's access logs must redact or drop the `/shared/<token>`, `/api/shared/<token>` and `/api/calendar/<token>.ics` path segments (the app already redacts its own uvicorn access log). The calendar token is a bearer secret for a member's trip calendar. Send `Referrer-Policy: no-referrer` on the frontend responses so the token does not leak in the `Referer` header to third-party assets or links (the app sets it on API responses).
 
-Never log `$request`, `$request_uri`, `$args` or `$http_referer`: magic-link URLs (`/api/auth/verify?token=...`) carry a bearer token in the query string too, and a share page URL comes back in the `Referer` header. Log `$uri` or the redacted `$log_uri` only. nginx also writes the full request line into its error log when an upstream fails, so the share, calendar and magic-link URLs get their own location with `error_log ... crit`. For nginx, this is the redaction the `web` container uses:
+Never log `$request`, `$request_uri`, `$args` or `$http_referer`: older magic-link URLs (`/api/auth/verify?token=...`, still forwarded to the sign-in page) carry a bearer token in the query string too (current links keep it in the `#token=` fragment, which browsers never send), and a share page URL comes back in the `Referer` header. Log `$uri` or the redacted `$log_uri` only. nginx also writes the full request line into its error log when an upstream fails, so the share, calendar and magic-link URLs get their own location with `error_log ... crit`. For nginx, this is the redaction the `web` container uses:
 
 ```nginx
 # http context

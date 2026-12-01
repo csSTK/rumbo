@@ -43,6 +43,10 @@ class LinkRequest(BaseModel):
         return value.strip().lower()
 
 
+class VerifyRequest(BaseModel):
+    token: Annotated[str, StringConstraints(min_length=1, max_length=512)]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

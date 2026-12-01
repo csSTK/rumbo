@@ -80,6 +80,11 @@ export function requestLink(email: string): Promise<void> {
   return apiFetch<void>('/auth/link', { method: 'POST', body: JSON.stringify({ email }) })
 }
 
+/** Sign in with the token of a mailed link (400 `invalid_link` when it is unknown, used or expired). */
+export function confirmLink(token: string): Promise<void> {
+  return apiFetch<void>('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) })
+}
+
 export interface AuthConfig {
   dev_login: boolean
   transit_plans: boolean

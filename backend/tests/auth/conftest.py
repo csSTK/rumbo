@@ -66,5 +66,5 @@ async def auth_client(
 async def sign_in(client: AsyncClient, mailer: FakeMailer, email: str = "a@example.com") -> None:
     r = await client.post("/api/auth/link", json={"email": email})
     assert r.status_code == 202
-    r = await client.get("/api/auth/verify", params={"token": mailer.last_token()})
-    assert r.status_code == 303
+    r = await client.post("/api/auth/verify", json={"token": mailer.last_token()})
+    assert r.status_code == 204

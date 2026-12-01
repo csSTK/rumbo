@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { applyTheme } from '../settings/theme'
-import { meQuery } from './api'
+import { confirmLink, meQuery } from './api'
 
 let client: QueryClient
 
@@ -104,5 +104,17 @@ describe('meQuery theme on a user switch without a saved theme', () => {
     stubMe({ id: 'u1', email: 'a@b.c', display_name: null })
     await loadMe(0)
     expect(document.documentElement.dataset.theme).toBe('light')
+  })
+})
+
+describe('confirmLink', () => {
+  it('POSTs the token as JSON to /auth/verify', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await confirmLink('tok-1')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/auth/verify')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ token: 'tok-1' })
   })
 })

@@ -22,12 +22,40 @@ test('requesting a link shows the check-your-mail screen', async ({ page, api })
   await expect(page.getByText(/ada@example\.com/)).toBeVisible()
 })
 
-test('after verifying the link the user reaches the trip list', async ({ page, api }) => {
-  // The backend redirects the mailed link to / with the session cookie set; /me now succeeds.
-  api.mock('GET', '/api/auth/me', { body: user })
+test('the mailed link opens a confirm page; the button signs in and lands on the trip list', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', { status: 204 })
+  await page.goto('/login/confirm#token=tok-123')
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm sign-in' })).toBeVisible()
+  // Loading the page does not use the token, and the fragment is gone from the address bar.
+  expect(page.url()).not.toContain('tok-123')
+  api.mock('GET', '/api/auth/me', { body: user }) // the session now exists
   api.mock('GET', '/api/trips', { body: [] })
-  await page.goto('/')
+  const verify = page.waitForRequest((r) => r.url().endsWith('/api/auth/verify') && r.method() === 'POST')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  expect((await verify).postDataJSON()).toEqual({ token: 'tok-123' })
   await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+})
+
+test('a used or expired link on the confirm page shows a clear state and offers a new link', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', { status: 400, body: { code: 'invalid_link', message: 'invalid' } })
+  await page.goto('/login/confirm#token=tok-used')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toContainText('expired or invalid')
+  await page.getByRole('button', { name: 'Request a new link' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('button', { name: 'Send sign-in link' })).toBeVisible()
+})
+
+test('the confirm page without a token shows the invalid state', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  await page.goto('/login/confirm')
+  await expect(page.getByRole('alert')).toContainText('expired or invalid')
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
 })
 
 test('an expired link shows a clear state and lets the user request a new one', async ({ page, api }) => {

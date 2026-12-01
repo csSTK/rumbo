@@ -77,7 +77,9 @@ async def request_magic_link(
     )
     await db.commit()
 
-    url = f"{settings.public_app_url.rstrip('/')}/api/auth/verify?token={quote(token)}"
+    # The token sits in the fragment: it never reaches a server or proxy log. The page it opens
+    # shows a button, and only the button's POST uses the token (see router `confirm_link`).
+    url = f"{settings.public_app_url.rstrip('/')}/login/confirm#token={quote(token)}"
     mail = render_magic_link(url, locale)
     try:
         await get_mailer().send(to=email, subject=mail.subject, text=mail.text, html=mail.html)

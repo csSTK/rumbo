@@ -36,8 +36,8 @@ async def test_requesting_a_link_creates_no_user_until_verify(
     assert await _users(db_session) == 0
     row = await db_session.scalar(select(MagicLinkToken))
     assert row is not None and row.email == "new@example.com" and row.user_id is None
-    r = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
-    assert r.status_code == 303 and r.headers["location"] == "https://app.test/"
+    r = await auth_client.post("/api/auth/verify", json={"token": mailer.last_token()})
+    assert r.status_code == 204
     assert await _users(db_session) == 1
     me = await auth_client.get("/api/auth/me")
     assert me.status_code == 200 and me.json()["email"] == "new@example.com"
@@ -49,8 +49,8 @@ async def test_known_user_signs_in_to_the_same_account(
     user = await get_or_create_user(db_session, "known@example.com")
     await db_session.commit()
     await _link(auth_client, "known@example.com")
-    r = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
-    assert r.status_code == 303
+    r = await auth_client.post("/api/auth/verify", json={"token": mailer.last_token()})
+    assert r.status_code == 204
     assert await _users(db_session) == 1
     assert (await auth_client.get("/api/auth/me")).json()["id"] == str(user.id)
 
@@ -63,8 +63,8 @@ async def test_unverified_or_expired_link_leaves_no_user(
     assert row is not None
     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await db_session.commit()
-    r = await auth_client.get("/api/auth/verify", params={"token": mailer.last_token()})
-    assert "error=invalid_link" in r.headers["location"]
+    r = await auth_client.post("/api/auth/verify", json={"token": mailer.last_token()})
+    assert r.status_code == 400 and r.json()["code"] == "invalid_link"
     assert await _users(db_session) == 0
 
 
@@ -80,8 +80,8 @@ async def test_links_issued_before_the_change_still_work(
         )
     )
     await db_session.commit()
-    r = await auth_client.get("/api/auth/verify", params={"token": "legacy-token"})
-    assert r.status_code == 303 and r.headers["location"] == "https://app.test/"
+    r = await auth_client.post("/api/auth/verify", json={"token": "legacy-token"})
+    assert r.status_code == 204
     assert (await auth_client.get("/api/auth/me")).json()["email"] == "old@example.com"
 
 

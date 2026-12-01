@@ -128,7 +128,7 @@ async def test_invite_creates_member_and_sends_magic_link(make_actor, mailer: Fa
     assert r.json()["email"] == "new@example.com" and r.json()["role"] == "editor"
     assert len(mailer.sent) == before + 1
     assert mailer.sent[-1]["to"] == "new@example.com"
-    assert "/api/auth/verify?token=" in mailer.sent[-1]["text"]
+    assert "/login/confirm#token=" in mailer.sent[-1]["text"]
     # the invitee can sign in via that link and sees the trip
     members = (await a.get(f"/api/trips/{tid}/members")).json()
     assert sorted(m["email"] for m in members) == ["a@example.com", "new@example.com"]
