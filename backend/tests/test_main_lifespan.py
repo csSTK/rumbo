@@ -42,7 +42,7 @@ async def test_lifespan_still_starts_without_secret_key(
 async def test_lifespan_is_silent_when_secret_key_is_set(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setenv("RUMBO_SECRET_KEY", "a-test-key-value")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "a-test-key-value-that-is-long-enough-for-startup")
     get_settings.cache_clear()
     app = create_app()
     with caplog.at_level(logging.INFO):
@@ -50,3 +50,15 @@ async def test_lifespan_is_silent_when_secret_key_is_set(
             pass
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     get_settings.cache_clear()
+
+
+async def test_lifespan_refuses_a_short_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "too-short")
+    get_settings.cache_clear()
+    app = create_app()
+    try:
+        with pytest.raises(RuntimeError, match="openssl rand -base64 32"):
+            async with app.router.lifespan_context(app):
+                pass
+    finally:
+        get_settings.cache_clear()

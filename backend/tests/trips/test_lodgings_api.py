@@ -300,7 +300,7 @@ async def test_deleting_a_stay_with_days_soft_deletes_lodgings_but_keeping_days_
 
 async def test_openapi_exposes_lodging_endpoints(make_actor) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
-    spec = (await a.get("/api/openapi.json")).json()
+    spec = a.app.openapi()  # the served route is off unless RUMBO_API_DOCS
     assert "/api/trips/{trip_id}/lodgings/{lodging_id}" in spec["paths"]
     assert "lodging_id" in spec["components"]["schemas"]["DayOut"]["properties"]
 

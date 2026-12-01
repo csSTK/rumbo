@@ -22,6 +22,10 @@ BACKEND_ENV_FILE = BACKEND_DIR / ".env"
 # api.openrouteservice.org answers 410 Gone; HeiGIT moved the hosted service here.
 DEFAULT_ORS_URL = "https://api.heigit.org/openrouteservice"
 
+# Hosts where RUMBO_DEV_LOGIN may be enabled.
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
+MIN_SECRET_KEY_LENGTH = 32
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -70,6 +74,10 @@ class Settings(BaseSettings):
     magic_link_hourly_limit: int = Field(
         default=300, gt=0, validation_alias="RUMBO_MAGIC_LINK_HOURLY_LIMIT"
     )
+
+    # Serve the interactive API docs (/api/docs) and /api/openapi.json. Off by default: on a
+    # public instance the full API surface is not published. Switch on for development.
+    api_docs: bool = Field(default=False, validation_alias="RUMBO_API_DOCS")
 
     # Outgoing mail (Mailpit in dev: localhost:1025, no TLS, no auth).
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
@@ -332,6 +340,21 @@ class Settings(BaseSettings):
                 "RUMBO_DEV_LOGIN=true is refused while RUMBO_COOKIE_SECURE=true "
                 "(dev login is for plain-http local testing only)"
             )
+        if self.dev_login and (urlsplit(self.public_app_url).hostname or "") not in LOCAL_HOSTS:
+            raise ValueError(
+                "RUMBO_DEV_LOGIN=true is refused unless PUBLIC_APP_URL is on localhost or "
+                "127.0.0.1 (dev login signs in any email without a link)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_insecure_cookies_on_https(self) -> Settings:
+        if not self.cookie_secure and self.public_app_url.strip().lower().startswith("https://"):
+            raise ValueError(
+                "RUMBO_COOKIE_SECURE=false is refused while PUBLIC_APP_URL starts with https:// "
+                "(session cookies would be sent without the Secure flag); set "
+                "RUMBO_COOKIE_SECURE=true"
+            )
         return self
 
     @model_validator(mode="after")
@@ -401,3 +424,15 @@ def log_missing_secret_key(settings: Settings) -> bool:
         "will fail until it is configured"
     )
     return True
+
+
+def check_startup(settings: Settings) -> None:
+    """Refuse to start with a set but weak RUMBO_SECRET_KEY (a missing key is only logged by
+    `log_missing_secret_key`). Called by the API lifespan and the worker, not at settings load,
+    so tools that only need the database settings keep working."""
+    key = settings.secret_key.get_secret_value() if settings.secret_key else ""
+    if key and len(key) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            f"RUMBO_SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters long. "
+            "Generate one with: openssl rand -base64 32"
+        )

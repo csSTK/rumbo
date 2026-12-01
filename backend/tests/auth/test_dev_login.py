@@ -17,7 +17,7 @@ def _dev_settings() -> Settings:
     return Settings(
         database_url="postgresql+asyncpg://x:x@localhost/x",
         secret_key="test-secret",  # type: ignore[arg-type]  # noqa: S106
-        public_app_url="http://app.test",
+        public_app_url="http://localhost",
         cookie_secure=False,
         dev_login=True,
     )
@@ -34,7 +34,7 @@ async def dev_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.dependency_overrides[get_settings] = _dev_settings
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("203.0.113.9", 1234)),
-        base_url="http://app.test",
+        base_url="http://localhost",
     ) as c:
         yield c
 

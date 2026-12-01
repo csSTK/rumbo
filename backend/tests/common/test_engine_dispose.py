@@ -9,7 +9,7 @@ from rumbo.main import create_app
 
 
 async def test_engine_disposed_when_lifespan_ends(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RUMBO_SECRET_KEY", "s")
+    monkeypatch.setenv("RUMBO_SECRET_KEY", "s" * 32)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/x")
     get_settings.cache_clear()
     get_engine.cache_clear()

@@ -21,7 +21,7 @@ from rumbo.common.db import dispose_engine, get_session
 from rumbo.common.errors import register_error_handlers
 from rumbo.common.log_redaction import install_access_log_redaction
 from rumbo.common.security_headers import ReferrerPolicyMiddleware, with_referrer_policy
-from rumbo.config import get_settings, log_missing_secret_key
+from rumbo.config import check_startup, get_settings, log_missing_secret_key
 from rumbo.documents.router import router as documents_router
 from rumbo.journal.router import router as journal_router
 from rumbo.notifications.router import push_router
@@ -50,14 +50,21 @@ class HealthResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    log_missing_secret_key(get_settings())
+    settings = get_settings()
+    check_startup(settings)
+    log_missing_secret_key(settings)
     yield
     await dispose_engine()
 
 
 def create_app() -> FastAPI:
+    docs = get_settings().api_docs
     app = FastAPI(
-        title="Rumbo", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan
+        title="Rumbo",
+        docs_url="/api/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if docs else None,
+        lifespan=lifespan,
     )
     register_error_handlers(app)
     install_access_log_redaction()

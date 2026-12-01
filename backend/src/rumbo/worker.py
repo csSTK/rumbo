@@ -13,7 +13,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler  # type: ignore[impo
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.common.db import dispose_engine, get_sessionmaker
-from rumbo.config import get_settings, log_missing_secret_key
+from rumbo.config import check_startup, get_settings, log_missing_secret_key
 from rumbo.jobs.registry import JOBS
 from rumbo.jobs.runner import Clock, Job, run_job, utc_now
 
@@ -46,7 +46,9 @@ def register_jobs(
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    log_missing_secret_key(get_settings())
+    settings = get_settings()
+    check_startup(settings)
+    log_missing_secret_key(settings)
     scheduler = AsyncIOScheduler()
     register_jobs(scheduler, get_sessionmaker())
     scheduler.start()

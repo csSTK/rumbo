@@ -378,3 +378,74 @@ def test_ors_url_with_invalid_value_is_refused(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setenv("ORS_URL", value)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+# --- startup hardening (rumbo-d9v.5) ---------------------------------------------------------
+
+_DB = "postgresql+asyncpg://u:p@h/db"
+
+
+def test_insecure_cookies_with_an_https_app_url_are_refused() -> None:
+    with pytest.raises(ValueError, match="RUMBO_COOKIE_SECURE"):
+        Settings(database_url=_DB, public_app_url="https://rumbo.example.org", cookie_secure=False)
+
+
+def test_insecure_cookies_are_fine_for_a_plain_http_app_url() -> None:
+    s = Settings(database_url=_DB, public_app_url="http://localhost:5173", cookie_secure=False)
+    assert s.cookie_secure is False
+
+
+def test_https_app_url_check_is_case_insensitive() -> None:
+    with pytest.raises(ValueError, match="RUMBO_COOKIE_SECURE"):
+        Settings(database_url=_DB, public_app_url="HTTPS://Rumbo.example.org", cookie_secure=False)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:5173", "http://127.0.0.1:8000", "http://localhost"]
+)
+def test_dev_login_is_allowed_on_localhost(url: str) -> None:
+    assert Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://rumbo.example.org", "http://192.168.1.5:5173", "http://localhost.evil.test"]
+)
+def test_dev_login_is_refused_on_other_hosts(url: str) -> None:
+    with pytest.raises(ValueError, match="RUMBO_DEV_LOGIN"):
+        Settings(database_url=_DB, public_app_url=url, cookie_secure=False, dev_login=True)
+
+
+def test_short_secret_key_is_refused_at_startup_with_a_generation_hint() -> None:
+    from rumbo.config import check_startup
+
+    short = Settings(database_url=_DB, secret_key="x" * 31)  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match=r"at least 32 characters.*openssl rand -base64 32"):
+        check_startup(short)
+    check_startup(Settings(database_url=_DB, secret_key="x" * 32))  # type: ignore[arg-type]
+
+
+def test_missing_secret_key_is_not_a_startup_refusal() -> None:
+    from rumbo.config import check_startup
+
+    check_startup(Settings(database_url=_DB))  # logged by log_missing_secret_key instead
+
+
+def test_api_docs_default_off() -> None:
+    assert Settings(database_url=_DB).api_docs is False
+
+
+def test_api_docs_hidden_unless_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from rumbo.config import get_settings
+    from rumbo.main import create_app
+
+    monkeypatch.delenv("RUMBO_API_DOCS", raising=False)
+    get_settings.cache_clear()
+    off = TestClient(create_app())
+    assert [off.get(p).status_code for p in ("/api/docs", "/api/openapi.json")] == [404, 404]
+    monkeypatch.setenv("RUMBO_API_DOCS", "true")
+    get_settings.cache_clear()
+    on = TestClient(create_app())
+    assert [on.get(p).status_code for p in ("/api/docs", "/api/openapi.json")] == [200, 200]
+    get_settings.cache_clear()
