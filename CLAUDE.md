@@ -119,6 +119,7 @@ The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.
 ### E2E conventions (Playwright, `frontend/`)
 
 - Specs live in `frontend/e2e/`, one per feature flow (`<feature>.spec.ts`). The `/api` is mocked at the network level: import `test` and `expect` from `e2e/fixtures/api.ts` and register responses with `api.mock(method, path, { status, body })` (path without query string); an unmocked `/api` call fails the test. Shared fixtures and mock data go in `e2e/fixtures/`.
+- Phone gesture specs are named `phone*.spec.ts` and run in the Playwright project `phone` (iPhone 13 device on chromium, touch, Vite dev server; drive real touch through CDP `Input.dispatchTouchEvent`); `chromium` ignores them.
 - Service worker / PWA specs are named `pwa*.spec.ts` and run in the Playwright project `pwa` against the production build via `vite preview`; all other specs run in `chromium` against the Vite dev server. `pnpm e2e --project=chromium` skips the build; `E2E_SKIP_BUILD=1` reuses an existing `dist/`.
 - Focused: `pnpm e2e e2e/<feature>.spec.ts`. Run the full `pnpm e2e` if `src/app/`, `src/shared/`, `e2e/fixtures/`, `playwright.config.ts`, `vite.config.ts` or `pwa-manifest.ts` changed.
 - The dev server port is derived from the checkout directory (`e2e-config/port.ts`), so parallel worktrees never collide; `E2E_PORT` overrides it.

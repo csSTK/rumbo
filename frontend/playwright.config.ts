@@ -49,11 +49,17 @@ export default defineConfig({
     toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' },
   },
   projects: [
-    { name: 'chromium', testIgnore: /(pwa|visual).*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', testIgnore: /(pwa|visual|phone).*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     {
       name: 'pwa',
       testMatch: /pwa.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: previewURL },
+    },
+    // Real touch gestures on a phone viewport (iPhone 13, 390x844, hasTouch), against the dev server.
+    {
+      name: 'phone',
+      testMatch: /phone.*\.spec\.ts/,
+      use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' },
     },
     // Only defined inside the Docker image (e2e-config/visual-docker.sh sets E2E_VISUAL=1), so a
     // plain `pnpm e2e` never renders screenshots on a machine that differs from the baselines.
