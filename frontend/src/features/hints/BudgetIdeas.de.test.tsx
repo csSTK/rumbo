@@ -44,3 +44,27 @@ describe('BudgetIdeas in German', () => {
     expect(screen.queryByText('guest_house')).toBeNull()
   })
 })
+
+describe('BudgetIdeas overnight parking in German', () => {
+  it('shows the German label for overnight parking', async () => {
+    stubApi({
+      [`GET ${HINTS}`]: () =>
+        Response.json({
+          anchor: { name: 'Sintra', longitude: -9.3, latitude: 38.8 },
+          options: [option('p', 'overnight_parking')],
+          links: [],
+        }),
+      'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <BudgetIdeas tripId="t1" dayId="d1" canEdit={false} onAdd={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByText('Ort p')).toBeInTheDocument()
+    expect(screen.getByText('Stellplatz')).toBeInTheDocument()
+    expect(screen.queryByText('overnight_parking')).toBeNull()
+  })
+})

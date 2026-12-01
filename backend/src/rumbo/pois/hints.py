@@ -21,6 +21,8 @@ FLIXBUS = "shop.flixbus.com"
 ALLOWED_HOSTS = frozenset({HOSTELWORLD, ROME2RIO, FLIXBUS})
 
 HINT_CATEGORIES = [PoiCategory.HOSTEL, PoiCategory.GUEST_HOUSE, PoiCategory.CAMPSITE]
+# Camper trips also see overnight parking (caravan sites); campsite is camp_site only.
+CAMPER_HINT_CATEGORIES = [*HINT_CATEGORIES, PoiCategory.OVERNIGHT_PARKING]
 HINT_RADIUS_M = 5000
 HINT_LIMIT = 10
 
@@ -69,6 +71,11 @@ async def day_stops(session: AsyncSession, day_id: uuid.UUID) -> list[tuple[Stop
     return [(s, p) for s, p in rows.all()]
 
 
+def hint_categories(trip: Trip) -> list[PoiCategory]:
+    camper_road_trip = trip.travel_style == "road_trip" and trip.vehicle_profile == "camper"
+    return CAMPER_HINT_CATEGORIES if camper_road_trip else HINT_CATEGORIES
+
+
 async def build_hints(
     session: AsyncSession,
     source: PoiSource,
@@ -94,7 +101,7 @@ async def build_hints(
         session,
         source,
         cache,
-        HINT_CATEGORIES,
+        hint_categories(trip),
         cache_key=("around", point, HINT_RADIUS_M),
         search=search,
         named_only=True,
