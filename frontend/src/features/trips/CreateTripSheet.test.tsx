@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meQuery, type CurrentUser } from "../auth/api";
 import { CreateTripSheet } from "./CreateTripSheet";
 import { db } from "../../shared/offline/db";
+import { i18n } from "../../shared/i18n";
 import type { Trip } from "./api";
 
 afterEach(() => {
@@ -278,5 +279,85 @@ describe("CreateTripSheet date hint", () => {
     cleanup();
     renderSheet({ edit: noBudgetTrip });
     expect(screen.queryByText(/first 60 days/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("CreateTripSheet camper dimensions", () => {
+  beforeEach(() => db.outbox.clear());
+  const outbox = async () => (await db.outbox.get(`trips:${trip.id}`))?.data;
+
+  it("shows the four fields only for a road trip with a camper", async () => {
+    renderSheet({ edit: trip });
+    for (const name of ["Height (m)", "Width (m)", "Length (m)", "Weight (t)"]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+    await userEvent.selectOptions(screen.getByLabelText("Vehicle"), "car");
+    expect(screen.queryByLabelText("Height (m)")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Vehicle"), "camper");
+    expect(screen.getByLabelText("Height (m)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "City trip" }));
+    expect(screen.queryByLabelText("Height (m)")).not.toBeInTheDocument();
+  });
+
+  it("saves height and weight as numbers and notes the route recalculation", async () => {
+    renderSheet({ edit: trip });
+    expect(screen.queryByText(/recalculated|recalculates/)).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Height (m)"), "3.2");
+    await userEvent.type(screen.getByLabelText("Weight (t)"), "3.5");
+    expect(screen.getByText(/recalculate/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () =>
+      expect(await outbox()).toEqual({ vehicle_height_m: 3.2, vehicle_weight_t: 3.5 }),
+    );
+  });
+
+  it("accepts a decimal comma", async () => {
+    renderSheet({ edit: trip });
+    await userEvent.type(screen.getByLabelText("Length (m)"), "6,8");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () => expect(await outbox()).toEqual({ vehicle_length_m: 6.8 }));
+  });
+
+  it("shows an error and does not save a height above the range or a zero weight", async () => {
+    renderSheet({ edit: trip });
+    await userEvent.type(screen.getByLabelText("Height (m)"), "5");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Height must be between 1.5 and 4.5 m.");
+    const height = screen.getByLabelText("Height (m)");
+    expect(height).toHaveAttribute("aria-invalid", "true");
+    expect(height).toHaveFocus();
+    expect(height).toHaveAccessibleDescription("Height must be between 1.5 and 4.5 m.");
+    await userEvent.type(height, "1");
+    expect(height).not.toHaveAttribute("aria-invalid");
+    await userEvent.clear(height);
+    await userEvent.type(screen.getByLabelText("Weight (t)"), "0");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Weight must be between 0.5 and 40 t.");
+    await userEvent.clear(screen.getByLabelText("Weight (t)"));
+    await userEvent.type(screen.getByLabelText("Width (m)"), "abc");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Width must be between 1.5 and 3 m.");
+    expect(await outbox()).toBeUndefined();
+  });
+
+  it("saves null when a stored value is cleared and leaves unchanged fields out", async () => {
+    renderSheet({ edit: { ...trip, vehicle_height_m: 3.1, vehicle_width_m: 2.2 } as unknown as Trip });
+    expect(screen.getByLabelText("Height (m)")).toHaveValue("3.1");
+    await userEvent.clear(screen.getByLabelText("Height (m)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () => expect(await outbox()).toEqual({ vehicle_height_m: null }));
+  });
+
+  it("works in German with a comma and German labels", async () => {
+    await i18n.changeLanguage("de");
+    try {
+      renderSheet({ edit: { ...trip, vehicle_weight_t: 3.5 } as unknown as Trip });
+      expect(screen.getByLabelText("Gewicht (t)")).toHaveValue("3,5");
+      await userEvent.type(screen.getByLabelText("Höhe (m)"), "3,2");
+      await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+      await waitFor(async () => expect(await outbox()).toEqual({ vehicle_height_m: 3.2 }));
+    } finally {
+      await i18n.changeLanguage("en");
+    }
   });
 });

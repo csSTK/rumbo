@@ -14,6 +14,11 @@ export interface Trip {
   end_date: string | null;
   travel_style: TravelStyle;
   vehicle_profile: VehicleProfile | null;
+  /** Camper dimensions (metres, tonnes) the router avoids too-small roads for; null when not set. */
+  vehicle_height_m?: number | null;
+  vehicle_width_m?: number | null;
+  vehicle_length_m?: number | null;
+  vehicle_weight_t?: number | null;
   max_drive_minutes_per_day: number | null;
   ev_range_km: number | null;
   daily_budget_minor: number | null;
@@ -60,6 +65,10 @@ export type TripPatch = Partial<
     | "end_date"
     | "travel_style"
     | "vehicle_profile"
+    | "vehicle_height_m"
+    | "vehicle_width_m"
+    | "vehicle_length_m"
+    | "vehicle_weight_t"
     | "daily_budget_minor"
     | "daily_budget_currency"
     | "destination_place_id"
