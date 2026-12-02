@@ -82,6 +82,9 @@ export type TripPatch = Partial<
     | "daily_budget_currency"
     | "destination_place_id"
     | "origin_place_id"
+    | "fuel_consumption_per_100"
+    | "fuel_price"
+    | "fuel_price_currency"
   >
 >;
 
