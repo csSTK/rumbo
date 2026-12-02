@@ -18,7 +18,7 @@ export interface ExpenseGroup {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number)
   const next = new Date(y, m - 1, d + days)
   return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`

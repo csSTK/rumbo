@@ -101,6 +101,11 @@
     "detail": "{{distance}} · {{quantity}}",
     "litres": "{{value}} l",
     "kwh": "{{value}} kWh",
-    "rate": "Price converted at the rate from {{date}}"
+    "rate": "Price converted at the rate from {{date}}",
+    "add": "Add as expense",
+    "addTotalLabel": "Add as expense: trip total",
+    "addDayLabel": "Add as expense: {{label}}",
+    "noteFuel": "Fuel estimate",
+    "noteEv": "Charging estimate"
   }
 }

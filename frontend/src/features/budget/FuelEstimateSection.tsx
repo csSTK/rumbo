@@ -4,7 +4,8 @@ import { formatPrice } from '../bookings/api'
 import type { Day } from '../trips/api'
 import { formatDistance } from '../trips/day/stats'
 import type { FuelEstimate } from './fuelEstimate'
-import { tripDayLabel } from './summary'
+import type { ExpensePrefill } from './AddExpenseSheet'
+import { addDays, tripDayLabel } from './summary'
 
 /**
  * Planned fuel or charging cost, from the route legs: a trip total and one line per driving day.
@@ -16,12 +17,15 @@ export function FuelEstimateSection({
   tripStart,
   electric,
   showRate,
+  onAdd,
 }: {
   estimate: FuelEstimate
   days: Day[]
   tripStart: string | null
   electric: boolean
   showRate: boolean
+  /** Opens the add-expense sheet prefilled; set for editors and owners only. `date` is null for the trip total. */
+  onAdd?: (prefill: ExpensePrefill, date: string | null) => void
 }) {
   const { t } = useTranslation('budget')
   const quantityText = (quantity: number) => {
@@ -32,6 +36,7 @@ export function FuelEstimateSection({
     t('fuel.detail', { distance: formatDistance(distanceM), quantity: quantityText(quantity) })
   const totalDistance = [...estimate.perDay.values()].reduce((sum, d) => sum + d.distanceM, 0)
   const totalQuantity = [...estimate.perDay.values()].reduce((sum, d) => sum + d.quantity, 0)
+  const noteText = t(electric ? 'fuel.noteEv' : 'fuel.noteFuel')
   const rows = days.filter((d) => estimate.perDay.has(d.id))
   return (
     <section className="budget__fuel" aria-labelledby="fuel-estimate">
@@ -45,6 +50,16 @@ export function FuelEstimateSection({
         <span className="budget__name">{t('fuel.total')}</span>
         <span className="budget__amount">{formatPrice(estimate.totalMinor, estimate.currency)}</span>
         <span className="budget__meta">{detail(totalDistance, totalQuantity)}</span>
+        {onAdd && (
+          <button
+            type="button"
+            className="budget__button budget__button--quiet budget__fuel-add"
+            aria-label={t('fuel.addTotalLabel')}
+            onClick={() => onAdd({ amountMinor: estimate.totalMinor, category: 'fuel', note: noteText }, null)}
+          >
+            {t('fuel.add')}
+          </button>
+        )}
       </div>
       {showRate && estimate.rateDate && (
         <p className="budget__hint">{t('fuel.rate', { date: currentFormatters().formatDate(estimate.rateDate) })}</p>
@@ -52,13 +67,29 @@ export function FuelEstimateSection({
       <ul className="budget__fuel-list">
         {rows.map((d) => {
           const e = estimate.perDay.get(d.id)!
+          const label = tripDayLabel(d.position, tripStart)
           return (
             <li key={d.id} className="budget__fuel-row" aria-labelledby={`fuel-day-${d.id}`}>
               <span id={`fuel-day-${d.id}`} className="budget__name">
-                {tripDayLabel(d.position, tripStart)}
+                {label}
               </span>
               <span className="budget__amount">{formatPrice(e.amountMinor, estimate.currency)}</span>
               <span className="budget__meta">{detail(e.distanceM, e.quantity)}</span>
+              {onAdd && (
+                <button
+                  type="button"
+                  className="budget__button budget__button--quiet budget__fuel-add"
+                  aria-label={t('fuel.addDayLabel', { label })}
+                  onClick={() =>
+                    onAdd(
+                      { amountMinor: e.amountMinor, category: 'fuel', note: noteText },
+                      tripStart ? addDays(tripStart, d.position) : null,
+                    )
+                  }
+                >
+                  {t('fuel.add')}
+                </button>
+              )}
             </li>
           )
         })}

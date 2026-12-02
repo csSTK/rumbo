@@ -101,6 +101,11 @@
     "detail": "{{distance}} · {{quantity}}",
     "litres": "{{value}} l",
     "kwh": "{{value}} kWh",
-    "rate": "Preis umgerechnet mit dem Kurs vom {{date}}"
+    "rate": "Preis umgerechnet mit dem Kurs vom {{date}}",
+    "add": "Als Ausgabe hinzufügen",
+    "addTotalLabel": "Als Ausgabe hinzufügen: Gesamtsumme",
+    "addDayLabel": "Als Ausgabe hinzufügen: {{label}}",
+    "noteFuel": "Spritkosten (Schätzung)",
+    "noteEv": "Ladekosten (Schätzung)"
   }
 }

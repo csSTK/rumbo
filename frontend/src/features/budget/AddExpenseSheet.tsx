@@ -37,6 +37,13 @@ function splitChanged(expense: Expense, method: SplitMethod, shares: ShareInput[
 
 const name = (m: Member) => m.display_name || m.email
 
+/** Values a new expense starts with (the fuel estimate's 'Add as expense'). */
+export interface ExpensePrefill {
+  amountMinor: number
+  category: Category
+  note: string
+}
+
 interface Props {
   tripId: string
   tripCurrency: string
@@ -44,11 +51,13 @@ interface Props {
   date?: string
   /** Edits this expense instead of adding a new one. */
   expense?: Expense
+  /** Starts a new expense's amount (in the trip currency), category and note. */
+  prefill?: ExpensePrefill
   onClose: () => void
 }
 
 /** Adds or edits an expense in the local store; the sync engine converts and splits it on the server. */
-export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }: Props) {
+export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, onClose }: Props) {
   const { t } = useTranslation('budget')
   const editing = expense !== undefined
   const dialogRef = useRef<HTMLFormElement>(null)
@@ -60,13 +69,19 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
   const members = useQuery(membersQuery(tripId)).data
 
   const inRange = (d: string) => !trip?.start_date || !trip.end_date || (d >= trip.start_date && d <= trip.end_date)
-  const [amount, setAmount] = useState(() => (expense ? priceInputValue(expense.amount_minor, expense.currency) : ''))
+  const [amount, setAmount] = useState(() =>
+    expense
+      ? priceInputValue(expense.amount_minor, expense.currency)
+      : prefill
+        ? priceInputValue(prefill.amountMinor, tripCurrency)
+        : '',
+  )
   const [currency, setCurrency] = useState(expense?.currency ?? tripCurrency)
   const [category, setCategory] = useState<Category>(() =>
-    expense && isCategory(expense.category) ? expense.category : 'food',
+    expense && isCategory(expense.category) ? expense.category : (prefill?.category ?? 'food'),
   )
   const [spentOn, setSpentOn] = useState(() => expense?.spent_on || (date ?? today()))
-  const [note, setNote] = useState(expense?.note ?? '')
+  const [note, setNote] = useState(expense?.note ?? prefill?.note ?? '')
   const [paidBy, setPaidBy] = useState(expense?.paid_by_user_id ?? '')
   const [method, setMethod] = useState<SplitMethod>(() => {
     const m = expense?.split_method
