@@ -117,6 +117,8 @@
     "addTotalLabel": "Add as expense: trip total",
     "addDayLabel": "Add as expense: {{label}}",
     "noteFuel": "Fuel estimate",
-    "noteEv": "Charging estimate"
+    "noteEv": "Charging estimate",
+    "pendingPrice": "The estimate appears after the next sync, once the price is converted.",
+    "noRoutes": "The estimate appears once routes between your stops are calculated."
   }
 }

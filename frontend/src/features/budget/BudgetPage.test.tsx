@@ -648,11 +648,37 @@ describe('fuel estimate', () => {
   it.each([
     ['consumption', { fuel_consumption_per_100: null }],
     ['price', { fuel_price: null }],
-    ['converted price', { fuel_price_trip: null }],
   ])('hides the estimate while the %s is missing', async (_name, over) => {
     await setupFuel(over, [expense('e1')])
     renderAt(PATH)
     await screen.findByText('Dinner')
+    expect(screen.queryByRole('region', { name: /estimate/i })).not.toBeInTheDocument()
+  })
+
+  it('explains that the estimate waits for the price conversion, without an amount or Add as expense', async () => {
+    await setupFuel({ fuel_price_currency: 'NOK', fuel_price_trip: null })
+    renderAt(PATH)
+    const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+    expect(within(section).getByText(/after the next sync, once the price is converted/)).toBeInTheDocument()
+    expect(within(section).queryByText(/€/)).not.toBeInTheDocument()
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('explains that the estimate waits for routes instead of showing a zero total', async () => {
+    await setupFuel()
+    await db.route_legs.clear()
+    renderAt(PATH)
+    const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+    expect(within(section).getByText(/once routes between your stops are calculated/)).toBeInTheDocument()
+    expect(within(section).queryByText(/0[.,]00/)).not.toBeInTheDocument()
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('shows no hint without consumption or price even when there are no routes', async () => {
+    await setupFuel({ fuel_consumption_per_100: null, fuel_price_trip: null })
+    await db.route_legs.clear()
+    renderAt(PATH)
+    await screen.findByText(/Spent|No expenses yet/)
     expect(screen.queryByRole('region', { name: /estimate/i })).not.toBeInTheDocument()
   })
 

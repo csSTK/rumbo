@@ -117,6 +117,8 @@
     "addTotalLabel": "Als Ausgabe hinzufügen: Gesamtsumme",
     "addDayLabel": "Als Ausgabe hinzufügen: {{label}}",
     "noteFuel": "Spritkosten (Schätzung)",
-    "noteEv": "Ladekosten (Schätzung)"
+    "noteEv": "Ladekosten (Schätzung)",
+    "pendingPrice": "Die Schätzung erscheint nach der nächsten Synchronisierung, sobald der Preis umgerechnet ist.",
+    "noRoutes": "Die Schätzung erscheint, sobald die Strecken zwischen deinen Stopps berechnet sind."
   }
 }

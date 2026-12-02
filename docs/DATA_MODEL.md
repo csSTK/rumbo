@@ -102,8 +102,8 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | cover_image_url | text, nullable | |
 | destination_place_id | uuid, nullable | the place picked in 'Where to?' (all travel styles); FK to places `ON DELETE SET NULL`, indexed |
 | origin_place_id | uuid, nullable | where the journey starts (home, departure airport); FK to places `ON DELETE SET NULL`, indexed; kept by `place_cleanup` |
-| fuel_consumption_per_100 | numeric(6,2), nullable | litres per 100 km for the road-trip fuel estimate; CHECK > 0 and <= 100 |
-| fuel_price | numeric(10,4), nullable | price per litre in `fuel_price_currency`; CHECK > 0 |
+| fuel_consumption_per_100 | numeric(6,2), nullable | litres (kWh for `vehicle_profile` ev) per 100 km for the road-trip fuel estimate; CHECK > 0 and <= 100 |
+| fuel_price | numeric(10,4), nullable | price per litre (per kWh for ev) in `fuel_price_currency`; CHECK > 0 |
 | fuel_price_currency | char(3), nullable | currency of `fuel_price`; CHECK: `fuel_price` and this are both null or both set |
 | fuel_price_trip | numeric(14,6), nullable | server-owned: `fuel_price` converted into the trip `currency` at the ECB rate of `fuel_price_rate_date` |
 | fuel_price_rate_date | date, nullable | server-owned: the rate date `fuel_price_trip` was converted with |

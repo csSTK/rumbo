@@ -97,3 +97,23 @@ export function estimateFuel(trip: FuelTrip, legs: FuelLeg[], days: FuelDay[]): 
     rateDate: trip.fuel_price_rate_date ?? null,
   }
 }
+
+/**
+ * What the budget page shows for the fuel line: a real estimate, a hint why there is none yet, or
+ * nothing. Nothing when the trip does not drive or consumption or price is missing (the user has
+ * not asked for an estimate); `pending_price` while the server has not converted the price;
+ * `no_routes` while no route leg has a distance.
+ */
+export type FuelState =
+  | { kind: 'estimate'; estimate: FuelEstimate }
+  | { kind: 'pending_price' }
+  | { kind: 'no_routes' }
+
+export function fuelState(trip: FuelTrip, legs: FuelLeg[], days: FuelDay[]): FuelState | null {
+  if (trip.travel_style !== 'road_trip' || !trip.vehicle_profile) return null
+  if (positive(trip.fuel_consumption_per_100) === null || positive(trip.fuel_price) === null) return null
+  if (positive(trip.fuel_price_trip) === null) return { kind: 'pending_price' }
+  const estimate = estimateFuel(trip, legs, days)
+  if (!estimate || estimate.perDay.size === 0) return { kind: 'no_routes' }
+  return { kind: 'estimate', estimate }
+}

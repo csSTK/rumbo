@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateFuel, type FuelDay, type FuelLeg, type FuelTrip } from './fuelEstimate'
+import { estimateFuel, fuelState, type FuelDay, type FuelLeg, type FuelTrip } from './fuelEstimate'
 
 const trip = (over: Partial<FuelTrip> = {}): FuelTrip => ({
   travel_style: 'road_trip',
@@ -102,5 +102,22 @@ describe('estimateFuel', () => {
     const e = estimateFuel(trip({ currency: 'JPY', fuel_price: '185.5', fuel_price_currency: 'JPY', fuel_price_trip: '185.5' }), legs.slice(0, 1), days)!
     expect(e.perDay.get('d1')!.amountMinor).toBe(1299)
     expect(e.totalMinor).toBe(1299)
+  })
+})
+
+describe('fuelState', () => {
+  it('is an estimate with legs and settings', () => {
+    expect(fuelState(trip(), legs, days)?.kind).toBe('estimate')
+  })
+  it('waits for the price conversion', () => {
+    expect(fuelState(trip({ fuel_price_trip: null }), legs, days)).toEqual({ kind: 'pending_price' })
+  })
+  it('waits for routes instead of a zero total', () => {
+    expect(fuelState(trip(), [], days)).toEqual({ kind: 'no_routes' })
+  })
+  it('is nothing without consumption or price, or for city trips', () => {
+    expect(fuelState(trip({ fuel_consumption_per_100: null, fuel_price_trip: null }), [], days)).toBeNull()
+    expect(fuelState(trip({ fuel_price: null, fuel_price_trip: null }), [], days)).toBeNull()
+    expect(fuelState(trip({ travel_style: 'city_trip' }), legs, days)).toBeNull()
   })
 })

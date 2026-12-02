@@ -41,13 +41,15 @@ describe('useFuelEstimate', () => {
   it('estimates from the local store, origin legs included and deleted legs ignored', async () => {
     const { result } = renderHook(() => useFuelEstimate(T))
     await waitFor(() => expect(result.current).not.toBeUndefined())
-    expect(result.current?.perDay.get('d1')?.distanceM).toBe(150_000)
-    expect(result.current?.totalMinor).toBe(1878)
+    expect(result.current?.kind).toBe('estimate')
+    const estimate = result.current?.kind === 'estimate' ? result.current.estimate : null
+    expect(estimate?.perDay.get('d1')?.distanceM).toBe(150_000)
+    expect(estimate?.totalMinor).toBe(1878)
   })
 
-  it('is null while the converted price is missing', async () => {
+  it('reports a pending price while the converted price is missing', async () => {
     await db.trips.update(T, { fuel_price_trip: null })
     const { result } = renderHook(() => useFuelEstimate(T))
-    await waitFor(() => expect(result.current).toBeNull())
+    await waitFor(() => expect(result.current).toEqual({ kind: 'pending_price' }))
   })
 })
