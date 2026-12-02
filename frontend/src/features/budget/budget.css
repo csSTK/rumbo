@@ -616,6 +616,14 @@
   grid-row: 1;
 }
 
+.budget__fuel-add {
+  grid-column: 1 / -1;
+  justify-self: start;
+  background: transparent;
+  border: thin solid var(--color-glass-border);
+  color: var(--color-accent);
+}
+
 .budget__fuel-list {
   display: flex;
   flex-direction: column;

@@ -89,3 +89,21 @@ test('hides the estimate when the price is not set', async ({ page, api }) => {
   await expect(page.getByText('Dinner')).toBeVisible({ timeout: LOADED })
   await expect(page.getByRole('region', { name: /estimate/i })).toHaveCount(0)
 })
+
+test('adds a day estimate as an expense that shows in the list', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  await expect(page.getByText('Dinner')).toBeVisible({ timeout: LOADED })
+  const section = page.getByRole('region', { name: 'Fuel estimate' })
+  await section.getByRole('listitem', { name: /^Day 1/ }).getByRole('button', { name: /^Add as expense/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Add expense' })
+  await expect(sheet.getByLabel('Amount', { exact: true })).toHaveValue('7.51')
+  await expect(sheet.getByLabel('Category')).toHaveValue('fuel')
+  await expect(sheet.getByLabel('Date')).toHaveValue('2026-11-10')
+  await sheet.getByRole('button', { name: 'Save expense' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Fuel estimate' })).toBeVisible()
+  // The estimate itself stays as it was.
+  await expect(section.getByRole('listitem', { name: /^Day 1/ })).toBeVisible()
+})

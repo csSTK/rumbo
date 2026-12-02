@@ -17,7 +17,7 @@ import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { BalancesSection } from './BalancesSection'
 import { MySummary } from './MySummary'
-import { AddExpenseSheet } from './AddExpenseSheet'
+import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
 import { useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
@@ -46,6 +46,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const members = useQuery(membersQuery(tripId)).data
   const meId = useQuery(meQuery).data?.id
   const [adding, setAdding] = useState(false)
+  const [fuelAdd, setFuelAdd] = useState<{ prefill: ExpensePrefill; date: string | null } | null>(null)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
 
@@ -78,6 +79,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           days={days}
           tripStart={trip.data?.start_date ?? null}
           electric={trip.data?.vehicle_profile === 'ev'}
+          onAdd={canEdit ? (prefill, date) => setFuelAdd({ prefill, date }) : undefined}
           showRate={!!trip.data?.fuel_price_currency && trip.data.fuel_price_currency !== currency}
         />
       )}
@@ -182,6 +184,15 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           tripCurrency={currency}
           date={today}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {fuelAdd && (
+        <AddExpenseSheet
+          tripId={tripId}
+          tripCurrency={currency}
+          date={fuelAdd.date ?? today}
+          prefill={fuelAdd.prefill}
+          onClose={() => setFuelAdd(null)}
         />
       )}
       {deleting && (

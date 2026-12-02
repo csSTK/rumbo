@@ -667,4 +667,76 @@ describe('fuel estimate', () => {
     expect(screen.getByRole('region', { name: 'Balances' })).toHaveTextContent(/21/)
     expect(screen.getByRole('region', { name: 'Balances' })).not.toHaveTextContent(/18[.,]78/)
   })
+
+  describe('add as expense', () => {
+    it('opens the sheet with the day amount, fuel and that days date', async () => {
+      await setupFuel()
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+      const day2 = within(section).getByRole('listitem', { name: /^Day 2/ })
+      await userEvent.click(within(day2).getByRole('button', { name: /^Add as expense/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
+      expect(within(sheet).getByLabelText('Amount')).toHaveValue('6.26')
+      expect(within(sheet).getByLabelText('Category')).toHaveValue('fuel')
+      expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-11')
+      expect(within(sheet).getByLabelText('Note')).toHaveValue('Fuel estimate')
+    })
+
+    it('saves the expense to the outbox with the days participants as the equal split', async () => {
+      await setupFuel()
+      await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+      const day1 = within(section).getByRole('listitem', { name: /^Day 1/ })
+      await userEvent.click(within(day1).getByRole('button', { name: /^Add as expense/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
+      await userEvent.click(await within(sheet).findByRole('radio', { name: 'Equally' }))
+      await waitFor(() => expect(within(sheet).getByRole('checkbox', { name: 'Bo' })).not.toBeChecked())
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      const [entry] = await db.outbox.toArray()
+      expect(entry.data).toMatchObject({
+        amount_minor: 1252, currency: 'EUR', category: 'fuel', note: 'Fuel estimate', spent_on: '2026-11-10',
+        day_id: 'd1', split_method: 'equal', shares: [{ user_id: 'u1' }],
+      })
+    })
+
+    it('prefills the trip total', async () => {
+      await setupFuel()
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+      await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
+      expect(within(sheet).getByLabelText('Amount')).toHaveValue('18.78')
+      expect(within(sheet).getByLabelText('Category')).toHaveValue('fuel')
+      expect((within(sheet).getByLabelText('Date') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    })
+
+    it('uses the charging wording for an EV', async () => {
+      await setupFuel({ vehicle_profile: 'ev' })
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Charging estimate' })
+      await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
+      expect(await screen.findByLabelText('Note')).toHaveValue('Charging estimate')
+    })
+
+    it('creates nothing when the sheet is cancelled', async () => {
+      await setupFuel()
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+      await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('shows no button to viewers', async () => {
+      await setupFuel()
+      await db.memberships.put({ trip_id: TRIP, role: 'viewer' })
+      renderAt(PATH)
+      const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+      expect(within(section).queryByRole('button')).not.toBeInTheDocument()
+    })
+  })
 })

@@ -7,7 +7,7 @@ import { db } from '../../shared/offline/db'
 import { meQuery } from '../auth/api'
 import { membersQuery, type Member } from '../trips/members/api'
 import type { Expense } from './api'
-import { AddExpenseSheet } from './AddExpenseSheet'
+import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }))
 
@@ -100,7 +100,7 @@ const MEMBERS: Member[] = [
 ]
 const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en' as const, theme: 'system' as const }
 
-async function renderSheet(opts: { expense?: Expense; date?: string } = {}) {
+async function renderSheet(opts: { expense?: Expense; date?: string; prefill?: ExpensePrefill } = {}) {
   await db.clearAll()
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
   await db.trips.put({
@@ -118,13 +118,13 @@ async function renderSheet(opts: { expense?: Expense; date?: string } = {}) {
   client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
   render(
     <QueryClientProvider client={client}>
-      <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" date={opts.date} expense={opts.expense} onClose={() => undefined} />
+      <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" date={opts.date} expense={opts.expense} prefill={opts.prefill} onClose={() => undefined} />
     </QueryClientProvider>,
   )
   await screen.findByRole('radio', { name: 'Equally' })
 }
 
-async function setupSplit(opts: { expense?: Expense; date?: string } = {}) {
+async function setupSplit(opts: { expense?: Expense; date?: string; prefill?: ExpensePrefill } = {}) {
   await renderSheet(opts)
   await userEvent.click(screen.getByRole('radio', { name: 'Equally' }))
 }
@@ -332,5 +332,23 @@ describe('add expense sheet layering', () => {
     const dialog = screen.getByRole('dialog')
     expect(screen.getByTestId('panel').contains(dialog)).toBe(false)
     expect(dialog.parentElement?.parentElement).toBe(document.body)
+  })
+})
+
+describe('prefill', () => {
+  const prefill: ExpensePrefill = { amountMinor: 1252, category: 'fuel', note: 'Fuel estimate' }
+
+  it('starts the amount, category, note and date from the prefill', async () => {
+    await renderSheet({ prefill, date: '2026-11-11' })
+    expect(screen.getByLabelText('Amount')).toHaveValue('12.52')
+    expect(screen.getByLabelText('Category')).toHaveValue('fuel')
+    expect(screen.getByLabelText('Note')).toHaveValue('Fuel estimate')
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-11-11')
+  })
+
+  it('still defaults the split to the days participants', async () => {
+    await setupSplit({ prefill, date: '2026-11-10' })
+    await waitFor(() => expect(checked('Bo')).toBe(false))
+    expect(checked('Ada')).toBe(true)
   })
 })
