@@ -57,6 +57,11 @@ class TripRow(SyncRow):
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
     origin_place_id: uuid.UUID | None
+    fuel_consumption_per_100: Decimal | None
+    fuel_price: Decimal | None
+    fuel_price_currency: str | None
+    fuel_price_trip: Decimal | None
+    fuel_price_rate_date: date | None
 
 
 class DayRow(SyncRow):
