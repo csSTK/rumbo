@@ -107,3 +107,25 @@ test('adds a day estimate as an expense that shows in the list', async ({ page, 
   // The estimate itself stays as it was.
   await expect(section.getByRole('listitem', { name: /^Day 1/ })).toBeVisible()
 })
+
+test('enters consumption and price in the trip form and then sees the estimate', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api, {
+    fuel_consumption_per_100: null, fuel_price: null, fuel_price_currency: null, fuel_price_trip: null,
+  })
+  await page.goto(`/trips/${TRIP_ID}?overview=true`)
+  await page.getByRole('button', { name: 'Edit trip' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit trip' })
+  await edit.getByLabel(/Consumption/).fill('7')
+  await edit.getByLabel(/Price per/).fill('1.789')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect
+    .poll(() => server.pushes.flat().filter((c) => c.table === 'trips').pop()?.data, { timeout: LOADED })
+    .toMatchObject({ fuel_consumption_per_100: '7', fuel_price: '1.789' })
+
+  await page.getByRole('link', { name: 'Budget' }).click()
+  await expect(page.getByText('Dinner')).toBeVisible({ timeout: LOADED })
+  const section = page.getByRole('region', { name: 'Fuel estimate' })
+  await expect(section.getByText('60 km · 4.2 l').first()).toBeVisible({ timeout: LOADED })
+  await expect(section.getByText(/7\.51/).first()).toBeVisible()
+})

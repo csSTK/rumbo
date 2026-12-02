@@ -113,5 +113,7 @@ describe('fuel estimate in German', () => {
     expect(within(section).getAllByText(/12,52/).length).toBeGreaterThan(0)
     expect(within(section).getByText(/Kurs vom 09\.11\.2026/)).toBeInTheDocument()
     expect(within(section).getByText('Schätzung')).toBeInTheDocument()
+    await db.route_legs.clear()
+    expect(await screen.findByText(/Strecken zwischen deinen Stopps berechnet/)).toBeInTheDocument()
   })
 })

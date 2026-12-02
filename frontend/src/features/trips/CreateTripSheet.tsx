@@ -360,7 +360,7 @@ export function CreateTripSheet({
 
         {showFuel && (
           <fieldset className="sheet__group">
-            <legend className="sheet__label">{t("fuel.title")}</legend>
+            <legend className="sheet__label">{t(vehicle === "ev" ? "fuel.titleEv" : "fuel.title")}</legend>
             <label className="sheet__label" htmlFor="trip-fuel-consumption">
               {t("fuel.consumption", { unit: vehicle === "ev" ? "kWh" : "l" })}
             </label>

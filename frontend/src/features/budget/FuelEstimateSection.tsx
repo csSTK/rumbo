@@ -3,7 +3,7 @@ import { currentFormatters } from '../../shared/i18n'
 import { formatPrice } from '../bookings/api'
 import type { Day } from '../trips/api'
 import { formatDistance } from '../trips/day/stats'
-import type { FuelEstimate } from './fuelEstimate'
+import type { FuelState } from './fuelEstimate'
 import type { ExpensePrefill } from './AddExpenseSheet'
 import { addDays, tripDayLabel } from './summary'
 
@@ -12,14 +12,14 @@ import { addDays, tripDayLabel } from './summary'
  * An estimate only: it is never part of spent totals, the daily budget or balances.
  */
 export function FuelEstimateSection({
-  estimate,
+  state,
   days,
   tripStart,
   electric,
   showRate,
   onAdd,
 }: {
-  estimate: FuelEstimate
+  state: FuelState
   days: Day[]
   tripStart: string | null
   electric: boolean
@@ -28,6 +28,20 @@ export function FuelEstimateSection({
   onAdd?: (prefill: ExpensePrefill, date: string | null) => void
 }) {
   const { t } = useTranslation('budget')
+  if (state.kind !== 'estimate') {
+    return (
+      <section className="budget__fuel" aria-labelledby="fuel-estimate">
+        <div className="budget__group-head">
+          <h2 id="fuel-estimate" className="budget__group-title">
+            {t(electric ? 'fuel.titleEv' : 'fuel.title')}
+          </h2>
+          <span className="budget__chip budget__chip--estimate">{t('fuel.badge')}</span>
+        </div>
+        <p className="budget__hint">{t(state.kind === 'pending_price' ? 'fuel.pendingPrice' : 'fuel.noRoutes')}</p>
+      </section>
+    )
+  }
+  const estimate = state.estimate
   const quantityText = (quantity: number) => {
     const value = currentFormatters().formatNumber(Math.round(quantity * 10) / 10)
     return t(estimate.unit === 'kWh' ? 'fuel.kwh' : 'fuel.litres', { value })

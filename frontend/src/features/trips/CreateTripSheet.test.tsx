@@ -317,6 +317,11 @@ describe("CreateTripSheet fuel cost", () => {
     expect(screen.getByLabelText(/Consumption/)).toBeInTheDocument();
   });
 
+  it("names the group charging cost for an electric vehicle", async () => {
+    await renderFuel({ vehicle_profile: "ev" });
+    expect(screen.getByRole("group", { name: "Charging cost" })).toBeInTheDocument();
+  });
+
   it("hides the fuel fields for city trips, backpacking and a road trip without a vehicle", async () => {
     await renderFuel({ travel_style: "city_trip" });
     expect(screen.queryByRole("group", { name: "Fuel cost" })).not.toBeInTheDocument();

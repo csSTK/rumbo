@@ -67,7 +67,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       )}
       {fuel && days && (
         <FuelEstimateSection
-          estimate={fuel}
+          state={fuel}
           days={days}
           tripStart={trip.data?.start_date ?? null}
           electric={trip.data?.vehicle_profile === 'ev'}
