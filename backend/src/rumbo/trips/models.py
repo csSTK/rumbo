@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -10,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     Time,
@@ -130,6 +132,16 @@ class Trip(SyncMixin, Base):
         CheckConstraint(
             "daily_budget_minor IS NULL OR daily_budget_minor >= 0", name="daily_budget_minor"
         ),
+        CheckConstraint(
+            "fuel_consumption_per_100 IS NULL OR "
+            "(fuel_consumption_per_100 > 0 AND fuel_consumption_per_100 <= 100)",
+            name="fuel_consumption_per_100",
+        ),
+        CheckConstraint("fuel_price IS NULL OR fuel_price > 0", name="fuel_price"),
+        CheckConstraint(
+            "(fuel_price IS NULL) = (fuel_price_currency IS NULL)",
+            name="fuel_price_currency_pair",
+        ),
     )
 
     title: Mapped[str] = mapped_column(String(200))
@@ -141,6 +153,14 @@ class Trip(SyncMixin, Base):
     ev_range_km: Mapped[int | None] = mapped_column(default=None)
     daily_budget_minor: Mapped[int | None] = mapped_column(default=None)
     daily_budget_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # Road-trip fuel estimate settings (all optional). The price and its currency are set together.
+    # `fuel_price_trip` and `fuel_price_rate_date` are server-owned: the price converted into the
+    # trip currency at the ECB rate of that date.
+    fuel_consumption_per_100: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), default=None)
+    fuel_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), default=None)
+    fuel_price_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    fuel_price_trip: Mapped[Decimal | None] = mapped_column(Numeric(14, 6), default=None)
+    fuel_price_rate_date: Mapped[date | None] = mapped_column(Date, default=None)
     # The currency expenses, shares, balances and settlements are held in. Set at creation (the
     # owner's home currency); locked once the trip has expenses or settlements.
     currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
