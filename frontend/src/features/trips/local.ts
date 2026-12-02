@@ -83,6 +83,11 @@ function toTrip(
     ev_range_km: null,
     daily_budget_minor: null,
     daily_budget_currency: null,
+    fuel_consumption_per_100: null,
+    fuel_price: null,
+    fuel_price_currency: null,
+    fuel_price_trip: null,
+    fuel_price_rate_date: null,
     currency: "", // unknown until the row is pulled again
     cover_image_url: null,
     destination_place_id: null,
