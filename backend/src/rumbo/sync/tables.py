@@ -204,7 +204,9 @@ async def _create_trip(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
 
 
 async def _update_trip(ctx: Ctx, row: Trip, access: TripAccess, data: Data) -> None:
-    await trip_service.update_trip(ctx.db, access, TripUpdate(**data), ctx.routing)
+    await trip_service.update_trip(
+        ctx.db, access, TripUpdate(**data), ctx.routing, get_rate_source()
+    )
 
 
 async def _delete_trip(ctx: Ctx, row: Trip, access: TripAccess) -> None:
@@ -963,7 +965,7 @@ TABLES: dict[str, SyncTable] = {
             TripRow.model_validate,
             _trip_visible,
             _trip_changed,
-            ignored=frozenset({"role"}),
+            ignored=frozenset({"role", "fuel_price_trip", "fuel_price_rate_date"}),
             trip_id_of=_trip_id_of_trip,
             create=_create_trip,
             update=_update_trip,
