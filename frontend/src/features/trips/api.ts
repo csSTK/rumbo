@@ -23,6 +23,15 @@ export interface Trip {
   ev_range_km: number | null;
   daily_budget_minor: number | null;
   daily_budget_currency: string | null;
+  /** Litres or kWh per 100 km; a decimal string from the server, null when not set. */
+  fuel_consumption_per_100: string | null;
+  /** Price per litre or kWh in `fuel_price_currency`; a decimal string. */
+  fuel_price: string | null;
+  fuel_price_currency: string | null;
+  /** `fuel_price` in the trip currency (server-converted, read-only); null until converted. */
+  fuel_price_trip: string | null;
+  /** Date of the exchange rate behind `fuel_price_trip` (read-only). */
+  fuel_price_rate_date: string | null;
   /** What expenses, shares, balances and settlements are held in; fixed once the trip has any. */
   currency: string;
   cover_image_url: string | null;
