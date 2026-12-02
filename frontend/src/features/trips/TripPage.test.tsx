@@ -834,7 +834,9 @@ describe('route lines, stats and warnings', () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
+    const stats = await screen.findByRole('group', { name: 'Day stats' })
+    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
+    expect(await screen.findByTestId('drive-leg')).toHaveTextContent('Drive time unknown')
     const map = MockMap.instances.at(-1)!
     await waitFor(() => {
       const f = map.sources.route.data.features[0]
@@ -856,7 +858,8 @@ describe('route lines, stats and warnings', () => {
     const calls = await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
+    const stats = await screen.findByRole('group', { name: 'Day stats' })
+    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
     await new Promise((r) => setTimeout(r, 50))
     expect(calls).toEqual([])
   })
@@ -865,7 +868,9 @@ describe('route lines, stats and warnings', () => {
     await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Drive time unknown')).toBeInTheDocument()
+    const stats = await screen.findByRole('group', { name: 'Day stats' })
+    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
+    expect(within(stats).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
