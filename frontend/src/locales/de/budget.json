@@ -101,5 +101,17 @@
   "spreadOver": "Auf {{count}} Nächte verteilt",
   "nightOf": "Nacht {{n}} von {{count}}",
   "paidByYou": "Bezahlt von dir",
-  "paidByName": "Bezahlt von {{name}}"
+  "paidByName": "Bezahlt von {{name}}",
+  "dayNumber": "Tag {{n}}",
+  "fuel": {
+    "title": "Spritkosten (Schätzung)",
+    "titleEv": "Ladekosten (Schätzung)",
+    "badge": "Schätzung",
+    "total": "Gesamte Reise",
+    "note": "Aus deiner Route geplant. Zählt nicht zu dem, was ihr ausgegeben habt.",
+    "detail": "{{distance}} · {{quantity}}",
+    "litres": "{{value}} l",
+    "kwh": "{{value}} kWh",
+    "rate": "Preis umgerechnet mit dem Kurs vom {{date}}"
+  }
 }

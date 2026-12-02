@@ -101,5 +101,17 @@
   "spreadOver": "Spread over {{count}} nights",
   "nightOf": "Night {{n}} of {{count}}",
   "paidByYou": "Paid by you",
-  "paidByName": "Paid by {{name}}"
+  "paidByName": "Paid by {{name}}",
+  "dayNumber": "Day {{n}}",
+  "fuel": {
+    "title": "Fuel estimate",
+    "titleEv": "Charging estimate",
+    "badge": "Estimate",
+    "total": "Trip total",
+    "note": "Planned from your route. Not part of what you spent.",
+    "detail": "{{distance}} · {{quantity}}",
+    "litres": "{{value}} l",
+    "kwh": "{{value}} kWh",
+    "rate": "Price converted at the rate from {{date}}"
+  }
 }

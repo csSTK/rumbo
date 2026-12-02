@@ -19,7 +19,8 @@ import { BalancesSection } from './BalancesSection'
 import { MySummary } from './MySummary'
 import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
-import { useExpenses, useTripCurrency } from './hooks'
+import { FuelEstimateSection } from './FuelEstimateSection'
+import { useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
 import { dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
@@ -33,6 +34,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const currency = useTripCurrency(tripId)
   const expenses = useExpenses(tripId, currency)
   const bookings = useBookings(tripId)
+  const fuel = useFuelEstimate(tripId)
   const zones = usePlaceZones(days)
   const now = useNow()
   // New expenses start on today in the trip's zone, the same day the Today view shows.
@@ -69,6 +71,15 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           <li className="budget__chip">{t('spent', { amount: formatPrice(totalSpent(expenses), currency) })}</li>
           {budget !== null && <li className="budget__chip">{t('dailyBudget', { amount: formatPrice(budget, currency) })}</li>}
         </ul>
+      )}
+      {fuel && days && (
+        <FuelEstimateSection
+          estimate={fuel}
+          days={days}
+          tripStart={trip.data?.start_date ?? null}
+          electric={trip.data?.vehicle_profile === 'ev'}
+          showRate={!!trip.data?.fuel_price_currency && trip.data.fuel_price_currency !== currency}
+        />
       )}
       {canEdit && (
         <button type="button" className="budget__button budget__button--start" onClick={() => setAdding(true)}>
