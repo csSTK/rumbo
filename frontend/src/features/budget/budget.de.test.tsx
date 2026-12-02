@@ -96,3 +96,22 @@ describe('budget helpers in German', () => {
     expect(dailySpendLabel(4200, 6000, 'EUR').text).toMatch(/42,00.*von.*60,00/)
   })
 })
+
+describe('fuel estimate in German', () => {
+  it('labels the estimate and formats distance, quantity and amounts for de', async () => {
+    await renderBudget([])
+    await db.trips.update(TRIP, {
+      currency: 'EUR', vehicle_profile: 'car', fuel_consumption_per_100: '7.00', fuel_price: '1.7890',
+      fuel_price_currency: 'NOK', fuel_price_trip: '1.7890', fuel_price_rate_date: '2026-11-09',
+    } as never)
+    const row = (id: string, extra: Record<string, unknown>) => ({ id, version: 1, deleted_at: null, ...extra })
+    await db.places.bulkPut([row('p1', { name: 'A', longitude: 0, latitude: 0, country_code: 'PT' }), row('p2', { name: 'B', longitude: 1, latitude: 1, country_code: 'PT' })] as never)
+    await db.stops.bulkPut([row('s1', { day_id: 'd1', place_id: 'p1', position: 0 }), row('s2', { day_id: 'd1', place_id: 'p2', position: 1 })] as never)
+    await db.route_legs.put(row('l1', { trip_id: TRIP, from_stop_id: 's1', to_stop_id: 's2', distance_m: 100_000 }) as never)
+    const section = await screen.findByRole('region', { name: 'Spritkosten (Schätzung)' })
+    expect(within(section).getAllByText(/7 l/).length).toBeGreaterThan(0)
+    expect(within(section).getAllByText(/12,52/).length).toBeGreaterThan(0)
+    expect(within(section).getByText(/Kurs vom 09\.11\.2026/)).toBeInTheDocument()
+    expect(within(section).getByText('Schätzung')).toBeInTheDocument()
+  })
+})

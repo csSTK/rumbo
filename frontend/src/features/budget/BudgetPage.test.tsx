@@ -467,3 +467,87 @@ describe('balances and settle up', () => {
     expect(await screen.findByText(/1 split expense.*after sync/i)).toBeInTheDocument()
   })
 })
+
+describe('fuel estimate', () => {
+  const FUEL = {
+    currency: 'EUR', vehicle_profile: 'car', fuel_consumption_per_100: '7.00', fuel_price: '1.7890',
+    fuel_price_currency: 'EUR', fuel_price_trip: '1.7890', fuel_price_rate_date: null,
+  }
+
+  async function setupFuel(over: Record<string, unknown> = {}, rows: Record<string, unknown>[] = []) {
+    await setup('owner', rows)
+    await db.trips.update(TRIP, { ...FUEL, ...over } as never)
+    const row = (id: string, extra: Record<string, unknown>) => ({ id, version: 1, deleted_at: null, ...extra })
+    await db.places.bulkPut([
+      row('p1', { name: 'A', longitude: 0, latitude: 0, country_code: 'PT' }),
+      row('p2', { name: 'B', longitude: 1, latitude: 1, country_code: 'PT' }),
+      row('p3', { name: 'C', longitude: 2, latitude: 2, country_code: 'PT' }),
+    ] as never)
+    await db.stops.bulkPut([
+      row('s1', { day_id: 'd1', place_id: 'p1', position: 0 }),
+      row('s2', { day_id: 'd1', place_id: 'p2', position: 1 }),
+      row('s3', { day_id: 'd2', place_id: 'p2', position: 0 }),
+      row('s4', { day_id: 'd2', place_id: 'p3', position: 1 }),
+    ] as never)
+    await db.route_legs.bulkPut([
+      row('l1', { trip_id: TRIP, from_stop_id: 's1', to_stop_id: 's2', distance_m: 100_000 }),
+      row('l2', { trip_id: TRIP, from_stop_id: 's3', to_stop_id: 's4', distance_m: 50_000 }),
+    ] as never)
+  }
+
+  it('shows the trip total and a line per day, labelled as an estimate', async () => {
+    await setupFuel()
+    renderAt(PATH)
+    const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+    expect(within(section).getByText(formatPrice(1878, 'EUR'))).toBeInTheDocument()
+    expect(within(section).getByText(/150 km/)).toBeInTheDocument()
+    expect(within(section).getByText(/10\.5 l/)).toBeInTheDocument()
+    const day1 = within(section).getByRole('listitem', { name: /^Day 1/ })
+    expect(within(day1).getByText(formatPrice(1252, 'EUR'))).toBeInTheDocument()
+    expect(within(day1).getByText(/100 km/)).toBeInTheDocument()
+    expect(within(day1).getByText(/7 l/)).toBeInTheDocument()
+    const day2 = within(section).getByRole('listitem', { name: /^Day 2/ })
+    expect(within(day2).getByText(formatPrice(626, 'EUR'))).toBeInTheDocument()
+    expect(within(section).getByText('Estimate')).toBeInTheDocument()
+    expect(within(section).queryByText(/rate/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the charging wording and kWh for an EV', async () => {
+    await setupFuel({ vehicle_profile: 'ev' })
+    renderAt(PATH)
+    const section = await screen.findByRole('region', { name: 'Charging estimate' })
+    expect(within(section).getByText(/10\.5 kWh/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Fuel estimate' })).not.toBeInTheDocument()
+  })
+
+  it('names the rate date when the price currency differs from the trip currency', async () => {
+    await setupFuel({ fuel_price_currency: 'NOK', fuel_price: '20.0000', fuel_price_rate_date: '2026-11-09' })
+    renderAt(PATH)
+    const section = await screen.findByRole('region', { name: 'Fuel estimate' })
+    expect(within(section).getByText(/rate from/i)).toBeInTheDocument()
+    expect(within(section).getByText(/11\/0?9\/2026/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['consumption', { fuel_consumption_per_100: null }],
+    ['price', { fuel_price: null }],
+    ['converted price', { fuel_price_trip: null }],
+  ])('hides the estimate while the %s is missing', async (_name, over) => {
+    await setupFuel(over, [expense('e1')])
+    renderAt(PATH)
+    await screen.findByText('Dinner')
+    expect(screen.queryByRole('region', { name: /estimate/i })).not.toBeInTheDocument()
+  })
+
+  it('never changes what was spent, the daily budget comparison or the balances', async () => {
+    const shares = [{ user_id: 'u1', share_minor: 2100, weight: null }, { user_id: 'u2', share_minor: 2100, weight: null }]
+    await setupFuel({}, [expense('e1', { split_method: 'equal', shares })])
+    renderAt(PATH)
+    await screen.findByRole('region', { name: 'Fuel estimate' })
+    expect(screen.getByText(/^Spent/)).toHaveTextContent(formatPrice(4200, 'EUR'))
+    const day = screen.getByRole('region', { name: /^Day 1 · / })
+    expect(within(day).getByText(/42.*of.*60/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Balances' })).toHaveTextContent(/21/)
+    expect(screen.getByRole('region', { name: 'Balances' })).not.toHaveTextContent(/18[.,]78/)
+  })
+})

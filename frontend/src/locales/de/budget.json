@@ -90,5 +90,17 @@
     "paid": "{{from}} hat {{to}} bezahlt",
     "undo": "Rückgängig",
     "undoLabel": "Ausgleichszahlung rückgängig: {{label}}"
+  },
+  "dayNumber": "Tag {{n}}",
+  "fuel": {
+    "title": "Spritkosten (Schätzung)",
+    "titleEv": "Ladekosten (Schätzung)",
+    "badge": "Schätzung",
+    "total": "Gesamte Reise",
+    "note": "Aus deiner Route geplant. Zählt nicht zu dem, was ihr ausgegeben habt.",
+    "detail": "{{distance}} · {{quantity}}",
+    "litres": "{{value}} l",
+    "kwh": "{{value}} kWh",
+    "rate": "Preis umgerechnet mit dem Kurs vom {{date}}"
   }
 }

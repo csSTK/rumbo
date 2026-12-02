@@ -29,6 +29,14 @@ function dateLabel(date: string): string {
   return weekdayDate(new Date(y, m - 1, d))
 }
 
+/** "Day N · date" for the trip day at `position`, or "Day N" when the trip has no start date. */
+export function tripDayLabel(position: number, tripStart: string | null): string {
+  const n = position + 1
+  return tripStart
+    ? i18n.t('budget:dayLabel', { n, date: dateLabel(addDays(tripStart, position)) })
+    : i18n.t('budget:dayNumber', { n })
+}
+
 /** Local calendar date (YYYY-MM-DD) of today. */
 export function today(): string {
   const d = new Date()
