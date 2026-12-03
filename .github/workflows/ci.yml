@@ -174,3 +174,6 @@ jobs:
 
       - name: pg_dump wrapper test
         run: bash scripts/pgdump.test.sh
+
+      - name: Release script test
+        run: bash scripts/release.test.sh

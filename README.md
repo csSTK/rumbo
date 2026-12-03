@@ -178,6 +178,51 @@ RUMBO_VERSION=3f9c2ab
 
 If the packages are private, log in once first with a GitHub token that can read packages: `docker login ghcr.io -u <github-user>`.
 
+#### Releasing
+
+`scripts/release.sh` fast-forwards `prd` to the current `origin/dev`, and only when CI is green on that exact commit. A push to `prd` is what starts `release.yml`, so this script is how a release is made. A person runs it by hand. It is never run by CI, and agents never push `prd` or tags.
+
+Prerequisites:
+
+- `git` and the GitHub CLI `gh` are installed, and `gh auth login` has been run for an account that can push to the repository.
+- The checkout's `origin` is the GitHub repository (`https://github.com/...` or `git@github.com:...`).
+- The `ci.yml` run for the `dev` commit you want to release is finished and green (see the CI rule below).
+
+Dry run, which pushes nothing:
+
+```bash
+scripts/release.sh
+```
+
+It fetches `origin`, runs every check, then prints the `origin/dev` commit and its subject, the range that would reach `prd`, the commits in that range, and the exact push command, and exits. The last lines look like this (`<sha>` is the commit):
+
+```
++ git push --no-follow-tags origin <sha>:refs/heads/prd
+dry run: nothing pushed; rerun with --push to release
+```
+
+Release:
+
+```bash
+scripts/release.sh --push
+```
+
+This runs the same push, then waits for the `release.yml` run of that commit to appear and watches it until it finishes. It exits non-zero if the run fails. `RELEASE_WAIT_SECONDS` (default 300) bounds the wait for the run to appear, and `RELEASE_POLL_SECONDS` (default 10, may be fractional) sets the pause between polls.
+
+The CI rule: the newest `ci.yml` push run on the `origin/dev` commit must have succeeded, and no run on that commit may still be pending. A commit whose subject is `Merge pull request #N` is different, because `ci.yml` skips every job for it. For those the script checks the `ci.yml` `pull_request` run on the merge commit's second parent (the PR head) instead. If no run exists yet, the script refuses and you wait for CI to finish.
+
+The push itself is fast-forward only and never forced: `prd` must already be an ancestor of `origin/dev`, and if `prd` has commits that `dev` lacks, the script refuses. If `prd` is already at `origin/dev`, there is nothing to release and it exits 0. The only push is `git push --no-follow-tags origin <sha>:refs/heads/prd`. No tags are pushed.
+
+Running it from a checkout that is not connected to GitHub is refused: `origin` is not a GitHub URL, `gh` is not logged in, or `remote.origin.pushurl` or a `url.<x>.pushInsteadOf` rule would send the push somewhere else. This is the case in a beads worktree or an agent sandbox whose `origin` is a local bare repository. Run the release from a plain GitHub checkout instead:
+
+```bash
+git clone <your GitHub clone URL> rumbo && cd rumbo
+gh auth login
+scripts/release.sh
+```
+
+Set `RELEASE_REPO` to the checkout to operate on if you run the script from elsewhere; by default it is the checkout the script lives in.
+
 ### 2. Configure `.env`
 
 ```bash
