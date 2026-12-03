@@ -13,7 +13,7 @@ interface Props {
 
 /**
  * Between two stop rows of a road-trip day: drive time and distance plus small badges for
- * unpaved road and ferries (read only, also for viewers). Null road facts are unknown and show nothing.
+ * unpaved road and ferries (read only, also for viewers). The `li` has `role="presentation"` so the stop list exposes only stops as list items; the text and badges stay readable. Null road facts are unknown and show nothing.
  */
 export function DriveLegRow({ leg }: Props) {
   const { t } = useTranslation("day");
@@ -24,7 +24,7 @@ export function DriveLegRow({ leg }: Props) {
   const ferry = leg.has_ferry === true;
   if (!known && unpavedKm === null && !ferry) return null;
   return (
-    <li className="drive-leg" data-testid="drive-leg">
+    <li className="drive-leg" data-testid="drive-leg" role="presentation">
       <span className="drive-leg__time">
         {known
           ? leg.distance_m !== null
