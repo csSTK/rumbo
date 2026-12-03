@@ -181,6 +181,28 @@ describe('formatters', () => {
     expect(f.formatDateRange('2027-05-01', '2027-05-08')).toBe('May 1 – May 8, 2027')
   })
 
+  it('formatTime shows the same instant in the given zone, independent of the runner zone', () => {
+    const instant = Date.UTC(2026, 5, 21, 12, 30)
+    for (const language of ['en', 'de'] as const) {
+      const f = createFormatters(language)
+      const clock = (s: string) => s.replace(/\s/g, ' ')
+      expect(clock(f.formatTime(instant, 'Europe/Lisbon'))).toBe(language === 'de' ? '13:30' : '01:30 PM')
+      expect(clock(f.formatTime(instant, 'Asia/Tokyo'))).toBe(language === 'de' ? '21:30' : '09:30 PM')
+      expect(clock(f.formatTime(new Date(instant).toISOString(), 'Asia/Tokyo'))).toBe(
+        language === 'de' ? '21:30' : '09:30 PM',
+      )
+    }
+  })
+
+  it('formatTime falls back to the device zone for a missing or invalid zone', () => {
+    const instant = Date.UTC(2026, 5, 21, 20, 5)
+    const f = createFormatters('de')
+    const device = f.formatTime(instant)
+    expect(device).toMatch(/^\d{2}:\d{2}$/)
+    expect(f.formatTime(instant, 'Not/AZone')).toBe(device)
+    expect(f.formatTime(instant, null)).toBe(device)
+  })
+
   it('formats the date range and daily budget in the active language', async () => {
     renderWithI18n(<Probe />, { language: 'de' })
     expect(screen.getByTestId('date')).toHaveTextContent('11.11.2026')

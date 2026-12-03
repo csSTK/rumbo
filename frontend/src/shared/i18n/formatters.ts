@@ -14,6 +14,21 @@ export function createFormatters(language: Language) {
   const number = new Intl.NumberFormat(language)
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
 
+  const timeFormats = new Map<string, Intl.DateTimeFormat>()
+  /** One cached time format per zone; '' is the device zone, also used for an unknown zone name. */
+  function timeFormat(zone: string): Intl.DateTimeFormat {
+    let f = timeFormats.get(zone)
+    if (!f) {
+      try {
+        f = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', timeZone: zone || undefined })
+      } catch {
+        f = timeFormat('')
+      }
+      timeFormats.set(zone, f)
+    }
+    return f
+  }
+
   function formatCurrency(amount: number, currency: string): string {
     try {
       return new Intl.NumberFormat(language, { style: 'currency', currency }).format(amount)
@@ -35,6 +50,8 @@ export function createFormatters(language: Language) {
     formatNumber: (n: number) => number.format(n),
     /** An instant (ISO 8601 with offset) as local date and time. */
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
+    /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 (de), 09:17 PM (en). */
+    formatTime: (instant: number | string, zone?: string | null) => timeFormat(zone ?? '').format(new Date(instant)),
     /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". */
     formatCurrency,
   }
