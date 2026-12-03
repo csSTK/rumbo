@@ -212,3 +212,24 @@ async def test_feasibility_reports_unpaved_and_ferry_legs(make_actor, db_session
     assert issues["unpaved_road"]["params"]["km"] == 2.5
     assert issues["unpaved_road"]["params"]["day"] == 1
     assert issues["ferry_on_leg"]["params"]["day"] == 1
+
+
+async def test_feasibility_reports_driving_after_dark(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2026-11-09")
+    place = await _place(db_session)  # Lisbon, sunset around 17:20 in November
+    d = await _day(a, t)
+    s0 = await _stop(a, t, d["id"], place, planned_departure="16:00")
+    s1 = await _stop(a, t, d["id"], place, planned_arrival="18:40")
+    db_session.add(_leg(t, s0, s1, km=50))
+    await db_session.flush()
+    issues = [
+        i for i in (await a.get(f"/api/trips/{t}/feasibility")).json()
+        if i["code"] == "driving_after_dark"
+    ]  # fmt: skip
+    assert len(issues) == 1
+    (i,) = issues
+    assert i["severity"] == "warning" and i["stop_id"] == s1["id"] and i["day_id"] == d["id"]
+    assert i["params"]["day"] == 1 and i["params"]["arrival"] == "18:40"
+    assert i["params"]["name"] == "Cabo da Roca"
+    assert 60 <= i["params"]["minutes_after_sunset"] <= 100

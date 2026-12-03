@@ -100,6 +100,15 @@ def test_weather_params_per_problem() -> None:
     assert likely[0].params == {"day": 1, "problem": "likely_rain", "mm": 12, "chance": 85}
 
 
+def test_driving_after_dark_params() -> None:
+    lisbon = dict(lat=38.72, lon=-9.14, timezone="Europe/Lisbon")
+    stops = [_stop(0, **lisbon), _stop(1, name="Sintra", planned_arrival=time(20, 30), **lisbon)]
+    (i,) = f.check_driving_after_dark(f.TripData(start_date=START), _days(), stops, [_leg(60, 50)])
+    assert set(i.params) == {"day", "name", "arrival", "minutes_after_sunset"}
+    assert i.params["day"] == 1 and i.params["name"] == "Sintra" and i.params["arrival"] == "20:30"
+    assert isinstance(i.params["minutes_after_sunset"], int)
+
+
 def test_issue_out_exposes_params_and_message() -> None:
     (i,) = f.check_unresolved_place([_stop(0, name="Nowhere", place_resolved=False)])
     out = IssueOut(**vars(i))

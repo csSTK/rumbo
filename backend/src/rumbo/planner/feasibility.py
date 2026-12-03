@@ -23,6 +23,14 @@ Choices where the data model leaves room:
   `run_checks`.
 - Transfers between stays on a city trip have no leg (see trips/legs.py), and only `drive` legs
   count as travel time, so they never count as walking time.
+- `driving_after_dark` (soft warning, no setting) flags a `drive` leg with an end stop whose arrival
+  is at least one minute after sunset at the end stop (sunset from planner/sun.py at the end
+  stop's position, in its zone, on the arrival's local date). Arrival is the end stop's
+  `planned_arrival` (local, on the end stop's day), else the from stop's `planned_departure`
+  (local, on its day, in its zone) plus the leg's duration, converted to the end stop's zone;
+  instants are compared, never clock strings. No warning without a trip start date, a known day,
+  end stop coordinates and zone, or a known arrival; walking legs, the origin 'back' leg (no end
+  stop) and city trips never warn. Polar day never warns, polar night warns for every timed drive.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
   `extra_costs_minor` per day, fed by `service.planned_costs_by_day` (bookings and expenses).
 """
@@ -33,11 +41,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from opening_hours import OpeningHours, ParserError
 
 from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
+from rumbo.planner.sun import sun_times
 from rumbo.planner.transport import DayTransport
 
 Severity = Literal["error", "warning"]
@@ -55,6 +65,7 @@ Code = Literal[
     "budget",
     "unresolved_place",
     "weather",
+    "driving_after_dark",
 ]
 
 DEFAULT_MAX_DRIVE_MINUTES = 480
@@ -115,6 +126,9 @@ class StopData:
     duration_minutes: int | None = None
     price_hint_minor: int | None = None
     price_hint_currency: str | None = None
+    lon: float | None = None
+    lat: float | None = None
+    timezone: str | None = None  # IANA zone of the stop's place
 
 
 @dataclass(frozen=True)
@@ -550,6 +564,81 @@ def check_weather(
     return issues
 
 
+def _zone(name: str | None) -> ZoneInfo | None:
+    if not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError, OSError:
+        return None
+
+
+def check_driving_after_dark(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    """driving_after_dark: a drive that ends after sunset at the end stop (see module docstring)."""
+    if trip.start_date is None:
+        return []
+    by_id = {s.id: s for s in stops}
+    day_by_id = {d.id: d for d in days}
+    issues: list[Issue] = []
+    for leg in legs:
+        if leg.mode != "drive" or leg.to_stop_id is None:
+            continue
+        end = by_id.get(leg.to_stop_id)
+        end_day = day_by_id.get(end.day_id) if end else None
+        end_tz = _zone(end.timezone) if end else None
+        if end is None or end_day is None or end_tz is None or end.lat is None or end.lon is None:
+            continue
+        if end.planned_arrival is not None:
+            end_date = trip.start_date + timedelta(days=end_day.position)
+            arrival = datetime.combine(end_date, end.planned_arrival, tzinfo=end_tz)
+        else:
+            start = by_id.get(leg.from_stop_id) if leg.from_stop_id else None
+            start_day = day_by_id.get(start.day_id) if start else None
+            start_tz = _zone(start.timezone) if start else None
+            if (
+                start is None
+                or start_day is None
+                or start_tz is None
+                or start.planned_departure is None
+            ):
+                continue
+            dep_date = trip.start_date + timedelta(days=start_day.position)
+            departure = datetime.combine(dep_date, start.planned_departure, tzinfo=start_tz)
+            arrival = (departure + timedelta(seconds=leg.duration_s)).astimezone(end_tz)
+        sun = sun_times(end.lat, end.lon, arrival.date(), str(end_tz))
+        name = _label(end)
+        clock = f"{arrival:%H:%M}"
+        base: Params = {"day": _day_no(end_day), "name": name, "arrival": clock}
+        if sun.polar == "night":
+            issues.append(
+                Issue(
+                    "warning",
+                    "driving_after_dark",
+                    f"You arrive at {name} at {clock} during polar night.",
+                    day_id=end.day_id,
+                    stop_id=end.id,
+                    params={**base, "polar_night": 1},
+                )
+            )
+        elif sun.sunset is not None:
+            late = (arrival - sun.sunset).total_seconds()
+            if late >= 60:
+                minutes = int(late // 60)
+                issues.append(
+                    Issue(
+                        "warning",
+                        "driving_after_dark",
+                        f"You arrive at {name} at {clock}, {minutes} min after sunset.",
+                        day_id=end.day_id,
+                        stop_id=end.id,
+                        params={**base, "minutes_after_sunset": minutes},
+                    )
+                )
+    return issues
+
+
 def run_checks(
     trip: TripData,
     days: Sequence[DayData],
@@ -568,6 +657,7 @@ def run_checks(
         *check_stop_outside_presence(trip, days, stops),
         *([] if city else check_ev_range(trip, stops, legs)),
         *([] if city else check_leg_hazards(trip, days, stops, legs)),
+        *([] if city else check_driving_after_dark(trip, days, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
         *check_weather(days, forecasts),
