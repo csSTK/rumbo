@@ -119,6 +119,8 @@ out_has() { grep -q "$@" "$TMP/out.txt"; }
 nothing_pushed() { [[ -z "$(bare_prd)" && "$(tags_in_bare)" == 0 ]]; }
 
 # 0. static guard: no history-rewriting or tag-pushing push forms, no config writes
+# The $ ( { in the bracket expression are literal regex characters, not expansions.
+# shellcheck disable=SC2016
 bad="$(grep -nE -e '--force|--force-with-lease|--tags|--mirror|--all|(^|[[:space:]"'"'"'])\+[[:alnum:]$({"/_-]+:' "$SCRIPT" || true)"
 bad="$bad$(grep -n 'git config' "$SCRIPT" | grep -vE 'git config --get( |-regexp )' || true)"
 check "release.sh has no force, tags, mirror, all, '+' refspec or config write" "$([[ -z "$bad" ]] && echo 0 || echo 1)"
@@ -303,4 +305,9 @@ check "unknown argument prints usage" "$(yes_if out_has -i 'usage')"
 rc=0; run --help || rc=$?
 check "--help exits 0 with usage" "$([[ $rc -eq 0 ]] && out_has -i 'usage' && echo 0 || echo 1)"
 
-[[ "$FAILS" -eq 0 ]] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
+if [[ "$FAILS" -eq 0 ]]; then
+  echo "all passed"
+else
+  echo "$FAILS failed"
+  exit 1
+fi
