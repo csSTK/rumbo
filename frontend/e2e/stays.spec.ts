@@ -34,6 +34,7 @@ async function blockTiles(page: Page) {
 }
 
 test('a two-stay trip: change the nights and the days shift', async ({ page, api }) => {
+  await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
