@@ -22,6 +22,7 @@ export function DriveLegRow({ leg }: Props) {
   const known = leg.status === "computed" && leg.duration_s !== null;
   const unpavedKm = leg.unpaved_m != null && leg.unpaved_m > UNPAVED_BADGE_MIN_M ? formatNumber(Math.round(leg.unpaved_m / 100) / 10) : null;
   const ferry = leg.has_ferry === true;
+  if (!known && unpavedKm === null && !ferry) return null;
   return (
     <li className="drive-leg" data-testid="drive-leg">
       <span className="drive-leg__time">

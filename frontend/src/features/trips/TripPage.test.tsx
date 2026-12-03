@@ -836,7 +836,7 @@ describe('route lines, stats and warnings', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
     expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
-    expect(await screen.findByTestId('drive-leg')).toHaveTextContent('Drive time unknown')
+    expect(screen.queryByTestId('drive-leg')).not.toBeInTheDocument()
     const map = MockMap.instances.at(-1)!
     await waitFor(() => {
       const f = map.sources.route.data.features[0]

@@ -33,7 +33,7 @@ def test_camper_dimensions_and_leg_surface_migration_upgrades_and_downgrades(
     assert asyncio.run(_run(url, TRIP_COLUMNS)) == ["4"]
     assert asyncio.run(_run(url, LEG_COLUMNS)) == ["2"]
 
-    command.downgrade(config, "0054")
+    command.downgrade(config, "0056")
     assert asyncio.run(_run(url, TRIP_COLUMNS)) == ["0"]
     assert asyncio.run(_run(url, LEG_COLUMNS)) == ["0"]
 
@@ -52,7 +52,7 @@ def test_existing_trip_and_leg_rows_keep_null_dimensions_and_surface(
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0054")
+    command.upgrade(config, "0056")
     trip_id, place_id, day_id, stop_a, stop_b, leg_id = (str(uuid.uuid4()) for _ in range(6))
     seed = [
         f"INSERT INTO trips (id, title, travel_style) "

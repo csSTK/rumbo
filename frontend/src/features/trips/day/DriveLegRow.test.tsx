@@ -25,9 +25,15 @@ describe("DriveLegRow", () => {
     expect(screen.getByTestId("drive-leg")).toHaveTextContent("50 km");
   });
 
-  it("says the drive time is unknown when the leg is not computed", () => {
+  it("renders nothing for an uncomputed leg without unpaved or ferry data", () => {
     setup({ status: "uncomputed", duration_s: null, distance_m: null });
+    expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+  });
+
+  it("still shows the badges of an uncomputed leg that has ferry data", () => {
+    setup({ status: "uncomputed", duration_s: null, distance_m: null, has_ferry: true });
     expect(screen.getByTestId("drive-leg")).toHaveTextContent("Drive time unknown");
+    expect(screen.getByTestId("leg-badge")).toBeInTheDocument();
   });
 
   it("renders nothing for a placeholder leg of a trip without a vehicle", () => {
