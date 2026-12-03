@@ -120,6 +120,19 @@ export function GlassSheet({
     return () => window.removeEventListener('resize', onResize)
   }, [apply, desktop, heights])
 
+  // The trip header can change height (phone collapse toggle, padding transition): re-apply the
+  // current snap so 'full' keeps clearing it, unless an animation or drag is running.
+  useEffect(() => {
+    const header = sheet.current?.parentElement?.querySelector('.trip-page__header')
+    if (desktop || !header || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (cancel.current || drag.current) return
+      apply(heights()[snapRef.current])
+    })
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [apply, desktop, heights])
+
   // Report the resting snap height (not the animated one), so the map refits once per snap.
   const reportInset = useRef(onInsetChange)
   reportInset.current = onInsetChange

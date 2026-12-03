@@ -21,6 +21,8 @@
     "cancel": "Abbrechen"
   },
   "page": {
+    "collapseHeader": "Reisekopf einklappen",
+    "expandHeader": "Reisekopf ausklappen",
     "allTrips": "Alle Reisen",
     "today": "Heute",
     "members": "Mitglieder",

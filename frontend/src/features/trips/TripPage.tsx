@@ -4,7 +4,8 @@ import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -44,6 +45,7 @@ import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
 import { homeMarkers, originRoutes } from "./originRoutes";
+import { useHeaderCollapsed } from "./headerCollapse";
 import "./trips.css";
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
@@ -83,6 +85,12 @@ export function TripPage({
   const transport = useTransportLines(tripId, data, selected);
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
+  // Phone only: the header can shrink to its title bar so the map shows (one choice for every trip).
+  const [headerCollapsed, setHeaderCollapsed] = useHeaderCollapsed();
+  // Only once the trip has loaded: the toggle (and "All trips") must stay reachable while it is pending or failed.
+  const collapsed = !desktop && headerCollapsed && !!data;
+  const navId = useId();
+  const detailsId = useId();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
@@ -207,9 +215,9 @@ export function TripPage({
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
-      <div className="trip-page__header">
+      <div className="trip-page__header" data-collapsed={collapsed ? "" : undefined}>
         {!desktop && (
-        <div className="trip-page__nav">
+        <div className="trip-page__nav" id={navId} hidden={collapsed}>
           <Link to="/" className="trip-page__back">
             {t("page.allTrips")}
           </Link>
@@ -278,9 +286,22 @@ export function TripPage({
                   {offlineMap}
                 </TripOverflowMenu>
               ) : (
-                <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />
+                <>
+                  {!collapsed && <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />}
+                  <button
+                    type="button"
+                    className="trip-page__collapse"
+                    aria-expanded={!collapsed}
+                    aria-controls={`${navId} ${detailsId}`}
+                    aria-label={t(collapsed ? "page.expandHeader" : "page.collapseHeader")}
+                    onClick={() => setHeaderCollapsed(!collapsed)}
+                  >
+                    <ChevronUp size={20} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </>
               )}
             </div>
+            <div className="trip-page__details" id={detailsId} hidden={collapsed}>
             <p className="trip-page__meta">
               {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
                 .filter(Boolean)
@@ -312,6 +333,7 @@ export function TripPage({
               </div>
             )}
             {!desktop && offlineMap}
+            </div>
           </>
         )}
       </div>

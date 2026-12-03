@@ -21,6 +21,8 @@
     "cancel": "Cancel"
   },
   "page": {
+    "collapseHeader": "Collapse trip header",
+    "expandHeader": "Expand trip header",
     "allTrips": "All trips",
     "today": "Today",
     "members": "Members",
