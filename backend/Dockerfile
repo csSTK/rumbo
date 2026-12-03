@@ -27,9 +27,12 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     RUMBO_STORAGE_DIR=/var/lib/rumbo/storage
+# Changes per release (release.yml passes the run id) so the upgrade layer is rebuilt and picks up
+# new Debian fixes; the dependency layers before it stay cached. Empty for local builds.
+ARG OS_UPGRADE_STAMP=
 # Pull Debian security fixes newer than the base image, and drop pip (unused at runtime; its
 # vendored msgpack/urllib3/setuptools fail the Trivy scan).
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+RUN echo "os-upgrade ${OS_UPGRADE_STAMP}" >/dev/null && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y pip \
     && groupadd --system --gid 10001 rumbo \
     && useradd --system --uid 10001 --gid rumbo --no-create-home --shell /usr/sbin/nologin rumbo \

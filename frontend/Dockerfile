@@ -11,9 +11,12 @@ COPY . .
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine AS web
+# Changes per release (release.yml passes the run id) so the upgrade layer is rebuilt and picks up
+# new Alpine fixes; the dependency layers before it stay cached. Empty for local builds.
+ARG OS_UPGRADE_STAMP=
 # Pull Alpine security fixes newer than the base image, then back to its non-root user.
 USER root
-RUN apk upgrade --no-cache
+RUN echo "os-upgrade ${OS_UPGRADE_STAMP}" >/dev/null && apk upgrade --no-cache
 USER 101
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/security-headers.conf /etc/nginx/rumbo-security-headers.conf
