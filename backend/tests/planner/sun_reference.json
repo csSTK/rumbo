@@ -1,0 +1,75 @@
+{
+  "source": "NOAA Solar Calculator equations (zenith 90.833 deg), values generated with astral 3.2 and cross-checked with ephem (horizon -0:34, no pressure); gml.noaa.gov was not reachable when the fixture was made",
+  "cases": [
+    {
+      "name": "Munich summer solstice",
+      "lat": 48.137,
+      "lon": 11.575,
+      "date": "2026-06-21",
+      "zone": "Europe/Berlin",
+      "sunrise": "05:14",
+      "sunset": "21:17",
+      "polar": null
+    },
+    {
+      "name": "Munich winter solstice",
+      "lat": 48.137,
+      "lon": 11.575,
+      "date": "2026-12-21",
+      "zone": "Europe/Berlin",
+      "sunrise": "08:02",
+      "sunset": "16:22",
+      "polar": null
+    },
+    {
+      "name": "Munich DST day",
+      "lat": 48.137,
+      "lon": 11.575,
+      "date": "2026-03-29",
+      "zone": "Europe/Berlin",
+      "sunrise": "06:59",
+      "sunset": "19:39",
+      "polar": null
+    },
+    {
+      "name": "Lisbon equinox",
+      "lat": 38.722,
+      "lon": -9.139,
+      "date": "2026-03-20",
+      "zone": "Europe/Lisbon",
+      "sunrise": "06:40",
+      "sunset": "18:48",
+      "polar": null
+    },
+    {
+      "name": "Tromso polar day",
+      "lat": 69.649,
+      "lon": 18.956,
+      "date": "2026-06-21",
+      "zone": "Europe/Oslo",
+      "sunrise": null,
+      "sunset": null,
+      "polar": "day"
+    },
+    {
+      "name": "Tromso polar night",
+      "lat": 69.649,
+      "lon": 18.956,
+      "date": "2026-12-21",
+      "zone": "Europe/Oslo",
+      "sunrise": null,
+      "sunset": null,
+      "polar": "night"
+    },
+    {
+      "name": "Kiritimati local date ahead of UTC",
+      "lat": 1.87,
+      "lon": -157.36,
+      "date": "2026-01-15",
+      "zone": "Pacific/Kiritimati",
+      "sunrise": "06:38",
+      "sunset": "18:39",
+      "polar": null
+    }
+  ]
+}
