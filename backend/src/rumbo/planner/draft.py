@@ -472,6 +472,7 @@ class Resolved:
     planned_arrival: time | None = None  # kept stops of a reflow only
     bbox: BBox | None = None  # area places (a stay's city): the lodging search is limited to it
     stop_id: uuid.UUID | None = None  # kept stops of a reflow only: the live stop
+    timezone: str | None = None  # IANA zone of the place (sunset check)
 
 
 class Budget:
@@ -578,6 +579,7 @@ async def _geocode(
         price_hint_minor=place.price_hint_minor,
         price_hint_currency=place.price_hint_currency,
         bbox=place.bbox,
+        timezone=place.timezone,
     )
 
 
@@ -713,6 +715,9 @@ def _assess(
             duration_minutes=s.duration_minutes,
             price_hint_minor=r.price_hint_minor if r else None,
             price_hint_currency=r.price_hint_currency if r else None,
+            lon=r.location[0] if r else None,
+            lat=r.location[1] if r else None,
+            timezone=r.timezone if r else None,
         )
         for i, d in enumerate(draft.days)
         for j, s in enumerate(d.stops)

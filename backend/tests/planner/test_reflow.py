@@ -16,7 +16,7 @@ from rumbo.trips.models import Place, Stop
 from tests.helpers.ai import KEY
 from tests.helpers.llm import reply
 from tests.helpers.planner import FakeGeocoder, FakeRouter
-from tests.helpers.trips import _day, _days, _place, _stop, _trip
+from tests.helpers.trips import _day, _days, _leg, _place, _stop, _trip
 
 
 def reflow_json(stops: list[dict], days: int = 1) -> str:
@@ -541,3 +541,53 @@ async def test_reflow_prompt_skips_deleted_absences_and_other_days_and_blank_nam
     assert isinstance(prompt, str)
     assert "Gone Greta" not in prompt and "Elsewhere Eve" not in prompt
     assert "d@example.com" not in prompt and '"absent_members":["A member"]' in prompt
+
+
+async def test_reflow_passes_driving_after_dark_in_the_first_turn(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car", start_date="2026-12-10", end_date="2026-12-11")
+    day = await _day(a, t)
+    p1, p2 = await _place(db_session, "Start"), await _place(db_session, "Late dinner")
+    s1 = await _stop(a, t, day["id"], p1, kind="sight")
+    s2 = await _stop(a, t, day["id"], p2, kind="food", planned_arrival="20:00:00")
+    db_session.add(_leg(t, s1, s2, 50))  # the drive that ends after the Lisbon sunset
+    await db_session.commit()
+    r = await _start(a, t, day["id"])
+    assert r.status_code == 201, r.text
+    job = a.jobs[-1]
+    llm.script = [reply(reflow_json([rs("Start", 0), rs("Late dinner", 1, kind="food")]))]
+    job = dataclasses.replace(job, geocoder=FakeGeocoder(), router=FakeRouter())
+    await run_draft(db_session, job)
+    user = llm.requests[0].messages[0].content
+    assert isinstance(user, str) and "driving_after_dark" in user
+
+
+async def test_reflow_result_flags_driving_after_dark_for_kept_stops(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car", start_date="2026-12-10", end_date="2026-12-11")
+    day = await _day(a, t)
+    p1, p2 = await _place(db_session, "Start"), await _place(db_session, "Late dinner")
+    await _stop(a, t, day["id"], p1, kind="sight")
+    await _stop(a, t, day["id"], p2, kind="food", planned_arrival="20:00:00")
+    # both kept: the in-memory leg between them ends at 20:00 Lisbon time, after sunset
+    reply_ = reply(reflow_json([rs("Start", 0), rs("Late dinner", 1, kind="food")]))
+    run = await _reflow(a, db_session, llm, t, day, [reply_])
+    assert run.status == "proposed", run.error
+    issues = ReflowProposal.model_validate(run.proposal).issues
+    dark = [i for i in issues if i.code == "driving_after_dark"]
+    assert len(dark) == 1, issues
+    assert dark[0].stop_index == 1 and dark[0].params["arrival"] == "20:00"
