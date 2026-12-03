@@ -24,6 +24,7 @@ async function blockTiles(page: Page) {
 }
 
 test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep warning clears', async ({ page, api }) => {
+  await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
@@ -77,6 +78,7 @@ test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep 
 })
 
 test('use a hotel booking as lodging from its detail page', async ({ page, api }) => {
+  await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
