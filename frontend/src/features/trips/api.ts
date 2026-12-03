@@ -288,6 +288,7 @@ export type IssueCode =
   | "stop_outside_presence"
   | "unpaved_road"
   | "ferry_on_leg"
+  | "driving_after_dark"
   | "weather";
 
 export interface Issue {

@@ -203,6 +203,10 @@
     "toll": "Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in {{countries}}.",
     "unpaved_road": "Tag {{day}}: Die Strecke von {{from}} nach {{to}} hat {{km}} km unbefestigte Straße.",
     "ferry_on_leg": "Tag {{day}}: Die Strecke von {{from}} nach {{to}} nutzt eine Fähre. Buche sie rechtzeitig.",
+    "driving_after_dark": "Tag {{day}}: Du kommst um {{arrival}} in {{name}} an, {{minutes}} Min. nach Sonnenuntergang.",
+    "driving_after_dark_polar": "Tag {{day}}: Du kommst um {{arrival}} in {{name}} an – es ist Polarnacht.",
+    "driving_after_dark_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an, {{minutes}} Min. nach Sonnenuntergang.",
+    "driving_after_dark_polar_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an – es ist Polarnacht.",
     "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
   },
   "participants": {
