@@ -993,7 +993,8 @@ button.participants__chip:focus-visible {
   gap: var(--space-2) var(--space-4);
 }
 
-.leg-connector {
+.leg-connector,
+.drive-leg {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1006,6 +1007,17 @@ button.participants__chip:focus-visible {
   font-weight: var(--text-label-weight);
   line-height: var(--text-label-leading);
   font-variant-numeric: tabular-nums;
+}
+
+.drive-leg {
+  justify-content: flex-start;
+}
+
+.drive-leg__badge {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-chip);
+  background: var(--color-surface-tint);
+  color: var(--color-ink-muted);
 }
 
 .leg-connector__actions {

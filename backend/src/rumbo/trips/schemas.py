@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -20,6 +21,10 @@ VehicleProfile = Literal["car", "camper", "ev", "motorbike"]
 Role = Literal["owner", "editor", "viewer"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 NonNegInt = Annotated[int, Field(ge=0, le=2_000_000_000)]
+HeightM = Annotated[Decimal, Field(ge=1.5, le=4.5, decimal_places=2, max_digits=4)]
+WidthM = Annotated[Decimal, Field(ge=1.5, le=3.0, decimal_places=2, max_digits=4)]
+LengthM = Annotated[Decimal, Field(ge=2.5, le=20.0, decimal_places=2, max_digits=4)]
+WeightT = Annotated[Decimal, Field(ge=0.5, le=40.0, decimal_places=1, max_digits=3)]
 
 
 def _check_dates(start: date | None, end: date | None) -> None:
@@ -44,6 +49,10 @@ class TripCreate(BaseModel):
     travel_style: TravelStyle
     vehicle_profile: VehicleProfile | None = None
     max_drive_minutes_per_day: PositiveInt | None = None
+    vehicle_height_m: HeightM | None = None
+    vehicle_width_m: WidthM | None = None
+    vehicle_length_m: LengthM | None = None
+    vehicle_weight_t: WeightT | None = None
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = Field(
         default=None, description="Daily budget per person in minor units of daily_budget_currency."
@@ -72,6 +81,10 @@ class TripUpdate(BaseModel):
     travel_style: TravelStyle | None = None
     vehicle_profile: VehicleProfile | None = None
     max_drive_minutes_per_day: PositiveInt | None = None
+    vehicle_height_m: HeightM | None = None
+    vehicle_width_m: WidthM | None = None
+    vehicle_length_m: LengthM | None = None
+    vehicle_weight_t: WeightT | None = None
     ev_range_km: NonNegInt | None = None
     daily_budget_minor: NonNegInt | None = Field(
         default=None, description="Daily budget per person in minor units of daily_budget_currency."
@@ -112,6 +125,10 @@ class TripOut(BaseModel):
     travel_style: str
     vehicle_profile: str | None
     max_drive_minutes_per_day: int | None
+    vehicle_height_m: float | None
+    vehicle_width_m: float | None
+    vehicle_length_m: float | None
+    vehicle_weight_t: float | None
     ev_range_km: int | None
     daily_budget_minor: int | None = Field(
         description="Daily budget per person in minor units of daily_budget_currency."

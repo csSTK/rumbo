@@ -24,6 +24,26 @@ import "./create-trip-sheet.css";
 const STYLES = Object.keys(STYLE_LABEL) as TravelStyle[];
 const VEHICLES = Object.keys(VEHICLE_LABEL) as VehicleProfile[];
 
+/** The camper dimension fields: trip key, label/error keys, allowed range and decimals (as the server). */
+const DIMENSIONS = [
+  { key: "vehicle_height_m", label: "edit.heightLabel", error: "edit.heightInvalid", min: 1.5, max: 4.5, places: 2 },
+  { key: "vehicle_width_m", label: "edit.widthLabel", error: "edit.widthInvalid", min: 1.5, max: 3, places: 2 },
+  { key: "vehicle_length_m", label: "edit.lengthLabel", error: "edit.lengthInvalid", min: 2.5, max: 20, places: 2 },
+  { key: "vehicle_weight_t", label: "edit.weightLabel", error: "edit.weightInvalid", min: 0.5, max: 40, places: 1 },
+] as const;
+type DimensionKey = (typeof DIMENSIONS)[number]["key"];
+
+/** Empty -> null (not set), a number (decimal point or comma) in range -> rounded value, else NaN. */
+function parseDimension(text: string, d: (typeof DIMENSIONS)[number]): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (!/^\d+([.,]\d+)?$/.test(trimmed)) return NaN;
+  const value = Number(trimmed.replace(",", "."));
+  if (value < d.min || value > d.max) return NaN;
+  const factor = 10 ** d.places;
+  return Math.round(value * factor) / factor;
+}
+
 /** The edit-trip form (only changed fields are saved). New trips use NewTripSheet. */
 export function CreateTripSheet({
   onClose,
@@ -32,13 +52,23 @@ export function CreateTripSheet({
   onClose: () => void;
   trip: Trip;
 }) {
-  const { t } = useTranslation("trips");
+  const { t, i18n } = useTranslation("trips");
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(trip.title ?? "");
   const [start, setStart] = useState(trip.start_date ?? "");
   const [end, setEnd] = useState(trip.end_date ?? "");
   const [style, setStyle] = useState<TravelStyle>(trip.travel_style ?? "road_trip");
   const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip.vehicle_profile ?? "");
+  const [dims, setDims] = useState<Record<DimensionKey, string>>(() => {
+    const comma = i18n.language.startsWith("de");
+    const text = (n: number | null | undefined) => (n == null ? "" : comma ? String(n).replace(".", ",") : String(n));
+    return {
+      vehicle_height_m: text(trip.vehicle_height_m),
+      vehicle_width_m: text(trip.vehicle_width_m),
+      vehicle_length_m: text(trip.vehicle_length_m),
+      vehicle_weight_t: text(trip.vehicle_weight_t),
+    };
+  });
   const [budget, setBudget] = useState(
     trip.daily_budget_minor != null && trip.daily_budget_currency
       ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
@@ -78,6 +108,15 @@ export function CreateTripSheet({
     text: trip.origin?.name ?? "",
   });
   const [failed, setFailed] = useState(false);
+  const [dimError, setDimError] = useState<DimensionKey | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const showDims = style === "road_trip" && vehicle === "camper";
+  const dimChanged =
+    showDims &&
+    DIMENSIONS.some((d) => {
+      const parsed = parseDimension(dims[d.key], d);
+      return !Number.isNaN(parsed) && parsed !== (trip[d.key] ?? null);
+    });
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,9 +133,23 @@ export function CreateTripSheet({
         return setProblem(t("edit.currencyInvalid"));
       minor = toMinor(amount, currency);
     }
+    const dimValues: Partial<Record<DimensionKey, number | null>> = {};
+    if (showDims) {
+      for (const d of DIMENSIONS) {
+        const parsed = parseDimension(dims[d.key], d);
+        if (Number.isNaN(parsed)) {
+          setProblem(null);
+          setDimError(d.key);
+          formRef.current?.querySelector<HTMLInputElement>(`#trip-${d.key}`)?.focus();
+          return;
+        }
+        dimValues[d.key] = parsed;
+      }
+    }
     if (destText.trim() && !destPlaceId) return setProblem(t("edit.pickPlace"));
     if (originUnresolved(origin)) return setProblem(t("origin.pickPlace"));
     setProblem(null);
+    setDimError(null);
     const fields = {
       destination_place_id: destPlaceId,
       origin_place_id: origin.id,
@@ -108,6 +161,7 @@ export function CreateTripSheet({
       daily_budget_minor: minor,
       daily_budget_currency:
         minor === null ? null : currency.trim().toUpperCase(),
+      ...dimValues,
     };
     const changed: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(fields)) {
@@ -124,7 +178,7 @@ export function CreateTripSheet({
 
   return (
     <Sheet label={t("edit.title")} onClose={onClose} initialFocus={titleRef}>
-      <form className="sheet__form" noValidate onSubmit={onSubmit}>
+      <form ref={formRef} className="sheet__form" noValidate onSubmit={onSubmit}>
         <h2 className="sheet__title">
           {t("edit.title")}
         </h2>
@@ -277,6 +331,41 @@ export function CreateTripSheet({
           </>
         )}
 
+        {showDims && (
+          <fieldset className="sheet__dimensions">
+            <legend className="sheet__label">{t("edit.dimensions")}</legend>
+            <p className="sheet__text">{t("edit.dimensionsHint")}</p>
+            <div className="sheet__grid">
+              {DIMENSIONS.map((d) => (
+                <div key={d.key} className="sheet__field">
+                  <label className="sheet__label" htmlFor={`trip-${d.key}`}>
+                    {t(d.label)}
+                  </label>
+                  <input
+                    id={`trip-${d.key}`}
+                    className="sheet__input"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={dims[d.key]}
+                    aria-invalid={dimError === d.key || undefined}
+                    aria-describedby={dimError === d.key ? `trip-${d.key}-error` : undefined}
+                    onChange={(e) => {
+                      setDims({ ...dims, [d.key]: e.target.value });
+                      if (dimError === d.key) setDimError(null);
+                    }}
+                  />
+                  {dimError === d.key && (
+                    <p id={`trip-${d.key}-error`} role="alert" className="sheet__notice">
+                      {t(d.error)}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
         <div className="sheet__row">
           <div className="sheet__field sheet__field--grow">
             <label className="sheet__label" htmlFor="trip-budget">
@@ -309,7 +398,7 @@ export function CreateTripSheet({
           </div>
         </div>
 
-        {vehicle !== (trip.vehicle_profile ?? "") && (
+        {(vehicle !== (trip.vehicle_profile ?? "") || dimChanged) && (
           <p className="sheet__text">
             {t("edit.vehicleChange")}
           </p>

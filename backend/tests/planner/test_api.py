@@ -190,3 +190,25 @@ async def test_feasibility_ignores_no_overnight_for_overnight_flight(  # type: i
     assert (await a.delete(f"/api/trips/{t}/bookings/{r.json()['id']}")).status_code in (200, 204)
     issues = (await a.get(f"/api/trips/{t}/feasibility")).json()
     assert [i["day_id"] for i in issues if i["code"] == "no_overnight"] == [d0["id"]]
+
+
+async def test_feasibility_reports_unpaved_and_ferry_legs(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, vehicle_profile="camper")
+    place = await _place(db_session)
+    d = await _day(a, t)
+    s0 = await _stop(a, t, d["id"], place)
+    s1 = await _stop(a, t, d["id"], place)
+    leg = _leg(t, s0, s1, km=50)
+    leg.unpaved_m = 2500
+    leg.has_ferry = True
+    db_session.add(leg)
+    await db_session.flush()
+    await db_session.refresh(leg)  # ids back from strings to UUIDs
+    issues = {i["code"]: i for i in (await a.get(f"/api/trips/{t}/feasibility")).json()}
+    assert set(issues) == {"unpaved_road", "ferry_on_leg"}
+    assert issues["unpaved_road"]["severity"] == "warning"
+    assert issues["unpaved_road"]["stop_id"] == s1["id"]
+    assert issues["unpaved_road"]["params"]["km"] == 2.5
+    assert issues["unpaved_road"]["params"]["day"] == 1
+    assert issues["ferry_on_leg"]["params"]["day"] == 1

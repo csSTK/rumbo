@@ -14,6 +14,7 @@ from rumbo.integrations.routing.base import (
     TransitPlan,
     TransitRouter,
     Unroutable,
+    VehicleDimensions,
 )
 from rumbo.integrations.routing.motis import MotisTransitRouter, get_transit_router
 from rumbo.integrations.routing.ors import OrsRouter, get_router
@@ -37,6 +38,7 @@ __all__ = [
     "TransitPlan",
     "TransitRouter",
     "Unroutable",
+    "VehicleDimensions",
     "get_router",
     "get_transit_router",
     "simplify_line",

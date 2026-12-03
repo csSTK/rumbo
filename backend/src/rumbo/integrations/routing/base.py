@@ -32,12 +32,26 @@ class RoutingDailyLimitError(RoutingQuotaError):
 
 
 @dataclass(frozen=True)
+class VehicleDimensions:
+    """Vehicle size for restriction-aware routing; every field optional (None = not set)."""
+
+    height_m: float | None = None
+    width_m: float | None = None
+    length_m: float | None = None
+    weight_t: float | None = None
+
+
+@dataclass(frozen=True)
 class RoutedLeg:
     distance_m: int
     duration_s: int
     geometry: list[LonLat]  # simplified (longitude, latitude) line, first/last point kept
     # ISO 3166-1 alpha-2 codes of the countries the route passes through (sorted, unique).
     countries: tuple[str, ...] = ()
+    # Metres on unpaved surfaces (gravel, dirt, sand, grass...); None = unknown.
+    unpaved_m: int | None = None
+    # A ferry crossing on the route; None = unknown.
+    has_ferry: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -49,9 +63,17 @@ class Unroutable:
 
 class Router(Protocol):
     async def route(
-        self, origin: LonLat, destination: LonLat, profile: Profile
+        self,
+        origin: LonLat,
+        destination: LonLat,
+        profile: Profile,
+        *,
+        dimensions: VehicleDimensions | None = None,
     ) -> RoutedLeg | Unroutable:
-        """Route between two (longitude, latitude) points."""
+        """Route between two (longitude, latitude) points.
+
+        `dimensions` only restricts the camper profile; other profiles ignore it.
+        """
         ...
 
 

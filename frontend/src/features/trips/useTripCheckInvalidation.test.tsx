@@ -39,4 +39,19 @@ describe("useTripCheckInvalidation", () => {
     await waitFor(() => expect(screen.getByText("new")).toBeTruthy());
     expect(client.apiFetch).toHaveBeenCalledTimes(2);
   });
+
+  it("refetches warnings when a camper dimension changes", async () => {
+    let msg = "old";
+    vi.mocked(client.apiFetch).mockImplementation(async () => [{ message: msg } as Issue]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    const ui = (trip: Trip) => (
+      <QueryClientProvider client={qc}><Probe trip={trip} /></QueryClientProvider>
+    );
+    const { rerender } = render(ui(base));
+    await screen.findByText("old");
+    msg = "new";
+    await act(async () => rerender(ui({ ...base, vehicle_height_m: 3.2 } as Trip)));
+    await waitFor(() => expect(screen.getByText("new")).toBeTruthy());
+    expect(client.apiFetch).toHaveBeenCalledTimes(2);
+  });
 });

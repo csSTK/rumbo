@@ -21,7 +21,7 @@ class FakeMatrix:
         self.calls: list[tuple] = []
         self.error: Exception | None = None
 
-    async def route(self, origin, destination, profile):  # type: ignore[no-untyped-def]
+    async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
         return Unroutable()  # leg computation after stop writes is not under test
 
     async def matrix(self, points, profile):  # type: ignore[no-untyped-def]

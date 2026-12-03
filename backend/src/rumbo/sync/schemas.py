@@ -50,6 +50,10 @@ class TripRow(SyncRow):
     travel_style: str
     vehicle_profile: str | None
     max_drive_minutes_per_day: int | None
+    vehicle_height_m: float | None
+    vehicle_width_m: float | None
+    vehicle_length_m: float | None
+    vehicle_weight_t: float | None
     ev_range_km: int | None
     daily_budget_minor: int | None
     daily_budget_currency: str | None
@@ -137,6 +141,8 @@ class RouteLegRow(SyncRow):
     duration_s: int
     geometry: list[tuple[float, float]] | None
     toll_countries: list[str]
+    unpaved_m: int | None = None
+    has_ferry: bool | None = None
     computed_at: datetime
 
 

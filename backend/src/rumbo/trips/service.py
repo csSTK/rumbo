@@ -22,6 +22,13 @@ from rumbo.trips.models import Place, Trip, TripMember
 from rumbo.trips.places import usable_in_trip
 from rumbo.trips.schemas import MemberOut, OriginOut, TripCreate, TripOut, TripUpdate
 
+VEHICLE_DIMENSION_FIELDS = (
+    "vehicle_height_m",
+    "vehicle_width_m",
+    "vehicle_length_m",
+    "vehicle_weight_t",
+)
+
 
 def _origin_out(place: Place | None) -> OriginOut | None:
     if place is None or place.deleted_at is not None:
@@ -160,6 +167,15 @@ async def update_trip(
         "travel_style" in changes
         and (changes["travel_style"] == "city_trip") != (trip.travel_style == "city_trip")
     )
+    # A camper's dimensions steer the route (height, width, weight restrictions).
+    if (
+        not profile_changed
+        and changes.get("vehicle_profile", trip.vehicle_profile) == "camper"
+        and changes.get("travel_style", trip.travel_style) != "city_trip"
+    ):
+        profile_changed = any(
+            f in changes and changes[f] != getattr(trip, f) for f in VEHICLE_DIMENSION_FIELDS
+        )
     for field, value in changes.items():
         setattr(trip, field, value)
     pairs = await legs.on_origin_changed(db, trip) if origin_changed else []

@@ -195,6 +195,8 @@ async def check_trip(
                 lg.distance_m,
                 lg.duration_s,
                 lg.origin_end,
+                lg.unpaved_m,
+                lg.has_ferry,
             )
             for lg in legs
         ],

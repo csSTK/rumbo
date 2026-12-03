@@ -839,3 +839,33 @@ async def test_invalid_share_link_bodies_are_422_and_change_nothing(  # type: ig
         r = await owner.post(f"/api/trips/{t}/share-link", body)
         assert r.status_code == 422
         assert (await owner.get(f"/api/trips/{t}/share-link")).json()["include_origin"] is False
+
+
+async def test_copy_carries_camper_dimensions_but_public_view_hides_them(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    owner = await make_actor("owner@example.com")
+    _use(owner, FakeRouter())
+    t = await _trip(
+        owner,
+        start_date="2027-05-01",
+        end_date="2027-05-02",
+        vehicle_profile="camper",
+        vehicle_height_m=3.2,
+        vehicle_width_m=2.3,
+        vehicle_length_m=7.5,
+        vehicle_weight_t=3.5,
+    )
+    token = await _share(owner, t)
+    public = (await _anon(owner).get(f"/api/shared/{token}")).json()
+    dumped = json.dumps(public)
+    for name in ("vehicle_height_m", "vehicle_width_m", "vehicle_length_m", "vehicle_weight_t"):
+        assert name not in dumped
+    copier = await make_actor("copier@example.com")
+    copier.app.dependency_overrides[get_router] = lambda: FakeRouter()
+    r = await copier.post(f"/api/shared/{token}/copy", {"start_date": "2028-01-10"})
+    assert r.status_code == 201, r.text
+    new = r.json()
+    assert new["vehicle_profile"] == "camper"
+    assert new["vehicle_height_m"] == 3.2 and new["vehicle_width_m"] == 2.3
+    assert new["vehicle_length_m"] == 7.5 and new["vehicle_weight_t"] == 3.5

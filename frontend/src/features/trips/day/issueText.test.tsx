@@ -33,6 +33,11 @@ describe('useIssueText', () => {
     ['weather strong_gusts', make('weather', { day: 1, problem: 'strong_gusts', kmh: 80 }), 'Tag 1: Starke Böen angesagt (80 km/h).'],
     ['toll', make('toll', { countries: 'AT,DE' }), 'Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in Österreich, Deutschland.'],
     ['stay unresolved', make('unresolved_place', { name: 'Porto', stay: 1 }), 'Der Aufenthaltsort „Porto“ wurde auf der Karte nicht gefunden.'],
+    ['unpaved_road', make('unpaved_road', { day: 2, from: 'Porto', to: 'Lisbon', km: 2.4 }), 'Tag 2: Die Strecke von Porto nach Lisbon hat 2,4 km unbefestigte Straße.'],
+    ['unpaved_road from the origin', make('unpaved_road', { day: 1, from: '', to: 'Porto', km: 12, origin_end: 'start' }), 'Tag 1: Die Strecke von Start und Ziel nach Porto hat 12 km unbefestigte Straße.'],
+    ['ferry_on_leg', make('ferry_on_leg', { day: 2, from: 'Split', to: 'Hvar' }), 'Tag 2: Die Strecke von Split nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
+    ['ferry_on_leg back to the origin', make('ferry_on_leg', { day: 3, from: 'Hvar', to: '', origin_end: 'end' }), 'Tag 3: Die Strecke von Hvar nach Start und Ziel nutzt eine Fähre. Buche sie rechtzeitig.'],
+    ['ferry_on_leg unnamed stop', make('ferry_on_leg', { day: 3, from: 'A stop', to: 'Hvar' }), 'Tag 3: Die Strecke von Ein Stopp nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
     ['weather heat', make('weather', { day: 1, problem: 'heat', temp: 40 }), 'Tag 1: Große Hitze angesagt (40 °C).'],
   ])('renders %s in German from params', (_name, issue, expected) => {
     expect(text(issue, 'de')).toBe(expected)
@@ -50,6 +55,8 @@ describe('useIssueText', () => {
     [make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }, 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'), 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'],
     [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
     [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
+    [make('unpaved_road', { day: 2, from: 'Porto', to: 'Lisbon', km: 2.4 }, 'Day 2: 2.4 km unpaved.'), 'Day 2: 2.4 km unpaved.'],
+    [make('ferry_on_leg', { day: 2, from: 'Split', to: 'Hvar' }, 'Day 2: ferry.'), 'Day 2: ferry.'],
   ])('shows the server message exactly in English', (issue, expected) => {
     expect(text(issue, 'en')).toBe(expected)
   })
@@ -60,6 +67,8 @@ describe('useIssueText', () => {
 
   it('falls back to the server message without params or with an unknown weather problem', () => {
     expect(text(make('no_overnight', undefined, 'Day 3 has no place to sleep.'), 'de')).toBe('Day 3 has no place to sleep.')
+    expect(text(make('unpaved_road', undefined, 'Unpaved.'), 'de')).toBe('Unpaved.')
+    expect(text(make('ferry_on_leg', undefined, 'Ferry.'), 'de')).toBe('Ferry.')
     expect(text(make('weather', { day: 1, problem: 'fog' }, 'Fog.'), 'de')).toBe('Fog.')
   })
 })

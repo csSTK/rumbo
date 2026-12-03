@@ -597,3 +597,28 @@ describe("DaySheet scroll on day change", () => {
     expect(scroll.position()).toBe(0);
   });
 });
+
+describe("DaySheet driving leg rows", () => {
+  const drive = (from: string, to: string) => ({
+    from_stop_id: from, to_stop_id: to, status: "computed", mode: "driving-car",
+    distance_m: 50000, duration_s: 3000, geometry: null, toll_countries: [],
+  });
+  const three = () => [day("d1", 0, [stop("a", "Alfama", -9.13, 38.71, 0), stop("b", "Belem", -9.2, 38.69, 1), stop("c", "Chiado", -9.14, 38.7, 2)])];
+
+  it("renders a driving row between road-trip stops and no walking connector", async () => {
+    await setup(three(), null, "road_trip", null, { legs: [drive("a", "b"), drive("b", "c")] });
+    expect(await screen.findAllByTestId("drive-leg")).toHaveLength(2);
+    expect(screen.queryByTestId("leg-connector")).not.toBeInTheDocument();
+  });
+
+  it("renders no driving row on a city day", async () => {
+    await setup(three(), null, "city_trip", null, { legs: [drive("a", "b")] });
+    await screen.findAllByTestId("leg-connector");
+    expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+  });
+
+  it("shows the driving row to a viewer too", async () => {
+    await setup(three(), null, "road_trip", null, { role: "viewer", legs: [drive("a", "b"), drive("b", "c")] });
+    expect(await screen.findAllByTestId("drive-leg")).toHaveLength(2);
+  });
+});

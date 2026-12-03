@@ -79,6 +79,10 @@ function toTrip(
     end_date: null,
     travel_style: "road_trip",
     vehicle_profile: null,
+    vehicle_height_m: null,
+    vehicle_width_m: null,
+    vehicle_length_m: null,
+    vehicle_weight_t: null,
     max_drive_minutes_per_day: null,
     ev_range_km: null,
     daily_budget_minor: null,
@@ -318,6 +322,8 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
       duration_s: l.duration_s as number,
       geometry: (l.geometry as [number, number][] | null) ?? null,
       toll_countries: (l.toll_countries as string[]) ?? [],
+      unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
+      has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
     }));
 }
 

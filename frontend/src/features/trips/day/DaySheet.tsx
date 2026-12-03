@@ -29,6 +29,7 @@ import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { DayParticipants } from "./DayParticipants";
 import { DayStats } from "./DayStats";
+import { DriveLegRow } from "./DriveLegRow";
 import { LegConnector } from "./LegConnector";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
@@ -475,6 +476,9 @@ export function DaySheet({
                 onRemove={() => void edits.remove(s.id)}
                 onOpen={() => setOpenStopId(s.id)}
               />
+              {!walking && i < selected.stops.length - 1 && (
+                <DriveLegRow leg={legs.find((l) => l.from_stop_id === s.id && l.to_stop_id === selected.stops[i + 1].id)} />
+              )}
               {walking && i < selected.stops.length - 1 && (
                 <LegConnector
                   tripId={tripId}

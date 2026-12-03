@@ -523,3 +523,34 @@ async def test_pull_limit_is_validated_and_after_must_be_valid(make_actor) -> No
     for params in ({"limit": 0}, {"limit": 100000}, {"after": "nonsense"}):
         r = await a.client.get("/api/sync", params=params)
         assert r.status_code == 422, params
+
+
+async def _insert_leg(db_session, s, leg_id, surface=False):  # type: ignore[no-untyped-def]
+    cols = "id, trip_id, from_stop_id, to_stop_id, mode, distance_m, duration_s, toll_countries"
+    vals = ":id, :t, :a, :b, 'drive', 10, 20, '{}'"
+    if surface:
+        cols, vals = cols + ", unpaved_m, has_ferry", vals + ", 1200, true"
+    await db_session.execute(
+        text(f"INSERT INTO route_legs ({cols}, computed_at) VALUES ({vals}, now())"),  # noqa: S608
+        {"id": leg_id, "t": s["trip"], "a": s["s1"], "b": s["s2"]},
+    )
+    await db_session.commit()
+
+
+async def test_route_legs_pull_unpaved_and_ferry(make_actor, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    leg_id = _id()
+    await _insert_leg(db_session, s, leg_id, surface=True)
+    leg = (await pull(a))["route_legs"][0]
+    assert leg["unpaved_m"] == 1200 and leg["has_ferry"] is True
+
+
+async def test_route_legs_pull_null_unpaved_and_ferry_for_old_legs(
+    make_actor, db_session: AsyncSession
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    await _insert_leg(db_session, s, _id())
+    leg = (await pull(a))["route_legs"][0]
+    assert leg["unpaved_m"] is None and leg["has_ferry"] is None

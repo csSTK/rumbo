@@ -44,7 +44,7 @@ from rumbo.integrations.llm.types import (
     Message,
     TextPart,
 )
-from rumbo.integrations.routing import Router, RoutingError, Unroutable
+from rumbo.integrations.routing import Router, RoutingError, Unroutable, VehicleDimensions
 from rumbo.planner import feasibility as f
 from rumbo.planner import runs
 from rumbo.planner import service as planner_service
@@ -63,7 +63,7 @@ from rumbo.pois.accommodation import AccommodationUnavailableError
 from rumbo.pois.schemas import AccommodationOut
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
-from rumbo.trips.legs import routing_profile
+from rumbo.trips.legs import routing_profile, vehicle_dimensions
 from rumbo.trips.models import Place, Stay, Trip
 
 logger = logging.getLogger(__name__)
@@ -118,6 +118,8 @@ class TripSnapshot:
     transport: list[dict[str, Any]] | None = None
     # The windows themselves by day position, for the feasibility checks (not sent to the model)
     windows: Mapping[int, tuple[tr.DayTransport, ...]] | None = None
+    # Camper size for routing the draft's legs (not sent to the model)
+    dimensions: VehicleDimensions | None = None
 
     def for_prompt(self) -> dict[str, Any]:
         # The daily budget is per person (trips.daily_budget_minor); the key says so to the model.
@@ -126,7 +128,9 @@ class TripSnapshot:
             "daily_budget_currency": "daily_budget_per_person_currency",
         }
         return {
-            names.get(k, k): v for k, v in vars(self).items() if v is not None and k != "windows"
+            names.get(k, k): v
+            for k, v in vars(self).items()
+            if v is not None and k not in ("windows", "dimensions")
         }
 
 
@@ -214,6 +218,7 @@ async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
         origin=await load_origin(db, trip),
         transport=transport_prompt(windows, trip.start_date),
         windows={pos: tuple(ws) for pos, ws in windows.items()} or None,
+        dimensions=vehicle_dimensions(trip.travel_style, trip.vehicle_profile, trip),
     )
 
 
@@ -858,7 +863,12 @@ async def _route(
     job: DraftJob, budget: Budget, origin: LonLat, destination: LonLat, profile: str
 ) -> Any:
     try:
-        result = await job.router.route(origin, destination, profile)  # type: ignore[arg-type]
+        result = await job.router.route(
+            origin,
+            destination,
+            profile,  # type: ignore[arg-type]
+            dimensions=job.trip.dimensions,
+        )
     except RoutingError as exc:
         # Quota and missing key apply to every later call too; other errors only to this pair.
         if exc.http_status in (429, 503):

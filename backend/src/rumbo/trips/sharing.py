@@ -336,6 +336,10 @@ async def copy_trip(
         travel_style=source.travel_style,
         vehicle_profile=source.vehicle_profile,
         max_drive_minutes_per_day=source.max_drive_minutes_per_day,
+        vehicle_height_m=source.vehicle_height_m,
+        vehicle_width_m=source.vehicle_width_m,
+        vehicle_length_m=source.vehicle_length_m,
+        vehicle_weight_t=source.vehicle_weight_t,
         ev_range_km=source.ev_range_km,
         currency=user.home_currency,
     )

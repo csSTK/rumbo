@@ -50,6 +50,8 @@ Code = Literal[
     "no_overnight",
     "stop_outside_presence",
     "ev_range",
+    "unpaved_road",
+    "ferry_on_leg",
     "budget",
     "unresolved_place",
     "weather",
@@ -125,6 +127,9 @@ class LegData:
     # Origin legs: 'start' (origin -> first stop, from_stop_id None) counts toward the first
     # stop's day, 'end' (last stop -> origin, to_stop_id None) toward the last stop's day.
     origin_end: str | None = None
+    # Metres on unpaved roads and whether the leg takes a ferry; None = not known.
+    unpaved_m: int | None = None
+    has_ferry: bool | None = None
 
     @property
     def stop_id(self) -> uuid.UUID | None:
@@ -386,6 +391,59 @@ def check_ev_range(
     ]
 
 
+UNPAVED_WARN_M = 1000  # strictly more than this warns
+
+
+def check_leg_hazards(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    """unpaved_road and ferry_on_leg for driving legs (origin legs included, walk legs never)."""
+    by_id = {s.id: s for s in stops}
+    day_no = {d.id: _day_no(d) for d in days}
+    issues: list[Issue] = []
+    for leg in legs:
+        stop = by_id.get(leg.stop_id) if leg.stop_id else None
+        if leg.mode != "drive" or stop is None or stop.day_id not in day_no:
+            continue
+        start = by_id.get(leg.from_stop_id) if leg.from_stop_id else None
+        end = by_id.get(leg.to_stop_id) if leg.to_stop_id else None
+        origin = {"from": _label(start) if start else "Start", "to": _label(end) if end else "Back"}
+        # Params stay language-neutral: the origin side is empty and `origin_end` names it.
+        base: Params = {
+            "day": day_no[stop.day_id],
+            "from": _label(start) if start else "",
+            "to": _label(end) if end else "",
+        }
+        if leg.origin_end:
+            base["origin_end"] = leg.origin_end
+        if leg.unpaved_m is not None and leg.unpaved_m > UNPAVED_WARN_M:
+            km = round(leg.unpaved_m / 1000, 1)
+            issues.append(
+                Issue(
+                    "warning",
+                    "unpaved_road",
+                    f"The drive from {origin['from']} to {origin['to']} has {km} km of "
+                    "unpaved road; check your vehicle and rental terms.",
+                    day_id=stop.day_id,
+                    stop_id=stop.id,
+                    params={**base, "km": km},
+                )
+            )
+        if leg.has_ferry:
+            issues.append(
+                Issue(
+                    "warning",
+                    "ferry_on_leg",
+                    f"The drive from {origin['from']} to {origin['to']} takes a ferry; "
+                    "book the ferry.",
+                    day_id=stop.day_id,
+                    stop_id=stop.id,
+                    params=base,
+                )
+            )
+    return issues
+
+
 def check_budget(
     trip: TripData,
     days: Sequence[DayData],
@@ -509,6 +567,7 @@ def run_checks(
         *check_no_overnight(days, stops),
         *check_stop_outside_presence(trip, days, stops),
         *([] if city else check_ev_range(trip, stops, legs)),
+        *([] if city else check_leg_hazards(trip, days, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
         *check_weather(days, forecasts),

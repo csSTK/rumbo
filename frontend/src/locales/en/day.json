@@ -26,8 +26,14 @@
   },
   "leg": {
     "walk": "Walk {{duration}}",
+    "drive": "Drive {{duration}} · {{distance}}",
+    "driveTime": "Drive {{duration}}",
     "takeTransit": "Take transit",
-    "takeTransitTo": "Take transit to {{place}}"
+    "takeTransitTo": "Take transit to {{place}}",
+    "unpaved": "{{km}} km unpaved",
+    "unpavedLabel": "{{km}} km unpaved road",
+    "ferry": "Ferry",
+    "ferryLabel": "Ferry on this leg"
   },
   "stats": {
     "day": "Day stats",
@@ -195,6 +201,8 @@
     },
     "stay_unresolved": "The stay place '{{name}}' could not be found on the map.",
     "toll": "The drive to this stop needs a toll or vignette in {{countries}}.",
+    "unpaved_road": "Day {{day}}: the leg from {{from}} to {{to}} has {{km}} km of unpaved road.",
+    "ferry_on_leg": "Day {{day}}: the leg from {{from}} to {{to}} uses a ferry. Book it in time.",
     "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems."
   },
   "participants": {

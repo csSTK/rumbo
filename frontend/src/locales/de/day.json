@@ -26,8 +26,14 @@
   },
   "leg": {
     "walk": "{{duration}} zu Fuß",
+    "drive": "{{duration}} Fahrt · {{distance}}",
+    "driveTime": "{{duration}} Fahrt",
     "takeTransit": "Mit ÖPNV fahren",
-    "takeTransitTo": "Mit ÖPNV fahren nach {{place}}"
+    "takeTransitTo": "Mit ÖPNV fahren nach {{place}}",
+    "unpaved": "{{km}} km unbefestigt",
+    "unpavedLabel": "{{km}} km unbefestigte Straße",
+    "ferry": "Fähre",
+    "ferryLabel": "Fähre auf dieser Strecke"
   },
   "stats": {
     "day": "Tagesstatistik",
@@ -195,6 +201,8 @@
     },
     "stay_unresolved": "Der Aufenthaltsort „{{name}}“ wurde auf der Karte nicht gefunden.",
     "toll": "Für die Fahrt zu diesem Stopp brauchst du Maut oder eine Vignette in {{countries}}.",
+    "unpaved_road": "Tag {{day}}: Die Strecke von {{from}} nach {{to}} hat {{km}} km unbefestigte Straße.",
+    "ferry_on_leg": "Tag {{day}}: Die Strecke von {{from}} nach {{to}} nutzt eine Fähre. Buche sie rechtzeitig.",
     "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
   },
   "participants": {

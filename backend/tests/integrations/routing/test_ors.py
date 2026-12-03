@@ -12,6 +12,7 @@ from rumbo.integrations.routing import (
     RoutingNotConfiguredError,
     RoutingQuotaError,
     Unroutable,
+    VehicleDimensions,
     simplify_line,
 )
 
@@ -185,7 +186,12 @@ async def test_request_asks_for_countryinfo() -> None:
         return httpx.Response(200, json=_geojson([[*A], [*B]]))
 
     await _router(httpx.MockTransport(handler)).route(A, B, "car")
-    assert json.loads(seen[0].content)["extra_info"] == ["countryinfo"]
+    assert json.loads(seen[0].content)["extra_info"] == [
+        "countryinfo",
+        "surface",
+        "waytype",
+        "waycategory",
+    ]
 
 
 async def test_countries_are_mapped_from_ors_ids_to_iso_codes() -> None:
@@ -410,3 +416,136 @@ def test_get_router_uses_ors_url_from_settings(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("ORS_URL", "http://x/ors/")
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert get_router(settings)._base_url == "http://x/ors"
+
+
+async def _capture_body(profile: str, **kwargs: Any) -> dict[str, Any]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_geojson([[*A], [*B]]))
+
+    await _router(httpx.MockTransport(handler)).route(A, B, profile, **kwargs)  # type: ignore[arg-type]
+    body: dict[str, Any] = json.loads(seen[0].content)
+    return body
+
+
+async def test_camper_with_dimensions_sends_only_the_set_restrictions() -> None:
+    body = await _capture_body("camper", dimensions=VehicleDimensions(height_m=3.1, weight_t=3.5))
+    assert body["options"] == {"profile_params": {"restrictions": {"height": 3.1, "weight": 3.5}}}
+
+
+async def test_camper_sends_all_four_restrictions_in_ors_units() -> None:
+    dims = VehicleDimensions(height_m=3.2, width_m=2.3, length_m=7.0, weight_t=4.5)
+    body = await _capture_body("camper", dimensions=dims)
+    assert body["options"]["profile_params"]["restrictions"] == {
+        "height": 3.2,
+        "width": 2.3,
+        "length": 7.0,
+        "weight": 4.5,
+    }
+
+
+@pytest.mark.parametrize("dims", [None, VehicleDimensions()])
+async def test_camper_without_dimensions_sends_no_options(dims: VehicleDimensions | None) -> None:
+    assert "options" not in await _capture_body("camper", dimensions=dims)
+
+
+@pytest.mark.parametrize("profile", ["car", "ev", "motorbike", "foot"])
+async def test_other_profiles_ignore_dimensions(profile: str) -> None:
+    body = await _capture_body(profile, dimensions=VehicleDimensions(height_m=3.0))
+    assert "options" not in body
+
+
+async def test_foot_requests_no_extra_info() -> None:
+    assert "extra_info" not in await _capture_body("foot")
+
+
+def _with_extras(extras: object) -> dict[str, Any]:
+    body = _geojson([[*A], [*B]])
+    body["features"][0]["properties"]["extras"] = extras
+    return body
+
+
+def _surface(*pairs: tuple[int, float]) -> dict[str, Any]:
+    return {"summary": [{"value": v, "distance": d, "amount": 1.0} for v, d in pairs]}
+
+
+async def test_unpaved_metres_sum_the_unpaved_surface_ids() -> None:
+    extras = {"surface": _surface((1, 5000.0), (3, 100.0), (10, 1200.4), (11, 300.3), (15, 0.4))}
+    leg = await _router(_ok(_with_extras(extras))).route(A, B, "camper")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.unpaved_m == 1501  # 1200.4 + 300.3 + 0.4 = 1501.1
+
+
+async def test_all_paved_surface_gives_zero_unpaved() -> None:
+    leg = await _router(_ok(_with_extras({"surface": _surface((1, 900.0), (3, 50.0))}))).route(
+        A, B, "car"
+    )
+    assert isinstance(leg, RoutedLeg)
+    assert leg.unpaved_m == 0
+
+
+@pytest.mark.parametrize(
+    "extras",
+    [
+        {"waytype": {"values": [[0, 1, 9]]}},
+        {
+            "waytype": {
+                "summary": [{"value": 1, "distance": 5, "amount": 1}, {"value": 9, "distance": 2}]
+            }
+        },
+        {"waycategory": {"values": [[0, 1, 4]]}},
+        {"waycategory": {"values": [[0, 1, 12]]}},
+        {"waytype": {"values": [[0, 1, 1]]}, "waycategory": {"values": [[0, 1, 4]]}},
+    ],
+)
+async def test_ferry_is_detected_from_waytype_or_waycategory(extras: dict[str, Any]) -> None:
+    leg = await _router(_ok(_with_extras(extras))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.has_ferry is True
+
+
+async def test_known_extras_without_ferry_give_false() -> None:
+    extras = {
+        "waytype": {"values": [[0, 1, 1]]},
+        "waycategory": {"values": [[0, 1, 1]]},
+    }
+    leg = await _router(_ok(_with_extras(extras))).route(A, B, "car")
+    assert isinstance(leg, RoutedLeg)
+    assert leg.has_ferry is False
+
+
+async def test_missing_extras_give_unknown_not_zero_or_false() -> None:
+    leg = await _router(_ok(_with_extras({"countryinfo": {"values": [[0, 1, 74]]}}))).route(
+        A, B, "car"
+    )
+    assert isinstance(leg, RoutedLeg)
+    assert (leg.unpaved_m, leg.has_ferry, leg.countries) == (None, None, ("DE",))
+
+
+async def test_foot_leg_has_unknown_unpaved_and_ferry() -> None:
+    extras = {"surface": _surface((10, 100.0)), "waytype": {"values": [[0, 1, 9]]}}
+    leg = await _router(_ok(_with_extras(extras))).route(A, B, "foot")
+    assert isinstance(leg, RoutedLeg)
+    assert (leg.unpaved_m, leg.has_ferry) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "extras",
+    [
+        {"surface": "x"},
+        {"surface": {}},
+        {"surface": {"summary": "x"}},
+        {"surface": {"summary": [{"value": 10}]}},
+        {"surface": {"summary": [{"value": "10", "distance": 5}]}},
+        {"surface": {"summary": [{"value": 10, "distance": "far"}]}},
+        {"surface": {"summary": [{"value": 10, "distance": -1}]}},
+        {"waytype": {"values": [[0, 1]]}},
+        {"waytype": {"values": "x"}},
+        {"waycategory": {"values": [[0, 1, "4"]]}},
+    ],
+)
+async def test_malformed_surface_or_ferry_extras_raise_routing_error(extras: object) -> None:
+    with pytest.raises(RoutingError):
+        await _router(_ok(_with_extras(extras))).route(A, B, "car")
