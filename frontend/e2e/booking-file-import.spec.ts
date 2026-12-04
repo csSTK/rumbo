@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NOW = '2026-11-09T10:00:00Z'
+const ICS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'two-bookings.ics')
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: '2026-11-10',
+  end_date: '2026-11-12',
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+}
+
+/** Two drafts from the .ics: neither knows its trip, so the user picks one. */
+function drafts() {
+  return [
+    {
+      index: 0, type: 'train', provider: 'CP Comboios', confirmation_code: null, starts_at: '2026-11-11T09:30:00Z',
+      ends_at: '2026-11-11T11:30:00Z', start_location: null, end_location: null, start_place_id: null, end_place_id: null,
+      price_minor: null, currency: null, details: {}, trip_id: null, notes: [], confirmed_booking_id: null as string | null, dismissed: false,
+    },
+    {
+      index: 1, type: 'activity', provider: 'Kayak tour', confirmation_code: null, starts_at: '2026-11-12T10:00:00Z',
+      ends_at: '2026-11-12T12:00:00Z', start_location: null, end_location: null, start_place_id: null, end_place_id: null,
+      price_minor: null, currency: null, details: {}, trip_id: null, notes: [], confirmed_booking_id: null as string | null, dismissed: false,
+    },
+  ]
+}
+
+function backend(api: Parameters<typeof serveSync>[0]) {
+  const server = new FakeSyncServer({ trip })
+  api.mock('GET', `/api/trips/${TRIP_ID}/members`, {
+    body: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }],
+  })
+  serveSync(api, server)
+  return server
+}
+
+async function chooseFile(page: import('@playwright/test').Page, name: string, mimeType: string, buffer: Buffer) {
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import from file' }).click()
+  await (await chooser).setFiles({ name, mimeType, buffer })
+}
+
+test('imports a calendar file, edits and saves one draft, dismisses the other', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  const items = drafts()
+
+  let uploadBody = ''
+  api.mock('POST', '/api/inbox/files', {
+    status: 201,
+    respond: (request) => {
+      uploadBody = request.postData() ?? ''
+      return {
+        id: 'f1', received_at: NOW, subject: '', sender: '', status: 'needs_review', error: null, raw_available: true,
+        kind: 'file', file_name: 'two-bookings.ics', drafts: items,
+      }
+    },
+  })
+  api.mock('GET', '/api/inbox/emails', {
+    respond: () => [
+      {
+        id: 'f1', received_at: NOW, subject: '', sender: '', status: 'needs_review', error: null, raw_available: true,
+        kind: 'file', file_name: 'two-bookings.ics', drafts: items,
+      },
+    ],
+  })
+  let sent: { trip_id: string; booking: Record<string, unknown> } | undefined
+  api.mock('POST', '/api/inbox/emails/f1/drafts/0/confirm', {
+    respond: (request) => {
+      sent = request.postDataJSON()
+      items[0].confirmed_booking_id = 'b-train'
+      server.addBooking('b-train', TRIP_ID, { ...sent!.booking, source: 'file', has_attachment: true })
+      return { ...sent!.booking, id: 'b-train', trip_id: TRIP_ID, version: 1, has_attachment: true, source: 'file' }
+    },
+  })
+  api.mock('POST', '/api/inbox/emails/f1/drafts/1/dismiss', {
+    respond: () => {
+      items[1].dismissed = true
+      return { id: 'f1', received_at: NOW, subject: '', sender: '', status: 'needs_review', error: null, raw_available: true, kind: 'file', file_name: 'two-bookings.ics', drafts: items }
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await expect(page.getByRole('heading', { name: 'Bookings' })).toBeVisible()
+  await chooseFile(page, 'two-bookings.ics', 'text/calendar', readFileSync(ICS))
+
+  await expect(page).toHaveURL(/\/inbox$/)
+  await expect(page.getByRole('heading', { name: 'two-bookings.ics' })).toBeVisible()
+  expect(uploadBody).toContain('name="trip_id"')
+  expect(uploadBody).toContain(TRIP_ID)
+  expect(uploadBody).toContain('two-bookings.ics')
+
+  const trainDraft = page.locator('.import__draft').first()
+  await trainDraft.getByRole('combobox', { name: 'Trip', exact: true }).selectOption(TRIP_ID)
+  await trainDraft.getByLabel('Provider').fill('CP Alfa Pendular')
+  await trainDraft.getByRole('button', { name: 'Confirm' }).click()
+
+  await expect(page.getByText('Added: CP Comboios')).toBeVisible()
+  expect(sent?.trip_id).toBe(TRIP_ID)
+  expect(sent?.booking).toMatchObject({ provider: 'CP Alfa Pendular' })
+
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.getByText('Dismissed: Kayak tour')).toBeVisible()
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  const saved = page.getByRole('link', { name: /CP Alfa Pendular/ })
+  await expect(saved).toBeVisible()
+  await expect(saved.getByText('Ticket')).toBeVisible()
+  await expect(page.getByText('Kayak tour')).toHaveCount(0)
+})
+
+test('an unsupported file shows the unsupported-type message and stays on the bookings page', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('POST', '/api/inbox/files', {
+    status: 415,
+    body: { code: 'unsupported_file_type', message: 'Unsupported file type' },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'notes.txt', 'text/plain', Buffer.from('not a booking'))
+
+  await expect(page.getByRole('alert')).toContainText("This file type can't be imported")
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))
+})
+
+test('the import button is disabled offline with a hint', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  const button = page.getByRole('button', { name: 'Import from file' })
+  await expect(button).toBeEnabled()
+  await page.context().setOffline(true)
+  await expect(page.getByText('Importing a file needs a connection.')).toBeVisible()
+  await expect(button).toBeDisabled()
+})
