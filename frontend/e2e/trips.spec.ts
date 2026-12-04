@@ -109,3 +109,28 @@ test('create a city trip: labelled City trip', async ({ page, api }) => {
   await page.goto('/')
   await expect(page.getByRole('link', { name: /New trip/ })).toContainText('City trip')
 })
+
+test.describe('phone trip header collapse', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('collapse shrinks the header, survives a reload and expands again', async ({ page, api }) => {
+    api.signedIn()
+    await blockTiles(page)
+    serveSync(api, seedServer())
+    api.mock('GET', `/api/trips/${trip.id}/feasibility`, { body: [] })
+    await page.goto(`/trips/${trip.id}`)
+    const header = page.locator('.trip-page__header')
+    await expect(page.getByRole('heading', { name: 'Lofoten' })).toBeVisible()
+    const expanded = (await header.boundingBox())!.height
+    await page.getByRole('button', { name: 'Collapse trip header' }).click()
+    await expect(page.getByRole('link', { name: 'Members' })).toBeHidden()
+    const collapsed = (await header.boundingBox())!.height
+    expect(collapsed).toBeLessThan(expanded / 2)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Expand trip header' })).toHaveAttribute('aria-expanded', 'false')
+    expect((await header.boundingBox())!.height).toBeLessThan(expanded / 2)
+    await page.getByRole('button', { name: 'Expand trip header' }).click()
+    await expect(page.getByRole('link', { name: 'Members' })).toBeVisible()
+    expect((await header.boundingBox())!.height).toBeGreaterThan(collapsed * 2)
+  })
+})

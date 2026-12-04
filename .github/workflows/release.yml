@@ -65,6 +65,9 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ${{ matrix.image }}:scan
+          # Same key in both builds: the scan build rebuilds the OS-upgrade layer once and the
+          # push build reuses it, so the scanned image is the pushed image.
+          build-args: OS_UPGRADE_STAMP=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
@@ -81,6 +84,7 @@ jobs:
           context: ${{ matrix.context }}
           platforms: linux/amd64
           push: true
+          build-args: OS_UPGRADE_STAMP=${{ github.run_id }}-${{ github.run_attempt }}
           tags: |
             ${{ env.REGISTRY_IMAGE }}:latest
             ${{ env.REGISTRY_IMAGE }}:${{ steps.sha.outputs.short }}

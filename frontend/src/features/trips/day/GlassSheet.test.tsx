@@ -130,3 +130,34 @@ describe('GlassSheet height', () => {
     expect(sheetHeight()).toBeGreaterThan(0)
   })
 })
+
+describe('GlassSheet trip header', () => {
+  it('re-applies the full snap when the header height changes', () => {
+    stubReducedMotion(true)
+    let observed: (() => void) | undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { observed = cb }
+      observe() {}
+      disconnect() {}
+    })
+    let bottom = 600
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('trip-page__header') ? ({ bottom } as DOMRect) : real.call(this)
+    })
+    render(
+      <div>
+        <div className="trip-page__header" />
+        <GlassSheet label="Test" snap="full">
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    const tall = sheetHeight()
+    expect(tall).toBeCloseTo(snapHeights(window.innerHeight, 600).full)
+    bottom = 100
+    act(() => observed?.())
+    expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
+    expect(sheetHeight()).toBeGreaterThan(tall)
+  })
+})
