@@ -4,7 +4,9 @@ The raw mail is the only sensitive copy (the drafts and metadata are what the re
 needs), so after `inbound_mail_retention_days` (default 30) the blob is deleted and the row's
 `raw_object_key` cleared; the row stays with its drafts, status and the link from confirmed
 bookings. Age counts from `created_at` (when we stored it), not the forgeable Date header. Mails
-still `pending` are never purged: extraction needs them.
+still `pending` are never purged: extraction needs them. Uploaded import files (`kind` "file") are
+purged the same way if still stored after the window (the review deletes them earlier, once every
+draft is handled).
 
 Crash safe: per row, the key is cleared and committed first, then the blob is deleted. A crash
 or storage error in between leaves an unreferenced blob, which the orphan sweep removes (also

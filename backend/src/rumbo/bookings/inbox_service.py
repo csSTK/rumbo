@@ -5,10 +5,17 @@ proposals: a Booking only comes from `confirm_draft`, with the fields the client
 validated by the bookings service, in a trip where the user is editor. Draft state lives in
 `extracted.bookings[i]` (`confirmed_booking_id`, `dismissed`) and changes under a row lock,
 together with the Booking insert, so a draft yields at most one booking.
+File imports (rumbo-3br) are rows with `kind` "file": the upload stores the file encrypted,
+confirming a draft attaches a copy of it to the new booking and the file is deleted once all
+drafts are handled.
 """
 
 import copy
+import hashlib
+import logging
+import re
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -16,14 +23,37 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.ai_settings import service as ai_service
+from rumbo.ai_settings.deps import require_ai
 from rumbo.auth.models import User
 from rumbo.bookings import service
+from rumbo.bookings.inbound import mail_context, read_stored_blob
 from rumbo.bookings.inbox_schemas import ConfirmDraftIn, DraftOut, InboundEmailOut
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.bookings.schemas import BookingOut
+from rumbo.common.crypto import SecretDecryptionError, get_cipher
+from rumbo.common.errors import CodedHTTPException, StorageUnavailable
+from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
+from rumbo.config import Settings
+from rumbo.documents import quota
 from rumbo.trips.access import get_trip_access
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_STATUSES = ("pending", "needs_review", "failed")
+
+# Window during which a freshly uploaded PDF or image is "in flight": the upload sets
+# `next_attempt_at` this far ahead so the 60 s extraction job leaves the row to the run started
+# after the response. Worst case of that run: two LLM calls (one repair round) of up to two
+# provider attempts each (`max_retries=1`), each bounded only by the SDK's 10 minute request
+# timeout, so the window must be clearly longer. If the run was lost (worker kill) the job
+# recovers the row once the window has passed.
+FILE_INFLIGHT_WINDOW = timedelta(minutes=45)
+AI_FILE_TYPES = ("application/pdf", "image/jpeg", "image/png", "image/webp")
+_MAX_FILE_NAME = 200
+UNSUPPORTED_MESSAGE = (
+    "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file."
+)
 
 
 def _conflict(message: str) -> HTTPException:
@@ -31,6 +61,7 @@ def _conflict(message: str) -> HTTPException:
 
 
 def _drafts(row: InboundEmail) -> list[dict[str, Any]]:
+    # A failed file row only has {"trip_id": ...} (no "bookings"): no drafts.
     drafts = (row.extracted or {}).get("bookings")
     return drafts if isinstance(drafts, list) else []
 
@@ -50,6 +81,8 @@ def to_out(row: InboundEmail) -> InboundEmailOut:
         error=row.error,
         drafts=drafts,
         raw_available=row.raw_object_key is not None,
+        kind="file" if row.kind == "file" else "email",
+        file_name=row.file_name,
     )
 
 
@@ -93,67 +126,145 @@ def _open_draft(row: InboundEmail, index: int) -> dict[str, Any]:
     return drafts[index]
 
 
-def _store(row: InboundEmail, drafts: list[dict[str, Any]]) -> None:
+def _release_file(row: InboundEmail) -> str | None:
+    """File rows: forget the stored import file (key cleared in the caller's transaction) and
+    return its key; the caller deletes the blob after the commit."""
+    if row.kind != "file" or row.raw_object_key is None:
+        return None
+    key, row.raw_object_key = row.raw_object_key, None
+    return key
+
+
+async def _delete_import_blob(storage: FileStorage, key: str | None) -> None:
+    """Best effort, after the commit that cleared the key: a failure leaves an unreferenced blob
+    that the purge job's orphan sweep removes."""
+    if key is None:
+        return
+    try:
+        await storage.delete(key)
+    except OSError, InvalidStorageKey:
+        logger.warning("import file blob could not be deleted")
+
+
+def _store(row: InboundEmail, drafts: list[dict[str, Any]]) -> str | None:
     """Write the drafts back (a new object, so the JSONB change is detected) and finish the row
-    once every draft is confirmed or dismissed."""
+    once every draft is confirmed or dismissed. Returns the key of an import file to delete after
+    the commit (file rows that are finished)."""
     row.extracted = {**(row.extracted or {}), "bookings": drafts}
     if all(d.get("confirmed_booking_id") or d.get("dismissed") for d in drafts):
         row.status = "parsed"
+        return _release_file(row)
+    return None
 
 
 async def confirm_draft(
-    db: AsyncSession, user: User, email_id: uuid.UUID, index: int, body: ConfirmDraftIn
+    db: AsyncSession,
+    user: User,
+    email_id: uuid.UUID,
+    index: int,
+    body: ConfirmDraftIn,
+    *,
+    storage: FileStorage,
+    inbound: FileStorage,
+    settings: Settings,
 ) -> BookingOut:
+    """Create the booking of a draft. A file row gives each booking its own sealed copy of the
+    import file as its attachment (a quota failure rolls everything back with 413); the stored
+    import file is deleted once the last draft is handled."""
     row = await _get(db, user, email_id, lock=True)
     _open_draft(row, index)
     access = await get_trip_access(db, user, body.trip_id, "editor")
+    attached_key: str | None = None
+    attaching = False
+    # The import file is deleted with the last open draft, so only then it stops counting.
+    last_open = all(
+        d.get("confirmed_booking_id") or d.get("dismissed")
+        for i, d in enumerate(_drafts(row))
+        if i != index
+    )
     try:
         booking = await service.add_booking(
             db,
             access,
             body.booking,
-            source="email",
+            source="file" if row.kind == "file" else "email",
             inbound_email_id=row.id,
             default_travellers=[user.id],
         )
+        if row.kind == "file" and row.raw_object_key is not None:
+            try:
+                data = await read_stored_blob(inbound, row.id, row.raw_object_key)
+            except OSError, SecretDecryptionError, ValueError:
+                logger.warning("import file could not be read for the attachment")
+            else:
+                attaching = True
+                attached_key = await service.attach_copy(
+                    db,
+                    storage,
+                    booking,
+                    user.id,
+                    data,
+                    quota_bytes=settings.user_storage_quota_bytes,
+                    replacing=(row.file_size or 0) if last_open else 0,
+                )
         drafts = copy.deepcopy(_drafts(row))
         drafts[index]["confirmed_booking_id"] = str(booking.id)
-        _store(row, drafts)
+        stale_key = _store(row, drafts)
         await db.commit()
     except IntegrityError:
         await db.rollback()
+        await _discard_attached(storage, attached_key)
         # A concurrent insert of the same id: judge it like create_booking does, so another
         # trip's booking id is not revealed.
         existing = await db.get(Booking, body.booking.id) if body.booking.id is not None else None
         raise service.id_taken(
             existing.trip_id if existing is not None else None, body.trip_id
         ) from None
+    except BaseException:
+        if attaching:  # drop the booking added above; other errors leave the session as before
+            await db.rollback()
+        await _discard_attached(storage, attached_key)
+        raise
+    await _delete_import_blob(inbound, stale_key)
+    if attached_key is not None:
+        await db.refresh(booking)  # the attachment update refreshed server-side columns
     return BookingOut.from_model(booking)
 
 
+async def _discard_attached(storage: FileStorage, key: str | None) -> None:
+    if key is not None:
+        await service.discard_blob(storage, key)
+
+
 async def dismiss_draft(
-    db: AsyncSession, user: User, email_id: uuid.UUID, index: int
+    db: AsyncSession, user: User, email_id: uuid.UUID, index: int, inbound: FileStorage
 ) -> InboundEmailOut:
     row = await _get(db, user, email_id, lock=True)
     _open_draft(row, index)
     drafts = copy.deepcopy(_drafts(row))
     drafts[index]["dismissed"] = True
-    _store(row, drafts)
+    stale_key = _store(row, drafts)
     await db.commit()
+    await _delete_import_blob(inbound, stale_key)
     return to_out(row)
 
 
-async def ignore_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> InboundEmailOut:
+async def ignore_email(
+    db: AsyncSession, user: User, email_id: uuid.UUID, inbound: FileStorage
+) -> InboundEmailOut:
     row = await _get(db, user, email_id, lock=True)
     if row.status not in ("needs_review", "failed", "pending"):
         raise _conflict("This email cannot be ignored")
     row.status = "ignored"
+    stale_key = _release_file(row)
     await db.commit()
+    await _delete_import_blob(inbound, stale_key)
     return to_out(row)
 
 
 async def retry_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> InboundEmailOut:
-    """Back to `pending` for another extraction; only failed mails whose raw copy still exists."""
+    """Back to `pending` for another extraction; only failed mails whose raw copy still exists.
+    A file row keeps `extracted` (the trip chosen at upload); the job picks it up."""
     row = await _get(db, user, email_id, lock=True)
     if row.status != "failed":
         raise _conflict("Only failed emails can be retried")
@@ -165,3 +276,76 @@ async def retry_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> Inbo
     row.next_attempt_at = None
     await db.commit()
     return to_out(row)
+
+
+# --- file upload ----------------------------------------------------------------------------
+
+
+def clean_file_name(raw: str | None) -> str:
+    """Display name only (never a path): last path segment, control characters dropped, blanks
+    collapsed, at most 200 characters."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name)
+    name = " ".join(name.split())[:_MAX_FILE_NAME].strip()
+    return name or "file"
+
+
+async def create_file_import(
+    db: AsyncSession,
+    user: User,
+    settings: Settings,
+    storage: FileStorage,
+    data: bytes,
+    file_name: str | None,
+    trip_id: uuid.UUID | None,
+    now: datetime,
+) -> InboundEmail:
+    """Validate and store one uploaded file as a pending `file` row (committed). Nothing is
+    stored when a check fails. Extraction is the caller's next step."""
+    if trip_id is not None:
+        try:
+            await get_trip_access(db, user, trip_id, "editor")
+        except HTTPException:  # viewer, foreign or deleted trip: one answer, no leak
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found") from None
+    content_type = service.sniff(data)
+    if content_type is None:
+        raise CodedHTTPException(415, "unsupported_file_type", UNSUPPORTED_MESSAGE)
+    await quota.ensure_room(db, user.id, settings.user_storage_quota_bytes, len(data))
+    if content_type in AI_FILE_TYPES:
+        await require_ai(user, db)
+        await ai_service.check_daily_limit(db, user.id, "extraction", settings)
+
+    row_id = uuid.uuid4()
+    try:
+        key = await storage.put_with(
+            lambda k: get_cipher().encrypt_bytes(data, mail_context(row_id, k))
+        )
+    except StorageError as exc:
+        logger.warning("import file blob write failed: %s", exc)
+        raise StorageUnavailable() from exc
+    name = clean_file_name(file_name)
+    row = InboundEmail(
+        id=row_id,
+        user_id=user.id,
+        message_id=f"file:{row_id}",
+        content_hash=hashlib.sha256(data).hexdigest(),
+        received_at=now,
+        subject=name,
+        sender="",
+        raw_object_key=key,
+        status="pending",
+        kind="file",
+        file_name=name,
+        file_content_type=content_type,
+        file_size=len(data),
+        extracted={"trip_id": str(trip_id)} if trip_id is not None else None,
+        next_attempt_at=now + FILE_INFLIGHT_WINDOW,
+    )
+    try:
+        db.add(row)
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        await _delete_import_blob(storage, key)
+        raise
+    return row

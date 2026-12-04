@@ -423,6 +423,40 @@ async def set_attachment(
     return BookingOut.from_model(booking)
 
 
+async def attach_copy(
+    db: AsyncSession,
+    storage: FileStorage,
+    booking: Booking,
+    user_id: uuid.UUID,
+    data: bytes,
+    *,
+    quota_bytes: int,
+    replacing: int = 0,
+) -> str:
+    """Give a just-created booking its own sealed copy of already sniffed bytes (an imported
+    file), with `set_attachment` semantics but no commit: the caller commits and, if that fails,
+    discards the returned key. 413 `storage_quota_exceeded` when the copy does not fit (the
+    caller rolls back); `replacing` is a file of the user's that goes away with this change."""
+    await quota.ensure_room(db, user_id, quota_bytes, len(data), replacing=replacing)
+    try:
+        key = await storage.put_with(
+            lambda k: get_cipher().encrypt_bytes(data, _context(booking.id, k))
+        )
+    except StorageError as exc:
+        logger.warning("attachment blob write failed: %s", exc)
+        raise StorageUnavailable() from exc
+    booking.attachment_key = key
+    booking.attachment_size = len(data)
+    booking.attachment_user_id = user_id
+    booking.attachment_version += 1
+    return key
+
+
+async def discard_blob(storage: FileStorage, key: str) -> None:
+    """Best-effort delete of an unreferenced attachment blob (the orphan sweep is the backstop)."""
+    await _discard(storage, key)
+
+
 async def clear_attachment(
     db: AsyncSession, storage: FileStorage, access: TripAccess, booking_id: uuid.UUID
 ) -> None:

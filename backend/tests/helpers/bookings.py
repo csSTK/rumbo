@@ -5,15 +5,21 @@ import json
 import struct
 import uuid
 import zipfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.bookings.inbox_router import get_background_sessionmaker, get_inbound_storage
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
+from rumbo.config import get_settings
+from rumbo.integrations.geocoding import get_geocoder
 from tests.bookings.conftest import Actor, new_booking, new_trip, with_storage
 
 
@@ -166,3 +172,70 @@ def image_bytes(
     out = io.BytesIO()
     img.save(out, fmt, **kwargs)
     return out.getvalue()
+
+
+# --- file import (POST /api/inbox/files) ------------------------------------------------------
+
+FIXTURES = Path(__file__).parent.parent / "bookings" / "fixtures"
+FILES_URL = "/api/inbox/files"
+
+
+class SharedSessionmaker:
+    """Stands in for the background sessionmaker: the extraction run after the upload response
+    uses the test's own session (the rolled-back transaction), where the uploaded row lives."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    def __call__(self) -> Any:
+        db = self._db
+
+        @asynccontextmanager
+        async def session() -> AsyncIterator[AsyncSession]:
+            yield db
+
+        return session()
+
+
+def wire_import(
+    actor: Actor,
+    db: AsyncSession,
+    attachments: FileStorage,
+    inbound: FileStorage,
+    geocoder: Any,
+    **settings: Any,
+) -> None:
+    """Point the actor's app at throwaway storages, a fake geocoder and the test session, and
+    override settings fields (e.g. `document_max_bytes=10`)."""
+    with_storage(actor, attachments)
+    overrides = actor.app.dependency_overrides  # type: ignore[attr-defined]
+    if settings:
+        limited = overrides[get_settings]().model_copy(update=settings)
+        overrides[get_settings] = lambda: limited
+    overrides[get_inbound_storage] = lambda: inbound
+    overrides[get_background_sessionmaker] = lambda: SharedSessionmaker(db)
+    overrides[get_geocoder] = lambda: geocoder
+
+
+async def upload_file(
+    actor: Actor,
+    data: bytes,
+    name: str = "ticket.pdf",
+    ctype: str = "application/octet-stream",
+    *,
+    trip_id: str | None = None,
+):  # type: ignore[no-untyped-def]
+    return await actor.client.post(
+        FILES_URL,
+        files={"file": (name, data, ctype)},
+        data={"trip_id": trip_id} if trip_id else None,
+        headers=actor._headers(),
+    )
+
+
+def fixture_bytes(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+async def user_of(db: AsyncSession, actor: Actor) -> User:
+    return (await db.execute(select(User).where(User.email == actor.email))).scalar_one()
