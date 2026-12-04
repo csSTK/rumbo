@@ -30,7 +30,7 @@ BOOKING_TYPES = (
     "activity",
     "other",
 )
-BOOKING_SOURCES = ("manual", "email")
+BOOKING_SOURCES = ("manual", "email", "file")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -197,6 +197,7 @@ class TransportStatus(SyncMixin, Base):
 
 
 INBOUND_EMAIL_STATUSES = ("pending", "parsed", "needs_review", "failed", "ignored")
+INBOUND_EMAIL_KINDS = ("email", "file")
 
 
 class InboundEmail(IdTimestampMixin, Base):
@@ -206,6 +207,7 @@ class InboundEmail(IdTimestampMixin, Base):
     __tablename__ = "inbound_emails"
     __table_args__ = (
         CheckConstraint(_in("status", INBOUND_EMAIL_STATUSES), name="status"),
+        CheckConstraint(_in("kind", INBOUND_EMAIL_KINDS), name="kind"),
         UniqueConstraint(
             "user_id", "message_id", "content_hash", name="uq_inbound_emails_user_message_id"
         ),
@@ -227,6 +229,13 @@ class InboundEmail(IdTimestampMixin, Base):
     # job deleted the blob after the retention window; the row and its drafts stay.
     raw_object_key: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    # 'email' (forwarded or polled mail) or 'file' (an uploaded PDF, image, .pkpass or .ics; the
+    # raw bytes live under `raw_object_key`).
+    kind: Mapped[str] = mapped_column(String(10), default="email", server_default="email")
+    # File imports only: sanitised display name (max 200 chars), content type and byte size.
+    file_name: Mapped[str | None] = mapped_column(Text, default=None)
+    file_content_type: Mapped[str | None] = mapped_column(String(64), default=None)
+    file_size: Mapped[int | None] = mapped_column(BigInteger, default=None)
     extracted: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     # Extraction retry state: failed attempts so far and the earliest time of the next one.

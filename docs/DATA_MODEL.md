@@ -249,7 +249,7 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | attachment_key | text, nullable | storage key of the encrypted ticket file (PDF, PNG or JPEG; the type is sniffed from the bytes on upload, not stored), in `RUMBO_STORAGE_DIR`, encrypted like other private files; not a public URL: the file is only served to trip members through the authenticated attachment endpoint (decrypted bytes, not cacheable by shared caches); the key never leaves the server (clients see `has_attachment`); server-owned, set and cleared only by the attachment endpoints; cached offline |
 | timezone | text, nullable | IANA zone the booking's times are local to (validated); defaulted on create from the start place, else the stop's place, else the end place; clients group and show times in it, falling back to the viewer's zone when null |
 | attachment_version | int, default 0 | bumped when the attachment is set, replaced or removed; offline clients refetch the ticket only on this |
-| source | enum | `manual`, `email` |
+| source | enum | `manual`, `email`, `file` (imported from an uploaded file; migration 0058) |
 | inbound_email_id | uuid, nullable | FK to inbound_emails, ON DELETE SET NULL; the email the booking was confirmed from |
 | traveller_ids | uuid[] (table `booking_travellers`) | who the booking is for; empty = everyone. Composite PK (booking_id, user_id), composite FK (trip_id, user_id) -> trip_members (deferrable), booking FK cascade. Writes are replace-all, validated as trip members (422 / sync `invalid`); synced as part of the booking (a change bumps its `version`). Email import defaults to the importing user. Removing a member drops their rows and bumps those bookings |
 
@@ -264,6 +264,10 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | subject, sender | text | |
 | raw_object_key | text, nullable | AES-GCM sealed raw mail in `RUMBO_STORAGE_DIR/inbound_mail`; null = purged after `INBOUND_MAIL_RETENTION_DAYS` (default 30), the row and its drafts stay |
 | status | enum | `pending`, `parsed`, `needs_review`, `failed`, `ignored`; `parsed` once every draft is confirmed or dismissed |
+| kind | enum | `email` (default; every existing row) or `file` (an uploaded PDF, image, .pkpass or .ics; the file bytes are the sealed object under `raw_object_key`); CHECK `ck_inbound_emails_kind` (migration 0058) |
+| file_name | text, nullable | file imports only: sanitised display name, max 200 chars |
+| file_content_type | varchar(64), nullable | file imports only: the verified content type |
+| file_size | bigint, nullable | file imports only: size in bytes |
 | extracted | jsonb, nullable | `{ bookings: [draft] }`, each draft validated against the Booking schemas; a handled draft carries `confirmed_booking_id` or `dismissed` |
 | error | text, nullable | fixed code, never mail or provider text: `ai_key_required`, `ai_key_invalid`, `ai_daily_limit`, `mail_unreadable`, `mail_too_large`, `no_readable_content`, `extraction_refused`, `extraction_invalid_output`, `ai_provider_error`, `extraction_failed` |
 | extraction_attempts | int | failed transient attempts; `failed` after 3 (`MAX_ATTEMPTS`) |
