@@ -203,6 +203,10 @@
     "toll": "The drive to this stop needs a toll or vignette in {{countries}}.",
     "unpaved_road": "Day {{day}}: the leg from {{from}} to {{to}} has {{km}} km of unpaved road.",
     "ferry_on_leg": "Day {{day}}: the leg from {{from}} to {{to}} uses a ferry. Book it in time.",
+    "driving_after_dark": "Day {{day}}: you reach {{name}} at {{arrival}}, {{minutes}} min after sunset.",
+    "driving_after_dark_polar": "Day {{day}}: you reach {{name}} at {{arrival}} during polar night.",
+    "driving_after_dark_unnamed": "Day {{day}}: you reach a stop at {{arrival}}, {{minutes}} min after sunset.",
+    "driving_after_dark_polar_unnamed": "Day {{day}}: you reach a stop at {{arrival}} during polar night.",
     "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems."
   },
   "participants": {
@@ -356,5 +360,10 @@
     "timedNote": "Stops with a set time keep their place.",
     "stops": "Proposed order",
     "start": "Start: {{name}}"
+  },
+  "sun": {
+    "line": "Sunrise {{rise}} · Sunset {{set}}",
+    "polarDay": "Sun doesn't set",
+    "polarNight": "Sun doesn't rise"
   }
 }

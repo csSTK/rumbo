@@ -70,6 +70,20 @@ export function useIssueText(): (issue: IssueLike) => string {
         const side = (name: unknown) => (name === "" ? t("trips:origin.label") : name === "A stop" ? t(key("aStop")) : String(name));
         return t(key(issue.code), { day: p.day, from: side(p.from), to: side(p.to), km: hours(p.km) });
       }
+      case "driving_after_dark": {
+        // The server sends the English "A stop" (or "") for an unnamed stop.
+        const unnamed = !p.name || p.name === "A stop";
+        const polar = p.polar_night !== undefined;
+        if (!polar && p.minutes_after_sunset === undefined) return issue.message;
+        const params = {
+          day: p.day,
+          name: unnamed ? "" : String(p.name),
+          arrival: p.arrival,
+          minutes: formatNumber(Number(p.minutes_after_sunset)),
+        };
+        const suffix = `${polar ? "_polar" : ""}${unnamed ? "_unnamed" : ""}`;
+        return t(key(`driving_after_dark${suffix}`), params);
+      }
       case "unresolved_place":
         if (p.stay) return t(key("stay_unresolved"), { name: p.name });
         return t(key("unresolved_place"), { name: p.name || t(key("aStop")) });

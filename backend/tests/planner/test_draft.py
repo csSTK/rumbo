@@ -759,3 +759,25 @@ async def test_no_destination_keeps_first_geocode_unbiased(make_actor, db_sessio
     user = llm.requests[0].messages[0].content
     assert isinstance(user, str) and "destination" not in user.split("User request")[0]
     assert geo.calls[0][1] is None
+
+
+async def test_draft_flags_driving_after_dark_without_a_repair_round(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(
+        make_actor,
+        db_session,
+        llm,
+        extra={"start_date": "2026-12-10", "end_date": "2026-12-11"},
+    )
+    # day 2's first stop is reached by a drive and planned for 20:00: after the Lisbon sunset
+    llm.script = [reply(draft_json(arrival_time="20:00"))]
+    run = await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    p = _proposal(run)
+    assert run.status == "proposed", run.error
+    dark = [i for i in p.issues if i.code == "driving_after_dark"]
+    assert len(dark) == 1, p.issues
+    assert dark[0].day_index == 1 and dark[0].stop_index == 0
+    assert dark[0].params["arrival"] == "20:00" and dark[0].params["day"] == 2
+    # a soft warning alone never triggers the repair round
+    assert len(llm.requests) == 1

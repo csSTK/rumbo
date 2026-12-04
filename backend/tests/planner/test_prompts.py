@@ -105,3 +105,8 @@ def test_snapshot_prompt_names_daily_budget_per_person() -> None:
 def test_system_prompts_say_daily_budget_is_per_person() -> None:
     assert "per person" in prompts.SYSTEM_PROMPT
     assert "per person" in prompts.REFLOW_SYSTEM_PROMPT
+
+
+def test_system_prompts_tell_models_to_end_drives_before_sunset() -> None:
+    for prompt in (prompts.SYSTEM_PROMPT, prompts.REFLOW_SYSTEM_PROMPT):
+        assert "driving_after_dark" in prompt and "sunset" in prompt

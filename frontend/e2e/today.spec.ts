@@ -65,6 +65,8 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   await expect(page.getByRole('region', { name: 'Next leg' })).toContainText('Sintra')
   await expect(page.getByRole('link', { name: 'Open in maps' })).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\//)
 
+  await expect(page.getByText(/^Sunrise .* · Sunset .*$/)).toHaveText('Sunrise 06:24 AM · Sunset 09:03 PM') // last stop Cascais, Lisbon zone
+
   const bookings = page.getByRole('list', { name: "Today's bookings" }).getByRole('listitem')
   await expect(bookings).toHaveCount(1)
   await expect(bookings.first()).toContainText('Hotel Sol')

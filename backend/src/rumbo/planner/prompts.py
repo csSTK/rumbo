@@ -43,6 +43,9 @@ the traveller is on one of them and never move or drop them. On a day with trans
 stop an arrival_time ("HH:MM", local time of that day) that fits: after the arrival of the \
 inbound transport and before the departure of the outbound one. Start the arrival day after \
 landing (or arriving) and plan less on it; a night spent in transit needs no sleeping place.
+- Plan driving so each drive ends before sunset at its destination where possible. A \
+driving_after_dark issue means a drive arrives after sunset: move it earlier, shorten the day \
+or add an overnight stop.
 - Later you may get a list of feasibility issues as JSON for your draft (day_index and \
 stop_index are 0-based). Return the complete corrected draft in the same format.
 
@@ -147,6 +150,9 @@ drive times and checks opening hours afterwards, so do not state them.
 time ranges the traveller is travelling today). It is fixed: plan no stop while travelling, \
 give each new stop an arrival_time ("HH:MM", local) after the inbound arrival and before the \
 outbound departure, and keep the day light after landing. Kept stops keep their planned times.
+- Plan driving so each drive ends before sunset at its destination where possible. A \
+driving_after_dark issue means a drive arrives after sunset: move it earlier, shorten the day \
+or add an overnight stop.
 - Later you may get a list of feasibility issues for your result (day_index 0 and 0-based \
 stop_index). Return the complete corrected day in the same format.
 

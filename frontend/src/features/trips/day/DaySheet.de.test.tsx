@@ -152,4 +152,9 @@ describe('day formatting helpers (de)', () => {
     expect(formatBudget(6000, 'EUR', 1)).toMatch(/^60,00\s€ \/ 1 Tag$/)
     expect(formatBudget(6000, 'EUR', 3)).toMatch(/^180,00\s€ \/ 3 Tage$/)
   })
+
+  it('shows the sunrise and sunset line in German for a stay in the Lisbon zone', async () => {
+    await render([day('d1', 0, [])], 'd1', { stay: { nights: 1, dayIds: ['d1'] } })
+    expect(await screen.findByText('Sonnenaufgang 06:04 · Sonnenuntergang 21:00')).toBeInTheDocument()
+  })
 })

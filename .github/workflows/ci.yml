@@ -60,6 +60,7 @@ jobs:
               # to them must run the frontend job, or the drift is only caught on the prd release.
               - 'backend/src/rumbo/assistant/chat.py'
               - 'backend/src/rumbo/checklist/categories.py'
+              - 'backend/tests/planner/sun_reference.json'
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'

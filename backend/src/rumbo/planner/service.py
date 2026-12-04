@@ -375,6 +375,9 @@ def _stop_data(stop: Stop, place: Place | None) -> f.StopData:
         duration_minutes=stop.duration_minutes,
         price_hint_minor=place.price_hint_minor if place else None,
         price_hint_currency=place.price_hint_currency if place else None,
+        lon=place.location[0] if place else None,
+        lat=place.location[1] if place else None,
+        timezone=place.timezone if place else None,
     )
 
 

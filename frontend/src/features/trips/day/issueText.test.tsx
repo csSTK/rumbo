@@ -38,6 +38,10 @@ describe('useIssueText', () => {
     ['ferry_on_leg', make('ferry_on_leg', { day: 2, from: 'Split', to: 'Hvar' }), 'Tag 2: Die Strecke von Split nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
     ['ferry_on_leg back to the origin', make('ferry_on_leg', { day: 3, from: 'Hvar', to: '', origin_end: 'end' }), 'Tag 3: Die Strecke von Hvar nach Start und Ziel nutzt eine Fähre. Buche sie rechtzeitig.'],
     ['ferry_on_leg unnamed stop', make('ferry_on_leg', { day: 3, from: 'A stop', to: 'Hvar' }), 'Tag 3: Die Strecke von Ein Stopp nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
+    ['driving_after_dark', make('driving_after_dark', { day: 2, name: 'Hvar', arrival: '21:15', minutes_after_sunset: 45 }), 'Tag 2: Du kommst um 21:15 in Hvar an, 45 Min. nach Sonnenuntergang.'],
+    ['driving_after_dark during polar night', make('driving_after_dark', { day: 1, name: 'Tromsø', arrival: '23:30', polar_night: 1 }), 'Tag 1: Du kommst um 23:30 in Tromsø an – es ist Polarnacht.'],
+    ['driving_after_dark unnamed stop', make('driving_after_dark', { day: 2, name: 'A stop', arrival: '21:15', minutes_after_sunset: 45 }), 'Tag 2: Du kommst um 21:15 an einem Stopp an, 45 Min. nach Sonnenuntergang.'],
+    ['driving_after_dark unnamed stop during polar night', make('driving_after_dark', { day: 1, name: '', arrival: '23:30', polar_night: 1 }), 'Tag 1: Du kommst um 23:30 an einem Stopp an – es ist Polarnacht.'],
     ['weather heat', make('weather', { day: 1, problem: 'heat', temp: 40 }), 'Tag 1: Große Hitze angesagt (40 °C).'],
   ])('renders %s in German from params', (_name, issue, expected) => {
     expect(text(issue, 'de')).toBe(expected)
@@ -57,6 +61,7 @@ describe('useIssueText', () => {
     [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
     [make('unpaved_road', { day: 2, from: 'Porto', to: 'Lisbon', km: 2.4 }, 'Day 2: 2.4 km unpaved.'), 'Day 2: 2.4 km unpaved.'],
     [make('ferry_on_leg', { day: 2, from: 'Split', to: 'Hvar' }, 'Day 2: ferry.'), 'Day 2: ferry.'],
+    [make('driving_after_dark', { day: 2, name: 'Hvar', arrival: '21:15', minutes_after_sunset: 45 }, 'Day 2: you arrive at Hvar at 21:15, 45 min after sunset.'), 'Day 2: you arrive at Hvar at 21:15, 45 min after sunset.'],
   ])('shows the server message exactly in English', (issue, expected) => {
     expect(text(issue, 'en')).toBe(expected)
   })
@@ -69,6 +74,7 @@ describe('useIssueText', () => {
     expect(text(make('no_overnight', undefined, 'Day 3 has no place to sleep.'), 'de')).toBe('Day 3 has no place to sleep.')
     expect(text(make('unpaved_road', undefined, 'Unpaved.'), 'de')).toBe('Unpaved.')
     expect(text(make('ferry_on_leg', undefined, 'Ferry.'), 'de')).toBe('Ferry.')
+    expect(text(make('driving_after_dark', { day: 1, name: 'Hvar', arrival: '21:00' }, 'Late.'), 'de')).toBe('Late.')
     expect(text(make('weather', { day: 1, problem: 'fog' }, 'Fog.'), 'de')).toBe('Fog.')
   })
 })
