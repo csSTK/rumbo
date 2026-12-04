@@ -3,6 +3,7 @@ from rumbo.jobs.booking_attachment_purge import JOB as BOOKING_ATTACHMENT_PURGE
 from rumbo.jobs.booking_extraction import JOB as BOOKING_EXTRACTION
 from rumbo.jobs.chat_cleanup import JOB as CHAT_CLEANUP
 from rumbo.jobs.document_reminders import JOB as DOCUMENT_REMINDERS
+from rumbo.jobs.holiday_refresh import JOB as HOLIDAY_REFRESH
 from rumbo.jobs.inbound_email_poll import JOB as INBOUND_EMAIL_POLL
 from rumbo.jobs.inbound_mail_purge import JOB as INBOUND_MAIL_PURGE
 from rumbo.jobs.inbound_mailbox_cleanup import JOB as INBOUND_MAILBOX_CLEANUP
@@ -18,6 +19,7 @@ JOBS: list[Job] = [
     AUTH_CLEANUP,
     CHAT_CLEANUP,
     DOCUMENT_REMINDERS,
+    HOLIDAY_REFRESH,
     INBOUND_EMAIL_POLL,
     BOOKING_EXTRACTION,
     BOOKING_ATTACHMENT_PURGE,
