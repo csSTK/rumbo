@@ -5,6 +5,7 @@ is only ever set by `set_attachment` with a key the storage generated.
 """
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.bookings.file_parsers import is_pkpass
 from rumbo.bookings.models import Booking, BookingTraveller
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
@@ -324,11 +326,22 @@ class StoredAttachment:
     content_type: str
 
 
+PKPASS = "application/vnd.apple.pkpass"
+_ICS_HEAD = re.compile(rb"\A(?:\xef\xbb\xbf)?\s*BEGIN:VCALENDAR", re.IGNORECASE)
+
+
 def sniff(data: bytes) -> str | None:
-    """The real type from magic bytes (PDF, PNG, JPEG); declared types and names are ignored."""
+    """The real type from the content (PDF, PNG, JPEG, WebP, Wallet pass, calendar); declared
+    types and names are ignored. The one list of types for attachments and file imports."""
     for content_type, signature in _SIGNATURES:
         if data.startswith(signature):
             return content_type
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"PK\x03\x04") and is_pkpass(data):
+        return PKPASS
+    if _ICS_HEAD.match(data[:64]):
+        return "text/calendar"
     return None
 
 
@@ -368,10 +381,11 @@ async def set_attachment(
     if len(data) > max_bytes:
         await db.rollback()
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-    if sniff(data) is None or sniff(data) != declared:
+    if (real := sniff(data)) is None or real != declared:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Only PDF, PNG, JPEG, WebP, Wallet pass and calendar files are allowed",
         )
     replaced = (
         booking.attachment_size or 0

@@ -36,7 +36,15 @@ def get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> FileSto
 Storage = Annotated[FileStorage, Depends(get_storage)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
-_EXTENSIONS = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}
+_EXTENSIONS = {
+    "application/pdf": "pdf",
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "application/vnd.apple.pkpass": "pkpass",
+    "text/calendar": "ics",
+}
+_DOWNLOADED = {"application/pdf", "application/vnd.apple.pkpass", "text/calendar"}
 # Multipart framing around the file; a larger declared body is refused before it is read.
 _MULTIPART_SLACK = 64 * 1024
 _UPLOAD_BODY: dict[str, object] = {
@@ -188,7 +196,7 @@ async def download_attachment(
 ) -> Response:
     opened = await service.read_attachment(db, storage, access, booking_id)
     # Disposition and names are server-chosen: the stored name is never user input.
-    kind = "attachment" if opened.content_type == "application/pdf" else "inline"
+    kind = "attachment" if opened.content_type in _DOWNLOADED else "inline"
     extension = _EXTENSIONS[opened.content_type]
     return Response(
         opened.data,
