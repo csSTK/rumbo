@@ -73,12 +73,22 @@ def test_train_pass_becomes_a_train_draft_with_barcode_reference() -> None:
 
 
 def test_event_ticket_becomes_an_activity_draft() -> None:
-    [draft] = parse_pkpass(fixture("event.pkpass"))
-    assert draft.type == "activity"
-    assert draft.provider == "Tate Modern"
-    assert draft.starts_at == "2026-09-10T14:00:00+01:00"
-    assert draft.ends_at is None
-    assert draft.details == {}
+    assert dump(parse_pkpass(fixture("event.pkpass"))) == [
+        {
+            "type": "activity",
+            "provider": "Tate Modern",
+            "confirmation_code": None,
+            "starts_at": "2026-09-10T14:00:00+01:00",
+            "ends_at": None,
+            "start_location": None,
+            "end_location": None,
+            "price_minor": None,
+            "currency": None,
+            "details": {},
+            "notes": [],
+            "timezone": None,
+        }
+    ]
 
 
 def test_ics_with_two_events_keeps_zone_and_utc() -> None:
@@ -99,10 +109,23 @@ def test_ics_with_two_events_keeps_zone_and_utc() -> None:
             "timezone": "Europe/Madrid",
         }
     ]
-    assert second.starts_at == "2026-11-01T12:00:00+00:00"
-    assert second.ends_at is None
-    assert second.timezone is None
-    assert second.details == {}  # the VALARM text is not the event description
+    # the VALARM text is not the event description
+    assert dump([second]) == [
+        {
+            "type": "other",
+            "provider": "Museum visit",
+            "confirmation_code": None,
+            "starts_at": "2026-11-01T12:00:00+00:00",
+            "ends_at": None,
+            "start_location": None,
+            "end_location": None,
+            "price_minor": None,
+            "currency": None,
+            "details": {},
+            "notes": [],
+            "timezone": None,
+        }
+    ]
 
 
 def test_ics_floating_and_all_day_are_naive_and_noted() -> None:
@@ -438,3 +461,105 @@ def test_ics_text_is_capped_and_plain() -> None:
 def test_parsers_make_no_llm_call() -> None:
     source = Path(file_parsers.__file__).read_text()
     assert "integrations" not in source and "ai_settings" not in source
+
+
+# --- review round 1: zip64, compression methods, encryption, long ics lines ------------------
+
+
+def _spy_entries(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    built: list[int] = []
+    real = zipfile.ZipInfo.__init__
+
+    def spy(self: zipfile.ZipInfo, *args: Any, **kwargs: Any) -> None:
+        built.append(1)
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipInfo, "__init__", spy)
+    return built
+
+
+def test_zip64_archive_is_rejected_before_zipfile_parses_the_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entries = {f"f{i}.txt": b"x" for i in range(3000)}
+    entries["pass.json"] = b"{}"
+    data = bytearray(build_zip(entries, compress=False))
+    at = data.rfind(b"PK\x05\x06")
+    directory_size, directory_offset = struct.unpack_from("<LL", data, at + 12)
+    struct.pack_into("<HH", data, at + 8, 1, 1)  # the plain record claims one entry
+    struct.pack_into("<L", data, at + 12, 100)  # and a small directory
+    zip64 = struct.pack(
+        "<4sQ2H2L4Q",
+        b"PK\x06\x06",
+        44,
+        45,
+        45,
+        0,
+        0,
+        len(entries),
+        len(entries),
+        directory_size,
+        directory_offset,
+    )
+    locator = struct.pack("<4sLQL", b"PK\x06\x07", 0, at, 1)
+    forged = bytes(data[:at]) + zip64 + locator + bytes(data[at:])
+    built = _spy_entries(monkeypatch)
+    with pytest.raises(FileUnreadable):
+        parse_pkpass(forged)
+    assert built == []
+    assert not is_pkpass(forged)
+
+
+def _set_flag_bits(archive: bytes, bits: int) -> bytes:
+    data = bytearray(archive)
+    for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        start = 0
+        while (at := data.find(signature, start)) != -1:
+            (flags,) = struct.unpack_from("<H", data, at + offset)
+            struct.pack_into("<H", data, at + offset, flags | bits)
+            start = at + 4
+    return bytes(data)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2])
+def test_pass_json_with_an_exotic_compression_method_is_rejected(method: int) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            zipfile.ZipInfo("pass.json"), b'{"organizationName": "A", "generic": {}}', method
+        )
+    with pytest.raises(FileUnreadable):
+        parse_pkpass(buffer.getvalue())
+
+
+def test_encrypted_pass_json_is_rejected() -> None:
+    data = _set_flag_bits(build_pkpass({"organizationName": "A", "generic": {}}), 0x1)
+    with pytest.raises(FileUnreadable):
+        parse_pkpass(data)
+
+
+def test_single_long_unfolded_ics_line_is_rejected() -> None:
+    ics = (
+        b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:"
+        + b"s" * 300_000
+        + b"\nEND:VEVENT\nEND:VCALENDAR\n"
+    )
+    with pytest.raises(FileUnreadable) as caught:
+        parse_ics(ics)
+    assert caught.value.reason == "line_too_long"
+
+
+def test_text_is_truncated_before_the_control_character_regex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+    real = file_parsers._CONTROL
+
+    class Spy:
+        def sub(self, repl: str, text: str) -> str:
+            seen.append(len(text))
+            return real.sub(repl, text)
+
+    monkeypatch.setattr(file_parsers, "_CONTROL", Spy())
+    file_parsers._text("x" * 1_000_000, 200)
+    assert max(seen) <= 200 * 4

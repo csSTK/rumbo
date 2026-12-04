@@ -60,7 +60,8 @@ def _text(value: object, limit: int) -> str | None:
     """Plain single-line text: control characters stripped, whitespace collapsed, capped."""
     if isinstance(value, bool) or not isinstance(value, str | int | float):
         return None
-    return _clean_line(_CONTROL.sub(" ", str(value)), limit) or None
+    # truncate first (generously, whitespace collapses later) so the regex never sees a huge value
+    return _clean_line(_CONTROL.sub(" ", str(value)[: limit * 4]), limit) or None
 
 
 def _finish(
@@ -94,6 +95,11 @@ def _check_directory(data: bytes) -> None:
     at = data.rfind(b"PK\x05\x06", max(0, len(data) - 65_535 - _EOCD.size))
     if at == -1 or at + _EOCD.size > len(data):
         raise FileUnreadable("bad_archive")
+    if (
+        data[max(0, at - 20) : at].startswith(b"PK\x06\x07")
+        or b"PK\x06\x07" in data[max(0, at - 20) : at]
+    ):
+        raise FileUnreadable("bad_archive")  # a Zip64 locator: passes never need Zip64
     _, _, _, _, total, directory_size, _, _ = _EOCD.unpack_from(data, at)
     if total == 0xFFFF or directory_size == 0xFFFFFFFF:  # zip64 is not used by passes
         raise FileUnreadable("bad_archive")
@@ -113,6 +119,11 @@ def _read_pass_json(data: bytes) -> dict[str, Any]:
             info = next((i for i in infos if i.filename == _ENTRY), None)
             if info is None:
                 raise FileUnreadable("no_pass_json")
+            if (
+                info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or info.flag_bits & 0x1
+            ):
+                raise FileUnreadable("bad_archive")
             raw = _read_bounded(archive, info)
     except FileUnreadable:
         raise
@@ -335,6 +346,8 @@ def parse_pkpass(data: bytes) -> list[FileBooking]:
 def _unfold(text: str) -> list[str]:
     lines: list[str] = []
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if len(raw) > MAX_ICS_LINE:
+            raise FileUnreadable("line_too_long")
         if raw[:1] in (" ", "\t") and lines:
             lines[-1] += raw[1:]
             if len(lines[-1]) > MAX_ICS_LINE:
