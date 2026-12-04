@@ -23,7 +23,9 @@ the AI usage row and the shared place cache); it never creates a Booking: the us
 Failure outcomes (`InboundEmail.error` is a fixed code, never mail or provider text):
 `ai_key_required`, `ai_key_invalid`, `ai_daily_limit` (a limit only defers, then fails when the
 mail is old), `mail_unreadable`, `mail_too_large`, `no_readable_content` (PDF only and none was
-small and valid enough to send), `file_unreadable` and `image_input_unsupported` (file rows),
+small and valid enough to send), `file_unreadable`, `image_input_unsupported` and
+`no_booking_found` (file rows; the model found
+no booking in the file: the row fails, the import file is deleted at once, no Retry),
 `extraction_refused`, `extraction_invalid_output`,
 `ai_provider_error` and `extraction_failed` (unexpected error). Transient ones are retried with
 backoff, then fail.
@@ -64,7 +66,7 @@ from rumbo.bookings.models import InboundEmail
 from rumbo.bookings.schemas import DETAILS_MODELS, BookingCreate, validate_details
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
-from rumbo.common.storage import FileStorage
+from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
@@ -753,7 +755,7 @@ async def _extract_file(
     content: list[ContentPart] = [TextPart(text=build_file_turn(snap)), part]
     result = await _llm_extract(db, settings, snap, content, SYSTEM_PROMPT + FILE_PROMPT_NOTE)
     if not result.is_booking or not result.bookings:
-        return "ignored", {"is_booking": False, "confidence": result.confidence}
+        raise _Fail("no_booking_found")  # a file is shown as failed, never silently hidden
     drafts, dropped = validate_result(result)
     if not drafts:
         raise _Fail("extraction_invalid_output")
@@ -963,6 +965,17 @@ async def extract_email(
                 return status
             except _Fail as exc:
                 await db.rollback()
+                if exc.code == "no_booking_found" and snap.raw_object_key is not None:
+                    # Nothing to retry: free the import file now (key cleared and committed
+                    # first, blob best effort; the orphan sweep catches a failed delete).
+                    if await _write(
+                        db, snap.id, status="failed", error=exc.code, raw_object_key=None
+                    ):
+                        try:
+                            await storage.delete(snap.raw_object_key)
+                        except OSError, InvalidStorageKey:
+                            logger.warning("import file blob could not be deleted")
+                    return "failed"
                 await _write(db, snap.id, status="failed", error=exc.code)
                 return "failed"
             except _Retry as exc:

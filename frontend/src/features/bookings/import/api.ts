@@ -124,6 +124,9 @@ export const ERROR_CODES = [
   'image_input_unsupported',
 ] as const
 
+/** Failed file items for which a retry cannot help (the same file gives the same result). */
+export const NO_RETRY_FOR_FILES = new Set(['file_unreadable', 'no_booking_found'])
+
 export const NEEDS_AI_SETTINGS = new Set(['ai_key_required', 'ai_key_invalid', 'image_input_unsupported'])
 
 /** Human wording per error code (never raw server text). Not reactive: the calling component must use `useTranslation`. */

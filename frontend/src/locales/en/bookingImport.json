@@ -54,6 +54,7 @@
   "importedFile": "Imported file",
   "ignoreFile": "Ignore file",
   "errorFile": {
+    "no_booking_found": "No booking found in this file.",
     "no_readable_content": "This file has no readable content.",
     "ai_key_required": "Add your AI key to read booking files.",
     "ai_key_invalid": "Your AI key was rejected. Check it in the AI settings.",

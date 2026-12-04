@@ -18,6 +18,7 @@ import {
   ignoreEmail,
   inboxEmailsQuery,
   NEEDS_AI_SETTINGS,
+  NO_RETRY_FOR_FILES,
   retryEmail,
   takeInboxFocus,
   type Draft,
@@ -126,7 +127,7 @@ function EmailCard({ email, trips, online, focused }: { email: InboxEmail; trips
                 {t('aiSettings')}
               </Link>
             )}
-            {email.raw_available && (
+            {email.raw_available && !(isFile && email.error && NO_RETRY_FOR_FILES.has(email.error)) && (
               <button type="button" className="bookings__button" disabled={!online || retry.isPending} onClick={() => retry.mutate()}>
                 {t('retry')}
               </button>

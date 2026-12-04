@@ -269,7 +269,7 @@ Derived data: the server recomputes legs when stops change; clients never edit t
 | file_content_type | varchar(64), nullable | file imports only: the verified content type |
 | file_size | bigint, nullable | file imports only: size in bytes |
 | extracted | jsonb, nullable | `{ bookings: [draft] }`, each draft validated against the Booking schemas; a handled draft carries `confirmed_booking_id` or `dismissed` |
-| error | text, nullable | fixed code, never mail or provider text: `ai_key_required`, `ai_key_invalid`, `ai_daily_limit`, `mail_unreadable`, `mail_too_large`, `no_readable_content`, `extraction_refused`, `extraction_invalid_output`, `ai_provider_error`, `extraction_failed` |
+| error | text, nullable | fixed code, never mail or provider text: `ai_key_required`, `ai_key_invalid`, `ai_daily_limit`, `mail_unreadable`, `mail_too_large`, `no_readable_content`, `file_unreadable`, `image_input_unsupported`, `no_booking_found` (file rows only), `extraction_refused`, `extraction_invalid_output`, `ai_provider_error`, `extraction_failed` |
 | extraction_attempts | int | failed transient attempts; `failed` after 3 (`MAX_ATTEMPTS`) |
 | next_attempt_at | timestamptz, nullable | when a `pending` row is due again (backoff, or a 1 h daily-limit defer) |
 | created_at | timestamptz | when the mail was stored; the purge age |

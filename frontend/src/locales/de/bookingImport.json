@@ -54,6 +54,7 @@
   "importedFile": "Importierte Datei",
   "ignoreFile": "Datei ignorieren",
   "errorFile": {
+    "no_booking_found": "In dieser Datei haben wir keine Buchung gefunden.",
     "no_readable_content": "Diese Datei enthält keinen lesbaren Inhalt.",
     "ai_key_required": "Füge deinen KI-Schlüssel hinzu, um Buchungsdateien zu lesen.",
     "ai_key_invalid": "Dein KI-Schlüssel wurde abgelehnt. Prüfe ihn in den KI-Einstellungen.",

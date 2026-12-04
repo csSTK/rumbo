@@ -26,6 +26,7 @@ from rumbo.bookings.models import InboundEmail
 from rumbo.common.crypto import get_cipher
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
+from rumbo.documents import quota
 from rumbo.integrations.llm.types import (
     DocumentPart,
     ImagePart,
@@ -114,6 +115,35 @@ async def test_pdf_reaches_the_llm_as_one_document_and_becomes_drafts(
     row = await get_row(maker, rid)
     assert row.status == "needs_review"
     assert [d["provider"] for d in row.extracted["bookings"]] == ["Hotel Sol", "Hotel Mar"]  # type: ignore[index]
+
+
+async def test_pdf_that_is_no_booking_fails_with_no_booking_found_and_frees_the_file(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(is_booking=False)]
+    rid = await put_file(maker, storage, user, PDF)
+    key = (await get_row(maker, rid)).raw_object_key
+    assert key is not None
+    async with maker() as s:
+        assert await quota.storage_used(s, user.id) == len(PDF)
+    await run(maker, NOW)
+    row = await get_row(maker, rid)
+    assert (row.status, row.error) == ("failed", "no_booking_found")
+    assert row.raw_object_key is None
+    with pytest.raises(OSError):
+        await storage.get(key)
+    async with maker() as s:
+        assert await quota.storage_used(s, user.id) == 0
+
+
+async def test_email_that_is_no_booking_is_still_ignored(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(is_booking=False)]
+    rid = await base.put_mail(maker, storage, user, base.mail(user, "Hi, lunch?", subject="Hi"))
+    await run(maker, NOW)
+    row = await get_row(maker, rid)
+    assert (row.status, row.error) == ("ignored", None)
 
 
 async def test_pdf_without_magic_number_is_file_unreadable(

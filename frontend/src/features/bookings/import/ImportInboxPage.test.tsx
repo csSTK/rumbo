@@ -319,6 +319,26 @@ describe('file imports', () => {
     renderAt('/inbox')
     expect(await screen.findByText('We could not read this file.')).toBeInTheDocument()
   })
+
+  it('says no booking was found in a file and offers no retry', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'no_booking_found', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('No booking found in this file.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('offers no retry for an unreadable file', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'file_unreadable', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    await screen.findByText('We could not read this file.')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('still offers retry for a file that failed on a provider error', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'ai_provider_error', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
 })
 
 describe('file wording', () => {
