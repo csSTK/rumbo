@@ -30,6 +30,7 @@ from rumbo.ai_settings.metered import MeteredClient, metered_client
 from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import Settings
+from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
     Completed,
@@ -120,6 +121,9 @@ class TripSnapshot:
     windows: Mapping[int, tuple[tr.DayTransport, ...]] | None = None
     # Camper size for routing the draft's legs (not sent to the model)
     dimensions: VehicleDimensions | None = None
+    # Stored public holidays inside the trip dates (see `holidays.service.prompt_holidays`):
+    # date, country, local_name, name. Third-party text, so it only travels inside <untrusted>.
+    holidays: list[dict[str, str]] | None = None
 
     def for_prompt(self) -> dict[str, Any]:
         # The daily budget is per person (trips.daily_budget_minor); the key says so to the model.
@@ -219,6 +223,7 @@ async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
         transport=transport_prompt(windows, trip.start_date),
         windows={pos: tuple(ws) for pos, ws in windows.items()} or None,
         dimensions=vehicle_dimensions(trip.travel_style, trip.vehicle_profile, trip),
+        holidays=await prompt_holidays(db, trip) or None,
     )
 
 

@@ -23,8 +23,10 @@ schema with up to 30 items. Each item has:
 
 Rules:
 - Fit the travel style, season, weather and countries of the trip; no generic filler.
-- Consider public holidays and events that fall in the trip dates in the trip's countries (for \
-example New Year's Eve, Christmas, carnival) and the occasion, and cover clothing for the \
+- The trip data may list holidays (public holidays inside the trip dates: date, country, \
+local_name, name). That list is authoritative; do not work out or guess other public holidays. \
+Still consider events that fall in the trip dates in the trip's countries (for example New \
+Year's Eve, carnival, festivals), the holidays and the occasion, and cover clothing for the \
 occasion (for example an evening outfit), the planned activities and the season.
 - Scale quantities to the trip length and, for shared items, to the number of travellers; fit \
 who travels (solo, couple, friends, family; with kids, add kid items).

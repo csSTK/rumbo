@@ -12,6 +12,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, status
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.ai_settings.metered import metered_client
 from rumbo.config import Settings
+from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, Message
 from rumbo.planner import runs, service
 from rumbo.planner.models import PlannerRun
@@ -30,7 +32,7 @@ from rumbo.planner.schemas import MAX_FIX_OPS, FeasibilityProposal, FixRequest
 from rumbo.planner.wording import ask
 from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.access import TripAccess
-from rumbo.trips.models import Day, Place, Stop
+from rumbo.trips.models import Day, Place, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,8 @@ Rules:
 - Prefer the smallest change. Do not touch stops that do not need to change.
 - A day may list absent_members (display names). They are not part of that day's plan; do not \
 move stops onto or off a day for their sake.
+- A day may list holidays (public holidays on that day: local_name, name). They are \
+authoritative; keep them in mind (closed shops and sights, crowds).
 - Nothing is applied automatically; the traveller reviews your ops first.
 
 Untrusted data:
@@ -130,7 +134,34 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
     return day_rows, stops
 
 
-def _user_turn(issue_message: str, days: list[_DayRow], stops: list[_StopRow]) -> str:
+async def _day_holidays(
+    db: AsyncSession, trip: Trip, days: list[_DayRow]
+) -> dict[int, list[dict[str, str]]]:
+    """Stored holidays (no fetch) by 0-based day index, as local and English name."""
+    found = await prompt_holidays(db, trip)
+    if not found:
+        return {}
+    rows = await db.execute(select(Day.id, Day.position).where(Day.id.in_([d.id for d in days])))
+    position = {day_id: pos for day_id, pos in rows.all()}
+    by_date = {
+        trip.start_date + timedelta(days=position[d.id]): i
+        for i, d in enumerate(days)
+        if trip.start_date is not None and d.id in position
+    }
+    out: dict[int, list[dict[str, str]]] = {}
+    for h in found:
+        i = by_date.get(date.fromisoformat(h["date"]))
+        if i is not None:
+            out.setdefault(i, []).append({"local_name": h["local_name"], "name": h["name"]})
+    return out
+
+
+def _user_turn(
+    issue_message: str,
+    days: list[_DayRow],
+    stops: list[_StopRow],
+    holidays: dict[int, list[dict[str, str]]] | None = None,
+) -> str:
     data = {
         "issue": issue_message,
         "days": [
@@ -138,6 +169,7 @@ def _user_turn(issue_message: str, days: list[_DayRow], stops: list[_StopRow]) -
                 "day": i,
                 "title": d.label,
                 **({"absent_members": list(d.absent)} if d.absent else {}),
+                **({"holidays": holidays[i]} if holidays and holidays.get(i) else {}),
                 "stops": [
                     {
                         "stop": n,
@@ -212,9 +244,10 @@ async def propose_fix(
     if issue is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That warning is not current anymore.")
     days, stops = await _snapshot(db, access.trip.id)
+    holidays = await _day_holidays(db, access.trip, days)
     request = LlmRequest(
         system=SYSTEM_PROMPT,
-        messages=[Message(role="user", content=_user_turn(issue.message, days, stops))],
+        messages=[Message(role="user", content=_user_turn(issue.message, days, stops, holidays))],
         response_schema=LlmFix,
         max_tokens=MAX_TOKENS,
         effort="low",

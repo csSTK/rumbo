@@ -43,6 +43,7 @@ Rules (taken from Shipir's `ai/settings`):
 3. **Structured output only.** Every call returns JSON validated against a Pydantic schema (`client.messages.parse()` / `output_config.format`). Invalid output is retried once, then the run fails visibly.
 4. **Everything is a proposal.** Results go into `PlannerRun.proposal` or `InboundEmail.extracted`; the user applies or confirms. Nothing the model returns writes Days, Stops or Bookings by itself.
 5. **Untrusted input stays data.** Email bodies and user prompts are passed as clearly delimited content; the model gets no tools in these calls, so injected instructions can't trigger actions.
+6. **Public holidays are stored facts in the prompt.** Drafts, reflow, Fix this day and packing suggestions get the cached public holidays inside the trip dates (date, country, local and English name; per day country, else the destination's) inside the untrusted blocks, read from the DB only (a prompt never triggers a fetch). Prompts call the list authoritative; names have control and line-separator characters stripped.
 
 ## Model and settings
 

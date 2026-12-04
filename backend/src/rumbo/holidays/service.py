@@ -7,6 +7,7 @@ and never call the provider; only `ensure_holidays` and the worker's `refresh_ho
 
 import datetime as dt
 import logging
+import unicodedata
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable
@@ -252,3 +253,59 @@ async def trip_holidays(
         if (found := stored.get((country, date)))
     ]
     return sorted(out, key=lambda e: (e.date, str(e.day_id)))
+
+
+MAX_PROMPT_DAYS = 366
+
+
+def _prompt_text(text: str) -> str:
+    """Third-party holiday text for an LLM data block: line separators and other control or
+    format characters (U+2028, U+2029, ...) become spaces so they cannot break out of it."""
+    return " ".join(
+        "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in text)
+        .strip()
+        .split()
+    )
+
+
+async def prompt_holidays(session: AsyncSession, trip: Trip) -> list[dict[str, str]]:
+    """Stored holidays inside the trip dates as prompt data, ordered by date; DB only, no fetch.
+
+    A date uses the country of its day; a date without a day uses the trip destination's
+    country. Each entry has date, country, local_name and name. Empty for an undated trip."""
+    if trip.start_date is None:
+        return []
+    end = max(trip.end_date or trip.start_date, trip.start_date)
+    start = trip.start_date
+    end = min(end, start + dt.timedelta(days=MAX_PROMPT_DAYS - 1))
+    days = await _live_days(session, trip)
+    countries = await _countries_of_days(session, days)
+    by_date: dict[dt.date, str | None] = {}
+    for day in days:
+        date = day_date(trip, day)
+        if date is not None and start <= date <= end:
+            by_date[date] = countries.get(day.id)
+    destination: str | None = None
+    if trip.destination_place_id is not None:
+        destination = _place_country(await session.get(Place, trip.destination_place_id))
+    per_date: dict[dt.date, str] = {}
+    for offset in range((end - start).days + 1):
+        date = start + dt.timedelta(days=offset)
+        country = (by_date.get(date) if date in by_date else None) or destination
+        if country:
+            per_date[date] = country
+    if not per_date:
+        return []
+    stored = await stored_holidays(session, set(per_date.values()), start, end)
+    out: list[dict[str, str]] = []
+    for date, country in sorted(per_date.items()):
+        for h in stored.get((country, date), []):
+            out.append(
+                {
+                    "date": date.isoformat(),
+                    "country": country,
+                    "local_name": _prompt_text(h.local_name),
+                    "name": _prompt_text(h.name),
+                }
+            )
+    return out
