@@ -77,6 +77,8 @@ export const test = base.extend<{ api: ApiMock }>({
       const hints = request.method() === 'GET' && url.pathname.match(/^\/api\/trips\/[^/]+\/days\/[^/]+\/hints$/)
       // ... and the forecast; by default there is none.
       const weather = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/weather$/.test(url.pathname)
+      // ... and the public holidays; by default there are none.
+      const holidays = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/holidays$/.test(url.pathname)
       // The day view lists the day's journal photos and its imported track; by default there are none.
       const photos = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/photos$/.test(url.pathname)
       const trackDays = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/track-days$/.test(url.pathname)
@@ -105,7 +107,7 @@ export const test = base.extend<{ api: ApiMock }>({
         await route.fulfill({ status: 404, json: { code: 'not_found', message: 'No track' } })
         return
       }
-      if (!mocked && weather) {
+      if (!mocked && (weather || holidays)) {
         await route.fulfill({ json: [] })
         return
       }
