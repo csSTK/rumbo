@@ -7,9 +7,9 @@ accept 'file'. Schema only.
 Downgrade deletes nothing: it fails loudly while 'file' bookings or 'file' inbound rows exist, so
 no data is lost silently.
 
-Revision ID: 0058
-Revises: 0057
-Create Date: 2026-12-03
+Revision ID: 0059
+Revises: 0058
+Create Date: 2026-12-05
 """
 
 from collections.abc import Sequence
@@ -17,8 +17,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0058"
-down_revision: str | None = "0057"
+revision: str = "0059"
+down_revision: str | None = "0058"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -48,7 +48,7 @@ def downgrade() -> None:
     ).scalar()
     if files or kinds:
         raise RuntimeError(
-            "Cannot downgrade 0058: file-imported bookings or inbound files exist. "
+            "Cannot downgrade 0059: file-imported bookings or inbound files exist. "
             "Delete them first; this migration never deletes data."
         )
     op.drop_constraint("ck_bookings_source", "bookings", type_="check")
