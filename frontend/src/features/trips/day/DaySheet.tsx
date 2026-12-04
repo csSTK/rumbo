@@ -48,6 +48,7 @@ import { dayStartPoint, isPinned } from "./optimiseOrder";
 import { useDayEdits } from "./useDayEdits";
 import { Warnings } from "./Warnings";
 import "./day.css";
+import { SunLine } from "../sun/SunLine";
 
 interface Props {
   tripId: string;
@@ -360,6 +361,7 @@ export function DaySheet({
 
       {days.length > 0 && !openStop && (
         <>
+          {selected && <SunLine trip={tripData} day={selected} stays={stays} />}
           <DayStats
             scope={selected ? "Day" : "Trip"}
             summary={summary}

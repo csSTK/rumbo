@@ -360,5 +360,10 @@
     "timedNote": "Stops with a set time keep their place.",
     "stops": "Proposed order",
     "start": "Start: {{name}}"
+  },
+  "sun": {
+    "line": "Sunrise {{rise}} · Sunset {{set}}",
+    "polarDay": "Sun doesn't set",
+    "polarNight": "Sun doesn't rise"
   }
 }

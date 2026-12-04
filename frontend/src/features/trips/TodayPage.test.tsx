@@ -366,4 +366,21 @@ describe('TodayPage on desktop', () => {
     await screen.findByRole('heading', { name: /Day 2/ })
     expect(document.querySelector('.today')).toHaveAttribute('data-layout', 'phone')
   })
+
+  it('shows the sun line of the stay in its zone', async () => {
+    await seed()
+    await db.places.put({ id: 'p-porto', version: 1, deleted_at: null, name: 'Porto', longitude: -8.61, latitude: 41.15, country_code: 'PT', timezone: 'Europe/Lisbon' })
+    await db.stays.put({ id: 'st1', trip_id: TRIP_ID, place_id: 'p-porto', position: 0, nights: 3, notes: null, version: 1, deleted_at: null })
+    for (const id of ['d0', 'd1', 'd2']) await db.days.update(id, { stay_id: 'st1' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByText('Sunrise 06:04 AM · Sunset 09:01 PM')).toBeInTheDocument()
+  })
+
+  it('shows no sun line without trip dates', async () => {
+    await seed({ start_date: null, end_date: null })
+    renderToday()
+    await screen.findByText(/No dates yet/i)
+    expect(screen.queryByText(/Sunrise/)).not.toBeInTheDocument()
+  })
 })

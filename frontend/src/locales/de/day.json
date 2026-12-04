@@ -360,5 +360,10 @@
     "timedNote": "Stopps mit festgelegter Zeit bleiben an ihrem Platz.",
     "stops": "Vorgeschlagene Reihenfolge",
     "start": "Start: {{name}}"
+  },
+  "sun": {
+    "line": "Sonnenaufgang {{rise}} · Sonnenuntergang {{set}}",
+    "polarDay": "Die Sonne geht nicht unter",
+    "polarNight": "Die Sonne geht nicht auf"
   }
 }

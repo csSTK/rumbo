@@ -91,4 +91,11 @@ describe('TodayPage (de)', () => {
     renderToday()
     expect(await screen.findByText('Für heute ist nichts geplant')).toBeInTheDocument()
   })
+
+  it('shows the sun line in German', async () => {
+    await seed([day('d0', 0, []), day('d1', 1, [stop('b', 'Sintra', 1)])])
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByText('Sonnenaufgang 06:14 · Sonnenuntergang 21:03')).toBeInTheDocument()
+  })
 })

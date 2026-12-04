@@ -97,10 +97,11 @@ async function setup(
     destinationBbox?: BoxArg;
     stayBbox?: BoxArg;
     legs?: Record<string, unknown>[];
+    startDate?: string | null;
   } = {},
 ) {
   const role = opts.role ?? "owner";
-  await seedItinerary({ ...trip, destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days), opts.legs ?? []);
+  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days), opts.legs ?? []);
   if (destination) {
     await db.places.put({
       id: "p-dest",
@@ -620,5 +621,37 @@ describe("DaySheet driving leg rows", () => {
   it("shows the driving row to a viewer too", async () => {
     await setup(three(), null, "road_trip", null, { role: "viewer", legs: [drive("a", "b"), drive("b", "c")] });
     expect(await screen.findAllByTestId("drive-leg")).toHaveLength(2);
+  });
+});
+
+describe("DaySheet sunrise and sunset line", () => {
+  const LISBON = { lng: -9.14, lat: 38.72 };
+  const TROMSO = { lng: 18.96, lat: 69.65 };
+
+  it("shows the sun line in the destination's zone, not the runner's", async () => {
+    await setup([day("d1", 0, [])], LISBON, "city_trip", null, { startDate: "2027-06-01" });
+    expect(await screen.findByText("Sunrise 06:14 AM · Sunset 08:55 PM")).toBeInTheDocument();
+  });
+
+  it("says the sun does not set at Tromso in June", async () => {
+    await setup([day("d1", 0, [])], TROMSO, "city_trip", null, { startDate: "2027-06-21" });
+    expect(await screen.findByText("Sun doesn't set")).toBeInTheDocument();
+  });
+
+  it("says the sun does not rise at Tromso in December", async () => {
+    await setup([day("d1", 0, [])], TROMSO, "city_trip", null, { startDate: "2027-12-21" });
+    expect(await screen.findByText("Sun doesn't rise")).toBeInTheDocument();
+  });
+
+  it("shows no sun line for a trip without a start date", async () => {
+    await setup([day("d1", 0, [])], LISBON);
+    expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
+    expect(screen.queryByText(/Sunrise|Sun doesn't/)).not.toBeInTheDocument();
+  });
+
+  it("shows no sun line in the trip overview", async () => {
+    await setup([day("d1", 0, [])], LISBON, "city_trip", null, { startDate: "2027-06-01", selectedId: null });
+    await screen.findByText("Pick a day to see and plan its stops.");
+    expect(screen.queryByText(/Sunrise/)).not.toBeInTheDocument();
   });
 });

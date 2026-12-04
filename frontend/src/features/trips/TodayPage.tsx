@@ -16,6 +16,7 @@ import { useTransportPlaces } from "./day/useTransport";
 import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl } from "./today/pickToday";
 import { TodayTransit } from "./today/TodayTransit";
 import { TodaySections } from "./today/TodaySections";
+import { SunLine } from "./sun/SunLine";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
@@ -266,6 +267,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
       <h1 className="today__title">{trip.title}</h1>
       {stayLine && <p className="today__stay">{stayLine}</p>}
       {travelDay && <p className="today__stay">{t("travelDay")}</p>}
+      <SunLine trip={trip} day={day} stays={stays} />
       {day && <TodayParticipants tripId={tripId} dayId={day.id} />}
       {body}
     </section>
