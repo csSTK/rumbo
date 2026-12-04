@@ -70,6 +70,35 @@ export const holidaysQuery = (tripId: string) =>
     networkMode: "always",
   });
 
+/** The holiday row of one day (with its country); undefined for a day without holidays, an unknown day or no day. */
+export function pickDayHolidayRow(rows: DayHolidays[] | undefined, dayId: string | null): DayHolidays | undefined {
+  if (!dayId) return undefined;
+  const row = rows?.find((r) => r.day_id === dayId);
+  return row && row.holidays.length > 0 ? row : undefined;
+}
+
+/** The day's holidays with its country, or undefined when the day has none. */
+export function useDayHolidayRow(tripId: string, dayId: string | null): DayHolidays | undefined {
+  const rows = useQuery(holidaysQuery(tripId)).data?.rows;
+  return pickDayHolidayRow(rows, dayId);
+}
+
+/** Countries where the German UI already shows the local name. */
+const GERMAN_SPEAKING = new Set(["DE", "AT", "CH", "LI", "LU"]);
+
+/**
+ * The names to show for one holiday: the local name, plus the English name when it differs, except
+ * in the German UI for a German-speaking country (the local name is German there).
+ */
+export function holidayNames(h: HolidayName, country: string, language: string): string[] {
+  const local = h.local_name.trim();
+  const english = h.name.trim();
+  if (!local) return english ? [english] : [];
+  if (!english || english.toLowerCase() === local.toLowerCase()) return [local];
+  if (language.startsWith("de") && GERMAN_SPEAKING.has(country.toUpperCase())) return [local];
+  return [local, english];
+}
+
 /** The holidays of one day; none for a day without holidays, an unknown day or no day. */
 export function pickDayHolidays(rows: DayHolidays[] | undefined, dayId: string | null): HolidayName[] {
   if (!dayId) return [];

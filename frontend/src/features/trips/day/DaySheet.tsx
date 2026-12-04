@@ -15,6 +15,7 @@ import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { useTolls } from "../../tolls/api";
 import { TollCard } from "../../tolls/TollCard";
 import { useDayWeather } from "../../weather/api";
+import { useDayHolidayRow } from "../../holidays/api";
 import { BudgetIdeas } from "../../hints/BudgetIdeas";
 import { CityExplore } from "../../pois/CityExplore";
 import { PoiSearch } from "../../pois/PoiSearch";
@@ -148,6 +149,7 @@ export function DaySheet({
   const edits = useDayEdits(tripId);
   const tolls = useTolls().data;
   const weather = useDayWeather(tripId, selectedId);
+  const holidays = useDayHolidayRow(tripId, selectedId);
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
@@ -373,6 +375,7 @@ export function DaySheet({
             routingUnavailable={routingUnavailable}
             tolls={tolls}
             weather={weather}
+            holidays={holidays}
             walking={walking}
           />
           {!selected && !walking && <TollCard days={days} legs={legs} tolls={tolls} />}

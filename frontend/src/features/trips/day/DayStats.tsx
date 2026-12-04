@@ -3,6 +3,8 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { tollBadgeText, type TollInfo } from "../../tolls/api";
 import { type DayWeatherView, hasWeatherData } from "../../weather/api";
 import { WeatherChip } from "../../weather/DayWeatherChip";
+import type { DayHolidays } from "../../holidays/api";
+import { HolidayChips } from "../../holidays/HolidayBadge";
 import { ClockIcon, RouteIcon } from "./icons";
 import { formatBudget, formatDistance, formatDuration, type Summary } from "./stats";
 
@@ -21,19 +23,21 @@ interface Props {
   tolls?: TollInfo[];
   /** The selected day's forecast, when there is one. */
   weather?: DayWeatherView;
+  /** The selected day's public holidays, when there are any. */
+  holidays?: DayHolidays;
   onRetry: () => void;
   /** The routing provider failed on the last recompute: says "Routing unavailable" instead of the unknown time. */
   routingUnavailable?: boolean;
 }
 
 /** Stat chips: drive (or walk) time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
-export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, routingUnavailable, tolls, weather, walking = false }: Props) {
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, routingUnavailable, tolls, weather, holidays, walking = false }: Props) {
   const { t } = useTranslation("day");
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
   const tollText = walking ? "" : tollBadgeText(summary.tollCountries, tolls);
   const known = summary.count - summary.unknown > 0;
-  if (!showDrive && !budget && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
+  if (!showDrive && !budget && !holidays && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
   return (
     <div className="day-stats" role="group" aria-label={t(scope === "Day" ? "stats.day" : "stats.trip")}>
       {showDrive && known && (
@@ -68,6 +72,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
         <span className="day-stats__chip day-stats__chip--muted">{tollText}</span>
       )}
       {weather && hasWeatherData(weather) && <WeatherChip entry={weather} />}
+      {holidays && <HolidayChips entry={holidays} />}
       {budget && (
         <span className="day-stats__chip">{formatBudget(budget.minor, budget.currency, dayCount)}</span>
       )}

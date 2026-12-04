@@ -17,6 +17,7 @@ import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl
 import { TodayTransit } from "./today/TodayTransit";
 import { TodaySections } from "./today/TodaySections";
 import { SunLine } from "./sun/SunLine";
+import { HolidayBadge } from "../holidays/HolidayBadge";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
@@ -212,6 +213,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     body = (
       <>
         <h2 className="today__day">{t("day", { n: pick.dayIndex + 1 })}</h2>
+        <HolidayBadge tripId={tripId} dayId={pick.day?.id ?? null} />
         <Empty tripId={tripId} title={t("empty.title")} text={t("empty.text")} />
         <TodaySections tripId={tripId} day={pick.day} date={pick.date} timeZone={pick.timeZone} />
       </>
@@ -229,6 +231,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
           {t("day", { n: pick.dayIndex + 1 })}
           <span className="today__date">{formatDateRange(pick.date, null)}</span>
         </h2>
+        <HolidayBadge tripId={tripId} dayId={pick.day.id} />
         {next === null ? (
           <p className="today__done">{t("allDone")}</p>
         ) : (
