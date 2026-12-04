@@ -171,6 +171,9 @@ class Settings(BaseSettings):
         default="https://api.open-meteo.com/v1/forecast", validation_alias="OPEN_METEO_URL"
     )
     open_meteo_timeout: float = Field(default=10, gt=0, validation_alias="OPEN_METEO_TIMEOUT")
+    # Nager.Date public holidays (per-day holiday hints); keyless; own instance possible.
+    holidays_url: str = Field(default="https://date.nager.at", validation_alias="HOLIDAYS_URL")
+    holidays_daily_cap: int = Field(default=1000, gt=0, validation_alias="HOLIDAYS_DAILY_CAP")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
     # Place searches per user per minute (each reaches the shared MapTiler quota).

@@ -16,6 +16,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
 from rumbo.integrations.fx import EcbClient, FxFetchError
+from rumbo.integrations.holidays import HolidayError, NagerHolidaySource
 from rumbo.integrations.weather import OpenMeteoClient, WeatherError
 from rumbo.main import create_app
 from rumbo.sync.tables import new_place_quota
@@ -149,6 +150,21 @@ def no_real_weather(monkeypatch: pytest.MonkeyPatch) -> None:
         return await original(self, point, start, end)
 
     monkeypatch.setattr(OpenMeteoClient, "forecast", guarded)
+
+
+@pytest.fixture(autouse=True)
+def no_real_holidays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches Nager.Date: a source without an injected transport (the production
+    default) answers with HolidayError. Tests that need holidays inject a transport or override
+    `get_holiday_source`."""
+    original = NagerHolidaySource.fetch
+
+    async def guarded(self, country, year):  # type: ignore[no-untyped-def]
+        if self._transport is None:
+            raise HolidayError("offline in tests")
+        return await original(self, country, year)
+
+    monkeypatch.setattr(NagerHolidaySource, "fetch", guarded)
 
 
 @pytest.fixture(autouse=True)
