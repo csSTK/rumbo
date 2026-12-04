@@ -23,6 +23,7 @@ from rumbo.common.log_redaction import install_access_log_redaction
 from rumbo.common.security_headers import ReferrerPolicyMiddleware, with_referrer_policy
 from rumbo.config import check_startup, get_settings, log_missing_secret_key
 from rumbo.documents.router import router as documents_router
+from rumbo.holidays.router import router as holidays_router
 from rumbo.journal.router import router as journal_router
 from rumbo.notifications.router import push_router
 from rumbo.notifications.router import router as notifications_router
@@ -110,6 +111,7 @@ def create_app() -> FastAPI:
     api.include_router(planner_router)
     api.include_router(checklist_router)
     api.include_router(wishlist_router)
+    api.include_router(holidays_router)
     api.include_router(polls_router)
     api.include_router(sync_router)
     api.include_router(assistant_router)

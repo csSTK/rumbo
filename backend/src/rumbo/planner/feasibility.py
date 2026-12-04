@@ -7,6 +7,11 @@ issues. Missing data never raises: no legs means no drive time, unknown opening 
 Opening hours use the `opening-hours-py` library (OSM `opening_hours` syntax, Rust parser). An
 expression it cannot parse is treated as unknown and skipped.
 
+Public holidays (PH): the library gets no country, so PH never matches by itself. On a day the
+caller marks as a holiday (stored dates, see `service.holiday_flags`) each PH selector is rewritten
+to that date's weekday ('PH off' on a Monday holiday becomes 'Mo off'), which keeps OSM's
+later-rule-wins semantics. A PH selector with a day offset ('PH +1 day') is unknown (no warning).
+
 Choices where the data model leaves room:
 - A leg counts for the day of its destination stop (the drive to the next day's first stop is
   that morning's driving).
@@ -35,6 +40,7 @@ Choices where the data model leaves room:
   `extra_costs_minor` per day, fed by `service.planned_costs_by_day` (bookings and expenses).
 """
 
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -325,15 +331,41 @@ def check_stop_outside_presence(
     return issues
 
 
-def _is_open(expression: str, moment: datetime) -> bool | None:
+_PH = re.compile(r"(?<![A-Za-z])PH(?![A-Za-z])")
+_PH_OFFSET = re.compile(r"(?<![A-Za-z])PH\s*[+-]\s*\d")
+_WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+
+
+def _ph_to_weekday(expression: str, weekday: str) -> str | None:
+    """Replace PH selectors outside quoted comments by `weekday`; None when one has an offset."""
+    parts = expression.split('"')  # odd parts are inside quotes
+    for i in range(0, len(parts), 2):
+        if _PH_OFFSET.search(parts[i]):
+            return None
+        parts[i] = _PH.sub(weekday, parts[i])
+    return '"'.join(parts)
+
+
+def _is_open(expression: str, moment: datetime, holiday: bool = False) -> bool | None:
+    if holiday:
+        rewritten = _ph_to_weekday(expression, _WEEKDAYS[moment.weekday()])
+        if rewritten is None:
+            return None
+        expression = rewritten
     try:
         return bool(OpeningHours(expression).is_open(moment))
     except ParserError, ValueError, OverflowError:
         return None  # unsupported or invalid expression: treat as unknown
 
 
-def check_closed(trip: TripData, days: Sequence[DayData], stops: Sequence[StopData]) -> list[Issue]:
-    """Arrival times are place-local (naive); public holidays (PH) are not modelled."""
+def check_closed(
+    trip: TripData,
+    days: Sequence[DayData],
+    stops: Sequence[StopData],
+    holidays: Mapping[uuid.UUID, bool] | None = None,
+) -> list[Issue]:
+    """Arrival times are place-local (naive). `holidays` marks days (by id) that are public
+    holidays in their country; PH rules only apply on those days, none without the mapping."""
     if trip.start_date is None:
         return []
     position = {d.id: d.position for d in days}
@@ -344,7 +376,7 @@ def check_closed(trip: TripData, days: Sequence[DayData], stops: Sequence[StopDa
         when = datetime.combine(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
-        if _is_open(s.opening_hours, when) is False:
+        if _is_open(s.opening_hours, when, bool((holidays or {}).get(s.day_id))) is False:
             issues.append(
                 Issue(
                     "error",
@@ -646,13 +678,14 @@ def run_checks(
     legs: Sequence[LegData],
     extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
     forecasts: Mapping[uuid.UUID, DailyForecast] | None = None,
+    holidays: Mapping[uuid.UUID, bool] | None = None,
 ) -> list[Issue]:
     """All checks, ordered by day position (trip-level issues last), then by check order."""
     city = trip.travel_style == "city_trip"  # no driving: skip drive time and EV range
     issues = [
         *([] if city else check_drive_time(trip, days, stops, legs)),
         *check_day_overfull(trip, days, stops, legs),
-        *check_closed(trip, days, stops),
+        *check_closed(trip, days, stops, holidays),
         *check_no_overnight(days, stops),
         *check_stop_outside_presence(trip, days, stops),
         *([] if city else check_ev_range(trip, stops, legs)),

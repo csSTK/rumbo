@@ -97,8 +97,8 @@ describe('TodayPage', () => {
     expect(rows[0]).toHaveTextContent('Sintra')
     expect(rows[0]).toHaveTextContent('Arrives 09:30')
     expect(rows[1]).toHaveTextContent('Cascais')
-    // Only the best-effort home-currency lookup (spending section) may try the network; its failure is harmless.
-    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me')).toEqual([])
+    // Only best-effort lookups (home currency in the spending section, holidays with their device copy) may try the network; their failure is harmless.
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays`)).toEqual([])
   })
 
   it('shows the next leg (drive time and distance) to the first stop not yet left', async () => {
@@ -348,6 +348,34 @@ describe('TodayPage', () => {
   })
 })
 
+
+  it('shows the holiday badge in the day header on a holiday and not on a normal day', async () => {
+    await seed()
+    const holidays = [{ day_id: 'd1', date: '2027-06-02', country: 'PT', holidays: [{ local_name: 'Corpo de Deus', name: 'Corpus Christi' }] }]
+    fetchMock.mockImplementation((url: string) =>
+      url === `/api/trips/${TRIP_ID}/holidays` ? Promise.resolve(Response.json(holidays)) : Promise.reject(new TypeError('offline')),
+    )
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    const badge = await screen.findByLabelText(/Public holiday: Corpo de Deus, Corpus Christi/)
+    expect(badge).toHaveTextContent('Corpo de Deus')
+  })
+
+  it('shows no holiday badge on a normal day', async () => {
+    await seed()
+    const holidays = [{ day_id: 'd0', date: '2027-06-01', country: 'PT', holidays: [{ local_name: 'Corpo de Deus', name: 'Corpus Christi' }] }]
+    const calls: string[] = []
+    fetchMock.mockImplementation((url: string) => {
+      calls.push(url)
+      return url === `/api/trips/${TRIP_ID}/holidays` ? Promise.resolve(Response.json(holidays)) : Promise.reject(new TypeError('offline'))
+    })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    await waitFor(() => expect(calls).toContain(`/api/trips/${TRIP_ID}/holidays`))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
+  })
 describe('TodayPage on desktop', () => {
   it('drops the back link and marks the desktop layout', async () => {
     await seed()

@@ -142,6 +142,8 @@ interface Routing {
   tolls?: unknown
   /** Answer of GET /weather; unset: the 404 default (no forecast). */
   weather?: unknown
+  /** Answer of GET /holidays; unset: the 404 default (no holidays). */
+  holidays?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
   /** Answer of GET /days/d1/hints; unset: empty hints (no budget ideas). */
@@ -175,6 +177,7 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
       if (url === `/api/trips/${TRIP_ID}/days/d1/hints`) return json(routing.hints ?? { anchor: null, options: [], links: [] })
       if (url === `/api/trips/${TRIP_ID}/weather` && routing.weather) return json(routing.weather)
+      if (url === `/api/trips/${TRIP_ID}/holidays` && routing.holidays) return json(routing.holidays)
       if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
       if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
@@ -828,6 +831,20 @@ describe('route lines, stats and warnings', () => {
     expect(await screen.findByLabelText(/Clear in Sintra/)).toHaveTextContent('21° / 12°')
     await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
     expect(screen.queryByLabelText(/in Sintra/)).not.toBeInTheDocument()
+  })
+
+  it('shows a holiday badge only on days with a public holiday', async () => {
+    const holidays = [
+      { day_id: 'd1', date: '2026-10-03', country: 'DE', holidays: [{ local_name: 'Tag der Deutschen Einheit', name: 'German Unity Day' }] },
+    ]
+    await setup([twoStopDay(), day('d2', 1, [], null)], 'owner', { legs: [], issues: [], holidays })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    const badge = await screen.findByLabelText(/Public holiday: Tag der Deutschen Einheit, German Unity Day/)
+    expect(badge).toHaveTextContent('Tag der Deutschen Einheit')
+    expect(badge).toHaveTextContent('German Unity Day')
+    await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
+    expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
   })
 
   it('draws an uncomputed leg as a dashed straight line and says the drive time is unknown', async () => {

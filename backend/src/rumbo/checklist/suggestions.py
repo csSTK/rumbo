@@ -23,6 +23,7 @@ from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS, SYSTEM_PROMPT, user_turn
 from rumbo.checklist.schemas import Category, Quantity, Title
 from rumbo.config import Settings
+from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, Message
 from rumbo.integrations.weather import DailyForecast, WeatherError, WeatherSource
 from rumbo.planner.prompts import with_language
@@ -274,6 +275,8 @@ async def suggest(
     countries = sorted({p.country_code for p in places})
     if countries:
         context["countries"] = countries
+    if found := await prompt_holidays(db, trip):
+        context["holidays"] = found
     if forecast := await _weather(trip, places[0] if places else None, weather):
         context["weather"] = forecast
     request = LlmRequest(

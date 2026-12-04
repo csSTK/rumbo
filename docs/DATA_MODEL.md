@@ -1,6 +1,6 @@
 # Rumbo data model (MVP draft)
 
-_Status: approved 2026-11-08; updated 2026-11-28 to match the migrations and models (share-link wishlist copies, migration 0052; earlier: trip wishlist, migration 0049; earlier: polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
+_Status: approved 2026-11-08; updated 2026-12-04 to match the migrations and models (public holiday cache, migration 0058; share-link wishlist copies, migration 0052; earlier: trip wishlist, migration 0049; earlier: polls, poll option order, inbound emails). Built features are described in their sections; "Not in the MVP" lists what is still missing._
 
 PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineString, 4326)`.
 
@@ -582,6 +582,34 @@ One user's vote in a poll. Voting again replaces the vote.
 | created_at, updated_at | timestamptz | |
 
 Unique `(poll_id, user_id)`: one vote per user per poll. Closing a poll can add the winning option's place as a stop on a day (see `polls/service.py`).
+
+### PublicHoliday cache (`holiday_fetches`, `public_holidays`)
+
+Public holidays per country and year, cached for the per-day holiday display (migration 0058). Not trip data: no trip or user FK, never synced.
+
+`holiday_fetches`: one row per country and year that was fetched.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| country | char(2) | ISO 3166-1 alpha-2 |
+| year | integer | |
+| fetched_at | timestamptz | when the year was last fetched |
+
+Unique `(country, year)` (`uq_holiday_fetches_country_year`).
+
+`public_holidays`: the holidays a fetch returned.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| country | char(2) | |
+| year | integer | |
+| date | date | |
+| local_name | varchar(120) | local name from the source |
+| name | varchar(120) | name from the source |
+
+Unique `(country, date, local_name)` (`uq_public_holidays_country_date_local_name`), so two holidays on one day with different names both fit; index `ix_public_holidays_country_date` on `(country, date)`.
 
 ## Offline and sync
 
