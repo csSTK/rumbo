@@ -1,6 +1,10 @@
 """Booking test helpers: trip invites, attachment upload and the import-review fixtures."""
 
+import io
+import json
+import struct
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from typing import Any
 
@@ -102,3 +106,39 @@ def confirm_url(email_id: object, index: int = 0) -> str:
 def body(trip: str, **fields: Any) -> dict[str, Any]:
     booking = {"type": "accommodation", "provider": "Hotel Sol", **fields}
     return {"trip_id": trip, "booking": booking}
+
+
+# --- .pkpass / .ics file builders (in memory, for file_parsers tests) -------------------------
+
+
+def build_zip(entries: dict[str, bytes], compress: bool = True) -> bytes:
+    """A zip archive in memory; entry names are used verbatim (also `../x` and `/abs`)."""
+    buffer = io.BytesIO()
+    kind = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+    with zipfile.ZipFile(buffer, "w", kind) as archive:
+        for name, content in entries.items():
+            archive.writestr(zipfile.ZipInfo(name), content, compress_type=kind)
+    return buffer.getvalue()
+
+
+def build_pkpass(pass_json: dict[str, Any] | bytes, extra: dict[str, bytes] | None = None) -> bytes:
+    body = pass_json if isinstance(pass_json, bytes) else json.dumps(pass_json).encode()
+    return build_zip({"pass.json": body, "icon.png": b"\x89PNG", **(extra or {})})
+
+
+def lie_about_size(archive: bytes, name: str, declared: int, field: str = "size") -> bytes:
+    """Rewrite the declared uncompressed size (`field="size"`) or compressed size
+    (`field="compress"`) of `name` in the local and central headers."""
+    data = bytearray(archive)
+    encoded = name.encode()
+    shift = 0 if field == "size" else -4
+    for signature, offset in ((b"PK\x03\x04", 22 + shift), (b"PK\x01\x02", 24 + shift)):
+        start = 0
+        while (at := data.find(signature, start)) != -1:
+            name_len_at = at + (26 if signature == b"PK\x03\x04" else 28)
+            (name_len,) = struct.unpack_from("<H", data, name_len_at)
+            header = 30 if signature == b"PK\x03\x04" else 46
+            if bytes(data[at + header : at + header + name_len]) == encoded:
+                struct.pack_into("<I", data, at + offset, declared)
+            start = at + 4
+    return bytes(data)
