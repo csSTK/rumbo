@@ -169,3 +169,10 @@ async def ingest_raw_email(
             await storage.delete(key)
             raise
     return IngestOutcome.STORED
+
+
+async def read_stored_blob(storage: FileStorage, email_id: uuid.UUID, key: str) -> bytes:
+    """Decrypt the stored mail or file of an InboundEmail row (bound to its row and key). Raises
+    OSError (missing blob), SecretDecryptionError (swapped or damaged blob) or ValueError."""
+    blob = await storage.get(key)
+    return get_cipher().decrypt_bytes(blob, mail_context(email_id, key))

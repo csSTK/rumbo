@@ -168,6 +168,15 @@ As built (rumbo-2m3):
 - Raw mail is purged `INBOUND_MAIL_RETENTION_DAYS` (default 30) after storage by `inbound_mail_purge`, which also sweeps stored blobs no row references.
 - PDFs: up to `MAX_PDF_DOCUMENTS` (3) attachments that start with `%PDF-` and fit `MAX_PDF_BYTES` (4 MB) / `MAX_PDF_TOTAL_BYTES` (8 MB) go to the model as `DocumentPart`s (Anthropic document block, OpenAI-compatible `file` part, Gemini inline data); they are never parsed in code and the prompt marks their content as data. Other PDFs are only named. A PDF-only mail with no sendable PDF fails with `no_readable_content`; otherwise it goes to `needs_review`. OpenAI-compatible servers without file input reject the request (`ai_provider_error`).
 
+File import (rumbo-3br): the same pipeline for an uploaded file (`InboundEmail.kind = 'file'`, bytes stored encrypted like a raw mail, bound to row and key; the file name and upload date are the only metadata).
+
+- The type comes from the content, not the name: `.pkpass` and `.ics` are parsed in code (`file_parsers`, no LLM, no AI key needed) into drafts; a PDF (starts with `%PDF-`, at most 4 MB) goes to the model as exactly one `DocumentPart`; JPEG, PNG and WebP are decoded and re-encoded with Pillow (EXIF and GPS dropped, orientation applied, longest edge at most 2000 px, more than 25 megapixels refused as a decompression bomb) and sent as one `ImagePart`. Anything else, a broken image or a bomb fails with `file_unreadable`, before any LLM call.
+- The prompt is the email prompt plus a note that the attachment is untrusted data; no tools. Same `extraction` metering and daily limit, same validation, place resolution and retry rules (invalid output retried once, then `extraction_invalid_output`).
+- A model without image input fails with `image_input_unsupported` (no retry); no AI key for a PDF or image ends `ai_key_required`.
+- The trip: a trip chosen at upload (stored as `extracted.trip_id` while pending, honoured only if the user is still owner or editor) wins over date matching; otherwise the single-trip date match applies.
+- No `booking_imported` notification for files: the user is on the import screen.
+- One extraction per file: the upload runs `extract_file` right after its response and sets `next_attempt_at` ahead (the in-flight window); the 60 s job only picks the row once that time is due, so a lost inline run is recovered and the same file is never extracted twice at once (the `pending`-guarded write stays).
+
 ## 5. AI chat
 
 An assistant panel inside a trip, like Shipir's AI chat: "Add a beach day after Porto", "Where can I charge near Évora?", "How much did we spend on fuel?".

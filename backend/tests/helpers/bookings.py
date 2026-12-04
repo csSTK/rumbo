@@ -142,3 +142,27 @@ def lie_about_size(archive: bytes, name: str, declared: int, field: str = "size"
                 struct.pack_into("<I", data, at + offset, declared)
             start = at + 4
     return bytes(data)
+
+
+# --- file import builders (PDF and images, in memory) -----------------------------------------
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def image_bytes(
+    fmt: str = "JPEG", size: tuple[int, int] = (64, 48), *, gps: bool = False, mode: str = "RGB"
+) -> bytes:
+    """A small image; with `gps=True` the JPEG/PNG/WEBP carries EXIF with a GPS latitude."""
+    from PIL import Image
+
+    img = Image.new(mode, size, "white" if mode != "1" else 1)
+    kwargs: dict[str, Any] = {}
+    if gps:
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCameraMaker"
+        exif.get_ifd(0x8825)[2] = (38.0, 42.0, 0.0)
+        exif.get_ifd(0x8825)[1] = "N"
+        kwargs["exif"] = exif
+    out = io.BytesIO()
+    img.save(out, fmt, **kwargs)
+    return out.getvalue()
