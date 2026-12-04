@@ -45,7 +45,8 @@
     "empty": "No bookings yet.",
     "dayOffset": "+{{n}}",
     "nextDay_one": "next day",
-    "nextDay_other": "{{count}} days later"
+    "nextDay_other": "{{count}} days later",
+    "importFile": "Import from file"
   },
   "new": {
     "back": "All bookings",
@@ -109,7 +110,9 @@
     "loadError": "Could not load the ticket.",
     "alt": "Ticket",
     "brightness": "Turn your screen brightness up to scan the code.",
-    "open": "Open ticket"
+    "open": "Open ticket",
+    "download": "Download",
+    "downloadName": "ticket"
   },
   "status": {
     "label": "Live status",
@@ -144,5 +147,21 @@
     "moveTitle": "Move nights?",
     "moveMessage": "Some of these nights belong to another place ({{places}}). They move here.",
     "moveConfirm": "Move nights"
+  },
+  "importFile": {
+    "fileLabel": "Booking file",
+    "importing": "Importing…",
+    "offline": "Importing a file needs a connection.",
+    "aiSettings": "AI settings",
+    "error": {
+      "unsupported_file_type": "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file.",
+      "too_large": "This file is too large.",
+      "storage_quota_exceeded": "Your storage is full. Delete documents, tickets or photos first.",
+      "ai_key_required": "Add your AI key to import PDFs and screenshots.",
+      "rate_limited": "Too many uploads. Try again in a minute.",
+      "ai_daily_limit": "The daily AI limit is reached. Try again tomorrow.",
+      "trip_gone": "This trip is not available for imports.",
+      "default": "The file could not be imported. Try again."
+    }
   }
 }

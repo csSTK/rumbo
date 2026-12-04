@@ -53,6 +53,8 @@ describe('booking import in German', () => {
   it('maps error codes to German wording with a default', async () => {
     await i18n.changeLanguage('de')
     expect(errorMessage('ai_daily_limit')).toBe('Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.')
+    expect(errorMessage('image_input_unsupported')).toBe('Dein Modell kann keine Bilder lesen.')
+    expect(errorMessage('file_unreadable')).toBe('Wir konnten diese Datei nicht lesen.')
     expect(errorMessage('weird')).toBe('Diese E-Mail konnte nicht gelesen werden.')
     expect(errorMessage(null)).toBe('Diese E-Mail konnte nicht gelesen werden.')
   })

@@ -32,7 +32,9 @@
     "ai_provider_error": "The AI provider had a problem. Try again in a moment.",
     "extraction_failed": "Something went wrong while reading this email.",
     "ai_daily_limit": "The daily AI limit is reached. Try again tomorrow.",
-    "default": "This email could not be read."
+    "default": "This email could not be read.",
+    "file_unreadable": "We could not read this file.",
+    "image_input_unsupported": "Your model can't read images."
   },
   "card": {
     "heading": "Booking import",
@@ -48,5 +50,18 @@
     "review": "Review imported bookings",
     "needsKey": "Add an AI key to get a forwarding address for booking emails.",
     "aiSettings": "AI settings"
+  },
+  "importedFile": "Imported file",
+  "ignoreFile": "Ignore file",
+  "errorFile": {
+    "no_readable_content": "This file has no readable content.",
+    "ai_key_required": "Add your AI key to read booking files.",
+    "ai_key_invalid": "Your AI key was rejected. Check it in the AI settings.",
+    "extraction_refused": "The AI declined to read this file.",
+    "extraction_invalid_output": "The AI answer could not be understood.",
+    "ai_provider_error": "The AI provider had a problem. Try again in a moment.",
+    "extraction_failed": "Something went wrong while reading this file.",
+    "ai_daily_limit": "The daily AI limit is reached. Try again tomorrow.",
+    "default": "This file could not be read."
   }
 }

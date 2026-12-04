@@ -7,8 +7,14 @@ import './ticket.css'
 
 type Ticket = { state: 'loading' } | { state: 'unavailable' } | { state: 'error'; message: string } | { state: 'ready'; url: string; type: string }
 
+const DOWNLOAD_TYPES: [string, string][] = [
+  ['application/vnd.apple.pkpass', '.pkpass'],
+  ['text/calendar', '.ics'],
+]
+
 /**
- * The booking's attached file: an image (a QR code or scan) shown large, a PDF as an "Open ticket" link.
+ * The booking's attached file: an image (a QR code or scan, incl. WebP) shown large, a PDF as an "Open ticket" link,
+ * a Wallet pass or calendar file (.pkpass, .ics) as a Download button.
  * Read from the device first (trips marked offline keep their tickets); the network is the fallback,
  * and a stored file of an older booking version is only used when there is no connection.
  */
@@ -75,6 +81,15 @@ export function TicketView({
         <img src={ticket.url} alt={t('ticketView.alt')} className="ticket__image" />
         <figcaption className="bookings__hint">{t('ticketView.brightness')}</figcaption>
       </figure>
+    )
+  }
+  const extension = DOWNLOAD_TYPES.find(([type]) => ticket.type.startsWith(type))?.[1]
+  if (extension) {
+    // A Wallet pass or calendar file is not shown by the browser: the user saves it and opens it in Wallet or Calendar.
+    return (
+      <a className="bookings__button bookings__button--link" href={ticket.url} download={`${t('ticketView.downloadName')}${extension}`}>
+        {t('ticketView.download')}
+      </a>
     )
   }
   return (

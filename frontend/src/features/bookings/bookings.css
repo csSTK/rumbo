@@ -329,3 +329,36 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.bookings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.bookings__file-input {
+  display: none;
+}
+
+.bookings__notice-link {
+  color: inherit;
+  font-weight: var(--text-title-weight);
+  text-decoration: underline;
+}
+
+.bookings__notice-link:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.bookings__button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Hints and errors of an action row sit on their own line below it. */
+.bookings__feedback {
+  flex-basis: 100%;
+  width: 100%;
+}

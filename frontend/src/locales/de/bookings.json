@@ -45,7 +45,8 @@
     "empty": "Noch keine Buchungen.",
     "dayOffset": "+{{n}}",
     "nextDay_one": "am nächsten Tag",
-    "nextDay_other": "{{count}} Tage später"
+    "nextDay_other": "{{count}} Tage später",
+    "importFile": "Aus Datei importieren"
   },
   "new": {
     "back": "Alle Buchungen",
@@ -109,7 +110,9 @@
     "loadError": "Das Ticket konnte nicht geladen werden.",
     "alt": "Ticket",
     "brightness": "Dreh die Bildschirmhelligkeit hoch, um den Code zu scannen.",
-    "open": "Ticket öffnen"
+    "open": "Ticket öffnen",
+    "download": "Herunterladen",
+    "downloadName": "ticket"
   },
   "status": {
     "label": "Live-Status",
@@ -144,5 +147,21 @@
     "moveTitle": "Nächte verschieben?",
     "moveMessage": "Einige dieser Nächte gehören zu einem anderen Ort ({{places}}). Sie ziehen hierher um.",
     "moveConfirm": "Nächte verschieben"
+  },
+  "importFile": {
+    "fileLabel": "Buchungsdatei",
+    "importing": "Importiere…",
+    "offline": "Für den Import einer Datei brauchst du eine Verbindung.",
+    "aiSettings": "KI-Einstellungen",
+    "error": {
+      "unsupported_file_type": "Dieser Dateityp kann nicht importiert werden. Nimm eine PDF-, JPEG-, PNG-, WebP-, .pkpass- oder .ics-Datei.",
+      "too_large": "Diese Datei ist zu groß.",
+      "storage_quota_exceeded": "Dein Speicher ist voll. Lösche zuerst Dokumente, Tickets oder Fotos.",
+      "ai_key_required": "Füge deinen KI-Schlüssel hinzu, um PDFs und Screenshots zu importieren.",
+      "rate_limited": "Zu viele Uploads. Versuch es in einer Minute wieder.",
+      "ai_daily_limit": "Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.",
+      "trip_gone": "Diese Reise ist für Importe nicht verfügbar.",
+      "default": "Die Datei konnte nicht importiert werden. Versuch es noch einmal."
+    }
   }
 }

@@ -441,3 +441,130 @@ describe('bookings across time zones', () => {
     expect(await screen.findByText(/02:00 PM – .*13.*, 10:00 AM/, undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   })
 })
+
+describe('import from file', () => {
+  const importCall = (calls: Call[]) => calls.find((c) => c.method === 'POST' && c.url === '/api/inbox/files')
+  const pdf = () => new File(['%PDF'], 'ticket.pdf', { type: 'application/pdf' })
+  const LABEL = 'Booking file'
+
+  async function arrange(role: Role, respond?: () => Response) {
+    const { calls } = await setup(role, [booking('b1')])
+    const inner = vi.mocked(fetch).getMockImplementation()!
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/inbox/files') {
+        calls.push({ method: init?.method ?? 'GET', url, body: init?.body })
+        return Promise.resolve(respond ? respond() : Response.json({ id: 'f1', status: 'pending', kind: 'file', file_name: 'ticket.pdf', drafts: [] }, { status: 202 }))
+      }
+      if (url === '/api/inbox/emails') return Promise.resolve(Response.json([]))
+      return inner(url, init)
+    }))
+    return calls
+  }
+
+  it('shows the action to editors', async () => {
+    await setup('editor', [booking('b1')])
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByRole('button', { name: 'Import from file' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeEnabled()
+  })
+
+  it('hides the action from viewers', async () => {
+    await setup('viewer', [booking('b1')])
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByText('Renfe', undefined, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(screen.queryByRole('button', { name: 'Import from file' })).toBeNull()
+  })
+
+  it('disables the action offline with a hint', async () => {
+    await setup('owner', [booking('b1')])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByRole('button', { name: 'Import from file' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeDisabled()
+    expect(screen.getByText(/needs a connection/i)).toBeInTheDocument()
+  })
+
+  it('posts the file with the trip id and opens the review screen', async () => {
+    const calls = await arrange('editor')
+    const router = renderAt(`/trips/${TRIP}/bookings`)
+    const input = await screen.findByLabelText(LABEL, undefined, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(input).toHaveAttribute('accept', expect.stringContaining('.pkpass'))
+    await userEvent.upload(input, pdf())
+    await waitFor(() => expect(importCall(calls)).toBeDefined())
+    const form = importCall(calls)!.body as FormData
+    expect(form.get('file')).toBeInstanceOf(File)
+    expect(form.get('trip_id')).toBe(TRIP)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+  })
+
+  it('announces the running import and keeps focus on the button', async () => {
+    let release: (r: Response) => void = () => {}
+    await arrange('editor', () => new Response(null))
+    const inner = vi.mocked(fetch).getMockImplementation()!
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) =>
+      url === '/api/inbox/files' ? new Promise<Response>((r) => (release = r)) : inner(url, init)))
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByRole('button', { name: 'Import from file' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    await userEvent.upload(screen.getByLabelText(LABEL), pdf())
+    expect(await screen.findByRole('status')).toHaveTextContent('Importing…')
+    const busy = screen.getByRole('button', { name: 'Importing…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(busy).not.toBeDisabled()
+    busy.focus() // a disabled button could not take focus
+    expect(busy).toHaveFocus()
+    release(Response.json({ id: 'f1', status: 'pending', kind: 'file', file_name: 'a.pdf', drafts: [] }, { status: 202 }))
+  })
+
+  it.each([
+    [415, 'unsupported_file_type', "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file."],
+    [413, 'error', 'This file is too large.'],
+    [413, 'storage_quota_exceeded', 'Your storage is full. Delete documents, tickets or photos first.'],
+    [403, 'AI_KEY_REQUIRED', 'Add your AI key to import PDFs and screenshots.'],
+    [429, 'rate_limited', 'Too many uploads. Try again in a minute.'],
+    [429, 'AI_DAILY_LIMIT', 'The daily AI limit is reached. Try again tomorrow.'],
+    [404, 'not_found', 'This trip is not available for imports.'],
+  ])('shows the text for %s %s', async (status, code, text) => {
+    await arrange('editor', () => Response.json({ code, message: 'x' }, { status }))
+    const router = renderAt(`/trips/${TRIP}/bookings`)
+    await userEvent.upload(await screen.findByLabelText(LABEL, undefined, { timeout: LAZY_CHUNK_TIMEOUT }), pdf())
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(router.state.location.pathname).toBe(`/trips/${TRIP}/bookings`)
+  })
+
+  it('links to the AI settings when a key is required', async () => {
+    await arrange('editor', () => Response.json({ code: 'AI_KEY_REQUIRED', message: 'x' }, { status: 403 }))
+    renderAt(`/trips/${TRIP}/bookings`)
+    await userEvent.upload(await screen.findByLabelText(LABEL, undefined, { timeout: LAZY_CHUNK_TIMEOUT }), pdf())
+    expect(await screen.findByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/settings/ai')
+  })
+})
+
+describe('ticket files', () => {
+  it('shows a WebP ticket inline', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:webp', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })], { type: 'image/webp' })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    expect(await screen.findByRole('img', { name: 'Ticket' }, { timeout: LAZY_CHUNK_TIMEOUT })).toHaveAttribute('src', 'blob:webp')
+  })
+
+  it.each([
+    ['application/vnd.apple.pkpass', '.pkpass'],
+    ['text/calendar', '.ics'],
+  ])('offers a %s ticket as a download', async (type, ext) => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:file', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })], { type })
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    const link = await screen.findByRole('link', { name: 'Download' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(link).toHaveAttribute('href', 'blob:file')
+    expect(link.getAttribute('download')!.endsWith(ext)).toBe(true)
+  })
+
+  it('offers a stored .pkpass as a download offline', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:pass', revokeObjectURL: () => undefined }))
+    await setup('viewer', [booking('b1', { has_attachment: true })])
+    await db.attachments.put({ booking_id: 'b1', trip_id: TRIP, version: 1, type: 'application/vnd.apple.pkpass', size: 4 })
+    await db.attachment_files.put({ booking_id: 'b1', data: new Uint8Array([80, 75, 3, 4]).buffer })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt(`/trips/${TRIP}/bookings/b1`)
+    const link = await screen.findByRole('link', { name: 'Download' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(link).toHaveAttribute('href', 'blob:pass')
+  })
+})

@@ -256,3 +256,88 @@ describe('draft review', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e2/ignore')).toBe(true))
   })
 })
+
+function fileItem(id: string, over: Record<string, unknown> = {}) {
+  return email(id, { kind: 'file', file_name: 'ticket.pdf', subject: '', sender: '', ...over })
+}
+
+describe('file imports', () => {
+  it('shows the file name and an Imported file label instead of sender and subject', async () => {
+    await setup([fileItem('f1', { drafts: [draft(0), draft(1, { provider: 'Iryo' })] })])
+    renderAt('/inbox')
+    expect(await screen.findByRole('heading', { name: 'ticket.pdf' })).toBeInTheDocument()
+    expect(screen.getByText(/Imported file/)).toBeInTheDocument()
+    expect(screen.queryByText('noreply@renfe.example')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(2)
+  })
+
+  it('confirms one draft of a file and the list refreshes', async () => {
+    let confirmed = false
+    const { calls } = await setup([], (c) => {
+      if (c.url === '/api/inbox/emails/f1/drafts/0/confirm') {
+        confirmed = true
+        return Response.json({ id: 'b1' }, { status: 201 })
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails')
+        return Response.json([fileItem('f1', { drafts: [draft(0, { confirmed_booking_id: confirmed ? 'b1' : null }), draft(1, { provider: 'Iryo' })] })])
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(1)
+  })
+
+  it('polls while an item is pending and stops once it needs review', async () => {
+    let n = 0
+    const { calls } = await setup([], (c) => {
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        n += 1
+        return Response.json([n < 2 ? fileItem('f1', { status: 'pending', drafts: [] }) : fileItem('f1')])
+      }
+      return undefined
+    })
+    renderAt('/inbox')
+    expect(await screen.findByText('Reading…')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Confirm' }, { timeout: 8000 })).toBeInTheDocument()
+    const listCalls = () => calls.filter((c) => c.url === '/api/inbox/emails').length
+    const settled = listCalls()
+    await new Promise((r) => setTimeout(r, 2600))
+    expect(listCalls()).toBe(settled)
+  }, 15000)
+
+  it('says the model cannot read images', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'image_input_unsupported', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText("Your model can't read images.")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'AI settings' })).toBeInTheDocument()
+  })
+
+  it('says a file could not be read', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'file_unreadable', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('We could not read this file.')).toBeInTheDocument()
+  })
+})
+
+describe('file wording', () => {
+  it.each([
+    ['extraction_invalid_output', 'The AI answer could not be understood.'],
+    ['extraction_failed', 'Something went wrong while reading this file.'],
+    ['ai_key_required', 'Add your AI key to read booking files.'],
+    ['mystery', 'This file could not be read.'],
+  ])('uses file wording for a failed file with %s', async (error, text) => {
+    await setup([fileItem('f1', { status: 'failed', error, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText(/email/i)).toBeNull()
+  })
+
+  it('shows Imported file once when the file has no name', async () => {
+    await setup([fileItem('f1', { file_name: null })])
+    renderAt('/inbox')
+    await screen.findByRole('heading', { name: 'Imported file' })
+    expect(screen.getAllByText(/Imported file/)).toHaveLength(1)
+  })
+})

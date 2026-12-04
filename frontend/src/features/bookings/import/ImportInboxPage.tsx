@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { apiErrorText } from '../../../shared/api/errorText'
@@ -19,6 +19,7 @@ import {
   inboxEmailsQuery,
   NEEDS_AI_SETTINGS,
   retryEmail,
+  takeInboxFocus,
   type Draft,
   type InboxEmail,
 } from './api'
@@ -53,6 +54,8 @@ export function ImportInboxPage() {
   const emails = useQuery(inboxEmailsQuery)
   const trips = useTrips()
   const writable = (trips.data ?? []).filter((t) => t.role !== 'viewer')
+  // Set by the Bookings page after an upload; read once, so a later visit does not scroll.
+  const [focusId] = useState(takeInboxFocus)
 
   return (
     <section className="bookings import">
@@ -77,7 +80,7 @@ export function ImportInboxPage() {
         {/* the trip picker prefills from the local trips, so wait for them */}
         {(trips.data ? (emails.data ?? []) : []).map((email) => (
           <li key={email.id}>
-            <EmailCard email={email} trips={writable} online={online} />
+            <EmailCard email={email} trips={writable} online={online} focused={email.id === focusId} />
           </li>
         ))}
       </ul>
@@ -85,20 +88,28 @@ export function ImportInboxPage() {
   )
 }
 
-function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[]; online: boolean }) {
+function EmailCard({ email, trips, online, focused }: { email: InboxEmail; trips: Trip[]; online: boolean; focused: boolean }) {
   const { t } = useTranslation('bookingImport')
   const { formatDateRange } = useFormatters()
   const client = useQueryClient()
   const refresh = () => client.invalidateQueries({ queryKey: inboxEmailsQuery.queryKey })
   const ignore = useMutation({ mutationFn: () => ignoreEmail(email.id), onSuccess: refresh })
   const retry = useMutation({ mutationFn: () => retryEmail(email.id), onSuccess: refresh })
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!focused) return
+    card.current?.scrollIntoView?.({ block: 'start' })
+    card.current?.focus({ preventScroll: true })
+  }, [focused])
+  const isFile = email.kind === 'file'
+  const title = isFile ? (email.file_name ?? t('importedFile')) : email.subject
 
   return (
-    <article className="bookings__facts import__email" aria-label={email.subject}>
+    <article ref={card} tabIndex={-1} className="bookings__facts import__email" aria-label={title}>
       <header className="import__head">
-        <h2 className="import__subject">{email.subject}</h2>
+        <h2 className="import__subject">{title}</h2>
         <p className="bookings__meta">
-          {email.sender} · {formatDateRange(localDate(email.received_at), null)}
+          {[isFile ? (email.file_name ? t('importedFile') : null) : email.sender, formatDateRange(localDate(email.received_at), null)].filter(Boolean).join(' · ')}
         </p>
       </header>
 
@@ -107,7 +118,7 @@ function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[];
       {email.status === 'failed' && (
         <div className="import__failed">
           <p className="bookings__notice" role="status">
-            {errorMessage(email.error)}
+            {errorMessage(email.error, isFile)}
           </p>
           <div className="booking-form__actions">
             {email.error && NEEDS_AI_SETTINGS.has(email.error) && (
@@ -136,7 +147,7 @@ function EmailCard({ email, trips, online }: { email: InboxEmail; trips: Trip[];
           ))}
           <div className="booking-form__actions">
             <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || ignore.isPending} onClick={() => ignore.mutate()}>
-              {t('ignore')}
+              {isFile ? t('ignoreFile') : t('ignore')}
             </button>
           </div>
           {ignore.isError && (

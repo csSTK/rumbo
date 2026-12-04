@@ -1,5 +1,10 @@
-import { Link } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { IMPORT_FILE_ACCEPT, setInboxFocus, uploadBookingFile } from './import/api'
+import { importErrorKey } from './import/errors'
 import { useBookings } from './hooks'
 import { useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
@@ -49,9 +54,11 @@ export function BookingsPage({ tripId }: { tripId: string }) {
         </p>
       )}
       {canEdit && (
-        <Link to="/trips/$tripId/bookings/new" params={{ tripId }} className="bookings__button bookings__button--link">
-          {t('list.add')}
-        </Link>
+        <ImportFromFile tripId={tripId}>
+          <Link to="/trips/$tripId/bookings/new" params={{ tripId }} className="bookings__button bookings__button--link">
+            {t('list.add')}
+          </Link>
+        </ImportFromFile>
       )}
       {bookings && bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
       {(bookings === undefined || !scopeReady) && !trip.missing && <div aria-busy="true" />}
@@ -91,5 +98,73 @@ export function BookingsPage({ tripId }: { tripId: string }) {
       ))}
       <TabBar tripId={tripId} active="bookings" />
     </section>
+  )
+}
+
+/** Picks a booking file and sends it to the review screen; needs a connection (the server reads it). */
+function ImportFromFile({ tripId, children }: { tripId: string; children: ReactNode }) {
+  const { t } = useTranslation('bookings')
+  const online = useOnlineStatus()
+  const navigate = useNavigate()
+  const input = useRef<HTMLInputElement>(null)
+  const upload = useMutation({
+    mutationFn: (file: File) => uploadBookingFile(file, tripId),
+    onSuccess: (item) => {
+      setInboxFocus(item.id)
+      void navigate({ to: '/inbox' })
+    },
+  })
+  const errorKey = upload.isError ? importErrorKey(upload.error) : null
+
+  return (
+    <>
+      <div className="bookings__actions">
+      {children}
+      <input
+        ref={input}
+        type="file"
+        className="bookings__file-input"
+        aria-label={t('importFile.fileLabel')}
+        accept={IMPORT_FILE_ACCEPT}
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = '' // the same file can be picked again after an error
+          if (file) upload.mutate(file)
+        }}
+      />
+      <button
+        type="button"
+        className="bookings__button bookings__button--quiet"
+        disabled={!online}
+        aria-disabled={upload.isPending || undefined}
+        onClick={() => {
+          if (!upload.isPending) input.current?.click() // aria-disabled, not disabled: the focused button keeps focus while uploading
+        }}
+      >
+        {upload.isPending ? t('importFile.importing') : t('list.importFile')}
+      </button>
+      </div>
+      {upload.isPending && (
+        <p role="status" className="bookings__hint bookings__feedback">
+          {t('importFile.importing')}
+        </p>
+      )}
+      {!online && (
+        <p role="status" className="bookings__hint bookings__feedback">
+          {t('importFile.offline')}
+        </p>
+      )}
+      {errorKey && (
+        <p role="alert" className="bookings__notice bookings__feedback">
+          {t(`importFile.error.${errorKey}`)}{' '}
+          {errorKey === 'ai_key_required' && (
+            <Link to="/settings/ai" className="bookings__notice-link">
+              {t('importFile.aiSettings')}
+            </Link>
+          )}
+        </p>
+      )}
+    </>
   )
 }

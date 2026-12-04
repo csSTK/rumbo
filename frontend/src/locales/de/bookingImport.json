@@ -32,7 +32,9 @@
     "ai_provider_error": "Beim KI-Anbieter ist ein Problem aufgetreten. Versuch es gleich noch einmal.",
     "extraction_failed": "Beim Lesen dieser E-Mail ist etwas schiefgelaufen.",
     "ai_daily_limit": "Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.",
-    "default": "Diese E-Mail konnte nicht gelesen werden."
+    "default": "Diese E-Mail konnte nicht gelesen werden.",
+    "file_unreadable": "Wir konnten diese Datei nicht lesen.",
+    "image_input_unsupported": "Dein Modell kann keine Bilder lesen."
   },
   "card": {
     "heading": "Buchungsimport",
@@ -48,5 +50,18 @@
     "review": "Importierte Buchungen prüfen",
     "needsKey": "Füge einen KI-Schlüssel hinzu, um eine Weiterleitungsadresse für Buchungs-E-Mails zu bekommen.",
     "aiSettings": "KI-Einstellungen"
+  },
+  "importedFile": "Importierte Datei",
+  "ignoreFile": "Datei ignorieren",
+  "errorFile": {
+    "no_readable_content": "Diese Datei enthält keinen lesbaren Inhalt.",
+    "ai_key_required": "Füge deinen KI-Schlüssel hinzu, um Buchungsdateien zu lesen.",
+    "ai_key_invalid": "Dein KI-Schlüssel wurde abgelehnt. Prüfe ihn in den KI-Einstellungen.",
+    "extraction_refused": "Die KI hat das Lesen dieser Datei abgelehnt.",
+    "extraction_invalid_output": "Die Antwort der KI konnte nicht verstanden werden.",
+    "ai_provider_error": "Beim KI-Anbieter ist ein Problem aufgetreten. Versuch es gleich noch einmal.",
+    "extraction_failed": "Beim Lesen dieser Datei ist etwas schiefgelaufen.",
+    "ai_daily_limit": "Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.",
+    "default": "Diese Datei konnte nicht gelesen werden."
   }
 }
