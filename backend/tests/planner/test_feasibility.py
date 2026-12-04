@@ -309,3 +309,80 @@ def test_hazards_skip_walk_legs_and_city_trips() -> None:
     assert not {"unpaved_road", "ferry_on_leg"} & set(codes(city))
     road = f.run_checks(trip(), days(D0), _road_stops(), drive)
     assert {"unpaved_road", "ferry_on_leg"} <= set(codes(road))
+
+
+# public holidays (PH) in opening hours
+PH_RULE = "Mo-Su 09:00-18:00; PH off"
+
+
+def _ph_stop(expr: str = PH_RULE, arrival: time = time(11)) -> list[f.StopData]:
+    return [stop(0, D0, 0, planned_arrival=arrival, opening_hours=expr)]
+
+
+def test_closed_on_a_stored_holiday_with_ph_rule() -> None:
+    out = f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: True})
+    assert codes(out) == ["closed"] and out[0].stop_id == S[0]
+
+
+def test_not_closed_on_a_normal_weekday_with_ph_rule() -> None:
+    assert f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: False}) == []
+    assert f.check_closed(trip(), days(D0), _ph_stop(), holidays={}) == []
+    assert f.check_closed(trip(), days(D0), _ph_stop()) == []
+
+
+def test_holiday_without_ph_rule_does_not_close() -> None:
+    stops = _ph_stop("Mo-Su 09:00-18:00")
+    assert f.check_closed(trip(), days(D0), stops, holidays={D0: True}) == []
+
+
+def test_holiday_of_another_day_does_not_close() -> None:
+    # the flag is per day: D1 is a holiday (its own country), D0 is not
+    stops = [
+        stop(0, D0, 0, planned_arrival=time(11), opening_hours=PH_RULE),
+        stop(1, D1, 0, planned_arrival=time(11), opening_hours=PH_RULE),
+    ]
+    out = f.check_closed(trip(), days(D0, D1), stops, holidays={D1: True})
+    assert [i.stop_id for i in out] == [S[1]]
+
+
+def test_ph_rule_with_later_rule_wins_semantics() -> None:
+    # PH opens late: open at 11:00 on a holiday, closed at 08:00
+    expr = "Mo-Su 09:00-18:00; PH 10:00-12:00"
+    h = {D0: True}
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr, time(11)), holidays=h) == []
+    assert codes(f.check_closed(trip(), days(D0), _ph_stop(expr, time(15)), holidays=h)) == [
+        "closed"
+    ]
+    # a normal day keeps the regular hours
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr, time(15)), holidays={D0: False}) == []
+
+
+def test_ph_in_a_weekday_list() -> None:
+    expr = "Su,PH 10:00-12:00"  # START is a Monday
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr), holidays={D0: True}) == []
+    assert codes(f.check_closed(trip(), days(D0), _ph_stop(expr), holidays={D0: False})) == [
+        "closed"
+    ]
+
+
+def test_ph_never_matches_by_itself_without_a_flag() -> None:
+    # no library holiday calendar: 'PH 10:00-12:00' is closed on a Monday that is not flagged
+    expr = "PH 10:00-12:00"
+    assert codes(f.check_closed(trip(), days(D0), _ph_stop(expr))) == ["closed"]
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr), holidays={D0: True}) == []
+
+
+def test_ph_with_offset_is_unknown() -> None:
+    expr = "Mo-Su 09:00-18:00; PH +1 day off"
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr), holidays={D0: True}) == []
+
+
+def test_ph_inside_a_comment_is_left_alone() -> None:
+    expr = 'Mo-Su 09:00-18:00 "closed on PH"'
+    assert f.check_closed(trip(), days(D0), _ph_stop(expr), holidays={D0: True}) == []
+
+
+def test_run_checks_passes_holidays_to_closed() -> None:
+    out = f.run_checks(trip(), days(D0), _ph_stop(), [], holidays={D0: True})
+    assert "closed" in codes(out)
+    assert "closed" not in codes(f.run_checks(trip(), days(D0), _ph_stop(), []))

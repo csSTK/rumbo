@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.models import Booking
 from rumbo.budget import fx
 from rumbo.budget.models import Expense
+from rumbo.holidays.service import day_countries, day_date, stored_holidays
 from rumbo.integrations.weather import (
     DailyForecast,
     WeatherError,
@@ -159,6 +160,24 @@ async def live_day_count(db: AsyncSession, trip: Trip) -> int:
     ) or 0
 
 
+async def holiday_flags(db: AsyncSession, trip: Trip, days: Sequence[Day]) -> dict[uuid.UUID, bool]:
+    """Day id -> True when the stored holidays (DB only, never fetched here) have that day's date
+    for the day's country. Empty for an undated trip or days without a country."""
+    dated = {d.id: day_date(trip, d) for d in days}
+    dates = [x for x in dated.values() if x is not None]
+    if not dates:
+        return {}
+    countries = await day_countries(db, trip)
+    stored = await stored_holidays(db, {c for c in countries.values() if c}, min(dates), max(dates))
+    return {
+        day_id: True
+        for day_id, when in dated.items()
+        if when is not None
+        and (country := countries.get(day_id))
+        and (country.upper(), when) in stored
+    }
+
+
 async def check_trip(
     db: AsyncSession, trip: Trip, weather: WeatherSource | None = None
 ) -> list[IssueOut]:
@@ -201,6 +220,7 @@ async def check_trip(
             for lg in legs
         ],
         extra_costs_minor=await planned_costs_by_day(db, trip, days),
+        holidays=await holiday_flags(db, trip, days),
         forecasts={
             day_id: w.forecast
             for day_id, w in (await _weather_for_days(trip, days, rows, weather)).items()
