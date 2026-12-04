@@ -12,6 +12,7 @@ import pytest
 from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, AnthropicClient
 from rumbo.integrations.llm.types import (
     DocumentPart,
+    ImagePart,
     LlmConnectionError,
     LlmRequest,
     Message,
@@ -24,7 +25,17 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.integrations.llm.url_safety import create_safe_client
 
-from .contract import SECRET, AdapterHarness, Answer, Handler, LlmClientContract
+from .contract import (
+    IMAGE_B64,
+    IMAGE_BYTES,
+    SECRET,
+    AdapterHarness,
+    Answer,
+    Handler,
+    LlmClientContract,
+    check_image_bytes_never_leak,
+    check_image_rejection_is_unsupported_input,
+)
 
 PUBLIC_IP = "93.184.216.34"
 MODEL = DEFAULT_MODEL
@@ -349,3 +360,27 @@ async def test_pdf_document_part_is_sent_as_base64_document_block() -> None:
         "media_type": "application/pdf",
         "data": base64.b64encode(b"%PDF-1.4 x").decode(),
     }
+
+
+def _image_400(message: str = "This model does not support image input.") -> httpx.Response:
+    return _json(
+        400, {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
+    )
+
+
+async def test_image_part_is_sent_as_base64_image_block() -> None:
+    img = ImagePart(data=IMAGE_BYTES, media_type="image/webp")
+    messages = [Message(role="user", content=[TextPart(text="read"), img])]
+    sent = _body(await _capture(_plain(messages=messages)))["messages"][0]["content"]
+    assert sent[1] == {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/webp", "data": IMAGE_B64},
+    }
+
+
+async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> None:
+    await check_image_rejection_is_unsupported_input(AnthropicHarness(), _image_400())
+
+
+async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
+    await check_image_bytes_never_leak(AnthropicHarness(), _image_400(), caplog)

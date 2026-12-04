@@ -22,11 +22,18 @@ from typing import Any
 import anthropic
 import httpx
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
+from rumbo.integrations.llm.base import (
+    LlmClient,
+    finalize_response,
+    redact_sdk_request_logs,
+    rejects_image_input,
+    require_api_key,
+)
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
     DocumentPart,
+    ImagePart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -37,6 +44,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmResponse,
     LlmStream,
+    LlmUnsupportedInputError,
     Message,
     OpaquePart,
     StopReason,
@@ -47,6 +55,8 @@ from rumbo.integrations.llm.types import (
     Usage,
 )
 from rumbo.integrations.llm.url_safety import create_safe_client
+
+redact_sdk_request_logs("anthropic._base_client")
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -104,7 +114,7 @@ class AnthropicClient(LlmClient):
             else:
                 message = await self._sdk.beta.messages.create(**self._params(request))
         except anthropic.AnthropicError as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         else:
             return finalize_response(_to_response(message), request)
         # Raised outside the except block so the SDK error (its request carries the API key
@@ -123,7 +133,7 @@ class AnthropicClient(LlmClient):
                         yield TextDelta(text=event.text)
                 message = await stream.get_final_message()
         except anthropic.AnthropicError as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
@@ -188,6 +198,15 @@ def _block(part: ContentPart) -> dict[str, Any] | None:
                 "data": base64.b64encode(part.data).decode("ascii"),
             },
         }
+    if isinstance(part, ImagePart):
+        return {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": part.media_type,
+                "data": base64.b64encode(part.data).decode("ascii"),
+            },
+        }
     if isinstance(part, ToolUsePart):
         return {"type": "tool_use", "id": part.id, "name": part.name, "input": part.input}
     if isinstance(part, ToolResultPart):
@@ -227,7 +246,7 @@ def _to_response(message: Any) -> LlmResponse:
     )
 
 
-def _map_error(exc: anthropic.AnthropicError) -> LlmError:
+def _map_error(exc: anthropic.AnthropicError, request: LlmRequest) -> LlmError:
     """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
     if isinstance(exc, anthropic.APITimeoutError):
         return LlmConnectionError("The AI provider timed out.")
@@ -235,6 +254,8 @@ def _map_error(exc: anthropic.AnthropicError) -> LlmError:
         return LlmConnectionError("Could not connect to the AI provider.")
     if isinstance(exc, anthropic.APIStatusError):
         status = exc.status_code
+        if rejects_image_input(request, status, str(exc)):
+            return LlmUnsupportedInputError("The AI model cannot read image input.")
         if status == 401:
             return LlmAuthError("The AI provider rejected the API key.")
         if status == 429:

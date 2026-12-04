@@ -59,7 +59,21 @@ class DocumentPart(BaseModel):
     name: str = "document.pdf"
 
 
-ContentPart = TextPart | ToolUsePart | ToolResultPart | DocumentPart | OpaquePart
+class ImagePart(BaseModel):
+    """An image the model reads natively (user turn). The bytes are untrusted input; callers
+    bound their size before building the part. ``repr`` never shows the bytes."""
+
+    type: Literal["image"] = "image"
+    media_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data: bytes
+
+    def __repr__(self) -> str:
+        return f"ImagePart(media_type={self.media_type!r}, size={len(self.data)})"
+
+    __str__ = __repr__
+
+
+ContentPart = TextPart | ToolUsePart | ToolResultPart | DocumentPart | ImagePart | OpaquePart
 
 
 class Message(BaseModel):
@@ -161,6 +175,10 @@ class LlmProviderError(LlmError):
 
 class LlmRequestError(LlmError):
     """Provider rejected the request itself (400/403/404/422)."""
+
+
+class LlmUnsupportedInputError(LlmRequestError):
+    """The model cannot read this input (e.g. an image sent to a text-only model)."""
 
 
 class LlmRefusalError(LlmError):

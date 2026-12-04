@@ -25,11 +25,18 @@ import openai
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
+from rumbo.integrations.llm.base import (
+    LlmClient,
+    finalize_response,
+    redact_sdk_request_logs,
+    rejects_image_input,
+    require_api_key,
+)
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
     DocumentPart,
+    ImagePart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -41,6 +48,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmResponse,
     LlmStream,
+    LlmUnsupportedInputError,
     Message,
     StopReason,
     TextDelta,
@@ -51,6 +59,7 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.integrations.llm.url_safety import create_safe_client
 
+redact_sdk_request_logs("openai._base_client")
 PROVIDER = "openai_compatible"
 
 _FINISH_REASONS: dict[str, StopReason] = {
@@ -95,7 +104,7 @@ class OpenAICompatibleClient(LlmClient):
         try:
             completion = await self._sdk.chat.completions.create(**self._params(request))
         except (openai.OpenAIError, httpx.HTTPError) as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         else:
             return finalize_response(_to_response(completion, self.model), request)
         # Raised outside the except block so the SDK error (its request carries the API key
@@ -138,7 +147,7 @@ class OpenAICompatibleClient(LlmClient):
                             slot["args"] += tc.function.arguments or ""
                     finish = choice.finish_reason or finish
         except (openai.OpenAIError, httpx.HTTPError) as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block: the SDK error (request with the API key header)
             # must not be __context__.
@@ -202,6 +211,7 @@ def _messages(message: Message) -> list[dict[str, Any]]:
         return [{"role": message.role, "content": message.content}]
     text = "".join(p.text for p in message.content if isinstance(p, TextPart))
     documents = [p for p in message.content if isinstance(p, DocumentPart)]
+    images = [p for p in message.content if isinstance(p, ImagePart)]
     out: list[dict[str, Any]] = []
     # Tool results must directly follow the assistant's tool calls: they go first.
     for part in message.content:
@@ -219,7 +229,7 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     ]
     if tool_calls:
         out.append({"role": "assistant", "content": text or None, "tool_calls": tool_calls})
-    elif documents:
+    elif documents or images:
         blocks: list[dict[str, Any]] = [{"type": "text", "text": text}] if text else []
         blocks += [
             {
@@ -231,6 +241,15 @@ def _messages(message: Message) -> list[dict[str, Any]]:
                 },
             }
             for d in documents
+        ]
+        blocks += [
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{i.media_type};base64,{base64.b64encode(i.data).decode('ascii')}"
+                },
+            }
+            for i in images
         ]
         out.append({"role": message.role, "content": blocks})
     elif text:
@@ -296,7 +315,7 @@ def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
     )
 
 
-def _map_error(exc: Exception) -> LlmError:
+def _map_error(exc: Exception, request: LlmRequest) -> LlmError:
     """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
     if isinstance(exc, LlmError):
         return exc
@@ -306,6 +325,8 @@ def _map_error(exc: Exception) -> LlmError:
         return LlmConnectionError("Could not connect to the AI provider.")
     if isinstance(exc, openai.APIStatusError):
         status = exc.status_code
+        if rejects_image_input(request, status, str(exc)):
+            return LlmUnsupportedInputError("The AI model cannot read image input.")
         if status in (401, 403):
             return LlmAuthError("The AI provider rejected the API key.")
         if status == 402 or (status == 429 and _is_quota(exc)):

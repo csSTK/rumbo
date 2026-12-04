@@ -12,6 +12,7 @@ import pytest
 from rumbo.integrations.llm.openai_compatible import OpenAICompatibleClient
 from rumbo.integrations.llm.types import (
     DocumentPart,
+    ImagePart,
     LlmConnectionError,
     LlmOutputError,
     LlmQuotaError,
@@ -27,7 +28,17 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.integrations.llm.url_safety import create_safe_client
 
-from .contract import SECRET, AdapterHarness, Answer, Handler, LlmClientContract
+from .contract import (
+    IMAGE_B64,
+    IMAGE_BYTES,
+    SECRET,
+    AdapterHarness,
+    Answer,
+    Handler,
+    LlmClientContract,
+    check_image_bytes_never_leak,
+    check_image_rejection_is_unsupported_input,
+)
 
 PUBLIC_IP = "93.184.216.34"
 BASE_URL = "https://llm.example.com/v1"
@@ -434,3 +445,29 @@ async def test_pdf_document_part_is_sent_as_file_content_part() -> None:
     assert user[1]["file"]["filename"] == "t.pdf"
     expected = "data:application/pdf;base64," + base64.b64encode(b"%PDF-1.4 x").decode()
     assert user[1]["file"]["file_data"] == expected
+
+
+def _image_400(message: str = "This model does not support image input.") -> httpx.Response:
+    return _json(
+        400, {"error": {"message": message, "type": "invalid_request_error", "code": None}}
+    )
+
+
+async def test_image_part_is_sent_as_image_url_with_data_url() -> None:
+    img = ImagePart(data=IMAGE_BYTES, media_type="image/jpeg")
+    messages = [Message(role="user", content=[TextPart(text="read"), img])]
+    sent = _body(await _capture(_plain(messages=messages)))["messages"]
+    user = [m for m in sent if m["role"] == "user"][0]["content"]
+    assert user[0] == {"type": "text", "text": "read"}
+    assert user[1] == {
+        "type": "image_url",
+        "image_url": {"url": f"data:image/jpeg;base64,{IMAGE_B64}"},
+    }
+
+
+async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> None:
+    await check_image_rejection_is_unsupported_input(OpenAIHarness(), _image_400())
+
+
+async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
+    await check_image_bytes_never_leak(OpenAIHarness(), _image_400(), caplog)
