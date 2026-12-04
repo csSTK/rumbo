@@ -582,8 +582,11 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/holidays/models.py: `HolidayFetch` (`holiday_fetches`, unique (country, year), `fetched_at`) and `PublicHoliday` (`public_holidays`, unique (country, date, local_name), index (country, date)); CHAR(2) country, no trip or user FKs
 - backend/tests/holidays/test_models.py: fetch and holiday rows roundtrip; a second fetch for the same country and year violates the unique key; other year or country allowed; same date and local name violates; same date with different local names allowed
 - backend/tests/holidays/test_migration.py: 0058 up/down (0057 base) and the unique and lookup index definitions
-- backend/src/rumbo/holidays/schemas.py: `HolidayOut` (date, local_name, name)
-- backend/src/rumbo/holidays/service.py: `day_date`, `day_countries` (stay place, else last stop; ZZ/missing resolved by point, else None), `stored_holidays` (DB only), `ensure_holidays` (fetch only without a fetch row; HolidayError keeps old rows), `refresh_holidays` (missing or >30 d old pairs of current trips)
+- backend/src/rumbo/holidays/schemas.py: `HolidayOut` (date, local_name, name), `HolidayNameOut`, `DayHolidaysOut` (day_id, date, country, holidays)
+- backend/src/rumbo/holidays/service.py: `day_date`, `day_countries` (stay place, else last stop; ZZ/missing resolved by point, else None), `stored_holidays` (DB only), `ensure_holidays` (fetch only without a fetch row; HolidayError keeps old rows), `refresh_holidays` (missing or >30 d old pairs of current trips), `trip_holidays` (fills missing country-years, returns `DayHolidaysOut` per day with holidays)
+- backend/src/rumbo/holidays/router.py: `GET /api/trips/{id}/holidays` (any member incl. viewers; fills missing country-years via `ensure_holidays`, commits, returns `DayHolidaysOut` per day with holidays, by date; a failed fill returns stored data)
+- backend/tests/holidays/conftest.py: re-exports the trips `make_actor` fixtures
+- backend/tests/holidays/test_router.py: per-country day holidays, no second source call, source error keeps 200 and stored data, foreign trip 404, viewer 200, no session 401 (each after an owner 200), trip over New Year fetches both years
 - backend/src/rumbo/jobs/holiday_refresh.py: `JOB` every 6 h running `refresh_holidays` with the Nager source
 - backend/tests/holidays/test_service.py: day country resolution, cache fill, unsupported country, error keeps rows
 - backend/tests/jobs/test_holiday_refresh.py: refresh age rules, missing pair, past trip, New Year, failing pair, registry

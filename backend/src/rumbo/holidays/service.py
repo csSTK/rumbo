@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.holidays.models import HolidayFetch
 from rumbo.holidays.models import PublicHoliday as HolidayRow
-from rumbo.holidays.schemas import HolidayOut
+from rumbo.holidays.schemas import DayHolidaysOut, HolidayNameOut, HolidayOut
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.holidays import HolidayError, HolidaySource
 from rumbo.trips.models import Day, Place, Stay, Stop, Trip
@@ -45,11 +45,23 @@ def _place_country(place: Place | None) -> str | None:
     return found if found and found != UNKNOWN_COUNTRY else None
 
 
+async def _live_days(session: AsyncSession, trip: Trip) -> list[Day]:
+    return list(
+        (
+            await session.scalars(
+                select(Day).where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
+            )
+        ).all()
+    )
+
+
 async def day_countries(session: AsyncSession, trip: Trip) -> dict[uuid.UUID, str | None]:
     """Country of each non-deleted day: its stay's place, else its last stop's place, else None."""
-    days = (
-        await session.scalars(select(Day).where(Day.trip_id == trip.id, Day.deleted_at.is_(None)))
-    ).all()
+    return await _countries_of_days(session, await _live_days(session, trip))
+
+
+async def _countries_of_days(session: AsyncSession, days: list[Day]) -> dict[uuid.UUID, str | None]:
+    """Country of each non-deleted day: its stay's place, else its last stop's place, else None."""
     if not days:
         return {}
     stay_ids = {d.stay_id for d in days if d.stay_id is not None}
@@ -202,3 +214,41 @@ async def refresh_holidays(session: AsyncSession, source: HolidaySource, now: dt
         if await _fetch_and_store(session, source, country, year, now):
             fetched += 1
     return fetched
+
+
+async def trip_holidays(
+    session: AsyncSession, source: HolidaySource, trip: Trip, now: dt.datetime
+) -> list[DayHolidaysOut]:
+    """Holidays on a trip's days by each day's own country, ordered by date.
+
+    Missing country-years are fetched first (the caller commits); a failed fetch leaves what is
+    stored. Days without a date or country are omitted."""
+    days = await _live_days(session, trip)
+    countries = await _countries_of_days(session, days)
+    dated: list[tuple[Day, dt.date, str]] = []
+    for day in days:
+        date = day_date(trip, day)
+        country = countries.get(day.id)
+        if date is not None and country:
+            dated.append((day, date, country))
+    if not dated:
+        return []
+    for country, year in sorted({(c, d.year) for _, d, c in dated}):
+        await ensure_holidays(session, source, country, year, now)
+    stored = await stored_holidays(
+        session,
+        {c for _, _, c in dated},
+        min(d for _, d, _ in dated),
+        max(d for _, d, _ in dated),
+    )
+    out = [
+        DayHolidaysOut(
+            day_id=day.id,
+            date=date,
+            country=country,
+            holidays=[HolidayNameOut(local_name=h.local_name, name=h.name) for h in found],
+        )
+        for day, date, country in dated
+        if (found := stored.get((country, date)))
+    ]
+    return sorted(out, key=lambda e: (e.date, str(e.day_id)))
