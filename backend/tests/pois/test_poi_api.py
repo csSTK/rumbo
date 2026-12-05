@@ -18,6 +18,8 @@ from rumbo.integrations.pois import (
 )
 from rumbo.pois.service import POI_LIMIT
 from rumbo.trips.models import Day, Place, RouteLeg, Stop
+from tests.helpers.routing import FakeRouter, _use
+from tests.helpers.trips import _day, _place, _stop, _trip
 
 NEARBY = "/api/places/nearby"
 LINE = [(-9.14, 38.72), (-8.9, 39.5), (-8.61, 41.15)]
@@ -265,6 +267,64 @@ async def test_trip_pois_use_the_leg_corridor(alice, source, db_session: AsyncSe
     assert [tuple(p) for p in line] == LINE  # type: ignore[attr-defined]
     await alice.get(f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}&radius_km=3")
     assert len(source.calls) == 1
+
+
+async def test_in_place_leg_update_bumps_version_and_refetches_corridor_pois(  # type: ignore[no-untyped-def]
+    alice, source, db_session: AsyncSession
+) -> None:
+    # Guards the version part of the cache key for in-place updates. The real recompute never
+    # updates a leg in place (it inserts a new leg), see the test below.
+    trip_id, leg_id = await _trip_with_leg(alice, db_session)
+    url = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={leg_id}"
+    await alice.get(url)
+    await alice.get(url)
+    assert len(source.calls) == 1
+    leg = await db_session.get(RouteLeg, uuid.UUID(leg_id))
+    assert leg is not None
+    new_line = [(-9.2, 38.7), (-8.5, 40.0), (-8.61, 41.15)]
+    leg.geometry = new_line
+    await db_session.flush()
+    assert leg.version == 2
+    r = await alice.get(url)
+    assert r.status_code == 200, r.text
+    assert len(source.calls) == 2
+    assert [tuple(p) for p in source.calls[1][1]] == new_line  # type: ignore[attr-defined]
+
+
+async def test_real_leg_recompute_retires_the_old_leg_and_refetches_its_corridor_pois(
+    alice, source, db_session: AsyncSession
+) -> None:
+    router = FakeRouter()
+    _use(alice, router)
+    trip_id = await _trip(alice, vehicle_profile="car")
+    day = await _day(alice, trip_id)
+    place = await _place(db_session)
+    a, b, c = [await _stop(alice, trip_id, day["id"], place) for _ in range(3)]
+
+    async def leg_id(from_stop: dict[str, str], to_stop: dict[str, str]) -> str:
+        leg = await db_session.scalar(
+            select(RouteLeg).where(
+                RouteLeg.from_stop_id == uuid.UUID(from_stop["id"]),
+                RouteLeg.to_stop_id == uuid.UUID(to_stop["id"]),
+                RouteLeg.deleted_at.is_(None),
+            )
+        )
+        assert leg is not None
+        return str(leg.id)
+
+    old_url = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={await leg_id(a, b)}"
+    await alice.get(old_url)
+    await alice.get(old_url)
+    assert len(source.calls) == 1
+    # Moving B to position 2 reorders the day to A, C, B: the legs A-B and B-C are retired
+    # (soft-deleted) and the legs A-C and C-B are routed fresh, as new rows with new ids.
+    r = await alice.patch(f"/api/trips/{trip_id}/stops/{b['id']}", {"position": 2})
+    assert r.status_code == 200, r.text
+    assert (await alice.get(old_url)).status_code == 404
+    new_url = f"/api/trips/{trip_id}/pois?category=campsite&leg_id={await leg_id(a, c)}"
+    r = await alice.get(new_url)
+    assert r.status_code == 200, r.text
+    assert len(source.calls) == 2
 
 
 async def test_trip_pois_non_member_gets_404(make_actor, alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
