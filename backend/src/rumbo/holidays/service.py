@@ -71,6 +71,13 @@ async def day_countries(session: AsyncSession, trip: Trip) -> dict[uuid.UUID, st
     return await _countries_of_days(session, await _live_days(session, trip))
 
 
+async def destination_country(session: AsyncSession, trip: Trip) -> str | None:
+    """Country of the trip destination, the fallback for a day without its own country."""
+    if trip.destination_place_id is None:
+        return None
+    return _place_country(await session.get(Place, trip.destination_place_id))
+
+
 async def _countries_of_days(session: AsyncSession, days: list[Day]) -> dict[uuid.UUID, str | None]:
     """Country of each non-deleted day: its stay's place, else its last stop's place, else None."""
     if not days:
@@ -303,9 +310,7 @@ async def prompt_holidays(session: AsyncSession, trip: Trip) -> list[dict[str, s
         date = day_date(trip, day)
         if date is not None and start <= date <= end:
             by_date[date] = countries.get(day.id)
-    destination: str | None = None
-    if trip.destination_place_id is not None:
-        destination = _place_country(await session.get(Place, trip.destination_place_id))
+    destination = await destination_country(session, trip)
     per_date: dict[dt.date, str] = {}
     for offset in range((end - start).days + 1):
         date = start + dt.timedelta(days=offset)

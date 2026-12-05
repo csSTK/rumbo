@@ -14,7 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.models import Booking
 from rumbo.budget import fx
 from rumbo.budget.models import Expense
-from rumbo.holidays.service import day_countries, day_date, stored_holidays
+from rumbo.holidays.service import (
+    day_countries,
+    day_date,
+    destination_country,
+    stored_holidays,
+)
 from rumbo.integrations.weather import (
     DailyForecast,
     WeatherError,
@@ -177,19 +182,22 @@ async def holiday_flags(
     db: AsyncSession, trip: Trip, days: Sequence[Day]
 ) -> dict[uuid.UUID, bool | str]:
     """Day id -> the holiday's local name (True when it has none) when the stored holidays (DB
-    only, never fetched here) have that day's date for the day's country. Empty for an undated
-    trip or days without a country."""
+    only, never fetched here) have that day's date for the day's country (its stay, else its last
+    stop, else the trip destination's, the same rule as `holidays.service.prompt_holidays`).
+    Empty for an undated trip or days without a country."""
     dated = {d.id: day_date(trip, d) for d in days}
     dates = [x for x in dated.values() if x is not None]
     if not dates:
         return {}
     countries = await day_countries(db, trip)
-    stored = await stored_holidays(db, {c for c in countries.values() if c}, min(dates), max(dates))
+    destination = await destination_country(db, trip)
+    resolved = {d.id: countries.get(d.id) or destination for d in days}
+    stored = await stored_holidays(db, {c for c in resolved.values() if c}, min(dates), max(dates))
     return {
         day_id: stored[(country.upper(), when)][0].local_name or True
         for day_id, when in dated.items()
         if when is not None
-        and (country := countries.get(day_id))
+        and (country := resolved.get(day_id))
         and (country.upper(), when) in stored
     }
 

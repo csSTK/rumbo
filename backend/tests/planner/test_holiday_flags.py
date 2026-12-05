@@ -67,3 +67,27 @@ async def test_holiday_of_another_country_does_not_close(db_session: AsyncSessio
 async def test_no_stored_holidays_means_no_closed_issue(db_session: AsyncSession) -> None:
     trip = await _seed(db_session, "DE", None)
     assert [i for i in await service.check_trip(db_session, trip) if i.code == "closed"] == []
+
+
+async def test_day_without_country_uses_the_destination_country(db_session: AsyncSession) -> None:
+    dest = _place("Berlin", "DE")
+    db_session.add(dest)
+    await db_session.flush()
+    trip = Trip(
+        title="T",
+        travel_style="city_trip",
+        start_date=date(2026, 11, 9),
+        end_date=date(2026, 11, 9),
+        destination_place_id=dest.id,
+    )
+    db_session.add(trip)
+    await db_session.flush()
+    day = Day(trip_id=trip.id, position=0)
+    db_session.add(day)
+    db_session.add(
+        HolidayRow(
+            country="DE", year=2026, date=date(2026, 11, 9), local_name="Feiertag", name="Holiday"
+        )
+    )
+    await db_session.flush()
+    assert await service.holiday_flags(db_session, trip, [day]) == {day.id: True}
