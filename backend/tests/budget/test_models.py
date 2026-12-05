@@ -292,3 +292,39 @@ async def test_settlement_rejects_invalid_values(
     db_session.add(_settlement(trip, a, b, **bad))
     with pytest.raises(IntegrityError):
         await db_session.flush()
+
+
+async def test_deferred_member_fks_still_reject_non_member_at_immediate(
+    db_session: AsyncSession,
+) -> None:
+    # The member FKs are DEFERRABLE INITIALLY IMMEDIATE: deferring them lets the write pass the
+    # flush, but the check still runs when the constraints go immediate again (or at commit).
+    a, _, trip = await _setup(db_session)
+    outsider = await _user(db_session, "x@example.com")
+    exp = _expense(trip, a)
+    db_session.add(exp)
+    await db_session.flush()
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():  # the savepoint rolls back the deferral too
+            await db_session.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+            db_session.add(
+                ExpenseShare(expense_id=exp.id, trip_id=trip.id, user_id=outsider.id, share_minor=1)
+            )
+            await db_session.flush()  # deferred: no error yet
+            await db_session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+    assert (await db_session.scalars(select(ExpenseShare))).all() == []
+
+
+async def test_deferred_payer_fk_rejects_non_member_when_checked(
+    db_session: AsyncSession,
+) -> None:
+    a, _, trip = await _setup(db_session)
+    outsider = await _user(db_session, "x@example.com")
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+            db_session.add(_expense(trip, outsider))
+            await db_session.flush()  # deferred: no error yet
+            await db_session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+    assert (await db_session.scalars(select(Expense).where(Expense.trip_id == trip.id))).all() == []
+    assert a  # member of `trip`, unrelated
