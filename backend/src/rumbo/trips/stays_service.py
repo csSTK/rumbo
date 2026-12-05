@@ -120,6 +120,35 @@ async def list_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[StayOut]:
     return [_out(s) for s in await _live_stays(db, trip_id)]
 
 
+async def _fill_run(
+    db: AsyncSession, access: TripAccess, live: list[Day], nights: int
+) -> list[Day]:
+    """The days a new stay takes over: the first `nights` days of the earliest run of
+    consecutive days that have no stay and are no travel days (a transport booking covers
+    them). Only dated trips fill; undated trips append."""
+    trip = access.trip
+    if trip.start_date is None or all(d.stay_id is not None for d in live):
+        return []
+    from rumbo.planner.service import day_transport  # planner imports trips: no top-level cycle
+
+    travel = set(await day_transport(db, trip))
+    run: list[Day] = []
+    for day in live:
+        if day.stay_id is None and day.position not in travel:
+            run.append(day)
+        elif run:
+            break
+    return run[:nights]
+
+
+def _fill_position(stays: list[Stay], live: list[Day], first: int) -> int:
+    """Stay position for a stay whose days start at index `first` of `live`: after the last
+    stay that has a day before it."""
+    before = {d.stay_id for d in live[:first] if d.stay_id is not None}
+    last = [i for i, s in enumerate(stays) if s.id in before]
+    return last[-1] + 1 if last else 0
+
+
 async def create_stay(
     db: AsyncSession,
     access: TripAccess,
@@ -127,9 +156,12 @@ async def create_stay(
     body: StayCreate,
     *,
     days: bool = True,
+    fill_stayless: bool = False,
     commit: bool = True,
 ) -> StayOut:
-    """`days=False` stores the stay row only (sync: the client sends its days as own rows)."""
+    """`days=False` stores the stay row only (sync: the client sends its days as own rows).
+    `fill_stayless=True` (REST, assistant) lets the stay take the earliest run of stay-less
+    days of a dated trip before any day is appended; the default always appends."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -139,8 +171,13 @@ async def create_stay(
     stays = await _live_stays(db, trip_id)
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stay = Stay(trip_id=trip_id, position=0, **values)
+    live = await _live_days(db, trip_id) if days else []
+    fill = await _fill_run(db, access, live, body.nights) if days and fill_stayless else []
+    position = body.position
+    if fill:
+        position = _fill_position(stays, live, live.index(fill[0]))
     order = list(stays)
-    _insert_at(order, stay, body.position)
+    _insert_at(order, stay, position)
     await _resequence_stays(db, order, new=stay)
     stay.position = order.index(stay)
     db.add(stay)
@@ -150,10 +187,18 @@ async def create_stay(
         await db.rollback()
         raise _conflict("A stay with this id already exists") from None
     if days:
-        live = await _live_days(db, trip_id)
-        index = _block_index(order[order.index(stay) + 1 :], live)
-        block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(body.nights)]
-        await _splice_days(db, trip_id, live, index, block)
+        extra = body.nights - len(fill)
+        for day in fill:
+            day.stay_id = stay.id
+        if extra > 0:
+            block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(extra)]
+            if fill:
+                index = live.index(fill[-1]) + 1
+            else:
+                index = _block_index(order[order.index(stay) + 1 :], live)
+            await _splice_days(db, trip_id, live, index, block)
+        else:
+            await db.flush()
         await _sync_end_date(db, access)
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)

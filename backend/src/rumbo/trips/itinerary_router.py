@@ -96,7 +96,7 @@ async def list_stays(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[Stay
 async def create_stay(
     trip_id: uuid.UUID, body: StayCreate, access: Editor, db: Db, routing: Route
 ) -> StayOut:
-    return await stays_service.create_stay(db, access, routing, body)
+    return await stays_service.create_stay(db, access, routing, body, fill_stayless=True)
 
 
 @router.patch("/stays/{stay_id}")
