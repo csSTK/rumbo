@@ -184,4 +184,109 @@ describe('GlassSheet trip header', () => {
     fireEvent.keyDown(handle, { key: 'ArrowDown' })
     expect(sheetHeight()).toBeLessThan(half)
   })
+
+  function renderWithHeader(onInset?: (i: { bottom: number; left: number }) => void, startSnap: 'half' | 'full' = 'full') {
+    const state = { bottom: 180, fire: undefined as (() => void) | undefined }
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { state.fire = cb }
+      observe() {}
+      disconnect() {}
+    })
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('trip-page__header') ? ({ bottom: state.bottom } as DOMRect) : real.call(this)
+    })
+    render(
+      <div>
+        <div className="trip-page__header" />
+        <GlassSheet label="Test" snap={startSnap} onInsetChange={onInset}>
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    return state
+  }
+
+  it('re-applies the snap after a running spring when the header changed meanwhile', () => {
+    stubReducedMotion(false)
+    const state = renderWithHeader(undefined, 'half')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Resize sheet' }), { key: 'ArrowUp' })
+    act(() => void vi.advanceTimersByTime(80))
+    expect(sheetHeight()).toBeLessThan(snapHeights(window.innerHeight, 180).full)
+    state.bottom = 100
+    act(() => state.fire?.())
+    act(() => void vi.advanceTimersByTime(2000))
+    expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
+  })
+
+  it('re-measures the header on release when it changed during a drag', () => {
+    stubReducedMotion(false)
+    const state = renderWithHeader()
+    act(() => void vi.advanceTimersByTime(2000))
+    const handle = screen.getByRole('button', { name: 'Resize sheet' })
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300, timeStamp: 0 })
+    state.bottom = 100
+    act(() => state.fire?.())
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290, timeStamp: 50 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 290, timeStamp: 3000 })
+    act(() => void vi.advanceTimersByTime(2000))
+    expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
+  })
+
+  it('reports the new map inset once after a header resize at full', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    const state = renderWithHeader(onInset)
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: Math.round(snapHeights(window.innerHeight, 180).full), left: 0 })
+    onInset.mockClear()
+    state.bottom = 100
+    act(() => state.fire?.())
+    act(() => state.fire?.())
+    expect(onInset).not.toHaveBeenCalled() // debounced, not per observer call
+    act(() => void vi.advanceTimersByTime(300))
+    expect(onInset).toHaveBeenCalledTimes(1)
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: Math.round(snapHeights(window.innerHeight, 100).full), left: 0 })
+  })
+
+  it('reports the inset on release after a header change during a drag with reduced motion', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    const state = renderWithHeader(onInset)
+    const handle = screen.getByRole('button', { name: 'Resize sheet' })
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300, timeStamp: 0 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290, timeStamp: 50 })
+    onInset.mockClear()
+    state.bottom = 100
+    act(() => state.fire?.())
+    act(() => void vi.advanceTimersByTime(300))
+    expect(onInset).not.toHaveBeenCalled()
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 290, timeStamp: 3000 })
+    expect(onInset).toHaveBeenCalledTimes(1)
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: Math.round(snapHeights(window.innerHeight, 100).full), left: 0 })
+  })
+
+  it('reports nothing for a header change at half', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    const state = renderWithHeader(onInset, 'half')
+    onInset.mockClear()
+    state.bottom = 100
+    act(() => state.fire?.())
+    act(() => void vi.advanceTimersByTime(300))
+    expect(onInset).not.toHaveBeenCalled()
+  })
+
+  it('applies a viewport resize after a reduced-motion snap change', () => {
+    stubReducedMotion(true)
+    const handle = renderSheet()
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    const old = window.innerHeight
+    window.innerHeight = 500
+    try {
+      act(() => void window.dispatchEvent(new Event('resize')))
+      expect(sheetHeight()).toBeCloseTo(snapHeights(500).full)
+    } finally {
+      window.innerHeight = old
+    }
+  })
 })

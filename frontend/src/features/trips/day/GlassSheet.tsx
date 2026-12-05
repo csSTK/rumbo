@@ -10,6 +10,9 @@ const MAX_HEADER_RESERVE = 0.25
 
 const SHEET_SPRING = { response: 0.3, damping: 0.8 }
 
+/** Wait this long after the last header size change before re-reporting the map inset. */
+const INSET_DEBOUNCE_MS = 150
+
 function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 }
@@ -67,13 +70,17 @@ export function GlassSheet({
     if (sheet.current) sheet.current.style.height = `${h}px`
   }, [])
 
+  const settled = useRef<(() => void) | null>(null)
+
   const goTo = useCallback(
     (target: Snap, initialVelocity = 0) => {
       cancel.current?.()
+      cancel.current = null
       setSnap(target)
       const to = heights()[target]
       if (reducedMotion()) {
         apply(to)
+        settled.current?.()
         return
       }
       cancel.current = animateSpring(
@@ -87,6 +94,7 @@ export function GlassSheet({
         },
         () => {
           cancel.current = null
+          settled.current?.()
         },
       )
     },
@@ -104,7 +112,10 @@ export function GlassSheet({
     } else {
       apply(heights()[snapRef.current])
     }
-    return () => cancel.current?.()
+    return () => {
+      cancel.current?.()
+      cancel.current = null
+    }
   }, [apply, desktop, heights])
 
   // A new requested snap point (tab bar) moves the sheet there, unless it is already there.
@@ -126,31 +137,60 @@ export function GlassSheet({
     return () => window.removeEventListener('resize', onResize)
   }, [apply, desktop, heights])
 
-  // The trip header can change height (phone collapse toggle, padding transition): re-apply the
-  // current snap so 'full' keeps clearing it, unless an animation or drag is running.
-  useEffect(() => {
-    const header = sheet.current?.parentElement?.querySelector('.trip-page__header')
-    if (desktop || !header || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      if (cancel.current || drag.current) return
-      apply(heights()[snapRef.current])
-    })
-    observer.observe(header)
-    return () => observer.disconnect()
-  }, [apply, desktop, heights])
-
   // Report the resting snap height (not the animated one), so the map refits once per snap.
   const reportInset = useRef(onInsetChange)
   reportInset.current = onInsetChange
-  useLayoutEffect(() => {
-    if (desktop) {
-      reportInset.current?.({ bottom: 0, left: Math.round(sheet.current?.getBoundingClientRect().width ?? 0) })
-    } else {
-      // The sheet may sit above the tab bar: the map is covered by its height plus that clearance.
-      const clearance = aboveBar && sheet.current ? Math.max(0, window.innerHeight - sheet.current.getBoundingClientRect().bottom) : 0
-      reportInset.current?.({ bottom: Math.round(heights()[snap] + clearance), left: 0 })
+  const lastInset = useRef<string>('')
+  const report = useCallback(
+    (onlyIfChanged = false) => {
+      const el = sheet.current
+      const inset = desktop
+        ? { bottom: 0, left: Math.round(el?.getBoundingClientRect().width ?? 0) }
+        : {
+            // The sheet may sit above the tab bar: the map is covered by its height plus that clearance.
+            bottom: Math.round(
+              heights()[snapRef.current] +
+                (aboveBar && el ? Math.max(0, window.innerHeight - el.getBoundingClientRect().bottom) : 0),
+            ),
+            left: 0,
+          }
+      const key = `${inset.bottom}/${inset.left}`
+      if (onlyIfChanged && key === lastInset.current) return
+      lastInset.current = key
+      reportInset.current?.(inset)
+    },
+    [desktop, aboveBar, heights],
+  )
+  // A spring that ends after a header change reports the inset then (see goTo).
+  settled.current = () => report(true)
+
+  // The trip header can change height (phone collapse toggle, padding transition): re-apply the
+  // current snap so 'full' keeps clearing it. A running spring is retargeted from its current
+  // height and velocity (interruptible); a drag re-measures on release (goTo). The map inset is
+  // re-reported once the header settles (debounced), only when it changed.
+  useEffect(() => {
+    const header = sheet.current?.parentElement?.querySelector('.trip-page__header')
+    if (desktop || !header || typeof ResizeObserver === 'undefined') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new ResizeObserver(() => {
+      if (drag.current) return
+      if (cancel.current) goTo(snapRef.current, velocity.current)
+      else apply(heights()[snapRef.current])
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!drag.current && !cancel.current) report(true)
+      }, INSET_DEBOUNCE_MS)
+    })
+    observer.observe(header)
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
     }
-  }, [desktop, snap, aboveBar, heights])
+  }, [apply, desktop, heights, goTo, report, aboveBar])
+
+  useLayoutEffect(() => {
+    report()
+  }, [snap, report])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is
