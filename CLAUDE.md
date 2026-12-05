@@ -123,6 +123,7 @@ The `/next-task*` skills, `text-to-task`, `watch-ci`, the implementer agents, `.
 - Service worker / PWA specs are named `pwa*.spec.ts` and run in the Playwright project `pwa` against the production build via `vite preview`; all other specs run in `chromium` against the Vite dev server. `pnpm e2e --project=chromium` skips the build; `E2E_SKIP_BUILD=1` reuses an existing `dist/`.
 - Focused: `pnpm e2e e2e/<feature>.spec.ts`. Run the full `pnpm e2e` if `src/app/`, `src/shared/`, `e2e/fixtures/`, `playwright.config.ts`, `vite.config.ts` or `pwa-manifest.ts` changed.
 - The dev server port is derived from the checkout directory (`e2e-config/port.ts`), so parallel worktrees never collide; `E2E_PORT` overrides it.
+- A Playwright global setup (`e2e-config/warmup.setup.ts`) crawls the dev server's module graph once before the specs, chromium workers are capped (2 on CI, at most 4 locally) and the e2e dev server runs with `E2E_NO_WATCH=1` (no file watching), so cold-module loads and mid-run reloads don't time out specs.
 
 ### Dependency updates (`next-task-deps`)
 
