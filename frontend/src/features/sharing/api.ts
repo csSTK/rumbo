@@ -29,8 +29,19 @@ export interface SharedStop {
   place: { name: string; longitude: number; latitude: number }
 }
 
+/** A run of nights at one place: name, coordinates and the night count only. */
+export interface SharedStay {
+  position: number
+  nights: number
+  place: SharedPlace
+}
+
 export interface SharedDay {
   position: number
+  /** The day's calendar date (YYYY-MM-DD); null without a trip start date. */
+  date?: string | null
+  /** `SharedStay.position` of the stay the day belongs to; null/missing = none. */
+  stay_position?: number | null
   title: string | null
   /** Where the group sleeps that night: name and coordinates only. */
   lodging: SharedPlace | null
@@ -72,6 +83,7 @@ export interface SharedTrip {
     /** Only present when the owner opted in on the link. */
     origin?: SharedPlace | null
   }
+  stays?: SharedStay[]
   days: SharedDay[]
   legs: SharedLeg[]
   origin_legs?: SharedOriginLeg[]

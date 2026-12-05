@@ -363,4 +363,78 @@ describe('SharedTripPage origin', () => {
     expect(s).toBeLessThan(53.5)
     expect(n).toBeGreaterThan(53.5)
   })
+
+  describe('stay groups', () => {
+    const stop = (id: string, name: string) => ({
+      id,
+      position: 0,
+      kind: 'sight',
+      planned_arrival: null,
+      planned_departure: null,
+      duration_minutes: null,
+      place: { name, longitude: 1, latitude: 2 },
+    })
+    const grouped = {
+      trip: { title: 'Iberia', start_date: '2027-05-03', end_date: '2027-05-07', travel_style: 'city_trip' },
+      stays: [
+        { position: 0, nights: 2, place: { name: 'Lisbon', longitude: -9.1, latitude: 38.7 } },
+        { position: 1, nights: 3, place: { name: 'Porto', longitude: -8.6, latitude: 41.1 } },
+      ],
+      days: [
+        { position: 0, date: '2027-05-03', stay_position: 0, title: null, stops: [stop('a', 'Alfama')] },
+        { position: 1, date: '2027-05-04', stay_position: 0, title: null, stops: [] },
+        { position: 2, date: '2027-05-05', stay_position: 1, title: null, stops: [] },
+        { position: 3, date: '2027-05-06', stay_position: 1, title: null, stops: [] },
+        { position: 4, date: '2027-05-07', stay_position: 1, title: null, stops: [stop('b', 'Ribeira')] },
+      ],
+      legs: [],
+    }
+
+    it('groups days under stay headers with nights and the date range', async () => {
+      stubApi({}, grouped)
+      renderPage()
+      const lisbon = await screen.findByRole('group', { name: 'Lisbon' })
+      expect(within(lisbon).getByText(/2 nights/)).toBeInTheDocument()
+      expect(within(lisbon).getByText(/May 3 – May 4, 2027/)).toBeInTheDocument()
+      expect(within(lisbon).getByRole('region', { name: 'Day 1' })).toBeInTheDocument()
+      const porto = screen.getByRole('group', { name: 'Porto' })
+      expect(within(porto).getByText(/3 nights/)).toBeInTheDocument()
+      expect(within(porto).getByRole('region', { name: 'Day 5' })).toBeInTheDocument()
+    })
+
+    it('shows each day with its date', async () => {
+      stubApi({}, grouped)
+      renderPage()
+      const day = await screen.findByRole('region', { name: 'Day 1' })
+      expect(within(day).getByText('May 3, 2027')).toBeInTheDocument()
+    })
+
+    it('collapses consecutive empty days into one row that expands', async () => {
+      stubApi({}, grouped)
+      renderPage()
+      const porto = await screen.findByRole('group', { name: 'Porto' })
+      expect(within(porto).queryByRole('region', { name: 'Day 3' })).not.toBeInTheDocument()
+      const toggle = within(porto).getByRole('button', { name: /2 free days/ })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await userEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(within(porto).getByRole('region', { name: 'Day 3' })).toBeInTheDocument()
+      expect(within(porto).getByRole('region', { name: 'Day 4' })).toBeInTheDocument()
+    })
+
+    it('keeps a single empty day as a normal day', async () => {
+      stubApi({}, grouped)
+      renderPage()
+      const lisbon = await screen.findByRole('group', { name: 'Lisbon' })
+      expect(within(lisbon).getByRole('region', { name: 'Day 2' })).toBeInTheDocument()
+      expect(within(lisbon).queryByRole('button', { name: /free day/ })).not.toBeInTheDocument()
+    })
+
+    it('renders old payloads without stays as a flat list', async () => {
+      stubApi()
+      renderPage()
+      expect(await screen.findByRole('region', { name: 'Day 1: Coast' })).toBeInTheDocument()
+      expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    })
+  })
 })

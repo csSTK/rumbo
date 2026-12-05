@@ -69,4 +69,24 @@ describe('SharedTripPage in German', () => {
     )
     expect(await screen.findByText('Dieser Link ist nicht mehr verfügbar.')).toBeInTheDocument()
   })
+
+  it('shows German stay headers and the collapsed free days row', async () => {
+    const empty = (position: number, date: string) => ({ position, date, stay_position: 0, title: null, stops: [] })
+    const grouped = {
+      trip: shared.trip,
+      stays: [{ position: 0, nights: 3, place: { name: 'Porto', longitude: -8.6, latitude: 41.1 } }],
+      days: [empty(0, '2027-05-03'), empty(1, '2027-05-04'), empty(2, '2027-05-05')],
+      legs: [],
+    }
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(grouped))))
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    const group = await screen.findByRole('group', { name: 'Porto' })
+    expect(within(group).getByText(/3 Nächte/)).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: /3 freie Tage/ })).toBeInTheDocument()
+  })
 })

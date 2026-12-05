@@ -33,6 +33,7 @@ from rumbo.trips.sharing_schemas import (
     SharedLeg,
     SharedOriginLeg,
     SharedPlace,
+    SharedStay,
     SharedStop,
     SharedTripInfo,
     SharedTripOut,
@@ -190,9 +191,22 @@ async def _live_lodging_places(db: AsyncSession, trip_id: uuid.UUID) -> dict[uui
     return {lodging_id: place for lodging_id, place in rows.all()}
 
 
+async def _live_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[tuple[Stay, Place]]:
+    """Live stays in order with their places. Notes stay behind."""
+    rows = await db.execute(
+        select(Stay, Place)
+        .join(Place, Place.id == Stay.place_id)
+        .where(Stay.trip_id == trip_id, Stay.deleted_at.is_(None), Place.deleted_at.is_(None))
+        .order_by(Stay.position)
+    )
+    return list(rows.all())
+
+
 async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False) -> SharedTripOut:
     itinerary = await _live_itinerary(db, trip.id)
     lodging_places = await _live_lodging_places(db, trip.id)
+    stays = await _live_stays(db, trip.id)
+    stay_position = {stay.id: stay.position for stay, _ in stays}
     # The origin (home) is shown only when the owner opted in on this link. A soft-deleted
     # origin place yields no origin legs (`legs.origin_pairs` skips it).
     all_legs = [leg for leg in await legs.list_legs(db, trip) if leg.status == "computed"]
@@ -251,9 +265,25 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
                 else None
             ),
         ),
+        stays=[
+            SharedStay(
+                position=stay.position,
+                nights=stay.nights,
+                place=SharedPlace(
+                    name=place.name, longitude=place.location[0], latitude=place.location[1]
+                ),
+            )
+            for stay, place in stays
+        ],
         days=[
             SharedDay(
                 position=day.position,
+                date=(
+                    trip.start_date + timedelta(days=day.position)
+                    if trip.start_date is not None
+                    else None
+                ),
+                stay_position=stay_position.get(day.stay_id) if day.stay_id is not None else None,
                 title=day.title,
                 lodging=(
                     SharedPlace(

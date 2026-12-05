@@ -169,6 +169,51 @@ def _keys(value, path=""):  # type: ignore[no-untyped-def]
     return out
 
 
+async def test_public_view_stays_and_days_carry_only_allowlisted_keys(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    owner, t, days, _ = await _setup(make_actor, db_session)
+    place = uuid.UUID(await _place(db_session, "Lisbon stay"))
+    stay = Stay(
+        trip_id=uuid.UUID(t), place_id=place, position=0, nights=2, notes="secret stay note"
+    )
+    gone = Stay(
+        trip_id=uuid.UUID(t),
+        place_id=place,
+        position=1,
+        nights=1,
+        deleted_at=datetime.now(UTC),
+    )
+    db_session.add_all([stay, gone])
+    await db_session.flush()
+    first = await db_session.get(Day, uuid.UUID(days[0]["id"]))
+    assert first is not None
+    first.stay_id = stay.id
+    first.notes = "secret day note"
+    await db_session.commit()
+    token = await _share(owner, t)
+    r = await _anon(owner).get(f"/api/shared/{token}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["stays"][0]["nights"] == 2 and body["stays"][0]["place"]["name"] == "Lisbon stay"
+    assert set(body["stays"][0]) == {"position", "nights", "place"}
+    assert set(body["stays"][0]["place"]) == {"name", "longitude", "latitude"}
+    assert len(body["stays"]) == 1  # the deleted stay is gone
+    assert set(body["days"][0]) == {
+        "position",
+        "date",
+        "stay_position",
+        "title",
+        "lodging",
+        "stops",
+    }
+    assert body["days"][0]["date"] == "2027-05-01"
+    assert body["days"][1]["date"] == "2027-05-02"
+    assert body["days"][0]["stay_position"] == 0
+    assert body["days"][1]["stay_position"] is None
+    assert "secret stay note" not in r.text and "secret day note" not in r.text
+
+
 async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     owner, t, days, stops = await _setup(make_actor, db_session)
     await _add_lodging(db_session, t, days[:1], "Hotel Sol", notes="room 12 code 9912")
@@ -185,8 +230,11 @@ async def test_public_view_has_exactly_the_allowlisted_keys(make_actor, db_sessi
         "trip.travel_style",
         "trip.destination",
         "trip.origin",
+        "stays",
         "days",
         "days[].position",
+        "days[].date",
+        "days[].stay_position",
         "days[].title",
         "days[].lodging",
         "days[].lodging.name",

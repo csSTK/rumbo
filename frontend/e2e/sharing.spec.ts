@@ -245,3 +245,24 @@ test('owner toggles the wishlist switch of an active link', async ({ page, api }
   await expect(sw).toBeChecked()
   expect(patches).toEqual([{ include_wishlist: true }])
 })
+
+test('the shared page groups days under stays and expands collapsed free days', async ({ page, api }) => {
+  const stop = { id: 's9', position: 0, kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, place: { name: 'Lighthouse', longitude: 13.1, latitude: 67.9 } }
+  const empty = (position: number, date: string) => ({ position, date, stay_position: 0, title: null, stops: [] })
+  api.mock('GET', `/api/shared/${TOKEN}`, {
+    body: {
+      trip: shared.trip,
+      stays: [{ position: 0, nights: 3, place: { name: 'Reine', longitude: 13.09, latitude: 67.93 } }],
+      days: [{ position: 0, date: '2027-06-01', stay_position: 0, title: null, stops: [stop] }, empty(1, '2027-06-02'), empty(2, '2027-06-03')],
+      legs: [],
+    },
+  })
+  await page.goto(`/shared/${TOKEN}`)
+  const stay = page.getByRole('group', { name: 'Reine' })
+  await expect(stay).toContainText('3 nights')
+  await expect(stay.getByRole('region', { name: 'Day 1' })).toContainText('Jun 1, 2027')
+  const toggle = stay.getByRole('button', { name: /2 free days/ })
+  await expect(stay.getByRole('region', { name: 'Day 2' })).toHaveCount(0)
+  await toggle.click()
+  await expect(stay.getByRole('region', { name: 'Day 2' })).toBeVisible()
+})

@@ -84,8 +84,18 @@ class SharedStop(BaseModel):
     place: SharedPlace
 
 
+class SharedStay(BaseModel):
+    """A run of nights at one place: place name, coordinates and night count only (no notes)."""
+
+    position: int
+    nights: int
+    place: SharedPlace
+
+
 class SharedDay(BaseModel):
     position: int
+    date: date | None  # the trip start date plus the day position; None without a start date
+    stay_position: int | None  # `SharedStay.position` of the stay this day belongs to
     title: str | None
     lodging: SharedPlace | None  # where the group sleeps: name + coordinates only
     stops: list[SharedStop]
@@ -113,6 +123,7 @@ class SharedOriginLeg(BaseModel):
 
 class SharedTripOut(BaseModel):
     trip: SharedTripInfo
+    stays: list[SharedStay]
     days: list[SharedDay]
     legs: list[SharedLeg]
     origin_legs: list[SharedOriginLeg]  # empty unless the link shows the origin

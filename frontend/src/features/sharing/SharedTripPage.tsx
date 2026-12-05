@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { anyErrorText } from '../../shared/api/errorText'
-import { i18n } from '../../shared/i18n'
+import { currentFormatters, i18n } from '../../shared/i18n'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import type { MapMarker, RouteLine } from '../map/TripMap'
 import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
 import { homeMarkers, originRoutes } from '../trips/originRoutes'
-import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedTrip } from './api'
+import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedStay, type SharedTrip } from './api'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
@@ -89,6 +89,66 @@ function destinationFit(destination: SharedPlace | null): [number, number, numbe
       destination.longitude + POINT_FIT_SPAN,
       destination.latitude + POINT_FIT_SPAN,
     ]
+  )
+}
+
+interface DayEntry {
+  day: SharedDay
+  index: number
+}
+
+/** Consecutive days of one stay (or of no stay). */
+interface DayGroup {
+  stay: SharedStay | null
+  entries: DayEntry[]
+}
+
+/** One entry, or a run of two or more consecutive days without stops (collapsed). */
+type DayItem = { kind: 'day'; entry: DayEntry } | { kind: 'free'; entries: DayEntry[] }
+
+function groupByStay(days: SharedDay[], stays: SharedStay[]): DayGroup[] {
+  const byPosition = new Map(stays.map((st) => [st.position, st]))
+  const groups: DayGroup[] = []
+  days.forEach((day, index) => {
+    const stay = day.stay_position != null ? (byPosition.get(day.stay_position) ?? null) : null
+    const last = groups.at(-1)
+    if (last && last.stay === stay) last.entries.push({ day, index })
+    else groups.push({ stay, entries: [{ day, index }] })
+  })
+  return groups
+}
+
+function dayItems(entries: DayEntry[]): DayItem[] {
+  const items: DayItem[] = []
+  let run: DayEntry[] = []
+  const flush = () => {
+    if (run.length >= 2) items.push({ kind: 'free', entries: run })
+    else items.push(...run.map((entry): DayItem => ({ kind: 'day', entry })))
+    run = []
+  }
+  for (const entry of entries) {
+    if (entry.day.stops.length === 0) run.push(entry)
+    else {
+      flush()
+      items.push({ kind: 'day', entry })
+    }
+  }
+  flush()
+  return items
+}
+
+/** A collapsed row for consecutive days without stops; expands to the days themselves. */
+function FreeDays({ entries, renderDay }: { entries: DayEntry[]; renderDay: (entry: DayEntry) => ReactNode }) {
+  const { t } = useTranslation('sharing')
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="shared__free">
+      <button type="button" className="shared__free-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>{t('freeDays', { count: entries.length })}</span>
+        <span aria-hidden="true" className="shared__free-chevron" />
+      </button>
+      {open && entries.map(renderDay)}
+    </div>
   )
 }
 
@@ -223,6 +283,44 @@ export function SharedTripPage({
     .filter(Boolean)
     .join(' · ')
 
+  function renderDay({ day, index: i }: DayEntry) {
+  const label = day.title ? t('dayLabelTitled', { number: i + 1, title: day.title }) : t('dayLabel', { number: i + 1 })
+  return (
+    <section key={day.position} className="shared__day" aria-label={label}>
+      <h3 className="shared__day-title">{label}</h3>
+      {day.date && <p className="shared__meta">{currentFormatters().formatDateRange(day.date, null)}</p>}
+      {trip.origin && i === 0 && <p className="shared__meta">{t('origin.start', { place: trip.origin.name })}</p>}
+      {day.lodging && <p className="shared__meta">{t('sleepsAt', { name: day.lodging.name })}</p>}
+      {day.stops.length === 0 ? (
+        <p className="shared__meta">{t('noStops')}</p>
+      ) : (
+        <ol className="shared__stops">
+          {day.stops.map((stop) => {
+            const leg = legFrom.get(stop.id)
+            const time = stopTime(stop.planned_arrival)
+            return (
+              <li key={stop.id} className="shared__stop">
+                <span className="shared__stop-name">{stop.place.name}</span>
+                <span className="shared__meta">
+                  {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, time, stop.duration_minutes ? t('minutes', { count: stop.duration_minutes }) : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {leg && (
+                  <span className="shared__leg">
+                    {t('toNext', { distance: formatDistance(leg.distance_m), duration: formatDuration(leg.duration_s) })}
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      {trip.origin && i === days.length - 1 && <p className="shared__meta">{t('origin.end', { place: trip.origin.name })}</p>}
+    </section>
+  )
+  }
+
   return (
     <section className="shared">
       <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination ?? trip.origin ?? null)} />
@@ -234,39 +332,25 @@ export function SharedTripPage({
         </button>
       </div>
       <div className="shared__days">
-        {days.map((day, i) => {
-          const label = day.title ? t('dayLabelTitled', { number: i + 1, title: day.title }) : t('dayLabel', { number: i + 1 })
+        {groupByStay(days, query.data.stays ?? []).map((group) => {
+          const content = dayItems(group.entries).map((item) =>
+            item.kind === 'day' ? (
+              renderDay(item.entry)
+            ) : (
+              <FreeDays key={`free-${item.entries[0].day.position}`} entries={item.entries} renderDay={renderDay} />
+            ),
+          )
+          if (!group.stay) return content
+          const first = group.entries[0].day.date ?? null
+          const last = group.entries.at(-1)!.day.date ?? null
+          const range = first ? currentFormatters().formatDateRange(first, last) : null
           return (
-            <section key={day.position} className="shared__day" aria-label={label}>
-              <h2 className="shared__day-title">{label}</h2>
-              {trip.origin && i === 0 && <p className="shared__meta">{t('origin.start', { place: trip.origin.name })}</p>}
-              {day.lodging && <p className="shared__meta">{t('sleepsAt', { name: day.lodging.name })}</p>}
-              {day.stops.length === 0 ? (
-                <p className="shared__meta">{t('noStops')}</p>
-              ) : (
-                <ol className="shared__stops">
-                  {day.stops.map((stop) => {
-                    const leg = legFrom.get(stop.id)
-                    const time = stopTime(stop.planned_arrival)
-                    return (
-                      <li key={stop.id} className="shared__stop">
-                        <span className="shared__stop-name">{stop.place.name}</span>
-                        <span className="shared__meta">
-                          {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, time, stop.duration_minutes ? t('minutes', { count: stop.duration_minutes }) : null]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </span>
-                        {leg && (
-                          <span className="shared__leg">
-                            {t('toNext', { distance: formatDistance(leg.distance_m), duration: formatDuration(leg.duration_s) })}
-                          </span>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-              {trip.origin && i === days.length - 1 && <p className="shared__meta">{t('origin.end', { place: trip.origin.name })}</p>}
+            <section key={`stay-${group.entries[0].day.position}`} role="group" aria-label={group.stay.place.name} className="shared__stay">
+              <header className="shared__stay-header">
+                <h2 className="shared__stay-title">{group.stay.place.name}</h2>
+                <p className="shared__meta">{[t('stayNights', { count: group.stay.nights }), range].filter(Boolean).join(' · ')}</p>
+              </header>
+              {content}
             </section>
           )
         })}
