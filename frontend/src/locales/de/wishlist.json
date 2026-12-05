@@ -27,8 +27,9 @@
     "action": "{{name}} zu einem Tag hinzufügen",
     "title": "{{name}} zu einem Tag hinzufügen",
     "day": "Tag {{n}}",
-    "noDays": "Diese Reise hat noch keine Tage.",
-    "failed": "Der Stopp konnte nicht hinzugefügt werden. Versuch es noch einmal."
+    "noDays": "Diese Reise hat noch keine Tage. Leg zuerst die Reisedaten fest und füge den Ort dann einem Tag hinzu.",
+    "failed": "Der Stopp konnte nicht hinzugefügt werden. Versuch es noch einmal.",
+    "noPlace": "Dieser Ort ist noch nicht auf deinem Gerät verfügbar. Verbinde dich wieder und versuch es noch einmal."
   },
   "pin": {
     "label": "Gemerkter Ort {{name}}",
@@ -79,6 +80,9 @@
       "place_quota": "Das Tageslimit für neue Orte ist erreicht. Versuch es morgen noch einmal.",
       "network": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
       "other": "Der Import ist fehlgeschlagen. Versuch es noch einmal."
-    }
+    },
+    "resultAdded_one": "{{count}} Ort zur Merkliste hinzugefügt.",
+    "resultAdded_other": "{{count}} Orte zur Merkliste hinzugefügt.",
+    "resultNone": "Es wurde nichts Neues hinzugefügt."
   }
 }

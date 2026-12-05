@@ -102,6 +102,30 @@ describe('wishlist page', () => {
     expect(names()).toEqual(['Castle'])
   })
 
+  it('clears the already-on-the-wishlist notice when the list changes', async () => {
+    await setup('owner', [{ id: 'Castle', position: 0 }])
+    await db.places.put({ id: 'p-found', version: 1, deleted_at: null, name: 'Mercado da Ribeira', longitude: 1, latitude: 2, country_code: 'PT' } as never)
+    await db.wishlist_items.put({
+      id: 'Mercado', version: 1, deleted_at: null, trip_id: TRIP, place_id: 'p-found', note: null, category: null, added_by_user_id: 'u2', position: 1,
+    } as never)
+    renderPage()
+    await screen.findByText('Mercado da Ribeira')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'Mercado')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save Mercado da Ribeira' }))
+    expect(await screen.findByText('Mercado da Ribeira is already on the wishlist.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Castle' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(screen.queryByText(/already on the wishlist/)).toBeNull())
+  })
+
+  it('disables Add to day with a hint when the trip has no days', async () => {
+    await setup('owner', [{ id: 'Castle', position: 0 }])
+    renderPage()
+    const button = await screen.findByRole('button', { name: 'Add Castle to a day' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription(/no days yet/)
+  })
+
   it('has no Add to day for viewers', async () => {
     await setup('viewer', [{ id: 'Castle', position: 0 }])
     renderPage()

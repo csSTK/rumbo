@@ -72,13 +72,31 @@ export function ImportButton({ tripId, near, bbox }: { tripId: string; near: [nu
   const { t } = useTranslation('wishlist')
   const online = useOnlineStatus()
   const [open, setOpen] = useState(false)
+  const [result, setResult] = useState<number | null>(null)
   return (
     <div className="wishlist__import">
-      <button type="button" className="sheet__button sheet__button--quiet" disabled={!online} onClick={() => setOpen(true)}>
+      <button type="button" className="sheet__button sheet__button--quiet" disabled={!online} onClick={() => {
+          setResult(null)
+          setOpen(true)
+        }}>
         {t('import.action')}
       </button>
       {!online && <p className="wishlist__meta">{t('import.offline')}</p>}
-      {open && <ImportSheet tripId={tripId} near={near} bbox={bbox} onClose={() => setOpen(false)} />}
+      <p role="status" className="wishlist__meta">
+        {result === null ? '' : result > 0 ? t('import.resultAdded', { count: result }) : t('import.resultNone')}
+      </p>
+      {open && (
+        <ImportSheet
+          tripId={tripId}
+          near={near}
+          bbox={bbox}
+          onClose={() => setOpen(false)}
+          onDone={(added) => {
+            setResult(added)
+            setOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -87,7 +105,19 @@ export function ImportButton({ tripId, near, bbox }: { tripId: string; near: [nu
  * Uploads a Google Takeout export for a preview, lets the user review and fix the rows, and saves
  * only the selected located ones on confirm. Nothing is stored before that.
  */
-function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [number, number] | null; bbox: Bbox | null; onClose: () => void }) {
+function ImportSheet({
+  tripId,
+  near,
+  bbox,
+  onClose,
+  onDone,
+}: {
+  tripId: string
+  near: [number, number] | null
+  bbox: Bbox | null
+  onClose: () => void
+  onDone: (added: number) => void
+}) {
   const { t } = useTranslation('wishlist')
   const input = useRef<HTMLInputElement>(null)
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
@@ -165,8 +195,8 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
     setError(null)
     setBusy('adding')
     try {
-      await commitImport(tripId, items)
-      onClose()
+      const created = await commitImport(tripId, items)
+      onDone(created.length)
     } catch (e) {
       setError(errorKey(e))
       setBusy(null)
@@ -291,6 +321,13 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
                             {t('import.closeFind')}
                           </button>
                         </div>
+                      </div>
+                    )}
+                    {!r.finding && located && row.status === 'duplicate' && (
+                      <div className="wishlist-import__row-actions">
+                        <button type="button" className="day-sheet__text-button" disabled={adding} onClick={() => skip(row.index)}>
+                          {t('import.skip')}
+                        </button>
                       </div>
                     )}
                     {!r.finding && !located && (

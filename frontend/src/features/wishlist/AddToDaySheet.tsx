@@ -27,28 +27,36 @@ export function AddToDaySheet({
   stays,
   startDate,
   onClose,
+  onAdded,
 }: {
   item: WishlistItem
   days: Day[]
   stays: Stay[]
   startDate: string | null
   onClose: () => void
+  /** Called after the stop was added (instead of a plain cancel). */
+  onAdded?: () => void
 }) {
   const { t } = useTranslation('wishlist')
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'noPlace' | 'failed' | null>(null)
   const name = item.place?.name ?? t('unknownPlace')
 
   async function pick(day: Day) {
-    if (!item.place) return
+    if (!item.place) {
+      setFailed('noPlace')
+      return
+    }
+    setFailed(null)
     try {
       // item.category is the import's label (e.g. Takeout list); only a fallback, unknown labels map to 'other'.
       const cached = (await db.places.get(item.place_id))?.category
       const category = typeof cached === 'string' ? cached : item.category
       const place: PlaceResult = { ...item.place, address: null, category }
       await writeAddStop(db, day.id, place, stopKindFromPlace(place))
-      onClose()
+      if (onAdded) onAdded()
+      else onClose()
     } catch {
-      setFailed(true)
+      setFailed('failed')
     }
   }
 
@@ -73,9 +81,9 @@ export function AddToDaySheet({
             )
           })}
         </ul>
-        {failed && (
+        {failed !== null && (
           <p role="alert" className="wishlist__notice">
-            {t('addToDay.failed')}
+            {t(failed === 'noPlace' ? 'addToDay.noPlace' : 'addToDay.failed')}
           </p>
         )}
         <div className="sheet__actions">

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CalendarPlus, GripVertical, Pencil, Trash2 } from 'lucide-react'
-import { useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -50,6 +50,10 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const anchor = trip.data?.destination ?? stays?.[0]?.place ?? null
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null
   const bbox = trip.data?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null
+  // The 'already on the wishlist' notice belongs to the list it was shown for: any change clears it.
+  const listKey = all.map((i) => i.id).join(',')
+  useEffect(() => setAlready(null), [listKey])
+  const noDays = days !== undefined && days.length === 0
   const placeName = (item: WishlistItem) => item.place?.name ?? t('unknownPlace')
   const city = (item: WishlistItem) =>
     item.place ? placeCity(item.place.name, item.address, item.place.country_code, i18n.language) : null
@@ -125,6 +129,11 @@ export function WishlistPage({ tripId }: { tripId: string }) {
           {t('alreadySaved', { name: already })}
         </p>
       )}
+      {canEdit && noDays && all.length > 0 && (
+        <p id="wishlist-nodays" className="wishlist__meta">
+          {t('addToDay.noDays')}
+        </p>
+      )}
       {items === undefined && !trip.missing && <div aria-busy="true" />}
       {items?.length === 0 && <p className="wishlist__empty">{canEdit ? t('empty') : t('emptyViewer')}</p>}
       {all.length > 0 && (
@@ -158,6 +167,8 @@ export function WishlistPage({ tripId }: { tripId: string }) {
                       type="button"
                       className="wishlist__icon"
                       aria-label={t('addToDay.action', { name })}
+                      disabled={noDays}
+                      aria-describedby={noDays ? 'wishlist-nodays' : undefined}
                       onClick={() => setPlanning(item)}
                     >
                       <CalendarPlus size={20} strokeWidth={2} />

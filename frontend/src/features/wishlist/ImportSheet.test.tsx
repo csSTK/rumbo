@@ -171,6 +171,29 @@ describe('ImportButton', () => {
     expect(JSON.parse(commits()[0]!.body as string).items).toHaveLength(2)
   })
 
+  it('lets the user skip a duplicate row', async () => {
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Castelo' })
+    await user.click(within(row('Castelo')).getByRole('button', { name: 'Skip' }))
+    expect(screen.queryByRole('listitem', { name: 'Castelo' })).not.toBeInTheDocument()
+  })
+
+  it('confirms how many places were added after the commit and clears it when a new import opens', async () => {
+    commitResult = () => Response.json([{ id: 'w1' }, { id: 'w2' }])
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Castelo' })
+    await user.click(screen.getByRole('button', { name: 'Add 2 places' }))
+    expect(await screen.findByText('2 places added to the wishlist.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Import from Google Maps' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('2 places added')
+    await user.click(screen.getByRole('button', { name: 'Import from Google Maps' }))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('sends only the selected located items after select none and a single pick', async () => {
     const user = userEvent.setup()
     renderButton()
@@ -289,7 +312,7 @@ describe('place quota', () => {
     expect(screen.getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked)).toHaveLength(3)
     expect(row('Spot 3')).toBeInTheDocument()
     expect(within(row('Spot 3')).getByRole('checkbox')).not.toBeChecked()
-    expect(screen.getByRole('status')).toHaveTextContent("Today's limit allows 3 more new places")
+    expect(screen.getByText(/Today's limit allows/)).toHaveTextContent('3 more new places')
     await user.click(screen.getByRole('button', { name: 'Add 3 places' }))
     await waitFor(() => expect(commits()).toHaveLength(1))
     expect(JSON.parse(commits()[0].body as string).items).toHaveLength(3)

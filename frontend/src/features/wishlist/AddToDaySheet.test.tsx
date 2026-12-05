@@ -101,6 +101,27 @@ describe('AddToDaySheet', () => {
   })
 })
 
+describe('AddToDaySheet edge cases', () => {
+  it('shows an error and stays open when the place is not in the local store', async () => {
+    const { days, stays } = await setup()
+    const onClose = vi.fn()
+    renderWithI18n(<AddToDaySheet item={{ ...item, place: null }} days={days} stays={stays} startDate={null} onClose={onClose} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('not available on your device')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('calls onAdded instead of onClose after adding, and onClose only on cancel', async () => {
+    const { days, stays } = await setup()
+    const onClose = vi.fn()
+    const onAdded = vi.fn()
+    renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate={null} onClose={onClose} onAdded={onAdded} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
+    await waitFor(() => expect(onAdded).toHaveBeenCalled())
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
 describe('wishlistDayNumbers', () => {
   it('gives the first day that has a live stop at the place and none for unplanned items', () => {
     const stopAt = (placeId: string) => ({ place_id: placeId }) as never

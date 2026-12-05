@@ -39,6 +39,7 @@ export function WishlistPinLayer({
         item={item}
         dayNumber={wishlistDayNumbers([item], days).get(item.id) ?? null}
         canEdit={canEdit}
+        noDays={days.length === 0}
         onAddToDay={() => setPlanning(true)}
         onRemove={() => setRemoving(true)}
         onClose={onClose}
@@ -49,7 +50,8 @@ export function WishlistPinLayer({
           days={days}
           stays={stays}
           startDate={startDate}
-          onClose={() => {
+          onClose={() => setPlanning(false)}
+          onAdded={() => {
             setPlanning(false)
             onClose()
           }}

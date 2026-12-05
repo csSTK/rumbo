@@ -27,8 +27,9 @@
     "action": "Add {{name}} to a day",
     "title": "Add {{name}} to a day",
     "day": "Day {{n}}",
-    "noDays": "This trip has no days yet.",
-    "failed": "Could not add the stop. Try again."
+    "noDays": "This trip has no days yet. Set the trip dates first, then add the place to a day.",
+    "failed": "Could not add the stop. Try again.",
+    "noPlace": "This place is not available on your device yet. Reconnect and try again."
   },
   "pin": {
     "label": "Saved place {{name}}",
@@ -79,6 +80,9 @@
       "place_quota": "The daily limit of new places is reached. Try again tomorrow.",
       "network": "Could not reach the server. Check your connection and try again.",
       "other": "The import failed. Try again."
-    }
+    },
+    "resultAdded_one": "{{count}} place added to the wishlist.",
+    "resultAdded_other": "{{count}} places added to the wishlist.",
+    "resultNone": "Nothing new was added."
   }
 }
