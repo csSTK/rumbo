@@ -1,7 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useDays } from '../trips/hooks'
 import type { ProposalOp } from './api'
+import { Markdown } from './markdown'
 import { type CardState, ProposalCard } from './ProposalCard'
+import { findReferences, type RefContext } from './references'
 
 export interface ChatItem {
   key: string
@@ -19,6 +22,8 @@ export function MessageList({
   busyId,
   onConfirm,
   onReject,
+  tripId,
+  onOpenDay,
 }: {
   items: ChatItem[]
   tool: string | null
@@ -30,8 +35,40 @@ export function MessageList({
   busyId: string | null
   onConfirm: (messageId: string) => void
   onReject: (messageId: string) => void
+  /** Trip whose days and stops replies may name; without it (or without `onOpenDay`) replies show no buttons. */
+  tripId?: string
+  /** Opens a day (and selects one of its stops) in the day view and brings the sheet to half height. */
+  onOpenDay?: (dayId: string, stopId?: string) => void
 }) {
   const { t } = useTranslation('assistant')
+  const days = useDays(tripId ?? '')
+  const refs = useMemo<RefContext | null>(() => {
+    if (!tripId || !onOpenDay || !days) return null
+    return {
+      dayCount: days.length,
+      stops: days.flatMap((d) => d.stops.map((s) => ({ id: s.id, dayId: d.id, name: s.place.name }))),
+    }
+  }, [tripId, onOpenDay, days])
+  const renderText = (text: string): ReactNode => {
+    if (!refs || !onOpenDay) return text
+    return findReferences(text, refs).map((seg, i) => {
+      if (seg.type === 'text') return seg.text
+      const dayId = seg.type === 'day' ? days?.[seg.day - 1]?.id : seg.stop.dayId
+      if (!dayId) return seg.text
+      const stopId = seg.type === 'stop' ? seg.stop.id : undefined
+      return (
+        <button
+          key={i}
+          type="button"
+          className="chat__ref"
+          aria-label={t(seg.type === 'day' ? 'ref.openDay' : 'ref.openStop', { name: seg.text })}
+          onClick={() => onOpenDay(dayId, stopId)}
+        >
+          {seg.text}
+        </button>
+      )
+    })
+  }
   const end = useRef<HTMLDivElement>(null)
   const size = items.length + items.reduce((n, i) => n + i.text.length, 0)
   useEffect(() => {
@@ -43,7 +80,14 @@ export function MessageList({
       {items.length === 0 && <p className="chat__hint">{t('hint')}</p>}
       {items.map((item) => (
         <div key={item.key} className={`chat__message chat__message--${item.role}`}>
-          {item.text && <p className="chat__bubble">{item.text}</p>}
+          {item.text &&
+            (item.role === 'assistant' ? (
+              <div className="chat__bubble chat__bubble--md">
+                <Markdown text={item.text} renderText={renderText} />
+              </div>
+            ) : (
+              <p className="chat__bubble">{item.text}</p>
+            ))}
           {item.proposal && (
             <ProposalCard
               summary={item.proposal.summary}

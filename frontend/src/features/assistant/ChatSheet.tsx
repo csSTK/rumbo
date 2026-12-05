@@ -70,11 +70,13 @@ export function ChatSheet({
   tripId,
   canConfirm,
   view,
+  onOpenDay,
   onClose,
 }: {
   tripId: string
   canConfirm: boolean
   view?: ViewContext
+  onOpenDay?: (dayId: string, stopId?: string) => void
   onClose: () => void
 }) {
   const { t } = useTranslation('assistant')
@@ -368,6 +370,8 @@ export function ChatSheet({
           busyId={busyId}
           onConfirm={(id) => void answer(id, 'confirm')}
           onReject={(id) => void answer(id, 'reject')}
+          tripId={tripId}
+          onOpenDay={onOpenDay}
         />
         {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
         <div role="status" aria-live="polite" className="chat__sr">

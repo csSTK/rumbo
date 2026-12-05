@@ -4,7 +4,7 @@ import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
@@ -94,6 +94,8 @@ export function TripPage({
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
+  const [stopRequest, setStopRequest] = useState<{ stopId: string; nonce: number } | null>(null);
+  const clearStopRequest = useCallback(() => setStopRequest(null), []);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -357,6 +359,11 @@ export function TripPage({
           role={data.role}
           selectedDayId={selectedId}
           onOpenChange={setChatOpen}
+          onOpenDay={(dayId, stopId) => {
+            setSelectedId(dayId);
+            setSheetSnap("half");
+            setStopRequest(stopId ? { stopId, nonce: Date.now() } : null);
+          }}
         />
       )}
       {data && (
@@ -404,6 +411,8 @@ export function TripPage({
           onInsetChange={setInset}
           snap={sheetSnap}
           onSnapChange={setSheetSnap}
+          openStopRequest={stopRequest}
+          onOpenStopHandled={clearStopRequest}
           aboveBar
         />
       )}

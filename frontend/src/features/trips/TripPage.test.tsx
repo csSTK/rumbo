@@ -150,6 +150,8 @@ interface Routing {
   hints?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
   charging?: unknown
+  /** Stored chat messages (GET /chat-sessions/s1/messages); unset: none (a session s1 exists with an AI key). */
+  chat?: unknown[]
   /** Answer of GET /places/nearby; unset: NEARBY. */
   nearby?: unknown
 }
@@ -180,6 +182,9 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/holidays` && routing.holidays) return json(routing.holidays)
       if (url === '/api/tolls' && routing.tolls) return json(routing.tolls)
       if (url === '/api/ai-settings' && routing.ai) return json(routing.ai)
+      if (url === `/api/trips/${TRIP_ID}/chat-sessions`)
+        return json([{ id: 's1', trip_id: TRIP_ID, title: null, created_at: 'x', last_message_at: 'x', turn_running: false }])
+      if (url === '/api/chat-sessions/s1/messages') return json(routing.chat ?? [])
       if (url.startsWith(`/api/trips/${TRIP_ID}/legs/`) && url.includes('/charging-suggestions')) {
         calls.push(`GET ${url}`)
         return typeof routing.charging === 'number'
@@ -1100,6 +1105,36 @@ describe('TripPage ETAs', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await act(async () => {})
     expect(screen.queryByRole('button', { name: 'Fix this day' })).not.toBeInTheDocument()
+  })
+})
+
+describe('day and stop links in assistant replies', () => {
+  const reply = (text: string) => [
+    { id: 'm1', role: 'assistant', content: [{ type: 'text', text }], proposal: null, proposal_status: null, created_at: 'x' },
+  ]
+  const twoDays = () => [
+    day('d1', 0, [stop('s1', 'Sintra', -9.38, 38.8, 0)]),
+    day('d2', 1, [stop('s2', 'Cascais', -9.42, 38.7, 0), stop('s3', 'Estoril', -9.4, 38.71, 1)]),
+  ]
+
+  it('opens the named day with the sheet at half height and closes the chat', async () => {
+    await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Check Day 2 first.') })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Day 2/ }))
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Cascais')).toBeInTheDocument()
+    expect(screen.queryByText('Sintra')).not.toBeInTheDocument()
+  })
+
+  it('selects the named stop in the day view', async () => {
+    await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Stop at Estoril.') })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Estoril/ }))
+    expect(await screen.findByRole('region', { name: 'Stop details' })).toBeInTheDocument()
   })
 })
 

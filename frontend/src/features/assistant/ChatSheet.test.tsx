@@ -76,7 +76,7 @@ describe('ChatSheet', () => {
     live.push('tool', { id: 't1', name: 'search_places', status: 'running' })
     expect(await screen.findByText(/Searching places/)).toBeInTheDocument()
     live.push('text', { delta: 'Porto.' })
-    expect(await screen.findByText('Try Porto.')).toBeInTheDocument()
+    expect(await screen.findByText('Porto.')).toBeInTheDocument()
 
     const post = calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')!
     expect(JSON.parse(post.init!.body as string)).toEqual({ text: 'Where to eat?', view: { day_id: 'd1' } })
@@ -288,7 +288,7 @@ describe('ChatSheet', () => {
       await screen.findByText('Try')
       live.fail()
       expect(await screen.findByRole('img', { name: 'Still working on your last message…' })).toBeInTheDocument()
-      expect(await screen.findByText('Try Porto.', { selector: '.chat__bubble' })).toBeInTheDocument()
+      expect(await screen.findByText('Try Porto.', { selector: '.chat__md-p' })).toBeInTheDocument()
       expect(polls).toBe(3)
       expect(screen.getByText('Where to eat?')).toBeInTheDocument()
       expect(screen.getByRole('status')).toHaveTextContent('Try Porto.') // announced for screen readers
@@ -551,7 +551,7 @@ describe('ChatSheet', () => {
     live.push('tool', { id: 't1', name: 'get_trip', status: 'done' })
     live.push('text', { delta: 'Found it.' })
     await screen.findByText(/Found it\./)
-    expect(document.querySelector('.chat__message--assistant .chat__bubble')?.textContent).toBe('Let me check.\n\nFound it.')
+    expect([...document.querySelectorAll('.chat__message--assistant .chat__md-p')].map((p) => p.textContent)).toEqual(['Let me check.', 'Found it.'])
     live.close()
   })
 

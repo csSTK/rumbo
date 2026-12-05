@@ -59,6 +59,10 @@ interface Props {
   onSnapChange?: (snap: Snap) => void;
   /** The phone tab bar is shown below the sheet. */
   aboveBar?: boolean;
+  /** Opens one stop's detail (e.g. from a chat reply); `nonce` makes the same stop requestable again. */
+  openStopRequest?: { stopId: string; nonce: number } | null;
+  /** Called once the request was applied, so a remount does not apply it again. */
+  onOpenStopHandled?: () => void;
 }
 
 interface Anchor {
@@ -122,6 +126,8 @@ export function DaySheet({
   snap,
   onSnapChange,
   aboveBar,
+  openStopRequest,
+  onOpenStopHandled,
 }: Props) {
   const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
@@ -129,6 +135,13 @@ export function DaySheet({
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openStopRequest) return;
+    if (days.some((d) => d.stops.some((s) => s.id === openStopRequest.stopId))) {
+      setOpenStopId(openStopRequest.stopId);
+      onOpenStopHandled?.();
+    }
+  }, [openStopRequest, days, onOpenStopHandled]);
   const rows = useRef<HTMLElement[]>([]);
   const [announcement, setAnnouncement] = useState("");
   const selected = days.find((d) => d.id === selectedId) ?? null;

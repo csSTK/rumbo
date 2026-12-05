@@ -48,5 +48,9 @@
   },
   "preview": {
     "added": "{{name}} (suggested)"
+  },
+  "ref": {
+    "openDay": "Open day {{name}}",
+    "openStop": "Show {{name}} on its day"
   }
 }

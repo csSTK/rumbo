@@ -11,12 +11,15 @@ export function AssistantLauncher({
   role,
   selectedDayId,
   onOpenChange,
+  onOpenDay,
 }: {
   tripId: string
   role: 'owner' | 'editor' | 'viewer'
   selectedDayId: string | null
   /** Lets the page hide the day sheet while the chat sheet covers it. */
   onOpenChange?: (open: boolean) => void
+  /** A day or stop named in a reply was clicked; the chat sheet closes (the conversation is kept on the server). */
+  onOpenDay?: (dayId: string, stopId?: string) => void
 }) {
   const [open, setOpenState] = useState(false)
   const setOpen = (value: boolean) => {
@@ -42,6 +45,13 @@ export function AssistantLauncher({
           tripId={tripId}
           canConfirm={role !== 'viewer'}
           view={selectedDayId ? { day_id: selectedDayId } : undefined}
+          onOpenDay={
+            onOpenDay &&
+            ((dayId, stopId) => {
+              setOpen(false)
+              onOpenDay(dayId, stopId)
+            })
+          }
           onClose={() => setOpen(false)}
         />
       )}

@@ -98,6 +98,7 @@ async function setup(
     stayBbox?: BoxArg;
     legs?: Record<string, unknown>[];
     startDate?: string | null;
+    openStopRequest?: { stopId: string; nonce: number } | null;
   } = {},
 ) {
   const role = opts.role ?? "owner";
@@ -151,6 +152,7 @@ async function setup(
         onPoiMarkers={vi.fn()}
         onChargerMarkers={vi.fn()}
         onPollMarkers={vi.fn()}
+        openStopRequest={opts.openStopRequest}
       />
     </QueryClientProvider>,
   );
@@ -171,6 +173,17 @@ async function expectSearchNear(searches: string[], expected: string | null) {
 }
 
 describe("DaySheet add-stop search bias", () => {
+  it("opens the requested stop's detail", async () => {
+    await setup(
+      [day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0), stop("s2", "Alfama", -9.13, 38.71, 1)])],
+      null,
+      "city_trip",
+      null,
+      { openStopRequest: { stopId: "s2", nonce: 1 } },
+    );
+    expect(await screen.findByRole("region", { name: "Stop details" })).toBeInTheDocument();
+  });
+
   it("biases the search to the trip destination on an empty day", async () => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 });
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
