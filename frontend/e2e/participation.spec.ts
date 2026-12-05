@@ -61,7 +61,7 @@ test('a viewer sees who joins but has no controls', async ({ page, api }) => {
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await page.getByRole('button', { name: 'More for this day' }).click()
   await expect(page.getByRole('listitem', { name: 'Bo, not joining' })).toBeVisible()
-  await expect(page.getByRole('listitem', { name: 'Ada, joining' })).toBeVisible()
+  await expect(page.getByRole('listitem', { name: 'You, joining' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bo' })).toHaveCount(0)
 })
 

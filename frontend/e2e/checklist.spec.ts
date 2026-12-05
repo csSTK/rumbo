@@ -69,7 +69,7 @@ test('adds and checks an item offline, then syncs it', async ({ page, context, a
   await context.setOffline(false)
   await expect.poll(() => server.checklist_items.find((i) => i.title === 'Torch')?.checked_at).toBeTruthy()
   expect(server.checklist_items.find((i) => i.title === 'Torch')).toMatchObject({ category: 'Gear', checked_by_user_id: 'u1' })
-  await expect(page.getByText('Checked by Ada')).toBeVisible()
+  await expect(page.getByText('Checked by You')).toBeVisible()
 })
 
 test('a typed preset label groups under its preset offline, before any pull', async ({ page, context, api }) => {

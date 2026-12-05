@@ -78,6 +78,6 @@ test('the inbox disables Confirm while offline', async ({ page, api }) => {
   await page.goto('/inbox')
   await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled()
   await page.context().setOffline(true)
-  await expect(page.getByText(/needs a connection/)).toBeVisible()
+  await expect(page.getByText('You are offline. Reviewing imported bookings needs a connection.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled()
 })
