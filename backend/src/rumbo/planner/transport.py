@@ -9,6 +9,9 @@ Rules:
 - Departure is shown in the start place's timezone, arrival in the end place's. A missing or
   unknown zone falls back to the zone of the first stop of the day (`day_zones`, found by the UTC
   date of the instant), then to UTC. (Bookings have no timezone column of their own yet.)
+  The frontend twin (`frontend/src/features/bookings/transport.ts`) has no day stops at hand, so it
+  falls back to the device zone instead of the first stop and UTC: for an invalid place zone the
+  two sides can disagree on local time and day. Valid zones always agree.
 - A booking spans every day from its local departure date to its local arrival date. Each day
   gets one window with `busy` intervals in minutes after local midnight: from departure to the end
   of the day, whole intermediate days, start of the arrival day to arrival.

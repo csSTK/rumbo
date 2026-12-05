@@ -77,6 +77,22 @@ describe('transportForDay', () => {
     expect(rows([booking({ ...ok, starts_at: null }), booking({ ...ok, ends_at: null }), booking({ ...ok, start_place_id: null }), booking({ ...ok, end_place_id: 'unknown' }), booking({ ...ok, type: 'accommodation' })], 0)).toEqual([])
   })
 
+  it('falls back to the device zone for an unknown place zone', () => {
+    const original = process.env.TZ
+    process.env.TZ = 'Asia/Tokyo'
+    try {
+      const badPlaces = new Map<string, TransportPlace>([
+        ['ham', { name: 'Hamburg', timezone: 'Not/AZone' }],
+        ['pek', places.get('pek') as TransportPlace],
+      ])
+      // 20:30Z is 05:30 on the 11th in Tokyo (the device zone); the device date decides the day
+      const r = transportForDay([hamPek], badPlaces, trip, { position: 1 })
+      expect(r.find((x) => x.role === 'departs')).toMatchObject({ localTime: '05:30', zone: null, dayOffset: 0 })
+    } finally {
+      process.env.TZ = original
+    }
+  })
+
   it('returns nothing without a trip start date', () => {
     expect(transportForDay([hamPek], places, { start_date: null }, { position: 0 })).toEqual([])
   })
