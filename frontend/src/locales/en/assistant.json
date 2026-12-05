@@ -44,6 +44,10 @@
       "lodging_remove": "Remove lodging {{name}}",
       "add_expense": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}",
       "add_expense_split": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}; split: $t(budget:split.{{split}})"
+    },
+    "summary": {
+      "add_places_one": "Add {{count}} place to a day",
+      "add_places_other": "Add {{count}} places to a day"
     }
   },
   "preview": {
@@ -52,5 +56,15 @@
   "ref": {
     "openDay": "Open day {{name}}",
     "openStop": "Show {{name}} on its day"
+  },
+  "places": {
+    "day": "Day",
+    "dayOption": "Day {{n}}",
+    "show": "Show {{name}} on the map",
+    "add": "Add to day {{n}}",
+    "addNamed": "Add to day {{n}}: {{name}}",
+    "addAll": "Add all {{count}} to day {{n}}",
+    "onWishlist": "On the wishlist",
+    "offline": "Adding places needs a connection."
   }
 }

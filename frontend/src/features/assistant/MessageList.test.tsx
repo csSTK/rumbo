@@ -60,4 +60,21 @@ describe('MessageList', () => {
     render(<MessageList {...base} items={[{ key: 'u', role: 'user', text: '**x**' }]} />)
     expect(screen.getByText('**x**')).toBeTruthy()
   })
+
+  it('shows place cards only under the message that has places', async () => {
+    await seedItinerary({ id: 't1', title: 'T' }, 'owner', [day('d1', 0, [])])
+    const places = [{ place_id: 'p1', name: 'Cafe Alfama', category: 'cafe', lat: 1, lon: 1, opening_hours: null }]
+    render(
+      <MessageList
+        {...base}
+        tripId="t1"
+        items={[
+          { key: 'a', role: 'assistant', text: 'Plain answer' },
+          { key: 'b', role: 'assistant', text: 'Try the cafe', messageId: 'b', places },
+        ]}
+      />,
+    )
+    expect(await screen.findByText('Cafe Alfama')).toBeInTheDocument()
+    expect(screen.getAllByRole('list')).toHaveLength(1)
+  })
 })

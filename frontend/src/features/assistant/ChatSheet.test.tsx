@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { seedItinerary } from '../trips/testSeed'
 import { syncEngine } from '../../shared/offline/instance'
 import { ChatSheet, RECOVERY } from './ChatSheet'
 import { liveStream, sse, stubApi } from './testUtil'
@@ -26,7 +27,7 @@ const msg = (over: Record<string, unknown>) => ({
 const proposal = {
   summary: 'Add a stop in Sintra',
   ops: [
-    { op: 'add_stop', label: 'Add Sintra to day 1' },
+    { op: 'add_stop', label: 'Add to day 1: Sintra' },
     { op: 'remove_stop', label: 'Remove Cascais' },
   ],
 }
@@ -127,7 +128,7 @@ describe('ChatSheet', () => {
 
     const card = await screen.findByRole('group', { name: 'Proposed changes' })
     expect(within(card).getByText('Add a stop in Sintra')).toBeInTheDocument()
-    expect(within(card).getByText('Add Sintra to day 1')).toBeInTheDocument()
+    expect(within(card).getByText('Add to day 1: Sintra')).toBeInTheDocument()
     expect(within(card).getByText('Remove Cascais')).toBeInTheDocument()
 
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
@@ -165,7 +166,7 @@ describe('ChatSheet', () => {
       'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'a1', proposal, proposal_status: 'pending' })]),
     })
     renderSheet({ canConfirm: false })
-    expect(await screen.findByText('Add Sintra to day 1')).toBeInTheDocument()
+    expect(await screen.findByText('Add to day 1: Sintra')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
   })
@@ -639,5 +640,88 @@ describe('ChatSheet', () => {
     live.push('done', { message_id: 'a1', limit_reached: false })
     live.close()
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Add a stop in Sintra'))
+  })
+  describe('place cards', () => {
+    const cafe = { place_id: 'p1', name: 'Cafe Alfama', category: 'cafe', lat: 2.1, lon: 1, opening_hours: null }
+    const bar = { place_id: 'p2', name: 'Bar Bairro', category: 'bar', lat: 2.2, lon: 1, opening_hours: null }
+    const pending = msg({
+      id: 'prop1',
+      content: [{ type: 'text', text: 'Proposed adding 2 place(s) to a day.' }],
+      proposal: {
+        summary: '',
+        summary_code: 'add_places',
+        summary_params: { count: 2 },
+        ops: [{ op: 'add_stop', label: 'x' }],
+        display: [
+          { code: 'add_stop', params: { name: 'Cafe Alfama', day: 1 } },
+          { code: 'add_stop', params: { name: 'Bar Bairro', day: 1 } },
+        ],
+      },
+      proposal_status: 'pending',
+    })
+
+    const seed = () =>
+      seedItinerary({ id: TRIP, title: 'T' }, 'editor', [
+        { id: 'd1', trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null, version: 1, stops: [] },
+      ])
+
+    it('adds the places to the open day and shows the returned proposal without its fixed English line', async () => {
+      await seed()
+      const calls = stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'a1', content: [{ type: 'text', text: 'Try Cafe Alfama and Bar Bairro.' }], places: [cafe, bar] })]),
+        'POST /api/chat-messages/a1/add-place': () => json(pending),
+      })
+      renderSheet({ view: { day_id: 'd1' } })
+      await userEvent.click(await screen.findByRole('button', { name: 'Add all 2 to day 1' }))
+      const card = await screen.findByRole('group', { name: 'Proposed changes' })
+      expect(within(card).getByText('Add 2 places to a day')).toBeInTheDocument()
+      expect(within(card).getByText('Add Cafe Alfama to day 1')).toBeInTheDocument()
+      expect(screen.queryByText('Proposed adding 2 place(s) to a day.')).not.toBeInTheDocument()
+      const post = calls.find((c) => c.key === 'POST /api/chat-messages/a1/add-place')!
+      expect(JSON.parse(post.init!.body as string)).toEqual({ place_ids: ['p1', 'p2'], day_id: 'd1' })
+    })
+
+    it('shows the place cards of a streamed reply from the done event', async () => {
+      await seed()
+      const live = liveStream()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': () => live.response,
+        'POST /api/chat-messages/a9/add-place': () => json(pending),
+      })
+      renderSheet({ view: { day_id: 'd1' } })
+      await send('where to eat?')
+      live.push('text', { delta: 'Try Cafe Alfama.' })
+      live.push('done', { message_id: 'a9', limit_reached: false, places: [cafe] })
+      live.close()
+      await userEvent.click(await screen.findByRole('button', { name: 'Add to day 1: Cafe Alfama' }))
+      expect(await screen.findByRole('group', { name: 'Proposed changes' })).toBeInTheDocument()
+    })
+
+    it('shows the error of a failed add', async () => {
+      await seed()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'a1', places: [cafe] })]),
+        'POST /api/chat-messages/a1/add-place': () => json({ code: 'conflict', message: 'Conflict' }, 409),
+      })
+      renderSheet({ view: { day_id: 'd1' } })
+      await userEvent.click(await screen.findByRole('button', { name: 'Add to day 1: Cafe Alfama' }))
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Proposed changes' })).not.toBeInTheDocument()
+    })
+
+    it('shows a viewer the cards but no Add button', async () => {
+      await seed()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'a1', places: [cafe] })]),
+      })
+      renderSheet({ canConfirm: false, view: { day_id: 'd1' } })
+      expect(await screen.findByText('Cafe Alfama')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument()
+    })
   })
 })

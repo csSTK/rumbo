@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDays } from '../trips/hooks'
-import type { ProposalOp } from './api'
+import type { ChatPlace, ProposalOp } from './api'
 import { Markdown } from './markdown'
+import { PlaceCards } from './PlaceCards'
 import { type CardState, ProposalCard } from './ProposalCard'
 import { findReferences, type RefContext } from './references'
 
@@ -10,7 +11,19 @@ export interface ChatItem {
   key: string
   role: 'user' | 'assistant'
   text: string
-  proposal?: { messageId: string; summary: string; ops: ProposalOp[]; state: CardState; error: string | null }
+  proposal?: {
+    messageId: string
+    summary: string
+    summaryCode?: string | null
+    summaryParams?: Record<string, string | number | boolean> | null
+    ops: ProposalOp[]
+    state: CardState
+    error: string | null
+  }
+  /** Id of the stored reply the places belong to (what 'Add to day' is sent for). */
+  messageId?: string
+  /** Places the reply names; shown as cards under it. */
+  places?: ChatPlace[]
 }
 
 export function MessageList({
@@ -24,6 +37,8 @@ export function MessageList({
   onReject,
   tripId,
   onOpenDay,
+  openDayId,
+  onAddPlaces,
 }: {
   items: ChatItem[]
   tool: string | null
@@ -39,6 +54,10 @@ export function MessageList({
   tripId?: string
   /** Opens a day (and selects one of its stops) in the day view and brings the sheet to half height. */
   onOpenDay?: (dayId: string, stopId?: string) => void
+  /** The day open in the day view ('Add to day N' targets it; without it the cards offer a day picker). */
+  openDayId?: string
+  /** Asks for an add-to-day proposal for places of a reply; rejects with an ApiError. */
+  onAddPlaces?: (messageId: string, placeIds: string[], dayId: string) => Promise<void>
 }) {
   const { t } = useTranslation('assistant')
   const days = useDays(tripId ?? '')
@@ -88,9 +107,20 @@ export function MessageList({
             ) : (
               <p className="chat__bubble">{item.text}</p>
             ))}
+          {tripId && item.messageId && item.places && item.places.length > 0 && (
+            <PlaceCards
+              tripId={tripId}
+              places={item.places}
+              canEdit={canConfirm && onAddPlaces !== undefined}
+              openDayId={openDayId}
+              onAdd={(ids, dayId) => onAddPlaces?.(item.messageId!, ids, dayId) ?? Promise.resolve()}
+            />
+          )}
           {item.proposal && (
             <ProposalCard
               summary={item.proposal.summary}
+              summaryCode={item.proposal.summaryCode}
+              summaryParams={item.proposal.summaryParams}
               ops={item.proposal.ops}
               state={item.proposal.state}
               canConfirm={canConfirm}

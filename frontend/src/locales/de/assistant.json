@@ -44,6 +44,10 @@
       "lodging_remove": "Unterkunft {{name}} entfernen",
       "add_expense": "Ausgabe hinzufügen: {{amount}} {{currency}} ($t(budget:category.{{category}})) am {{date}}, bezahlt von {{payer}}",
       "add_expense_split": "Ausgabe hinzufügen: {{amount}} {{currency}} ($t(budget:category.{{category}})) am {{date}}, bezahlt von {{payer}}; Aufteilung: $t(budget:split.{{split}})"
+    },
+    "summary": {
+      "add_places_one": "{{count}} Ort zu einem Tag hinzufügen",
+      "add_places_other": "{{count}} Orte zu einem Tag hinzufügen"
     }
   },
   "preview": {
@@ -52,5 +56,15 @@
   "ref": {
     "openDay": "{{name}} öffnen",
     "openStop": "{{name}} an seinem Tag zeigen"
+  },
+  "places": {
+    "day": "Tag",
+    "dayOption": "Tag {{n}}",
+    "show": "{{name}} auf der Karte zeigen",
+    "add": "Zu Tag {{n}} hinzufügen",
+    "addNamed": "Zu Tag {{n}} hinzufügen: {{name}}",
+    "addAll": "Alle {{count}} zu Tag {{n}} hinzufügen",
+    "onWishlist": "Auf der Merkliste",
+    "offline": "Orte hinzufügen braucht eine Verbindung."
   }
 }

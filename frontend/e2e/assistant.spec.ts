@@ -180,3 +180,46 @@ test('assistant: an aborted stream is followed by the stored reply', async ({ pa
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   await expect(chat.getByRole('textbox', { name: 'Message' })).toHaveValue('')
 })
+
+test('assistant: a reply shows a place card, Add to day returns a proposal card', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+  api.mock('POST', `/api/trips/${TRIP_ID}/chat-sessions`, { status: 201, body: session })
+  const place = { place_id: 'p-porto', name: 'Porto', category: 'cafe', lat: 41.15, lon: -8.61, opening_hours: 'Mo-Su 08:00-20:00' }
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse('text', { delta: 'Try Porto.' }) + sse('done', { message_id: 'm1', limit_reached: false, places: [place] }),
+    }),
+  )
+  api.mock('POST', '/api/chat-messages/m1/add-place', {
+    body: {
+      id: 'm2',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Proposed adding 1 place(s) to a day.' }],
+      proposal: {
+        summary: '',
+        summary_code: 'add_places',
+        summary_params: { count: 1 },
+        ops: [{ op: 'add_stop', label: 'Add Porto to day 1' }],
+        display: [{ code: 'add_stop', params: { name: 'Porto', day: 1 } }],
+      },
+      proposal_status: 'pending',
+      created_at: NOW,
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Coffee in Porto?')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByText('Mo-Su 08:00-20:00')).toBeVisible()
+  await chat.getByRole('button', { name: 'Add to day 1: Porto' }).click()
+  const card = chat.getByRole('group', { name: 'Proposed changes' })
+  await expect(card.getByText('Add 1 place to a day')).toBeVisible()
+  await expect(card.getByText('Add Porto to day 1')).toBeVisible()
+})

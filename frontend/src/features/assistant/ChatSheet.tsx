@@ -8,6 +8,7 @@ import { syncEngine } from '../../shared/offline/instance'
 import { feasibilityQuery } from '../trips/api'
 import { GlassSheet } from '../trips/day/GlassSheet'
 import {
+  addPlaces,
   type ChatMessage,
   confirmProposal,
   createSession,
@@ -58,9 +59,20 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
       .join('\n')
     const proposal =
       m.proposal && m.proposal_status
-        ? { messageId: m.id, summary: m.proposal.summary, ops: withDisplay(m.proposal), state: m.proposal_status, error: null }
+        ? {
+            messageId: m.id,
+            summary: m.proposal.summary,
+            summaryCode: m.proposal.summary_code,
+            summaryParams: m.proposal.summary_params,
+            ops: withDisplay(m.proposal),
+            state: m.proposal_status,
+            error: null,
+          }
         : undefined
-    if (text || proposal) items.push({ key: m.id, role: m.role, text, proposal })
+    // The text of a proposal built from a code is a fixed English line for the model's history.
+    const shown = proposal?.summaryCode && !proposal.summary ? '' : text
+    const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
+    if (shown || proposal || places) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places })
   }
   return items
 }
@@ -187,6 +199,10 @@ export function ChatSheet({
         state: event.status,
         error: null,
       })
+    } else if (event.type === 'done') {
+      if (event.places.length > 0) {
+        setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, messageId: event.message_id, places: event.places } : i)))
+      }
     } else if (event.type === 'error') {
       setError(codeText(event.code, event.message))
     }
@@ -324,6 +340,15 @@ export function ChatSheet({
     }
   }
 
+  /** Asks for the proposal and appends it as a card; errors go back to the place cards. */
+  async function addPlacesToDay(messageId: string, placeIds: string[], dayId: string) {
+    const created = await addPlaces(messageId, placeIds, dayId)
+    setItems((all) => {
+      const fresh = toItems([created]).filter((n) => !all.some((i) => i.key === n.key))
+      return [...all, ...fresh]
+    })
+  }
+
   async function answer(messageId: string, kind: 'confirm' | 'reject') {
     setBusyId(messageId)
     patchProposal(messageId, { error: null })
@@ -372,6 +397,8 @@ export function ChatSheet({
           onReject={(id) => void answer(id, 'reject')}
           tripId={tripId}
           onOpenDay={onOpenDay}
+          openDayId={view?.day_id}
+          onAddPlaces={addPlacesToDay}
         />
         {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
         <div role="status" aria-live="polite" className="chat__sr">

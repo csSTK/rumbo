@@ -7,6 +7,8 @@ export type CardState = ProposalStatus | 'stale'
 /** The assistant's proposed itinerary changes. Nothing is saved until the user confirms. */
 export function ProposalCard({
   summary,
+  summaryCode,
+  summaryParams,
   ops,
   state,
   canConfirm,
@@ -16,6 +18,9 @@ export function ProposalCard({
   onReject,
 }: {
   summary: string
+  /** Title code for proposals the server built itself (used when `summary` is empty). */
+  summaryCode?: string | null
+  summaryParams?: Record<string, string | number | boolean> | null
   ops: ProposalOp[]
   state: CardState
   canConfirm: boolean
@@ -34,7 +39,9 @@ export function ProposalCard({
   }
   return (
     <div role="group" aria-label={t('proposal.label')} className="proposal">
-      <p className="proposal__summary">{summary}</p>
+      <p className="proposal__summary">
+        {summary || (summaryCode ? t(`proposal.summary.${summaryCode}`, { ...summaryParams }) : '')}
+      </p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (
           <li key={i}>{text(op)}</li>

@@ -20,14 +20,33 @@ export interface ProposalOp {
   params?: Record<string, string | number | boolean>
 }
 
+/** A place the assistant named in a reply (from the turn's tool results). */
+export interface ChatPlace {
+  place_id: string
+  name: string
+  category: string | null
+  lat: number
+  lon: number
+  opening_hours: string | null
+}
+
 export type ProposalStatus = 'pending' | 'confirmed' | 'rejected'
 
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant' | 'tool'
   content: { type: string; text?: string }[]
-  proposal: { summary: string; ops: ProposalOp[]; display?: { code: string; params: ProposalOp['params'] }[] } | null
+  proposal: {
+    summary: string
+    /** Set by server-built proposals; the title is then written from the code and params. */
+    summary_code?: string | null
+    summary_params?: Record<string, string | number | boolean> | null
+    ops: ProposalOp[]
+    display?: { code: string; params: ProposalOp['params'] }[]
+  } | null
   proposal_status: ProposalStatus | null
+  /** Places the reply names (final assistant replies only). */
+  places?: ChatPlace[]
   created_at: string
 }
 
@@ -40,7 +59,7 @@ export type StreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { type: 'proposal'; message_id: string; summary: string; ops: ProposalOp[]; status: ProposalStatus }
-  | { type: 'done'; message_id: string; limit_reached: boolean }
+  | { type: 'done'; message_id: string; limit_reached: boolean; places: ChatPlace[] }
   | { type: 'error'; code: string; message: string }
 
 export const listSessions = (tripId: string) =>
@@ -60,6 +79,13 @@ export const confirmProposal = (messageId: string) =>
 export const rejectProposal = (messageId: string) =>
   apiFetch<ChatMessage>(`/chat-messages/${messageId}/reject`, { method: 'POST' })
 
+/** Asks for an 'Add to day' proposal for places the reply named; nothing is saved until the proposal is confirmed. */
+export const addPlaces = (messageId: string, placeIds: string[], dayId: string) =>
+  apiFetch<ChatMessage>(`/chat-messages/${messageId}/add-place`, {
+    method: 'POST',
+    body: JSON.stringify({ place_ids: placeIds, day_id: dayId }),
+  })
+
 function asEvent(event: string, data: unknown): StreamEvent | null {
   if (typeof data !== 'object' || data === null) return null
   const d = data as Record<string, unknown>
@@ -72,7 +98,12 @@ function asEvent(event: string, data: unknown): StreamEvent | null {
       return typeof d.message_id === 'string' ? ({ type: 'proposal', ...d } as StreamEvent) : null
     case 'done':
       return typeof d.message_id === 'string'
-        ? { type: 'done', message_id: d.message_id, limit_reached: d.limit_reached === true }
+        ? {
+            type: 'done',
+            message_id: d.message_id,
+            limit_reached: d.limit_reached === true,
+            places: Array.isArray(d.places) ? (d.places as ChatPlace[]) : [],
+          }
         : null
     case 'error':
       return typeof d.code === 'string'

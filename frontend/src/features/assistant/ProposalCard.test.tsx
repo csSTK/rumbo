@@ -105,3 +105,42 @@ describe('ProposalCard add_expense', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard summary code', () => {
+  const coded = (language: 'en' | 'de', count: number, summary = '') =>
+    renderWithI18n(
+      <ProposalCard
+        summary={summary}
+        summaryCode="add_places"
+        summaryParams={{ count }}
+        ops={[]}
+        state="pending"
+        canConfirm
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onReject={vi.fn()}
+      />,
+      { language },
+    )
+
+  it('renders the title from the code with the plural', () => {
+    coded('en', 2)
+    expect(screen.getByText('Add 2 places to a day')).toBeInTheDocument()
+  })
+
+  it('uses the singular for one place', () => {
+    coded('en', 1)
+    expect(screen.getByText('Add 1 place to a day')).toBeInTheDocument()
+  })
+
+  it('renders the German title', () => {
+    coded('de', 3)
+    expect(screen.getByText('3 Orte zu einem Tag hinzufügen')).toBeInTheDocument()
+  })
+
+  it('keeps the summary text when there is one', () => {
+    coded('en', 2, 'Custom summary')
+    expect(screen.getByText('Custom summary')).toBeInTheDocument()
+  })
+})
