@@ -208,6 +208,21 @@ export async function writeQuantityItem(db: RumboDb, id: string, quantity: numbe
   await enqueueChange(db, 'checklist_items', id, { quantity: value })
 }
 
+/**
+ * Steps the quantity by `delta` against the stored row, so taps before a re-render each count.
+ * Stepping below 1 clears it; an unset quantity starts from 0 (so +1 gives 1, -1 stays unset).
+ */
+export async function writeQuantityStep(db: RumboDb, id: string, delta: number): Promise<void> {
+  await db.transaction('rw', [db.checklist_items, db.outbox], async () => {
+    const row = await db.checklist_items.get(id)
+    if (!row) return
+    const current = (row as { quantity?: number | null }).quantity ?? null
+    const next = (current ?? 0) + delta
+    if (current === null && next < 1) return
+    await writeQuantityItem(db, id, next < 1 ? null : next)
+  })
+}
+
 export async function writeRenameItem(db: RumboDb, id: string, title: string): Promise<void> {
   const trimmed = title.trim().slice(0, TITLE_MAX)
   if (!trimmed || !(await db.checklist_items.get(id))) return

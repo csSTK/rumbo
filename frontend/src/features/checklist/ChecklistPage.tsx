@@ -28,7 +28,7 @@ import {
   writeCopyItems,
   writeDeleteItem,
   writeMoveItem,
-  writeQuantityItem,
+  writeQuantityStep,
   writeRenameItem,
   writeSetPrivate,
 } from './local'
@@ -458,7 +458,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                             className="checklist__icon checklist__step"
                             aria-label={t('quantityDecrease', { title: item.title })}
                             disabled={item.quantity === null}
-                            onClick={() => void writeQuantityItem(db, item.id, item.quantity === 1 ? null : (item.quantity ?? 1) - 1)}
+                            onClick={() => void writeQuantityStep(db, item.id, -1)}
                           >
                             <Minus size={16} strokeWidth={2} />
                           </button>
@@ -470,7 +470,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                             className="checklist__icon checklist__step"
                             aria-label={t('quantityIncrease', { title: item.title })}
                             disabled={item.quantity === QUANTITY_MAX}
-                            onClick={() => void writeQuantityItem(db, item.id, (item.quantity ?? 0) + 1)}
+                            onClick={() => void writeQuantityStep(db, item.id, 1)}
                           >
                             <Plus size={16} strokeWidth={2} />
                           </button>

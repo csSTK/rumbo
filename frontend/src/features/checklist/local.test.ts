@@ -12,6 +12,7 @@ import {
   writeDeleteItem,
   writeMoveItem,
   writeQuantityItem,
+  writeQuantityStep,
   writeRenameItem,
   writeSetPrivate,
 } from './local'
@@ -117,6 +118,14 @@ describe('local checklist writes', () => {
     expect((await readChecklist(db, TRIP))[0].quantity).toBeNull()
     const data = (await db.outbox.get('checklist_items:a'))?.data
     expect(data).toHaveProperty('quantity', null)
+  })
+
+  it('applies two steps started before either is stored', async () => {
+    await db.checklist_items.put(row('a', 0, { quantity: 2 }) as never)
+    await Promise.all([writeQuantityStep(db, 'a', 1), writeQuantityStep(db, 'a', 1)])
+    expect((await readChecklist(db, TRIP))[0].quantity).toBe(4)
+    await Promise.all([writeQuantityStep(db, 'a', -1), writeQuantityStep(db, 'a', -1), writeQuantityStep(db, 'a', -1), writeQuantityStep(db, 'a', -1)])
+    expect((await readChecklist(db, TRIP))[0].quantity).toBeNull()
   })
 
   it('does not send a quantity when other fields change', async () => {
