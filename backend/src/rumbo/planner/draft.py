@@ -488,7 +488,9 @@ class Budget:
         self.geocode_calls = 0
         self.route_calls = 0
         self.places: dict[str, Resolved | None] = {}
-        self.legs: dict[tuple[LonLat, LonLat], tuple[int, int, tuple[str, ...]] | None] = {}
+        self.legs: dict[
+            tuple[LonLat, LonLat], tuple[int, int, tuple[str, ...], int | None, bool | None] | None
+        ] = {}
         self.routing_down = False
         self.lodging_calls = 0
         self.lodging_down = False
@@ -666,6 +668,10 @@ class _Pos:
     stop: int
 
 
+# (from, to, metres, seconds, unpaved metres, ferry) of one in-memory draft leg.
+_DraftLeg = tuple[_Pos, _Pos, int, int, int | None, bool | None]
+
+
 def _lodged_days(draft: LlmDraft, stay_lodgings: list[list[DraftLodging]] | None) -> set[int]:
     """Draft day indexes whose night is covered by a proposed lodging of their stay (night n of
     a stay = the stay's n-th day)."""
@@ -683,7 +689,7 @@ def _assess(
     job: DraftJob,
     draft: LlmDraft,
     resolved: list[list[Resolved | None]],
-    legs: list[tuple[_Pos, _Pos, int, int]],
+    legs: list[_DraftLeg],
     extra_issues: list[DraftIssue],
     stay_places: list[Resolved | None] | None = None,
     stay_lodgings: list[list[DraftLodging]] | None = None,
@@ -728,8 +734,16 @@ def _assess(
         for j, s in enumerate(d.stops)
     ]
     leg_data = [
-        f.LegData(stop_ids[a.day][a.stop], stop_ids[b.day][b.stop], "drive", dist, dur)
-        for a, b, dist, dur in legs
+        f.LegData(
+            stop_ids[a.day][a.stop],
+            stop_ids[b.day][b.stop],
+            "drive",
+            dist,
+            dur,
+            unpaved_m=unpaved,
+            has_ferry=ferry,
+        )
+        for a, b, dist, dur, unpaved, ferry in legs
     ]
     found = f.run_checks(
         f.TripData(
@@ -820,14 +834,14 @@ async def _legs(
     budget: Budget,
     draft: LlmDraft,
     resolved: list[list[Resolved | None]],
-) -> tuple[list[tuple[_Pos, _Pos, int, int]], list[DraftIssue]]:
+) -> tuple[list[_DraftLeg], list[DraftIssue]]:
     """Legs between stops that are neighbours in the draft and both resolved, with the same
     profile as saved legs (city trips on foot). Other trips without a vehicle profile get none."""
     profile = routing_profile(job.trip.travel_style, job.trip.vehicle_profile)
     if profile is None:
         return [], []
     order = [(_Pos(i, j), r) for i, row in enumerate(resolved) for j, r in enumerate(row)]
-    legs: list[tuple[_Pos, _Pos, int, int]] = []
+    legs: list[_DraftLeg] = []
     issues: list[DraftIssue] = []
     unavailable = False
     for (pa, ra), (pb, rb) in zip(order, order[1:], strict=False):
@@ -844,8 +858,19 @@ async def _legs(
         if leg is None:
             unavailable = unavailable or budget.routing_down
             continue
-        distance_m, duration_s, countries = leg
-        legs.append((pa, pb, distance_m, duration_s))
+        distance_m, duration_s, countries, unpaved_m, has_ferry = leg
+        # Walking legs never carry road hazards.
+        walking = profile == "foot"
+        legs.append(
+            (
+                pa,
+                pb,
+                distance_m,
+                duration_s,
+                None if walking else unpaved_m,
+                None if walking else has_ferry,
+            )
+        )
         tolls = [] if job.trip.travel_style == "city_trip" else countries_needing_tolls(countries)
         if tolls:
             issues.append(
@@ -886,7 +911,13 @@ async def _route(
         return None
     if isinstance(result, Unroutable):  # a result, not an error: no drive time
         return None
-    return (result.distance_m, result.duration_s, result.countries)
+    return (
+        result.distance_m,
+        result.duration_s,
+        result.countries,
+        result.unpaved_m,
+        result.has_ferry,
+    )
 
 
 async def _assess_draft(

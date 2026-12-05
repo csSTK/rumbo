@@ -16,7 +16,7 @@ from rumbo.integrations.llm.types import (
     LlmRefusalError,
     LlmTruncatedError,
 )
-from rumbo.integrations.routing import RoutingQuotaError, Unroutable
+from rumbo.integrations.routing import RoutedLeg, RoutingQuotaError, Unroutable
 from rumbo.planner import draft as draft_mod
 from rumbo.planner.draft import run_draft
 from rumbo.planner.models import PlannerRun
@@ -381,6 +381,16 @@ async def test_road_trip_draft_uses_its_vehicle_profile(make_actor, db_session, 
     router = FakeRouter()
     await _run(db_session, job, FakeGeocoder(), router, rid)
     assert router.calls and {c[2] for c in router.calls} == {"camper"}
+
+
+async def test_camper_draft_warns_about_unpaved_road_and_ferry(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm, vehicle="camper")
+    llm.script = [reply(draft_json(days=1))]
+    router = FakeRouter()
+    router.result = RoutedLeg(50_000, 3600, [], (), unpaved_m=2500, has_ferry=True)
+    run = await _run(db_session, job, FakeGeocoder(), router, rid)
+    codes = {i.code for i in _proposal(run).issues}
+    assert {"unpaved_road", "ferry_on_leg"} <= codes
 
 
 async def test_camper_draft_routes_with_the_trip_dimensions(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
