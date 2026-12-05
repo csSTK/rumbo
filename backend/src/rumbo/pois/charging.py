@@ -9,11 +9,11 @@ import math
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.common.geo import EARTH_RADIUS_M, haversine_m
 from rumbo.integrations.pois import LonLat, PoiCategory, PoiResult, PoiSource
 from rumbo.pois.schemas import ChargerOut, ChargingTargetOut
 from rumbo.pois.service import PoiCache, find_pois
 
-EARTH_RADIUS_M = 6_371_000
 RANGE_SAFETY = 0.8  # plan to charge after 80% of the stated range
 MAX_CHARGERS_PER_TARGET = 5
 MAX_TARGETS = 8  # bounds provider calls per request (very long legs, tiny ranges)
@@ -24,17 +24,8 @@ class ChargerInputError(Exception):
     Other ValueErrors are bugs and are not wrapped."""
 
 
-def _haversine_m(a: LonLat, b: LonLat) -> float:
-    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = (
-        math.sin((lat2 - lat1) / 2) ** 2
-        + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    )
-    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(h))
-
-
 def polyline_length_m(line: list[LonLat]) -> float:
-    return sum(_haversine_m(a, b) for a, b in zip(line, line[1:], strict=False))
+    return sum(haversine_m(a, b) for a, b in zip(line, line[1:], strict=False))
 
 
 def point_along(line: list[LonLat], distance_m: float) -> LonLat:
@@ -43,7 +34,7 @@ def point_along(line: list[LonLat], distance_m: float) -> LonLat:
         return line[0]
     left = distance_m
     for a, b in zip(line, line[1:], strict=False):
-        seg = _haversine_m(a, b)
+        seg = haversine_m(a, b)
         if seg > 0 and left <= seg:
             f = left / seg
             return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)

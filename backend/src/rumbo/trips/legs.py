@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from rumbo.common.errors import CodedHTTPException
+from rumbo.common.geo import haversine_m
 from rumbo.integrations.routing import (
     LonLat,
     Profile,
@@ -53,7 +54,6 @@ from rumbo.integrations.routing import (
     RoutingQuotaError,
     VehicleDimensions,
 )
-from rumbo.pois.charging import _haversine_m
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
 from rumbo.trips.locks import lock_trip
@@ -113,7 +113,7 @@ def is_transfer(
     city: bool, a: LonLat, b: LonLat, a_stay: uuid.UUID | None, b_stay: uuid.UUID | None
 ) -> bool:
     """City trips only: different stays, or more than CITY_TRANSFER_KM apart in a straight line."""
-    return city and (a_stay != b_stay or _haversine_m(a, b) / 1000 > CITY_TRANSFER_KM)
+    return city and (a_stay != b_stay or haversine_m(a, b) / 1000 > CITY_TRANSFER_KM)
 
 
 def is_transfer_leg_clause() -> ColumnElement[bool]:
