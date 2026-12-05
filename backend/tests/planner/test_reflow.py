@@ -591,3 +591,43 @@ async def test_reflow_result_flags_driving_after_dark_for_kept_stops(
     dark = [i for i in issues if i.code == "driving_after_dark"]
     assert len(dark) == 1, issues
     assert dark[0].stop_index == 1 and dark[0].params["arrival"] == "20:00"
+
+
+async def test_apply_keeps_the_leg_of_a_kept_pair_with_an_unchanged_place(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    """Kept stops keep their place: the update must not send place_id, so the stored leg between
+    two kept stops stays live (no soft delete, no re-route); only the new pair is routed."""
+    from sqlalchemy import select as _select
+
+    from rumbo.trips.models import RouteLeg
+    from tests.helpers.routing import FakeRouter as RoutingFake
+    from tests.helpers.routing import _use
+    from tests.helpers.trips import _leg
+    from tests.planner.test_reflow import _setup
+
+    a, t, day, stops = await _setup(make_actor, db_session)
+    db_session.add(_leg(t, stops[0], stops[1], km=5))
+    await db_session.commit()
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old one", keep=0), rs("Old two", keep=1), rs("New cafe")]))],
+    )
+    router = RoutingFake()
+    _use(a, router)
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    kept = await db_session.scalar(
+        _select(RouteLeg)
+        .where(
+            RouteLeg.from_stop_id == uuid.UUID(stops[0]["id"]),
+            RouteLeg.to_stop_id == uuid.UUID(stops[1]["id"]),
+        )
+        .execution_options(populate_existing=True)
+    )
+    assert kept is not None and kept.deleted_at is None
+    assert len(router.calls) == 1  # only the new pair Old two -> New cafe

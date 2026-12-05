@@ -272,24 +272,27 @@ async def _apply_reflow(
     # claimed once) are updated IN PLACE so their ids, times, notes and links survive; only
     # dropped stops are deleted and only new ones created.
     unclaimed = {s.id: s for s in live}
-    plan: list[tuple[uuid.UUID | None, uuid.UUID, DraftStop]] = []
+    plan: list[tuple[Stop | None, uuid.UUID, DraftStop]] = []
     for proposed in new_stops:
         if proposed.place_id is None:  # checked above; keeps the type narrow
             continue
         kept = unclaimed.pop(proposed.kept_stop_id, None) if proposed.kept_stop_id else None
-        plan.append((kept.id if kept else None, proposed.place_id, proposed))
+        plan.append((kept, proposed.place_id, proposed))
     try:
         for dropped in unclaimed.values():
             await itinerary_service.delete_stop(db, access, None, dropped.id, commit=False)
-        for position, (kept_id, place_id, proposed) in enumerate(plan):
-            if kept_id is not None:
+        for position, (kept, place_id, proposed) in enumerate(plan):
+            if kept is not None:
+                # A place_id that is sent (even unchanged) re-routes the stop's legs, so it is
+                # only sent when the kept stop really moves to another place.
+                same_place = kept.place_id == place_id
                 await itinerary_service.update_stop(
                     db,
                     access,
                     None,
-                    kept_id,
+                    kept.id,
                     StopUpdate(
-                        place_id=place_id,
+                        **({} if same_place else {"place_id": place_id}),
                         kind=proposed.kind,
                         duration_minutes=proposed.duration_minutes,
                         position=position,
