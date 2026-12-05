@@ -194,7 +194,7 @@ async def _validate(
     if any(isinstance(op, AddTransport) for op in ops):
         await _validate_transport(db, access, ops, appended, shown or [])
     if any(isinstance(op, SetLodging) for op in ops) and len(ops) != 1:
-        raise StaleProposal  # the lodgings service commits itself: it only runs alone
+        raise StaleProposal  # kept consciously: set_lodging runs alone
     if any(isinstance(op, AddExpense) for op in ops) and len(ops) != 1:
         raise StaleProposal  # the budget service commits itself: it only runs alone
     for op in ops:

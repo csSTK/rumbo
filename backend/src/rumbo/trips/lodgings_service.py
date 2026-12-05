@@ -248,7 +248,28 @@ async def _assign(
     await drop_if_empty(db, taken, now)
 
 
-async def create_lodging(db: AsyncSession, access: TripAccess, body: LodgingCreate) -> LodgingOut:
+async def _flush_new(db: AsyncSession, lodging: Lodging, *, commit: bool) -> None:
+    """Flush a new lodging, 409 on an id clash. Without `commit` a savepoint keeps the caller's
+    transaction usable; with it the whole session is rolled back."""
+    try:
+        if commit:
+            await db.flush()
+        else:
+            async with db.begin_nested():
+                await db.flush()
+    except IntegrityError:
+        if commit:
+            await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A lodging with this id already exists"
+        ) from None
+
+
+async def create_lodging(
+    db: AsyncSession, access: TripAccess, body: LodgingCreate, *, commit: bool = True
+) -> LodgingOut:
+    """`commit=False` writes inside the caller's transaction (flushed, not committed), like the
+    itinerary services; the caller commits or rolls back."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     await _require_place(db, trip_id, body.place_id)
@@ -261,21 +282,21 @@ async def create_lodging(db: AsyncSession, access: TripAccess, body: LodgingCrea
     values = body.model_dump(exclude_none=True, exclude={"day_ids", "replace"})
     lodging = Lodging(trip_id=trip_id, **values)
     db.add(lodging)
-    try:
-        await db.flush()
-    except IntegrityError:
-        await db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A lodging with this id already exists"
-        ) from None
+    await _flush_new(db, lodging, commit=commit)
     await _assign(db, lodging, days, taken, is_new=True)
-    await db.commit()
+    if commit:
+        await db.commit()
     await db.refresh(lodging)
     return (await _outs(db, [lodging]))[0]
 
 
 async def update_lodging(
-    db: AsyncSession, access: TripAccess, lodging_id: uuid.UUID, body: LodgingUpdate
+    db: AsyncSession,
+    access: TripAccess,
+    lodging_id: uuid.UUID,
+    body: LodgingUpdate,
+    *,
+    commit: bool = True,
 ) -> LodgingOut:
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
@@ -295,12 +316,15 @@ async def update_lodging(
     if days is not None:
         await _assign(db, lodging, days, taken)
     await db.flush()
-    await db.commit()
+    if commit:
+        await db.commit()
     await db.refresh(lodging)
     return (await _outs(db, [lodging]))[0]
 
 
-async def delete_lodging(db: AsyncSession, access: TripAccess, lodging_id: uuid.UUID) -> None:
+async def delete_lodging(
+    db: AsyncSession, access: TripAccess, lodging_id: uuid.UUID, *, commit: bool = True
+) -> None:
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     lodging = await _get_lodging(db, trip_id, lodging_id)
@@ -310,7 +334,10 @@ async def delete_lodging(db: AsyncSession, access: TripAccess, lodging_id: uuid.
     for day in days:
         day.lodging_id = None
     lodging.deleted_at = datetime.now(UTC)
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
 
 
 async def create_lodging_row(

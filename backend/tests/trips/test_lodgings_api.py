@@ -1,6 +1,8 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+
 from rumbo.trips.models import Lodging, Place
 from tests.helpers.trips import _days, _place, _stop, _trip
 from tests.trips.test_stays_api import _cached, _stay
@@ -384,3 +386,58 @@ async def test_retyping_a_linked_booking_clears_the_lodging_link(  # type: ignor
     assert r.status_code == 200, r.text
     row = await _row(db_session, lod["id"])
     assert row.booking_id is None and row.version == lod["version"] + 1
+
+
+async def test_service_commit_false_writes_in_the_callers_transaction(  # type: ignore[no-untyped-def]
+    db_session,
+) -> None:
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from rumbo.auth.models import User
+    from rumbo.trips import lodgings_service
+    from rumbo.trips.access import TripAccess
+    from rumbo.trips.itinerary_schemas import LodgingCreate, LodgingUpdate
+    from rumbo.trips.models import Day, Trip
+
+    user = User(email="svc-lodging@example.com")
+    trip = Trip(title="Iberia", travel_style="city_trip")
+    place = await db_session.get(Place, uuid.UUID(await _cached(db_session)))
+    assert place is not None
+    db_session.add_all([user, trip])
+    await db_session.flush()
+    days = [Day(trip_id=trip.id, position=i) for i in range(3)]
+    db_session.add_all(days)
+    await db_session.flush()
+    access = TripAccess(trip=trip, user=user, role="owner")
+    day_ids = [d.id for d in days]
+
+    first = await lodgings_service.create_lodging(
+        db_session,
+        access,
+        LodgingCreate(place_id=place.id, day_ids=day_ids[:2]),
+        commit=False,
+    )
+    await lodgings_service.update_lodging(
+        db_session, access, first.id, LodgingUpdate(notes="late"), commit=False
+    )
+    # a clash on the id raises 409 but leaves the caller's transaction usable
+    with pytest.raises(HTTPException) as exc:
+        await lodgings_service.create_lodging(
+            db_session,
+            access,
+            LodgingCreate(id=first.id, place_id=place.id, day_ids=day_ids[2:]),
+            commit=False,
+        )
+    assert exc.value.status_code == 409
+    await lodgings_service.delete_lodging(db_session, access, first.id, commit=False)
+    assert (
+        await db_session.scalar(select(Lodging.deleted_at).where(Lodging.id == first.id))
+    ) is not None
+
+    second = await lodgings_service.create_lodging(
+        db_session, access, LodgingCreate(place_id=place.id, day_ids=day_ids[:1]), commit=False
+    )
+    await db_session.rollback()  # the caller's rollback undoes everything: nothing was committed
+    assert await db_session.get(Lodging, second.id) is None
+    assert await db_session.get(Lodging, first.id) is None
