@@ -5,7 +5,8 @@ import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { type Bbox, type PlaceResult, placeSearchQuery } from "../api";
-import { PlusIcon } from "./icons";
+import { RowMenu, type RowMenuItem } from "../../../shared/ui/RowMenu";
+import { CheckIcon, PlusIcon } from "./icons";
 
 interface Props {
   near: [number, number] | null;
@@ -32,6 +33,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
   const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
+  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
   const online = useOnlineStatus();
 
@@ -81,49 +83,43 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
           </p>
         )}
         {enabled &&
-          results.data?.map((p) => (
-            <div key={p.id} className="add-stop__row">
-              <button
-                type="button"
-                className="add-stop__result"
-                aria-label={resultLabel ? resultLabel(p.name) : t("add.addPlace", { name: p.name })}
-                onClick={() => {
-                  onPick(p);
-                  setText("");
-                  setQ("");
-                }}
-              >
-                <span className="stop-row__text">
-                  <span className="stop-row__name">{p.name}</span>
-                  <span className="stop-row__meta">{p.address ?? p.country_code}</span>
-                </span>
-                <PlusIcon />
-              </button>
-              {onSaveToWishlist && (
+          results.data?.map((p) => {
+            const isAdded = addedIds.has(p.id);
+            const menu: RowMenuItem[] = [];
+            if (onSaveToWishlist)
+              menu.push({
+                key: "wishlist",
+                label: t("wishlist:saveToWishlist"),
+                onSelect: () => {
+                  onSaveToWishlist(p);
+                  setSaved(p.name);
+                },
+              });
+            if (onAddToVote) menu.push({ key: "vote", label: t("add.addToVote"), onSelect: () => onAddToVote(p) });
+            return (
+              <div key={p.id} className="add-stop__row">
                 <button
                   type="button"
-                  className="day-sheet__text-button"
-                  aria-label={t("wishlist:saveNamed", { name: p.name })}
+                  className="add-stop__result"
+                  aria-label={isAdded ? t("add.added", { name: p.name }) : resultLabel ? resultLabel(p.name) : t("add.addPlace", { name: p.name })}
+                  disabled={isAdded}
                   onClick={() => {
-                    onSaveToWishlist(p);
-                    setSaved(p.name);
+                    setAddedIds((ids) => new Set(ids).add(p.id));
+                    onPick(p);
+                    setText("");
+                    setQ("");
                   }}
                 >
-                  {t("wishlist:saveToWishlist")}
+                  <span className="stop-row__text">
+                    <span className="stop-row__name">{p.name}</span>
+                    <span className="stop-row__meta">{p.address ?? p.country_code}</span>
+                  </span>
+                  {isAdded ? <CheckIcon /> : <PlusIcon />}
                 </button>
-              )}
-              {onAddToVote && (
-                <button
-                  type="button"
-                  className="day-sheet__text-button"
-                  aria-label={t("add.addToVoteLabel", { name: p.name })}
-                  onClick={() => onAddToVote(p)}
-                >
-                  {t("add.addToVote")}
-                </button>
-              )}
-            </div>
-          ))}
+                {menu.length > 0 && <RowMenu label={t("add.moreActions", { name: p.name })} items={menu} />}
+              </div>
+            );
+          })}
       </div>
     </div>
   );

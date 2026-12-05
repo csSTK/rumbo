@@ -209,6 +209,41 @@ describe('PoiSearch', () => {
     expect(within(document.body).queryByRole('button', { name: 'Details for Ionity Sintra' })).not.toBeInTheDocument()
   })
 
+  it('gives each result one add button and a menu with Save to wishlist and Add to vote', async () => {
+    stubApi()
+    const onSaveToWishlist = vi.fn()
+    const onAddToVote = vi.fn()
+    const { onAdd } = renderSearch({ onSaveToWishlist, onAddToVote })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
+    expect(screen.queryByRole('button', { name: /wishlist|vote/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Ionity Sintra' }))
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to vote' }))
+    expect(onAddToVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add Ionity Sintra as stop' }))
+    expect(onAdd).toHaveBeenCalledWith('d1', expect.objectContaining({ id: 'poi-1' }), 'charging')
+  })
+
+  it('shows an added result as added and does not add it twice', async () => {
+    stubApi()
+    const { onAdd } = renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Ionity Sintra as stop' }))
+    const added = screen.getByRole('button', { name: 'Ionity Sintra is added' })
+    expect(added).toBeDisabled()
+    await userEvent.click(added)
+    expect(onAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no add button or menu for viewers in the result list', async () => {
+    stubApi()
+    renderSearch({ canEdit: false, onAddToVote: vi.fn(), onSaveToWishlist: vi.fn() })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
+    expect(screen.queryByRole('button', { name: /Add Ionity|More actions/ })).not.toBeInTheDocument()
+  })
+
   it('offers Add to vote in the details of a result for editors', async () => {
     stubApi()
     const onAddToVote = vi.fn()

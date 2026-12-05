@@ -42,14 +42,18 @@
     "replaceTitle": "Unterkunft ersetzen?",
     "replaceMessage": "An Tag {{number}} übernachtest du schon bei {{place}}. Dieser Ort ersetzt das.",
     "replaceConfirm": "Unterkunft ersetzen",
-    "otherPlace": "einem anderen Ort"
+    "otherPlace": "einem anderen Ort",
+    "moreActions": "Weitere Aktionen für {{name}}",
+    "alreadyAdded": "{{name}} ist hinzugefügt",
+    "addAsStopNamed": "{{name}} als Stopp hinzufügen"
   },
   "city": {
     "title": "In der Nähe entdecken",
     "needAnchor": "Füge einen Stopp hinzu oder lege ein Ziel fest, um in der Nähe zu entdecken.",
     "added": "{{name}} hinzugefügt.",
     "addAsStop": "{{name}} als Stopp hinzufügen",
-    "addToVote": "{{name}} zur Abstimmung"
+    "moreActions": "Weitere Aktionen für {{name}}",
+    "alreadyAdded": "{{name}} ist hinzugefügt"
   },
   "chargers": {
     "suggest": "Ladesäulen vorschlagen",

@@ -6,7 +6,8 @@ import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Day, Leg, Lodging, VehicleProfile } from "../trips/api";
 import { ConfirmDialog } from "../trips/ConfirmDialog";
-import { ChevronLeftIcon, PlusIcon } from "../trips/day/icons";
+import { RowMenu, type RowMenuItem } from "../../shared/ui/RowMenu";
+import { CheckIcon, ChevronLeftIcon, PlusIcon } from "../trips/day/icons";
 import { legsForDay } from "../trips/day/stats";
 import type { MapMarker } from "../map/TripMap";
 import {
@@ -61,6 +62,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   const [openId, setOpenId] = useState<string | null>(null);
   const [targetDayId, setTargetDayId] = useState(selected.id);
   const [added, setAdded] = useState<string | null>(null);
+  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   const [lodgingFailed, setLodgingFailed] = useState(false);
   const [writingLodging, setWritingLodging] = useState(false);
   const writing = useRef(false);
@@ -118,6 +120,8 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   }
 
   function add(poi: Poi) {
+    if (addedIds.has(poi.id)) return;
+    setAddedIds((ids) => new Set(ids).add(poi.id));
     const category = isCategory(poi.category) ? poi.category : ordered[0];
     setLodgingFailed(false);
     onAdd(targetDayId, poi, category);
@@ -268,8 +272,8 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
                   ))}
                 </select>
               </label>
-              <button type="button" className="day-sheet__primary" onClick={() => add(opened)}>
-                {t("search.addAsStop")}
+              <button type="button" className="day-sheet__primary" disabled={addedIds.has(opened.id)} onClick={() => add(opened)}>
+                {addedIds.has(opened.id) ? t("search.alreadyAdded", { name: opened.name }) : t("search.addAsStop")}
               </button>
               {onUseAsLodging && opened.category === "overnight_parking" && (
                 <button type="button" className="day-sheet__secondary" disabled={writingLodging} onClick={() => askLodging(opened)}>
@@ -299,21 +303,47 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
         </div>
       ) : (
         <div className="add-stop__results">
-          {pois?.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="add-stop__result"
-              aria-label={t("search.details", { name: p.name })}
-              onClick={() => setOpenId(p.id)}
-            >
-              <span className="stop-row__text">
-                <span className="stop-row__name">{p.name}</span>
-                <span className="stop-row__meta">{p.opening_hours ?? p.address ?? p.country_code}</span>
-              </span>
-              <PlusIcon />
-            </button>
-          ))}
+          {pois?.map((p) => {
+            const isAdded = addedIds.has(p.id);
+            const menu: RowMenuItem[] = [];
+            if (canEdit && onSaveToWishlist)
+              menu.push({
+                key: "wishlist",
+                label: t("wishlist:saveToWishlist"),
+                onSelect: () => {
+                  onSaveToWishlist(p);
+                  setAdded(t("wishlist:savedToWishlist", { name: p.name }));
+                },
+              });
+            if (canEdit && onAddToVote) menu.push({ key: "vote", label: t("addToVote"), onSelect: () => onAddToVote(p) });
+            return (
+              <div key={p.id} className="add-stop__row">
+                <button
+                  type="button"
+                  className="add-stop__result"
+                  aria-label={t("search.details", { name: p.name })}
+                  onClick={() => setOpenId(p.id)}
+                >
+                  <span className="stop-row__text">
+                    <span className="stop-row__name">{p.name}</span>
+                    <span className="stop-row__meta">{p.opening_hours ?? p.address ?? p.country_code}</span>
+                  </span>
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="poi-search__add"
+                    aria-label={isAdded ? t("search.alreadyAdded", { name: p.name }) : t("search.addAsStopNamed", { name: p.name })}
+                    disabled={isAdded}
+                    onClick={() => add(p)}
+                  >
+                    {isAdded ? <CheckIcon /> : <PlusIcon />}
+                  </button>
+                )}
+                {menu.length > 0 && <RowMenu label={t("search.moreActions", { name: p.name })} items={menu} />}
+              </div>
+            );
+          })}
         </div>
       )}
       {replacing && (

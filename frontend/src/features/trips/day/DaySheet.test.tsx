@@ -543,7 +543,8 @@ describe("DaySheet save to wishlist", () => {
     nearbyResults = [museum];
     await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Save Gulbenkian to wishlist" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Save to wishlist" }));
     await vi.waitFor(async () => {
       const items = await db.wishlist_items.toArray();
       expect(items.map((i) => [i.trip_id, i.place_id])).toEqual([[TRIP_ID, "poi-1"]]);

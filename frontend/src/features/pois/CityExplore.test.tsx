@@ -118,8 +118,33 @@ describe('CityExplore', () => {
     stubApi()
     const { onAddToVote } = renderExplore()
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Add Gulbenkian to vote' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Gulbenkian' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to vote' }))
     expect(onAddToVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
+  })
+
+  it('gives each result one add button and a menu with Save to wishlist and Add to vote', async () => {
+    stubApi()
+    const onSaveToWishlist = vi.fn()
+    renderExplore({ onSaveToWishlist })
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })
+    expect(screen.queryByRole('button', { name: /wishlist|vote/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Gulbenkian' }))
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+    expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
+  })
+
+  it('shows an added result as added and does not add it twice', async () => {
+    stubApi()
+    const { onAdd } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Gulbenkian as stop' }))
+    const added = screen.getByRole('button', { name: 'Gulbenkian is added' })
+    expect(added).toBeDisabled()
+    await userEvent.click(added)
+    expect(onAdd).toHaveBeenCalledTimes(1)
   })
 
   it('shows results without add buttons to a viewer', async () => {

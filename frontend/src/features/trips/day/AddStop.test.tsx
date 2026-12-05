@@ -21,13 +21,13 @@ const found = {
   category: null,
 }
 
-function setup(onAddToVote?: (p: unknown) => void) {
+function setup(onAddToVote?: (p: unknown) => void, onSaveToWishlist?: (p: unknown) => void) {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json([found]))))
   const onPick = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <AddStop near={null} onPick={onPick} onAddToVote={onAddToVote} />
+      <AddStop near={null} onPick={onPick} onAddToVote={onAddToVote} onSaveToWishlist={onSaveToWishlist} />
     </QueryClientProvider>,
   )
   return onPick
@@ -62,10 +62,36 @@ describe('AddStop', () => {
     const onAddToVote = vi.fn()
     const onPick = setup(onAddToVote)
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
-    await userEvent.click(await screen.findByRole('button', { name: 'Add Camping Alfa to vote' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Camping Alfa' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to vote' }))
     expect(onAddToVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'pl1' }))
     expect(onPick).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Add Camping Alfa' })).toBeInTheDocument()
+  })
+
+  it('gives each result one add button and a menu with Save to wishlist and Add to vote', async () => {
+    const onSaveToWishlist = vi.fn()
+    setup(vi.fn(), onSaveToWishlist)
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    await screen.findByRole('button', { name: 'Add Camping Alfa' })
+    expect(screen.queryByRole('button', { name: /wishlist/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /vote/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Camping Alfa' }))
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+    expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'pl1' }))
+  })
+
+  it('shows an added result as added and does not add it twice', async () => {
+    const onPick = setup()
+    const box = screen.getByRole('searchbox', { name: 'Search places' })
+    await userEvent.type(box, 'camp')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Camping Alfa' }))
+    await userEvent.type(box, 'ing')
+    const added = await screen.findByRole('button', { name: 'Added Camping Alfa' })
+    expect(added).toBeDisabled()
+    await userEvent.click(added)
+    expect(onPick).toHaveBeenCalledTimes(1)
   })
 
   it('shows a not-set-up message when place search is not configured (503)', async () => {

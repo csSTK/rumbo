@@ -42,14 +42,18 @@
     "replaceTitle": "Replace the lodging?",
     "replaceMessage": "Day {{number}} already sleeps at {{place}}. This place replaces it.",
     "replaceConfirm": "Replace lodging",
-    "otherPlace": "another place"
+    "otherPlace": "another place",
+    "moreActions": "More actions for {{name}}",
+    "alreadyAdded": "{{name}} is added",
+    "addAsStopNamed": "Add {{name}} as stop"
   },
   "city": {
     "title": "Explore nearby",
     "needAnchor": "Add a stop or set a destination to explore nearby.",
     "added": "Added {{name}}.",
     "addAsStop": "Add {{name}} as stop",
-    "addToVote": "Add {{name}} to vote"
+    "moreActions": "More actions for {{name}}",
+    "alreadyAdded": "{{name}} is added"
   },
   "chargers": {
     "suggest": "Suggest chargers",

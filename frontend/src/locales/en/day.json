@@ -91,8 +91,9 @@
     "invalidSearch": "This search can't be used. Try different words.",
     "noPlaces": "No places found.",
     "addPlace": "Add {{name}}",
-    "addToVoteLabel": "Add {{name}} to vote",
-    "addToVote": "Add to vote"
+    "addToVote": "Add to vote",
+    "moreActions": "More actions for {{name}}",
+    "added": "Added {{name}}"
   },
   "warnings": {
     "error": "Error",

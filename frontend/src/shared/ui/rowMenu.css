@@ -1,0 +1,92 @@
+/* Row overflow menu: token-only styling (docs/DESIGN.md, apple-design). */
+.row-menu {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+
+.row-menu__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.row-menu__trigger:hover {
+  background: var(--color-surface-tint);
+}
+
+.row-menu__trigger:active,
+.row-menu__item:active {
+  transform: scale(var(--press-scale));
+}
+
+.row-menu__trigger:focus-visible,
+.row-menu__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.row-menu__list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: var(--content-narrow);
+  padding: var(--space-3);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+  animation: row-menu-in var(--duration-fast) var(--ease-out);
+}
+
+.row-menu__item {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.row-menu__item:hover {
+  background: var(--color-surface-tint);
+}
+
+@keyframes row-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--space-2)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-menu__list {
+    animation: none;
+  }
+
+  .row-menu__trigger:active,
+  .row-menu__item:active {
+    transform: none;
+  }
+}

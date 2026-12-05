@@ -6,7 +6,8 @@ import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Bbox } from "../trips/api";
 import type { MapMarker } from "../map/TripMap";
-import { PlusIcon } from "../trips/day/icons";
+import { RowMenu, type RowMenuItem } from "../../shared/ui/RowMenu";
+import { CheckIcon, PlusIcon } from "../trips/day/icons";
 import { CITY_POI_CATEGORIES, type CityPoiCategory, POI_CHIP_LABEL, type Poi, poiNearbyQuery } from "./api";
 import { CHIP_DEBOUNCE_MS, useDebouncedValue } from "./useDebouncedValue";
 import "./pois.css";
@@ -39,6 +40,7 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
 
   // The chips update at once; the search waits for a short pause so a burst of toggles sends one request.
   const debouncedCategories = useDebouncedValue(categories, CHIP_DEBOUNCE_MS);
@@ -76,6 +78,7 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   }
 
   function add(poi: Poi) {
+    setAddedIds((ids) => new Set(ids).add(poi.id));
     onAdd(poi, isCityCategory(poi.category) ? poi.category : ordered[0]);
     setAdded(t("city.added", { name: poi.name }));
   }
@@ -119,45 +122,33 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
       {options && results.data?.length === 0 && <p className="day-sheet__hint">{t("nothing")}</p>}
 
       <ul className="add-stop__results city-explore__list">
-        {pois?.map((p) => (
-          <li key={p.id} className="city-explore__item" aria-current={highlightId === p.id || undefined}>
-            {canEdit ? (
-              <button
-                type="button"
-                className="add-stop__result city-explore__add"
-                aria-label={t("city.addAsStop", { name: p.name })}
-                onClick={() => add(p)}
-              >
-                <PoiText poi={p} />
-                <PlusIcon />
-              </button>
-            ) : (
-              <div className="add-stop__result">
-                <PoiText poi={p} />
-              </div>
-            )}
-            {canEdit && onSaveToWishlist && (
-              <button
-                type="button"
-                className="day-sheet__secondary"
-                aria-label={t("wishlist:saveNamed", { name: p.name })}
-                onClick={() => save(p)}
-              >
-                {t("wishlist:saveToWishlist")}
-              </button>
-            )}
-            {canEdit && onAddToVote && (
-              <button
-                type="button"
-                className="day-sheet__secondary"
-                aria-label={t("city.addToVote", { name: p.name })}
-                onClick={() => onAddToVote(p)}
-              >
-                {t("addToVote")}
-              </button>
-            )}
-          </li>
-        ))}
+        {pois?.map((p) => {
+          const isAdded = addedIds.has(p.id);
+          const menu: RowMenuItem[] = [];
+          if (canEdit && onSaveToWishlist) menu.push({ key: "wishlist", label: t("wishlist:saveToWishlist"), onSelect: () => save(p) });
+          if (canEdit && onAddToVote) menu.push({ key: "vote", label: t("addToVote"), onSelect: () => onAddToVote(p) });
+          return (
+            <li key={p.id} className="city-explore__item" aria-current={highlightId === p.id || undefined}>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="add-stop__result city-explore__add"
+                  aria-label={isAdded ? t("city.alreadyAdded", { name: p.name }) : t("city.addAsStop", { name: p.name })}
+                  disabled={isAdded}
+                  onClick={() => add(p)}
+                >
+                  <PoiText poi={p} />
+                  {isAdded ? <CheckIcon /> : <PlusIcon />}
+                </button>
+              ) : (
+                <div className="add-stop__result">
+                  <PoiText poi={p} />
+                </div>
+              )}
+              {menu.length > 0 && <RowMenu label={t("city.moreActions", { name: p.name })} items={menu} />}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
