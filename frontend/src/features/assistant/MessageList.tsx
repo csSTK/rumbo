@@ -148,6 +148,7 @@ export function MessageList({
               summaryCode={item.proposal.summaryCode}
               summaryParams={item.proposal.summaryParams}
               ops={item.proposal.ops}
+              tripId={tripId}
               state={item.proposal.state}
               canConfirm={canConfirm}
               busy={busyId === item.proposal.messageId}

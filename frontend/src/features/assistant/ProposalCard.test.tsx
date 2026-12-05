@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
+import { seedItinerary } from '../trips/testSeed'
 import { ProposalCard } from './ProposalCard'
 
 const card = (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
@@ -150,7 +151,7 @@ describe('ProposalCard op without catalog text', () => {
     renderWithI18n(
       <ProposalCard
         summary="Plan"
-        ops={[{ op: 'add_stay', label: 'Add stay Lisbon for 2 nights', code: 'add_stay', params: { name: 'Lisbon' } }]}
+        ops={[{ op: 'made_up', label: 'Add stay Lisbon for 2 nights', code: 'made_up_code', params: { name: 'Lisbon' } }]}
         state="pending"
         canConfirm
         busy={false}
@@ -160,5 +161,158 @@ describe('ProposalCard op without catalog text', () => {
       />,
     )
     expect(screen.getByText('Add stay Lisbon for 2 nights')).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard skeleton ops', () => {
+  const stay = (params: Record<string, string | number | boolean>, language: 'en' | 'de' = 'en') =>
+    renderWithI18n(
+      <ProposalCard
+        summary="x"
+        ops={[{ op: 'add_stay', label: 'server label', code: 'add_stay', params }]}
+        state="pending"
+        canConfirm
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onReject={vi.fn()}
+      />,
+      { language },
+    )
+  const transport = (extra: Record<string, string | number | boolean> = {}, language: 'en' | 'de' = 'en') =>
+    renderWithI18n(
+      <ProposalCard
+        summary="x"
+        ops={[
+          {
+            op: 'add_transport',
+            label: 'server label',
+            code: 'add_transport',
+            params: {
+              mode: 'train',
+              from: 'Berlin',
+              to: 'Paris',
+              departs: '2027-05-05T22:00',
+              arrives: '2027-05-06T08:10',
+              from_zone: 'Europe/Berlin',
+              to_zone: 'Europe/Paris',
+              starts_at: '2027-05-05T20:00:00+00:00',
+              ends_at: '2027-05-06T06:10:00+00:00',
+              estimated: false,
+              ...extra,
+            },
+          },
+        ]}
+        state="pending"
+        canConfirm
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onReject={vi.fn()}
+      />,
+      { language },
+    )
+
+  it('shows the add_stay label with nights and day range and no hint', () => {
+    stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 0 })
+    expect(screen.getByText('Stay in Lisbon for 3 nights (days 2-4)')).toBeInTheDocument()
+    expect(screen.queryByText(/adds/)).not.toBeInTheDocument()
+  })
+
+  it('uses the singular for one night', () => {
+    stay({ name: 'Lisbon', nights: 1, first: 2, last: 2, appended: 0 })
+    expect(screen.getByText('Stay in Lisbon for 1 night (day 2)')).toBeInTheDocument()
+  })
+
+  it('shows the days-appended hint', () => {
+    stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 2 })
+    expect(screen.getByText('adds 2 days to the trip')).toBeInTheDocument()
+  })
+
+  it('words add_stay in German', () => {
+    stay({ name: 'Lissabon', nights: 3, first: 2, last: 4, appended: 1 }, 'de')
+    expect(screen.getByText('3 Nächte in Lissabon (Tage 2-4)')).toBeInTheDocument()
+    expect(screen.getByText('fügt der Reise 1 Tag hinzu')).toBeInTheDocument()
+  })
+
+  it('shows the add_transport label with mode, date and local times with +1', () => {
+    transport()
+    expect(screen.getByText('Train Berlin to Paris, 05/05/2027 10:00 PM-08:10 AM (+1)')).toBeInTheDocument()
+  })
+
+  it('words add_transport in German with 24 h times', () => {
+    transport({ mode: 'flight' }, 'de')
+    expect(screen.getByText('Flug Berlin nach Paris, 05.05.2027 22:00-08:10 (+1)')).toBeInTheDocument()
+  })
+
+  it('shows the estimated badge only for estimated times', () => {
+    const { unmount } = transport()
+    expect(screen.queryByText('Estimated times')).not.toBeInTheDocument()
+    unmount()
+    transport({ estimated: true })
+    expect(screen.getByText('Estimated times')).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard new end date', () => {
+  const TRIP = 'trip-1'
+  const seed = (start_date: string | null, count = 3) =>
+    seedItinerary(
+      { id: TRIP, title: 'T', start_date },
+      'editor',
+      Array.from({ length: count }, (_, i) => ({
+        id: `d${i}`,
+        trip_id: TRIP,
+        position: i,
+        title: null,
+        notes: null,
+        overnight_stop_id: null,
+        version: 1,
+        stops: [],
+      })),
+    )
+  const stays = (appended: number[]) =>
+    appended.map((a, i) => ({
+      op: 'add_stay',
+      label: 'x',
+      code: 'add_stay',
+      params: { name: `P${i}`, nights: 2, first: 1, last: 2, appended: a },
+    }))
+  const view = (appended: number[], state: 'pending' | 'confirmed' = 'pending', language: 'en' | 'de' = 'en') =>
+    renderWithI18n(
+      <ProposalCard summary="x" ops={stays(appended)} tripId={TRIP} state={state} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      { language },
+    )
+
+  it('names the new end date of the trip', async () => {
+    await seed('2027-05-01') // 3 days: ends 2027-05-03
+    view([2])
+    expect(await screen.findByText('adds 2 days, the trip then ends 05/05/2027')).toBeInTheDocument()
+  })
+
+  it('accumulates the appended days of earlier stays in the card', async () => {
+    await seed('2027-05-01')
+    view([2, 1])
+    expect(await screen.findByText('adds 2 days, the trip then ends 05/05/2027')).toBeInTheDocument()
+    expect(screen.getByText('adds 1 day, the trip then ends 05/06/2027')).toBeInTheDocument()
+  })
+
+  it('words it in German', async () => {
+    await seed('2027-05-01')
+    view([2], 'pending', 'de')
+    expect(await screen.findByText('fügt 2 Tage hinzu, die Reise endet dann am 05.05.2027')).toBeInTheDocument()
+  })
+
+  it('shows no date without a trip start date', async () => {
+    await seed(null)
+    view([2])
+    expect(await screen.findByText('adds 2 days to the trip')).toBeInTheDocument()
+    expect(screen.queryByText(/ends/)).not.toBeInTheDocument()
+  })
+
+  it('shows no date once the proposal is confirmed', async () => {
+    await seed('2027-05-01')
+    view([2], 'confirmed')
+    expect(await screen.findByText('adds 2 days to the trip')).toBeInTheDocument()
   })
 })

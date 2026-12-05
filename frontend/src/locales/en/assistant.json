@@ -36,6 +36,13 @@
     "confirmed": "Applied",
     "rejected": "Rejected",
     "stale": "No longer applies",
+    "estimated": "Estimated times",
+    "mode": {
+      "flight": "Flight",
+      "train": "Train",
+      "bus": "Bus",
+      "ferry": "Ferry"
+    },
     "op": {
       "set_stay_nights": "Change {{name}} from {{old}} to {{new}} nights",
       "set_stay_nights_shrinks": "Change {{name}} from {{old}} to {{new}} nights (the last days and their stops are removed)",
@@ -50,6 +57,13 @@
       "lodging_move_one": "Change lodging to {{name}} on day {{first}}",
       "lodging_remove": "Remove lodging {{name}}",
       "add_expense": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}",
+      "add_stay_one": "Stay in {{name}} for {{nights}} night (day {{first}})",
+      "add_stay_other": "Stay in {{name}} for {{nights}} nights (days {{first}}-{{last}})",
+      "add_stay_appends_one": "adds {{count}} day to the trip",
+      "add_stay_appends_other": "adds {{count}} days to the trip",
+      "add_stay_appends_ends_one": "adds {{count}} day, the trip then ends {{date}}",
+      "add_stay_appends_ends_other": "adds {{count}} days, the trip then ends {{date}}",
+      "add_transport": "{{mode}} {{from}} to {{to}}, {{date}} {{dep}}-{{arr}}",
       "add_expense_split": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}; split: $t(budget:split.{{split}})"
     },
     "summary": {

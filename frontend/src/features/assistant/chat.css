@@ -600,3 +600,20 @@
   font-size: var(--text-caption-size);
   font-weight: var(--text-caption-weight);
 }
+
+.proposal__hint {
+  display: block;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.proposal__badge {
+  display: inline-block;
+  margin-inline-start: var(--space-3);
+  padding: 0 var(--space-3);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
