@@ -38,13 +38,16 @@ export function ProposalCard({
   onConfirm: () => void
   onReject: () => void
 }) {
-  const { t } = useTranslation('assistant')
+  const { t, i18n } = useTranslation('assistant')
   const { formatDate } = useFormatters()
   const text = (op: ProposalOp) => {
     if (!op.code) return op.label
     const params = { ...op.params }
     if (typeof params.date === 'string') params.date = formatDate(params.date)
-    return t(`proposal.op.${op.code}`, params)
+    const key = `proposal.op.${op.code}`
+    // A code without catalog text yet shows the server label instead of the raw key.
+    if (!i18n.exists(key, { ns: 'assistant' })) return op.label
+    return t(key, params)
   }
   return (
     <div role="group" aria-label={t('proposal.label')} className="proposal">

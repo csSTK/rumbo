@@ -144,3 +144,21 @@ describe('ProposalCard summary code', () => {
     expect(screen.getByText('Custom summary')).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard op without catalog text', () => {
+  it('falls back to the server label when the code has no catalog key', () => {
+    renderWithI18n(
+      <ProposalCard
+        summary="Plan"
+        ops={[{ op: 'add_stay', label: 'Add stay Lisbon for 2 nights', code: 'add_stay', params: { name: 'Lisbon' } }]}
+        state="pending"
+        canConfirm
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onReject={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Add stay Lisbon for 2 nights')).toBeInTheDocument()
+  })
+})
