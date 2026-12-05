@@ -6,11 +6,20 @@ import { CalendarFeedSheet } from '../export/CalendarFeedSheet'
 import { ExportMenu } from '../export/ExportMenu'
 import './trip-overflow-menu.css'
 
+const ROUTES = {
+  today: '/trips/$tripId/today',
+  members: '/trips/$tripId/members',
+  checklist: '/trips/$tripId/checklist',
+  wishlist: '/trips/$tripId/wishlist',
+  story: '/trips/$tripId/story',
+} as const
+
 const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
- * Desktop trip header: one "more" button with Members, Share (owner), Export and the offline map
- * (docs/DESIGN.md, "Trip header overflow"). The section links live in the rail.
+ * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Members, Share (owner),
+ * Export and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Share,
+ * Members, Packing, Wishlist, Story, Export, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
   tripId,
@@ -18,6 +27,9 @@ export function TripOverflowMenu({
   isOwner,
   online,
   onShare,
+  sections = false,
+  onEdit,
+  onDelete,
   children,
 }: {
   tripId: string
@@ -25,6 +37,12 @@ export function TripOverflowMenu({
   isOwner: boolean
   online: boolean
   onShare: () => void
+  /** Phone: also list the section links (the desktop rail has them). */
+  sections?: boolean
+  /** Shown when set (editors and owners). */
+  onEdit?: () => void
+  /** Shown when set (owner); the caller confirms. */
+  onDelete?: () => void
   /** The offline map control; shown below the items. */
   children?: ReactNode
 }) {
@@ -70,6 +88,37 @@ export function TripOverflowMenu({
     e.preventDefault()
   }
 
+  const run = (action: () => void) => {
+    setOpen(false)
+    action()
+  }
+
+  const link = (key: keyof typeof ROUTES) => (
+    <Link to={ROUTES[key]} params={{ tripId }} role="menuitem" className="trip-overflow__item" onClick={() => setOpen(false)}>
+      {t(`page.${key}`)}
+    </Link>
+  )
+
+  const shareItem = isOwner && (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className="trip-overflow__item"
+        disabled={!online}
+        aria-describedby={online ? undefined : hintId}
+        onClick={() => run(onShare)}
+      >
+        {t('page.share')}
+      </button>
+      {!online && (
+        <p id={hintId} className="trip-overflow__hint">
+          {t('page.shareOffline')}
+        </p>
+      )}
+    </>
+  )
+
   return (
     <div className="trip-overflow" ref={rootRef} onKeyDown={onKeyDown}>
       <button
@@ -87,50 +136,49 @@ export function TripOverflowMenu({
       </button>
       {/* The offline map control keeps its download running while the menu is closed. */}
       <div className="trip-overflow__panel" id={panelId} hidden={!open}>
-        {open && (
-          <div role="menu" aria-label={t('overflow.label')} className="trip-overflow__list" ref={listRef}>
-            <Link
-              to="/trips/$tripId/members"
-              params={{ tripId }}
-              role="menuitem"
-              className="trip-overflow__item"
-              onClick={() => setOpen(false)}
-            >
-              {t('page.members')}
-            </Link>
-            {isOwner && (
-              <button
-                type="button"
-                role="menuitem"
-                className="trip-overflow__item"
-                disabled={!online}
-                aria-describedby={online ? undefined : hintId}
-                onClick={() => {
-                  setOpen(false)
-                  onShare()
-                }}
-              >
-                {t('page.share')}
-              </button>
-            )}
-            {isOwner && !online && (
-              <p id={hintId} className="trip-overflow__hint">
-                {t('page.shareOffline')}
-              </p>
-            )}
-            <div role="group" aria-labelledby={exportLabelId} className="trip-overflow__group">
-              <span id={exportLabelId} className="trip-overflow__caption">
-                {t('overflow.export')}
-              </span>
-              <ExportMenu
-                tripId={tripId}
-                selectedDayId={selectedDayId}
-                embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
-              />
+        <div role="menu" aria-label={t('overflow.label')} className="trip-overflow__list" ref={listRef}>
+          {open && (
+            <>
+              {sections && link('today')}
+              {onEdit && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onEdit)}>
+                  {t('page.edit')}
+                </button>
+              )}
+              {sections && shareItem}
+              {link('members')}
+              {!sections && shareItem}
+              {sections && link('checklist')}
+              {sections && link('wishlist')}
+              {sections && link('story')}
+              <div role="group" aria-labelledby={exportLabelId} className="trip-overflow__group">
+                <span id={exportLabelId} className="trip-overflow__caption">
+                  {t('overflow.export')}
+                </span>
+                <ExportMenu
+                  tripId={tripId}
+                  selectedDayId={selectedDayId}
+                  embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
+                />
+              </div>
+            </>
+          )}
+          {children && (
+            <div role="none" className="trip-overflow__offline">
+              {children}
             </div>
-          </div>
-        )}
-        {children && <div className="trip-overflow__offline">{children}</div>}
+          )}
+          {open && onDelete && (
+            <button
+              type="button"
+              role="menuitem"
+              className="trip-overflow__item trip-overflow__item--danger"
+              onClick={() => run(onDelete)}
+            >
+              {t('page.delete')}
+            </button>
+          )}
+        </div>
       </div>
       {feedOpen && <CalendarFeedSheet tripId={tripId} onClose={() => setFeedOpen(false)} />}
     </div>

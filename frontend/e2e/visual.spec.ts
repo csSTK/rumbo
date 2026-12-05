@@ -81,18 +81,25 @@ async function expectNoOverflow(page: Page) {
       if (el.scrollWidth > el.clientWidth) out.push(`${el.className} scrollWidth`)
       if (r.left < 0 || r.right > vw + 0.5) out.push(`${el.className} outside viewport`)
     }
-    // The floating AI buttons must not cover the nav links.
-    const members = document.querySelector('.trip-page__nav a:last-child')?.getBoundingClientRect()
-    for (const btn of document.querySelectorAll('.sparkle-button')) {
+    // The floating AI buttons must not cover the header's overflow menu button or its title.
+    const more = document.querySelector('.trip-page__header .trip-overflow__trigger')?.getBoundingClientRect()
+    for (const btn of document.querySelectorAll('.sparkle-button, .planner-button')) {
       const b = btn.getBoundingClientRect()
-      if (members && members.right > b.left && members.left < b.right && members.bottom > b.top && members.top < b.bottom)
-        out.push('AI button covers Members')
+      if (more && more.right > b.left && more.left < b.right && more.bottom > b.top && more.top < b.bottom)
+        out.push('AI button covers the overflow menu button')
     }
-    // Neither floating button (assistant, planner) may cover the header's title, meta or nav.
+    // Neither floating button (assistant, planner) may cover the header's title, meta or menu row.
     const hit = (a: DOMRect, b: DOMRect) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
     for (const btn of document.querySelectorAll('.sparkle-button, .planner-button')) {
       const b = btn.getBoundingClientRect()
       for (const part of document.querySelectorAll('.trip-page__header > *')) {
+        // The phone title bar: its boxes count (the ellipsized title's text runs on, clipped, under the button).
+        if (part.classList.contains('trip-page__titlebar')) {
+          for (const child of part.children) {
+            if (hit(child.getBoundingClientRect(), b)) out.push(`${btn.className} covers ${child.className || child.tagName}`)
+          }
+          continue
+        }
         // Measure the text itself, not the block: range rects of the element's contents.
         const range = document.createRange()
         range.selectNodeContents(part)
@@ -216,8 +223,8 @@ test.describe('trip', () => {
   test('trip detail with the export menu open (phone)', async ({ page, api }, info) => {
     test.skip(info.project.name !== 'visual-phone', 'phone layout only')
     await openTrip(page, api)
-    await page.getByRole('button', { name: 'Export' }).click()
-    await expect(page.getByRole('menu', { name: 'Export options' })).toBeVisible()
+    await page.getByRole('button', { name: 'More' }).click()
+    await expect(page.getByRole('menu', { name: 'Trip actions' })).toBeVisible()
     await expectNoOverflow(page)
     await shot(page, 'trip-detail-export-menu')
   })

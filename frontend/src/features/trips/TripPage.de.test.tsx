@@ -8,7 +8,9 @@ import { seedItinerary, type SeedDay } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string; 'aria-label'?: string; role?: string }) => (
+    <a href={to} aria-label={rest['aria-label']} role={rest.role}>{children}</a>
+  ),
   useNavigate: () => vi.fn(),
 }))
 
@@ -41,27 +43,33 @@ async function renderPage(role: 'owner' | 'editor' | 'viewer' = 'owner', days: S
 }
 
 describe('TripPage (de)', () => {
-  it('shows German navigation, header meta with localized dates, style and budget', async () => {
+  it('shows the German menu on the phone and the header meta with localized dates, style and budget on desktop', async () => {
     await renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.getByRole('link', { name: 'Alle Reisen' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Heute' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Mitglieder' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Teilen' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reise bearbeiten' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reise löschen' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Mehr' }))
+    for (const name of ['Heute', 'Reise bearbeiten', 'Teilen', 'Mitglieder', 'Packliste', 'Merkliste', 'Reisegeschichte', 'Reise löschen']) {
+      expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+    }
+    const bar = screen.getByRole('navigation', { name: 'Reise' })
+    expect(within(bar).getByRole('link', { name: 'Buchungen' })).toBeInTheDocument()
+  })
+
+  it('shows the header meta with localized dates, style and budget on desktop', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
     const meta = document.querySelector('.trip-page__meta')
     expect(meta).toHaveTextContent(/1\. Juni – 8\. Juni 2027/)
     expect(meta).toHaveTextContent('Roadtrip')
     expect(meta).toHaveTextContent(/60,00\s€ \/ Tag/)
-    const bar = screen.getByRole('navigation', { name: 'Reise' })
-    expect(within(bar).getByRole('link', { name: 'Buchungen' })).toBeInTheDocument()
   })
 
   it('asks in German before deleting the trip', async () => {
     await renderPage()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Reise löschen' }))
+    await user.click(await screen.findByRole('button', { name: 'Mehr' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Reise löschen' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Diese Reise löschen?' })
     expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Löschen' })).toBeInTheDocument()
@@ -70,7 +78,8 @@ describe('TripPage (de)', () => {
   it('opens the German edit sheet', async () => {
     await renderPage()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Reise bearbeiten' }))
+    await user.click(await screen.findByRole('button', { name: 'Mehr' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Reise bearbeiten' }))
     const dialog = await screen.findByRole('dialog', { name: 'Reise bearbeiten' })
     expect(within(dialog).getByLabelText('Titel')).toHaveValue('Portugal')
     expect(within(dialog).getByLabelText('Startdatum')).toBeInTheDocument()

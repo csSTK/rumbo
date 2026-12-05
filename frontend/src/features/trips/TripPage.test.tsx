@@ -346,15 +346,43 @@ describe('TripPage opens Today', () => {
   it('links to Today from the trip navigation', async () => {
     await setup([])
     renderPage()
-    expect(await screen.findByRole('link', { name: 'Today' })).toHaveAttribute('href', '/trips/$tripId/today')
+    await openMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Today' })).toHaveAttribute('href', '/trips/$tripId/today')
   })
 })
 
-it('links to the wishlist from the phone trip navigation', async () => {
-  await setup([])
-  renderPage()
-  expect(await screen.findByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
+describe('TripPage phone header', () => {
+  it('shows only back, the title and one overflow menu', async () => {
+    await setup([])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    const header = document.querySelector('.trip-page__header') as HTMLElement
+    expect(within(header).getByRole('link', { name: 'All trips' })).toHaveAttribute('href', '/')
+    expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['More'])
+    expect(within(header).queryByRole('button', { name: 'Collapse trip header' })).not.toBeInTheDocument()
+    expect(header.querySelector('.trip-page__meta')).toBeNull()
+    expect(header.querySelector('.trip-page__tools')).toBeNull()
+  })
+
+  it('reaches every destination from the menu, with Delete last', async () => {
+    await setup([])
+    renderPage()
+    await openMenu()
+    const items = within(await screen.findByRole('menu', { name: 'Trip actions' })).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual([
+      'Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
+      expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
+      expect.stringContaining('Subscribe'), 'Delete trip',
+    ])
+    expect(screen.getByRole('menuitem', { name: 'Packing list' })).toHaveAttribute('href', '/trips/$tripId/checklist')
+    expect(screen.getByRole('menuitem', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
+    expect(screen.getByRole('menuitem', { name: 'Trip story' })).toHaveAttribute('href', '/trips/$tripId/story')
+  })
 })
+
+async function openMenu() {
+  await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+}
 
 describe('TripPage tab bar', () => {
   it('moves Budget and Bookings from the header into the tab bar on phones', async () => {
@@ -438,7 +466,8 @@ describe('TripPage map', () => {
   it('links to the members screen', async () => {
     await setup([])
     renderPage()
-    expect(await screen.findByRole('link', { name: 'Members' })).toHaveAttribute(
+    await openMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Members' })).toHaveAttribute(
       'href',
       '/trips/$tripId/members',
     )
@@ -453,22 +482,25 @@ describe('TripPage map', () => {
   it('offers Share to the owner only and opens the share dialog', async () => {
     await setup([])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Share' }))
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Share' }))
     expect(await screen.findByRole('dialog', { name: 'Share this trip' })).toBeInTheDocument()
   })
 
   it('hides Share from editors and viewers', async () => {
     await setup([], 'editor')
     renderPage()
-    await screen.findByRole('link', { name: 'Members' })
-    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+    await openMenu()
+    await screen.findByRole('menuitem', { name: 'Members' })
+    expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
   })
 
   it('disables Share offline', async () => {
     await setup([])
     setOnline(false)
     renderPage()
-    expect(await screen.findByRole('button', { name: 'Share' })).toBeDisabled()
+    await openMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Share' })).toBeDisabled()
   })
 
   it('offers the offline map for the whole trip, with an estimate from its stops', async () => {
@@ -476,6 +508,7 @@ describe('TripPage map', () => {
     await setup([twoStopDay()])
     vi.stubGlobal('caches', { open: async () => ({}) }) // setup replaced fetch only
     renderPage()
+    await openMenu()
     const button = await screen.findByRole('button', { name: 'Make available offline' })
     await waitFor(() => expect(button).toBeEnabled())
     expect(screen.getByText(/\d+ tiles/)).toBeInTheDocument()
@@ -1297,22 +1330,25 @@ describe('TripPage edit and delete', () => {
   it('lets an editor edit the trip locally but not delete it', async () => {
     await setup([], 'editor')
     renderPage()
-    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+    await openMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete trip' })).not.toBeInTheDocument()
   })
 
   it('offers neither to a viewer', async () => {
     await setup([], 'viewer')
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+    await openMenu()
+    expect(screen.queryByRole('menuitem', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete trip' })).not.toBeInTheDocument()
   })
 
   it('edits the title and budget through the outbox, minor units included', async () => {
     await setup([], 'editor')
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit trip' }))
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit trip' }))
     const dialog = await screen.findByRole('dialog', { name: 'Edit trip' })
     const title = within(dialog).getByLabelText('Title')
     expect(title).toHaveValue('Portugal')
@@ -1331,6 +1367,7 @@ describe('TripPage edit and delete', () => {
 
   it('shows the City trip label on the trip page', async () => {
     await setup([], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.getByText(/City trip/)).toBeInTheDocument()
@@ -1362,7 +1399,8 @@ describe('TripPage edit and delete', () => {
   it('switches a trip to City trip when editing, clearing the vehicle', async () => {
     await setup([], 'editor', { legs: [], issues: [] }, { vehicle_profile: 'camper' })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit trip' }))
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit trip' }))
     const dialog = await screen.findByRole('dialog', { name: 'Edit trip' })
     await userEvent.click(within(dialog).getByRole('radio', { name: 'City trip' }))
     expect(within(dialog).queryByLabelText('Vehicle')).not.toBeInTheDocument()
@@ -1377,7 +1415,8 @@ describe('TripPage edit and delete', () => {
   it('asks before deleting a trip; cancel keeps it', async () => {
     await setup([], 'owner')
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete trip' }))
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete trip' }))
     const dialog = await screen.findByRole('alertdialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -1388,7 +1427,8 @@ describe('TripPage edit and delete', () => {
   it('deletes the trip after confirming and returns to the list', async () => {
     await setup([], 'owner')
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete trip' }))
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete trip' }))
     const dialog = await screen.findByRole('alertdialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(async () => expect(await queued(`trips:${TRIP_ID}`)).toMatchObject({ deleted: true }))

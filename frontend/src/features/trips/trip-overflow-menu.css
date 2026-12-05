@@ -50,6 +50,9 @@
   -webkit-backdrop-filter: var(--blur-glass);
   backdrop-filter: var(--blur-glass);
   box-shadow: var(--shadow-float);
+  /* Phone: the long list scrolls inside the viewport instead of running off it. */
+  max-height: calc(100dvh - var(--space-7) * 4);
+  overflow-y: auto;
   animation: trip-overflow-in var(--duration-fast) var(--ease-out);
 }
 
@@ -89,6 +92,10 @@
 
 .trip-overflow__item:active:not(:disabled) {
   transform: scale(var(--press-scale));
+}
+
+.trip-overflow__item--danger {
+  color: var(--color-danger-ink);
 }
 
 .trip-overflow__item:disabled {

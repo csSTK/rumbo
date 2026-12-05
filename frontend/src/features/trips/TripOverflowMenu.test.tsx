@@ -23,7 +23,17 @@ const trip = {
   created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z', role: 'owner',
 }
 
-async function renderMenu(props: { isOwner?: boolean; online?: boolean; language?: 'en' | 'de'; onShare?: () => void } = {}) {
+async function renderMenu(
+  props: {
+    isOwner?: boolean
+    online?: boolean
+    language?: 'en' | 'de'
+    onShare?: () => void
+    sections?: boolean
+    onEdit?: () => void
+    onDelete?: () => void
+  } = {},
+) {
   await seedItinerary(trip, 'owner', [])
   renderWithI18n(
     <TripOverflowMenu
@@ -32,6 +42,9 @@ async function renderMenu(props: { isOwner?: boolean; online?: boolean; language
       isOwner={props.isOwner ?? true}
       online={props.online ?? true}
       onShare={props.onShare ?? (() => {})}
+      sections={props.sections}
+      onEdit={props.onEdit}
+      onDelete={props.onDelete}
     >
       <p>offline-map-slot</p>
     </TripOverflowMenu>,
@@ -39,6 +52,43 @@ async function renderMenu(props: { isOwner?: boolean; online?: boolean; language
   )
   return screen.getByRole('button', { name: 'More' })
 }
+
+describe('TripOverflowMenu phone sections', () => {
+  it('lists the destinations in order with the offline map before Delete', async () => {
+    await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onDelete: () => {} }))
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(items.slice(0, 7)).toEqual(['Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
+    expect(items.at(-1)).toBe('Delete trip')
+    const slot = screen.getByText('offline-map-slot')
+    const del = screen.getByRole('menuitem', { name: 'Delete trip' })
+    expect(slot.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('leaves out Edit and Delete without handlers', async () => {
+    await userEvent.click(await renderMenu({ sections: true }))
+    expect(screen.queryByRole('menuitem', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete trip' })).not.toBeInTheDocument()
+  })
+
+  it('does not list section links without sections', async () => {
+    await userEvent.click(await renderMenu())
+    for (const name of ['Today', 'Packing list', 'Wishlist', 'Trip story'])
+      expect(screen.queryByRole('menuitem', { name })).not.toBeInTheDocument()
+  })
+
+  it('runs Edit and Delete and closes the menu', async () => {
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    const trigger = await renderMenu({ sections: true, onEdit, onDelete })
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit trip' }))
+    expect(onEdit).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete trip' }))
+    expect(onDelete).toHaveBeenCalledOnce()
+  })
+})
 
 describe('TripOverflowMenu', () => {
   it('is closed at first and announces its menu to assistive technology', async () => {

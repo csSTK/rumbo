@@ -110,13 +110,6 @@
   box-shadow: var(--shadow-float);
 }
 
-.trip-page__nav {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  column-gap: var(--space-7);
-}
-
 .trip-page__back {
   display: flex;
   align-items: center;
@@ -262,70 +255,44 @@
   box-shadow: none;
 }
 
-/* Phone: the chevron folds the header down to its title bar (rumbo-jt7); desktop has no toggle. */
-.trip-page__collapse {
+/* Phone: the compact header is one slim bar (back, title, overflow menu) so the map shows (rumbo-94x.3.1). */
+.trip-page[data-layout='phone'] .trip-page__header {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3) var(--space-8);
+}
+
+.trip-page__up {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
   min-width: var(--size-touch);
   min-height: var(--size-touch);
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--color-accent);
-  cursor: pointer;
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.trip-page__collapse:active {
+.trip-page__up:active {
   transform: scale(var(--press-scale));
 }
 
-.trip-page__collapse:focus-visible {
+.trip-page__up:focus-visible {
   outline: none;
   box-shadow: var(--shadow-focus);
 }
 
-.trip-page__collapse > svg {
-  transition: transform var(--duration-base) var(--ease-out);
-}
-
-.trip-page__header[data-collapsed] .trip-page__collapse > svg {
-  transform: rotate(180deg);
-}
-
-/* display:flex of the rows would beat the hidden attribute. */
-.trip-page__nav[hidden],
-.trip-page__details[hidden] {
-  display: none;
+.trip-page__title--compact {
+  overflow: hidden;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-title-leading);
+  letter-spacing: var(--text-title-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trip-page__details {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.trip-page__header {
-  transition: padding var(--duration-base) var(--ease-out);
-}
-
-.trip-page__header[data-collapsed] {
-  padding-block: var(--space-2);
-}
-
-.trip-page__header[data-collapsed] .trip-page__title {
-  overflow: hidden;
-  font-size: var(--text-title-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trip-page__header,
-  .trip-page__collapse,
-  .trip-page__collapse > svg {
-    transition: none;
-  }
 }

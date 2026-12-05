@@ -4,8 +4,8 @@ import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -39,13 +39,11 @@ import { useLive } from "../../shared/offline/useLive";
 import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { withPlaceholderLegs } from "./day/stats";
-import { ExportMenu } from "../export/ExportMenu";
 import { TripOverflowMenu } from "./TripOverflowMenu";
 import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
 import { homeMarkers, originRoutes } from "./originRoutes";
-import { useHeaderCollapsed } from "./headerCollapse";
 import "./trips.css";
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
@@ -85,12 +83,6 @@ export function TripPage({
   const transport = useTransportLines(tripId, data, selected);
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
-  // Phone only: the header can shrink to its title bar so the map shows (one choice for every trip).
-  const [headerCollapsed, setHeaderCollapsed] = useHeaderCollapsed();
-  // Only once the trip has loaded: the toggle (and "All trips") must stay reachable while it is pending or failed.
-  const collapsed = !desktop && headerCollapsed && !!data;
-  const navId = useId();
-  const detailsId = useId();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
@@ -219,124 +211,84 @@ export function TripPage({
   return (
     <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
-      <div className="trip-page__header" data-collapsed={collapsed ? "" : undefined}>
-        {!desktop && (
-        <div className="trip-page__nav" id={navId} hidden={collapsed}>
-          <Link to="/" className="trip-page__back">
-            {t("page.allTrips")}
-          </Link>
-          <Link to="/trips/$tripId/today" params={{ tripId }} className="trip-page__back">
-            {t("page.today")}
-          </Link>
-          <Link
-            to="/trips/$tripId/members"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            {t("page.members")}
-          </Link>
-          {data?.role === "owner" && (
-            <button
-              type="button"
-              className="trip-page__back trip-page__action"
-              disabled={!online}
-              title={online ? undefined : t("page.shareOffline")}
-              onClick={() => setShareOpen(true)}
-            >
-              {t("page.share")}
-            </button>
-          )}
-          <Link
-            to="/trips/$tripId/checklist"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            {t("page.checklist")}
-          </Link>
-          <Link
-            to="/trips/$tripId/wishlist"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            {t("page.wishlist")}
-          </Link>
-          <Link
-            to="/trips/$tripId/story"
-            params={{ tripId }}
-            className="trip-page__back"
-          >
-            {t("page.story")}
-          </Link>
-        </div>
-        )}
+      <div className="trip-page__header">
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
             {t("page.loadFailed")}
           </p>
         )}
-        {data && (
-          <>
-            <div className="trip-page__titlebar">
-              <h1 className="trip-page__title">{data.title}</h1>
-              {desktop ? (
+        {/* Phone: back, title and one overflow menu; the map stays visible. */}
+        {!desktop && (
+          <div className="trip-page__titlebar">
+            <Link to="/" className="trip-page__up" aria-label={t("page.allTrips")} title={t("page.allTrips")}>
+              <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+            </Link>
+            {data && (
+              <>
+                <h1 className="trip-page__title trip-page__title--compact">{data.title}</h1>
                 <TripOverflowMenu
                   tripId={tripId}
                   selectedDayId={selectedId}
                   isOwner={data.role === "owner"}
                   online={online}
                   onShare={() => setShareOpen(true)}
+                  sections
+                  onEdit={data.role !== "viewer" ? () => setEditOpen(true) : undefined}
+                  onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
                 >
                   {offlineMap}
                 </TripOverflowMenu>
-              ) : (
-                <>
-                  {!collapsed && <ExportMenu tripId={tripId} selectedDayId={selectedId} compact />}
-                  <button
-                    type="button"
-                    className="trip-page__collapse"
-                    aria-expanded={!collapsed}
-                    aria-controls={`${navId} ${detailsId}`}
-                    aria-label={t(collapsed ? "page.expandHeader" : "page.collapseHeader")}
-                    onClick={() => setHeaderCollapsed(!collapsed)}
-                  >
-                    <ChevronUp size={20} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                </>
-              )}
+              </>
+            )}
+          </div>
+        )}
+        {!desktop && data && !online && pending !== undefined && pending > 0 && (
+          <p className="trip-page__hint">{t("page.warningsStale")}</p>
+        )}
+        {desktop && data && (
+          <>
+            <div className="trip-page__titlebar">
+              <h1 className="trip-page__title">{data.title}</h1>
+              <TripOverflowMenu
+                tripId={tripId}
+                selectedDayId={selectedId}
+                isOwner={data.role === "owner"}
+                online={online}
+                onShare={() => setShareOpen(true)}
+              >
+                {offlineMap}
+              </TripOverflowMenu>
             </div>
-            <div className="trip-page__details" id={detailsId} hidden={collapsed}>
-            <p className="trip-page__meta">
-              {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            {!online && pending !== undefined && pending > 0 && (
-              <p className="trip-page__hint">
-                {t("page.warningsStale")}
+            <div className="trip-page__details">
+              <p className="trip-page__meta">
+                {[data.destination?.name, dates, STYLE_LABEL[data.travel_style], budget]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
-            )}
-            {data.role !== "viewer" && (
-              <div className="trip-page__tools">
-                <button
-                  type="button"
-                  className="trip-page__back trip-page__action"
-                  onClick={() => setEditOpen(true)}
-                >
-                  {t("page.edit")}
-                </button>
-                {data.role === "owner" && (
+              {!online && pending !== undefined && pending > 0 && (
+                <p className="trip-page__hint">{t("page.warningsStale")}</p>
+              )}
+              {data.role !== "viewer" && (
+                <div className="trip-page__tools">
                   <button
                     type="button"
-                    className="trip-page__back trip-page__action trip-page__action--danger"
-                    onClick={() => setDeleteOpen(true)}
+                    className="trip-page__back trip-page__action"
+                    onClick={() => setEditOpen(true)}
                   >
-                    {t("page.delete")}
+                    {t("page.edit")}
                   </button>
-                )}
-              </div>
-            )}
-            {!desktop && offlineMap}
+                  {data.role === "owner" && (
+                    <button
+                      type="button"
+                      className="trip-page__back trip-page__action trip-page__action--danger"
+                      onClick={() => setDeleteOpen(true)}
+                    >
+                      {t("page.delete")}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}
