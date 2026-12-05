@@ -12,7 +12,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -195,7 +195,8 @@ async def ensure_holidays(
 async def refresh_holidays(session: AsyncSession, source: HolidaySource, now: dt.datetime) -> int:
     """Fetch the missing and the stale (older than 30 days) country-years of current trips.
 
-    Current trips end today or later. Returns the number of pairs fetched; a failing pair does
+    Current trips end today or later or have no end date; the pairs come from the dated days, like
+    `trip_holidays`. Returns the number of pairs fetched; a failing pair does
     not stop the others."""
     today = now.date()
     trips = (
@@ -203,22 +204,16 @@ async def refresh_holidays(session: AsyncSession, source: HolidaySource, now: dt
             select(Trip).where(
                 Trip.deleted_at.is_(None),
                 Trip.start_date.is_not(None),
-                Trip.end_date.is_not(None),
-                Trip.end_date >= today,
+                or_(Trip.end_date.is_(None), Trip.end_date >= today),
             )
         )
     ).all()
     pairs: set[tuple[str, int]] = set()
     for trip in trips:
-        if trip.start_date is None or trip.end_date is None:
-            continue
-        countries = {c for c in (await day_countries(session, trip)).values() if c}
-        years = {trip.start_date.year, trip.end_date.year}
-        for country in countries:
-            for year in years:
-                valid = _valid(country, year)
-                if valid:
-                    pairs.add((valid, year))
+        for _, date, country in await _dated_days(session, trip):
+            valid = _valid(country, date.year)
+            if valid:
+                pairs.add((valid, date.year))
     fetched = 0
     stale_before = now - REFRESH_AFTER
     for country, year in sorted(pairs):
@@ -234,13 +229,8 @@ async def refresh_holidays(session: AsyncSession, source: HolidaySource, now: dt
     return fetched
 
 
-async def trip_holidays(
-    session: AsyncSession, source: HolidaySource, trip: Trip, now: dt.datetime
-) -> list[DayHolidaysOut]:
-    """Holidays on a trip's days by each day's own country, ordered by date.
-
-    Missing country-years are fetched first (the caller commits); a failed fetch leaves what is
-    stored. Days without a date or country are omitted."""
+async def _dated_days(session: AsyncSession, trip: Trip) -> list[tuple[Day, dt.date, str]]:
+    """Live days with a calendar date and a country (shared by the reader and the refresh)."""
     days = await _live_days(session, trip)
     countries = await _countries_of_days(session, days)
     dated: list[tuple[Day, dt.date, str]] = []
@@ -249,6 +239,17 @@ async def trip_holidays(
         country = countries.get(day.id)
         if date is not None and country:
             dated.append((day, date, country))
+    return dated
+
+
+async def trip_holidays(
+    session: AsyncSession, source: HolidaySource, trip: Trip, now: dt.datetime
+) -> list[DayHolidaysOut]:
+    """Holidays on a trip's days by each day's own country, ordered by date.
+
+    Missing country-years are fetched first (the caller commits); a failed fetch leaves what is
+    stored. Days without a date or country are omitted."""
+    dated = await _dated_days(session, trip)
     if not dated:
         return []
     for country, year in sorted({(c, d.year) for _, d, c in dated}):

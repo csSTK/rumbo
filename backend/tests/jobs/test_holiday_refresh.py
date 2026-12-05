@@ -25,7 +25,7 @@ class FakeSource:
 
 
 async def _trip(
-    db: AsyncSession, start: date, end: date, countries: list[str] | None = None
+    db: AsyncSession, start: date, end: date | None, countries: list[str] | None = None
 ) -> Trip:
     trip = Trip(title="T", travel_style="road_trip", start_date=start, end_date=end)
     db.add(trip)
@@ -80,7 +80,7 @@ async def test_past_trip_is_skipped(db_session: AsyncSession) -> None:
 
 
 async def test_trip_spanning_new_year_fetches_both_years(db_session: AsyncSession) -> None:
-    await _trip(db_session, date(2026, 12, 28), date(2027, 1, 3))
+    await _trip(db_session, date(2026, 12, 28), date(2027, 1, 3), ["DE"] * 7)
     source = FakeSource()
     await refresh_holidays(db_session, source, NOW)
     assert sorted(source.calls) == [("DE", 2026), ("DE", 2027)]
@@ -91,3 +91,17 @@ async def test_failing_pair_does_not_stop_the_others(db_session: AsyncSession) -
     source = FakeSource(failing={"DE"})
     assert await refresh_holidays(db_session, source, NOW) == 1
     assert sorted(source.calls) == [("DE", 2027), ("FR", 2027)]
+
+
+async def test_trip_without_end_date_is_refreshed(db_session: AsyncSession) -> None:
+    await _trip(db_session, date(2027, 1, 5), None)
+    source = FakeSource()
+    assert await refresh_holidays(db_session, source, NOW) == 1
+    assert source.calls == [("DE", 2027)]
+
+
+async def test_day_past_end_date_adds_its_year(db_session: AsyncSession) -> None:
+    await _trip(db_session, date(2026, 12, 30), date(2026, 12, 31), ["DE"] * 4)
+    source = FakeSource()
+    await refresh_holidays(db_session, source, NOW)
+    assert sorted(source.calls) == [("DE", 2026), ("DE", 2027)]
