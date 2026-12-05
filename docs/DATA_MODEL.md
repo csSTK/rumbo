@@ -527,6 +527,7 @@ Web Push works for installed PWAs, including iOS 16.4+ (home screen apps only). 
 | content | jsonb | content blocks as sent to / received from the API (append-only, so thinking blocks stay valid) |
 | proposal | jsonb, nullable | change proposal shown as a card |
 | proposal_status | enum, nullable | `pending`, `confirmed`, `rejected` |
+| proposal_applied | jsonb, nullable | set when a confirm applies some ops of the proposal: `{op_indexes, undo, days}` (NULL otherwise; existing rows NULL) |
 
 Not synced (online-only).
 

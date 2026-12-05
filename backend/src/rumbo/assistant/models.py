@@ -69,4 +69,8 @@ class ChatMessage(Base):
     content: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), default=None)
     proposal_status: Mapped[str | None] = mapped_column(String(10), default=None)
+    # Set when a confirm applies some ops of the proposal: {op_indexes, undo, days}. NULL otherwise.
+    proposal_applied: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
