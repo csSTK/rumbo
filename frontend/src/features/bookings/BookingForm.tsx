@@ -93,6 +93,8 @@ export function BookingForm({
   const stops = (days ?? []).flatMap((d) => d.stops.map((s) => ({ id: s.id, label: t('dayLabel', { n: d.position + 1, date: s.place.name }) })))
   const fields = DETAIL_FIELDS[type]
   // details the chosen type has no field for: kept in state but never sent, so say so
+  // an edited flight stored without a number (an assistant proposal) can be saved without inventing one
+  const numberless = !!initial?.id && initial.type === 'flight' && !initial.details?.flight_number
   const unsaved = Object.keys(details).filter((k) => !fields.some((f) => f.key === k))
 
   /**
@@ -110,7 +112,7 @@ export function BookingForm({
     for (const f of fields) {
       const value = (details[f.key] ?? '').trim()
       if (!value) {
-        if (f.required) return setError(t('form.errors.required', { field: t(`field.${f.key}`) }))
+        if (f.required && !(numberless && f.key === 'flight_number')) return setError(t('form.errors.required', { field: t(`field.${f.key}`) }))
         continue
       }
       if (f.kind === 'number') {

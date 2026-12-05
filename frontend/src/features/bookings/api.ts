@@ -71,6 +71,8 @@ export interface DetailField {
 
 const text = (key: string, maxLength = 100): DetailField => ({ key, kind: 'text', maxLength })
 
+const NOTE: DetailField = { key: 'note', kind: 'textarea', maxLength: 1000 }
+
 /** The type-specific `details` fields, mirroring the backend's strict models. */
 export const DETAIL_FIELDS: Record<BookingType, DetailField[]> = {
   accommodation: [
@@ -84,10 +86,11 @@ export const DETAIL_FIELDS: Record<BookingType, DetailField[]> = {
     text('seat'),
     text('terminal'),
     text('gate'),
+    NOTE,
   ],
-  train: [text('train_number'), text('carriage'), text('seat'), text('platform')],
-  bus: [text('line'), text('seat'), text('platform')],
-  ferry: [text('vessel'), text('route_number'), text('cabin'), text('vehicle_plate', 20)],
+  train: [text('train_number'), text('carriage'), text('seat'), text('platform'), NOTE],
+  bus: [text('line'), text('seat'), text('platform'), NOTE],
+  ferry: [text('vessel'), text('route_number'), text('cabin'), text('vehicle_plate', 20), NOTE],
   car_rental: [
     text('pickup_location', 300),
     text('return_location', 300),

@@ -254,3 +254,54 @@ describe('BookingForm time zone', () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ starts_at: '2026-07-10T08:00:00.000Z', timezone: 'Europe/Lisbon' })
   })
 })
+
+describe('BookingForm transport note', () => {
+  const MARKER = 'Estimated times, replace them with your booking.'
+
+  it.each(['flight', 'train', 'bus', 'ferry'])('shows the stored note of a %s and keeps it on save', async (type) => {
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, {
+      type,
+      details: { note: MARKER, ...(type === 'flight' ? { flight_number: 'LH1' } : {}) },
+    })
+
+    expect(screen.getByLabelText('Note')).toHaveValue(MARKER)
+    expect(screen.queryByText(/unsaved|not saved/i)).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit.mock.calls[0][0].details.note).toBe(MARKER)
+  })
+
+  it('saves a changed note', async () => {
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'train', details: { note: MARKER } })
+    const user = userEvent.setup()
+
+    await user.clear(screen.getByLabelText('Note'))
+    await user.type(screen.getByLabelText('Note'), 'Confirmed')
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit.mock.calls[0][0].details.note).toBe('Confirmed')
+  })
+})
+
+describe('BookingForm numberless flight', () => {
+  it('saves an edited flight that has no flight number', async () => {
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { id: 'b1', type: 'flight', details: { note: 'x' } })
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0].details).toEqual({ note: 'x' })
+  })
+
+  it('still requires a flight number for a new flight', async () => {
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'flight', details: {} })
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+})
