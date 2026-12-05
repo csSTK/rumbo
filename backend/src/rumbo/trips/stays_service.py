@@ -8,6 +8,7 @@ parking trick as the itinerary service (partial unique indexes).
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
@@ -24,18 +25,15 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate, StayOut, StayUpdate
 from rumbo.trips.itinerary_service import (
     _finish,
-    _live_days,
     _live_stops,
     _resequence,
+    live_days,
     unlink_bookings_from_stops,
 )
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stay
 from rumbo.trips.ordering import conflict, insert_at, invalid
 from rumbo.trips.stay_order import live_stays, resequence_stays
-
-# Kept for assistant/tools/proposals.py until rumbo-zmi.253 reworks it.
-_live_stays = live_stays
 
 
 async def _get_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) -> Stay:
@@ -77,7 +75,7 @@ async def _sync_end_date(db: AsyncSession, access: TripAccess) -> None:
     trip = access.trip
     if trip.start_date is None:
         return
-    count = len(await _live_days(db, trip.id))
+    count = len(await live_days(db, trip.id))
     end = trip.start_date + timedelta(days=max(count, 1) - 1)
     if trip.end_date != end:
         trip.end_date = end
@@ -92,31 +90,59 @@ async def list_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[StayOut]:
     return [_out(s) for s in await live_stays(db, trip_id)]
 
 
-async def _fill_run(
-    db: AsyncSession, access: TripAccess, live: list[Day], nights: int
-) -> list[Day]:
-    """The days a new stay takes over: the first `nights` days of the earliest run of
-    consecutive days that have no stay and are no travel days (a transport booking covers
-    them). Only dated trips fill; undated trips append."""
+@dataclass
+class FillPlan:
+    """Where a new stay's days go. `fill`: existing stay-less days it takes over; `extra`:
+    days to append; `order`: the live stays with the new one at its final position; `index`:
+    where the appended days go among the live days (after the filled run, else before the
+    first day of the next stay that has days)."""
+
+    fill: list[Day]
+    extra: int
+    order: list[Stay]
+    index: int
+
+
+async def fill_travel_days(db: AsyncSession, access: TripAccess) -> set[int] | None:
+    """Positions of the days a stay must not take (a transport booking covers them); None
+    on an undated trip, which never fills."""
     trip = access.trip
-    if trip.start_date is None or all(d.stay_id is not None for d in live):
-        return []
-    travel = set(await day_transport(db, trip))
-    run: list[Day] = []
-    for day in live:
-        if day.stay_id is None and day.position not in travel:
-            run.append(day)
-        elif run:
-            break
-    return run[:nights]
+    if trip.start_date is None:
+        return None
+    return set(await day_transport(db, trip))
 
 
-def _fill_position(stays: list[Stay], live: list[Day], first: int) -> int:
-    """Stay position for a stay whose days start at index `first` of `live`: after the last
-    stay that has a day before it."""
-    before = {d.stay_id for d in live[:first] if d.stay_id is not None}
-    last = [i for i, s in enumerate(stays) if s.id in before]
-    return last[-1] + 1 if last else 0
+def plan_fill(
+    stays: list[Stay],
+    live: list[Day],
+    travel: set[int] | None,
+    new: Stay,
+    nights: int,
+    position: int | None,
+) -> FillPlan:
+    """Pure planner shared by `create_stay` and the assistant's dry run. The new stay takes
+    the first `nights` days of the earliest run of consecutive days that have no stay and
+    are no travel days (`travel=None`: nothing is filled, all days are appended); its stay
+    position then follows its days, else `position` (None = last)."""
+    fill: list[Day] = []
+    if travel is not None:
+        for day in live:
+            if day.stay_id is None and day.position not in travel:
+                fill.append(day)
+            elif fill:
+                break
+        fill = fill[:nights]
+    if fill:
+        before = {d.stay_id for d in live[: live.index(fill[0])] if d.stay_id is not None}
+        last = [i for i, s in enumerate(stays) if s.id in before]
+        position = last[-1] + 1 if last else 0
+    order = list(stays)
+    insert_at(order, new, position)
+    if fill:
+        index = live.index(fill[-1]) + 1
+    else:
+        index = _block_index(order[order.index(new) + 1 :], live)
+    return FillPlan(fill, max(nights - len(fill), 0), order, index)
 
 
 async def create_stay(
@@ -141,13 +167,10 @@ async def create_stay(
     stays = await live_stays(db, trip_id)
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stay = Stay(trip_id=trip_id, position=0, **values)
-    live = await _live_days(db, trip_id) if days else []
-    fill = await _fill_run(db, access, live, body.nights) if days and fill_stayless else []
-    position = body.position
-    if fill:
-        position = _fill_position(stays, live, live.index(fill[0]))
-    order = list(stays)
-    insert_at(order, stay, position)
+    live = await live_days(db, trip_id) if days else []
+    travel = await fill_travel_days(db, access) if days and fill_stayless else None
+    plan = plan_fill(stays, live, travel, stay, body.nights, body.position)
+    order = plan.order
     await resequence_stays(db, order, new=stay)
     stay.position = order.index(stay)
     db.add(stay)
@@ -157,16 +180,11 @@ async def create_stay(
         await db.rollback()
         raise conflict("A stay with this id already exists") from None
     if days:
-        extra = body.nights - len(fill)
-        for day in fill:
+        for day in plan.fill:
             day.stay_id = stay.id
-        if extra > 0:
-            block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(extra)]
-            if fill:
-                index = live.index(fill[-1]) + 1
-            else:
-                index = _block_index(order[order.index(stay) + 1 :], live)
-            await _splice_days(db, trip_id, live, index, block)
+        if plan.extra > 0:
+            block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(plan.extra)]
+            await _splice_days(db, trip_id, live, plan.index, block)
         else:
             await db.flush()
         await _sync_end_date(db, access)
@@ -176,7 +194,7 @@ async def create_stay(
 
 
 async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: int) -> None:
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     own = [d for d in days if d.stay_id == stay.id]
     diff = nights - len(own)
     if diff > 0:
@@ -213,7 +231,7 @@ async def _move(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, position: int)
     others = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
     order = list(others)
     insert_at(order, stay, position)
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     block = [d for d in days if d.stay_id == stay.id]
     rest = [d for d in days if d.stay_id != stay.id]
     index = _block_index(order[order.index(stay) + 1 :], rest)
@@ -276,7 +294,7 @@ async def delete_stay(
     before = await legs.snapshot(db, trip_id)
     stay = await _get_stay(db, trip_id, stay_id)
     now = datetime.now(UTC)
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     own = [d for d in days if d.stay_id == stay.id]
     gone_stops: list[uuid.UUID] = []
     for day in own:

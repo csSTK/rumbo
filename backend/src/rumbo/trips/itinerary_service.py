@@ -76,7 +76,7 @@ async def unlink_bookings_from_stops(db: AsyncSession, stop_ids: list[uuid.UUID]
         booking.stop_id = None
 
 
-async def _live_days(db: AsyncSession, trip_id: uuid.UUID) -> list[Day]:
+async def live_days(db: AsyncSession, trip_id: uuid.UUID) -> list[Day]:
     with db.no_autoflush:
         rows = await db.scalars(
             select(Day)
@@ -177,7 +177,7 @@ async def _get_stop(db: AsyncSession, trip_id: uuid.UUID, stop_id: uuid.UUID) ->
 
 
 async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     stops = await db.scalars(
         select(Stop)
         .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
@@ -239,7 +239,7 @@ async def create_day(
     )
     if lodging_id is not None:
         await lodgings_service.require_live_lodging(db, trip_id, lodging_id)
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     if body.stay_id is not None:
         await _require_stay(db, trip_id, body.stay_id)
     if body.id is not None and await db.get(Day, body.id) is not None:
@@ -293,7 +293,7 @@ async def update_day(
     for field, value in changes.items():
         setattr(day, field, value)
     if position is not None:
-        order = [d for d in await _live_days(db, trip_id) if d.id != day.id]
+        order = [d for d in await live_days(db, trip_id) if d.id != day.id]
         insert_at(order, day, position)
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     if stay_moved:
@@ -333,7 +333,7 @@ async def delete_day(
     await absences.clear_days(db, [day.id])
     await db.flush()
     await lodgings_service.drop_if_empty(db, [day.lodging_id], now)
-    rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
+    rest = [d for d in await live_days(db, trip_id) if d.id != day.id]
     was_last = all(d.position < day.position for d in rest)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
     if day.stay_id is not None:
@@ -353,7 +353,7 @@ async def _follow_day_stay_change(
     """A day moved between stays: both stays' nights follow their live day counts (an emptied
     old stay is soft-deleted, like after delete_day)."""
     await db.flush()
-    days = await _live_days(db, trip_id)
+    days = await live_days(db, trip_id)
     if old_stay is not None:
         await _shrink_stay(db, trip_id, old_stay, days, datetime.now(UTC))
     if new_stay is not None:

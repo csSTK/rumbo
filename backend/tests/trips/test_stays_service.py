@@ -6,7 +6,7 @@ from rumbo.auth.models import User
 from rumbo.trips import stays_service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate
-from rumbo.trips.models import Place, Trip
+from rumbo.trips.models import Day, Place, Stay, Trip
 from tests.helpers.trips import _day, _days, _trip
 from tests.trips.test_stays_api import _cached, _layout, _stay, _stays, _trip_row
 
@@ -137,3 +137,50 @@ async def test_short_run_before_a_later_stay_takes_the_run_and_shifts_later_days
     assert [d["position"] for d in days] == list(range(6))
     assert [x["id"] for x in await _stays(a, t)] == [first["id"], mid["id"], last["id"]]
     assert (await _trip_row(a, t))["end_date"] == "2027-05-06"
+
+
+def _ids(n: int) -> list[uuid.UUID]:
+    return [uuid.uuid4() for _ in range(n)]
+
+
+def _plan_days(stay_ids: list) -> list[Day]:  # type: ignore[type-arg]
+    return [Day(id=uuid.uuid4(), position=i, stay_id=s) for i, s in enumerate(stay_ids)]
+
+
+def test_plan_fill_takes_the_first_stayless_run() -> None:
+    live = _plan_days([None] * 5)
+    plan = stays_service.plan_fill([], live, set(), Stay(id=uuid.uuid4()), 3, None)
+    assert plan.fill == live[:3]
+    assert plan.extra == 0
+    assert plan.index == 3
+
+
+def test_plan_fill_appends_the_rest_after_the_run_and_follows_the_prior_stay() -> None:
+    first = Stay(id=uuid.uuid4())
+    live = _plan_days([first.id, first.id, None])
+    new = Stay(id=uuid.uuid4())
+    plan = stays_service.plan_fill([first], live, set(), new, 4, 0)
+    assert plan.fill == live[2:]
+    assert plan.extra == 3
+    assert plan.index == 3
+    assert plan.order == [first, new]
+
+
+def test_plan_fill_skips_travel_days() -> None:
+    live = _plan_days([None, None, None])
+    plan = stays_service.plan_fill([], live, {0}, Stay(id=uuid.uuid4()), 2, None)
+    assert plan.fill == live[1:]
+    assert plan.extra == 0
+
+
+def test_plan_fill_appends_without_filling_when_undated_or_full() -> None:
+    first = Stay(id=uuid.uuid4())
+    nxt = Stay(id=uuid.uuid4())
+    live = _plan_days([first.id, nxt.id])
+    plan = stays_service.plan_fill([first, nxt], live, None, Stay(id=uuid.uuid4()), 2, 1)
+    assert plan.fill == []
+    assert plan.extra == 2
+    assert plan.index == 1
+    plan = stays_service.plan_fill([first, nxt], live, set(), Stay(id=uuid.uuid4()), 2, None)
+    assert plan.fill == []
+    assert plan.index == 2

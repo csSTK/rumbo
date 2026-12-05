@@ -44,7 +44,7 @@ from rumbo.trips.itinerary_schemas import (
     StopKind,
 )
 from rumbo.trips.models import Day, Place, Stay, Trip, TripMember
-from rumbo.trips.ordering import insert_at
+from rumbo.trips.stay_order import live_stays
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
@@ -333,35 +333,27 @@ async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> lis
     copies of the live days and stays (nothing is written): per op the 1-based numbers of the
     first and last day it takes and how many days get appended."""
     trip_id = access.trip.id
-    stays = await stays_service._live_stays(db, trip_id)
+    stays = await live_stays(db, trip_id)
     live = [
         Day(id=d.id, position=d.position, stay_id=d.stay_id)
-        for d in await itinerary_service._live_days(db, trip_id)
+        for d in await itinerary_service.live_days(db, trip_id)
     ]
+    travel = await stays_service.fill_travel_days(db, access)
     plan: list[dict[str, int]] = []
     for op in ops:
         new = Stay(id=uuid.uuid4())
-        fill = await stays_service._fill_run(db, access, live, op.nights)
-        position = op.position
-        if fill:
-            position = stays_service._fill_position(stays, live, live.index(fill[0]))
-        order = list(stays)
-        insert_at(order, new, position)
-        extra = op.nights - len(fill)
-        for day in fill:
+        fp = stays_service.plan_fill(stays, live, travel, new, op.nights, op.position)
+        for day in fp.fill:
             day.stay_id = new.id
-        if extra > 0:
-            block = [Day(id=uuid.uuid4(), stay_id=new.id) for _ in range(extra)]
-            if fill:
-                index = live.index(fill[-1]) + 1
-            else:
-                index = stays_service._block_index(order[order.index(new) + 1 :], live)
-            live[index:index] = block
+        if fp.extra > 0:
+            live[fp.index : fp.index] = [
+                Day(id=uuid.uuid4(), stay_id=new.id) for _ in range(fp.extra)
+            ]
             for i, day in enumerate(live):
                 day.position = i
-        stays = order
+        stays = fp.order
         own = [d.position + 1 for d in live if d.stay_id == new.id]
-        plan.append({"first": own[0], "last": own[-1], "appended": max(extra, 0)})
+        plan.append({"first": own[0], "last": own[-1], "appended": fp.extra})
     return plan
 
 
