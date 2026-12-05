@@ -32,6 +32,12 @@ describe('TripMap', () => {
     expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination')
   })
 
+  it('marks the active marker so it gets the highlight style', () => {
+    render(<TripMap markers={[lisbon, { ...faro, destination: false, stay: true, active: true }]} />)
+    expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-active')
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-active')
+  })
+
   it('replaces markers when the stops change', () => {
     const { rerender } = render(<TripMap markers={[lisbon, faro]} />)
     rerender(<TripMap markers={[faro]} />)
@@ -79,6 +85,24 @@ describe('TripMap', () => {
     const padding = MockMap.instances[0].fitBounds.mock.calls.at(-1)![1].padding
     expect(padding.left).toBeGreaterThanOrEqual(400)
     expect(padding.bottom).toBe(96)
+  })
+
+  it('fits to the route geometry too, so a leg that bulges outside the stops stays in view', () => {
+    const route = { id: 'r', computed: true, coordinates: [[-9.14, 38.72], [-12, 41], [-7.93, 37.02]] as [number, number][] }
+    render(<TripMap markers={[lisbon, faro]} routes={[route]} />)
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
+      [-12, 37.02],
+      [-7.93, 41],
+    ])
+  })
+
+  it('refits with the larger left padding when the desktop panel widens', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 400 }} />)
+    const map = MockMap.instances[0]
+    const before = map.fitBounds.mock.calls.at(-1)![1].padding.left
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 800 }} />)
+    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThanOrEqual(800)
+    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThan(before)
   })
 
   it('keeps the view when POI search results are added to the stops', () => {

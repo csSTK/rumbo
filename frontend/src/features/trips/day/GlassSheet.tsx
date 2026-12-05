@@ -8,6 +8,9 @@ import './sheet.css'
 /** Largest share of the viewport 'full' keeps free for the trip header. */
 const MAX_HEADER_RESERVE = 0.25
 
+/** Quiet time after the last panel resize before the map inset is reported again (the panel width transition is --duration-base). */
+const WIDTH_SETTLE_MS = 120
+
 const SHEET_SPRING = { response: 0.3, damping: 0.8 }
 
 /** Wait this long after the last header size change before re-reporting the map inset. */
@@ -30,6 +33,7 @@ export function GlassSheet({
   snap: requestedSnap,
   onSnapChange,
   aboveBar = false,
+  widthKey,
 }: {
   label: string
   children: ReactNode
@@ -41,6 +45,8 @@ export function GlassSheet({
   aboveBar?: boolean
   /** How much of the map the sheet covers: bottom px on phones (the snap height), left px in the desktop panel. */
   onInsetChange?: (inset: { bottom: number; left: number }) => void
+  /** Desktop: changes when the panel is resized (expand toggle); the inset is reported again once the width settled. */
+  widthKey?: unknown
 }) {
   const { t } = useTranslation('day')
   const desktop = useDesktopLayout()
@@ -141,11 +147,13 @@ export function GlassSheet({
   const reportInset = useRef(onInsetChange)
   reportInset.current = onInsetChange
   const lastInset = useRef<string>('')
+  const reportedWidth = useRef(0)
   const report = useCallback(
     (onlyIfChanged = false) => {
       const el = sheet.current
+      if (desktop) reportedWidth.current = Math.round(el?.getBoundingClientRect().width ?? 0)
       const inset = desktop
-        ? { bottom: 0, left: Math.round(el?.getBoundingClientRect().width ?? 0) }
+        ? { bottom: 0, left: reportedWidth.current }
         : {
             // The sheet may sit above the tab bar: the map is covered by its height plus that clearance.
             bottom: Math.round(
@@ -191,6 +199,37 @@ export function GlassSheet({
   useLayoutEffect(() => {
     report()
   }, [snap, report])
+
+  // The desktop panel animates its width: report the inset once the new width settled (at once without motion).
+  // A ResizeObserver covers every case (a capped width that does not change fires nothing, so nothing is reported).
+  useEffect(() => {
+    const panel = sheet.current?.parentElement
+    if (!desktop || widthKey === undefined || !panel) return
+    const measure = () => {
+      const width = Math.round(sheet.current?.getBoundingClientRect().width ?? 0)
+      if (width === reportedWidth.current) return
+      reportedWidth.current = width
+      reportInset.current?.({ bottom: 0, left: width })
+    }
+    if (reducedMotion()) {
+      measure()
+      return
+    }
+    if (typeof ResizeObserver === 'undefined') {
+      measure()
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(measure, WIDTH_SETTLE_MS)
+    })
+    observer.observe(panel)
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [desktop, widthKey])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     cancel.current?.() // grab the sheet mid-flight; continue from where it is
@@ -263,7 +302,7 @@ export function GlassSheet({
           <span className="glass-sheet__grip" />
         </button>
       )}
-      <div className="glass-sheet__body" data-scroll={!desktop && snap === 'peek' ? 'off' : 'on'}>
+      <div className="glass-sheet__body" data-scroll-root data-scroll={!desktop && snap === 'peek' ? 'off' : 'on'}>
         {children}
       </div>
     </section>

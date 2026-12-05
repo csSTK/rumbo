@@ -21,13 +21,14 @@ export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
 }
 
 /** One marker per stay (the place the nights are spent at); the id is prefixed so it never clashes with a stop or place id. */
-export function stayMarkers(stays: Stay[]): MapMarker[] {
+export function stayMarkers(stays: Stay[], activeId: string | null = null): MapMarker[] {
   return stays.map((s) => ({
     id: `stay-${s.id}`,
     name: i18n.t("day:stay.markerName", { place: s.place.name, count: s.nights }),
     lngLat: [s.place.longitude, s.place.latitude],
     destination: false,
     stay: true,
+    ...(s.id === activeId ? { active: true } : {}),
   }));
 }
 

@@ -33,6 +33,12 @@
   background: var(--color-ink);
 }
 
+/* The stay whose section is in view in the itinerary: accent fill with a focus-style halo. */
+.trip-map__marker[data-active] {
+  background: var(--color-accent);
+  box-shadow: var(--shadow-focus);
+}
+
 /* A lodging (where the nights are spent): a mid-size muted ink dot with a glass ring, between the stops and the stays. */
 .trip-map__marker[data-lodging] {
   width: var(--space-8);

@@ -21,6 +21,8 @@
     "cancel": "Abbrechen"
   },
   "page": {
+    "collapsePanel": "Bereich verkleinern",
+    "expandPanel": "Bereich erweitern",
     "allTrips": "Alle Reisen",
     "today": "Heute",
     "members": "Mitglieder",

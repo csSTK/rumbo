@@ -1,6 +1,7 @@
 {
   "sheet": {
     "label": "Day plan",
+    "detail": "Day details",
     "day": "Day {{n}}",
     "addDay": "Add day",
     "saveFailed": "Could not save that change on this device. Try again.",

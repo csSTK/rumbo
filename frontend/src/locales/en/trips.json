@@ -21,6 +21,8 @@
     "cancel": "Cancel"
   },
   "page": {
+    "collapsePanel": "Collapse panel",
+    "expandPanel": "Expand panel",
     "allTrips": "All trips",
     "today": "Today",
     "members": "Members",

@@ -1,0 +1,47 @@
+import { useEffect, useRef, type RefObject } from "react";
+
+/** The stay to highlight: the topmost of the visible stay sections in trip order (none when none is in view). */
+export function pickActiveStay(visible: ReadonlySet<string>, order: readonly string[]): string | null {
+  return order.find((id) => visible.has(id)) ?? null;
+}
+
+/**
+ * Reports which stay section is in view (the topmost one in a band near the top of the scroll area), so the map can
+ * highlight that stay. Observes the `[data-stay-id]` elements under `container`; reports `null` when none is in view.
+ */
+export function useActiveStay(container: RefObject<HTMLElement | null>, stayIds: readonly string[], onChange?: (id: string | null) => void) {
+  const report = useRef(onChange);
+  report.current = onChange;
+  const key = stayIds.join(",");
+  useEffect(() => {
+    const root = container.current;
+    if (!root || !report.current || typeof IntersectionObserver === "undefined") return;
+    const order = key ? key.split(",") : [];
+    const visible = new Set<string>();
+    let current: string | null = null;
+    // The band is measured in the scroll area the user looks at (the phone sheet body, a desktop column), not the viewport.
+    const scroller = root.closest<HTMLElement>("[data-scroll-root]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.stayId;
+          if (!id) continue;
+          if (entry.isIntersecting) visible.add(id);
+          else visible.delete(id);
+        }
+        const next = pickActiveStay(visible, order);
+        if (next !== current) {
+          current = next;
+          report.current?.(next);
+        }
+      },
+      // A band in the upper part of the scroll area: the section the reader is looking at.
+      { root: scroller, rootMargin: "0px 0px -60% 0px" },
+    );
+    root.querySelectorAll<HTMLElement>("[data-stay-id]").forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      if (current !== null) report.current?.(null);
+    };
+  }, [container, key]);
+}

@@ -279,3 +279,59 @@ describe('GlassSheet trip header', () => {
     }
   })
 })
+
+describe('GlassSheet width changes on desktop', () => {
+  let width = 400
+  let resize: (() => void) | null = null
+  function setup(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('min-width') || (reduce && q.includes('reduce')),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { resize = cb }
+      observe() {}
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width }) as DOMRect)
+    const onInset = vi.fn()
+    const view = (key: boolean) => (
+      <GlassSheet label="Test" onInsetChange={onInset} widthKey={key}>
+        <p>content</p>
+      </GlassSheet>
+    )
+    const { rerender } = render(view(false))
+    return { onInset, change: (key: boolean) => rerender(view(key)) }
+  }
+  beforeEach(() => { width = 400; resize = null })
+
+  it('reports the new width at once under reduced motion', () => {
+    const { onInset, change } = setup(true)
+    width = 800
+    change(true)
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: 0, left: 800 })
+  })
+
+  it('reports the settled width once the panel stopped resizing, not for every frame', () => {
+    const { onInset, change } = setup(false)
+    const calls = onInset.mock.calls.length
+    width = 800
+    change(true)
+    expect(onInset).toHaveBeenCalledTimes(calls)
+    width = 600
+    act(() => resize?.())
+    width = 800
+    act(() => { resize?.(); vi.advanceTimersByTime(500) })
+    expect(onInset).toHaveBeenCalledTimes(calls + 1)
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: 0, left: 800 })
+  })
+
+  it('reports nothing when the width did not change (a capped panel)', () => {
+    const { onInset, change } = setup(false)
+    const calls = onInset.mock.calls.length
+    change(true)
+    act(() => { resize?.(); vi.advanceTimersByTime(500) })
+    expect(onInset).toHaveBeenCalledTimes(calls)
+  })
+})

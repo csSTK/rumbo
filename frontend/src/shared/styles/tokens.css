@@ -82,6 +82,9 @@
   --size-touch: 2.75rem;
   /* Desktop side panel width (400px); the breakpoint lives in layout.ts. */
   --size-panel: 25rem;
+  /* Expanded desktop plan panel (800px): list and opened day side by side; capped so the map keeps --size-map-min. */
+  --size-panel-expanded: 50rem;
+  --size-map-min: 16rem;
   /* Desktop trip icon rail (80px), left of the panel. */
   --size-rail: 5rem;
   /* Trip story: width of one on-screen sheet (A4 proportions) and height of a day page's map strip. */

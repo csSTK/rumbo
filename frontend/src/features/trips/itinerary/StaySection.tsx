@@ -54,7 +54,7 @@ export function StaySection({ stay, number, days, startDate, isFirst, isLast, ca
   const { t } = useTranslation("day");
   const range = rangeLabel(stay, days, startDate);
   return (
-    <section className="stay" role="group" aria-label={t("stay.group", { place: stay.place.name })}>
+    <section className="stay" role="group" aria-label={t("stay.group", { place: stay.place.name })} data-stay-id={stay.id}>
       <div className="stay__head">
         <span className="stay__number" aria-hidden="true">
           {number}

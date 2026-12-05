@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Day, type Issue, type Lodging, type PlaceBrief, type Stay, type TravelStyle } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -10,6 +10,7 @@ import { gapDefaults, type TransportDefaults } from "../day/transportDefaults";
 import type { useDayEdits } from "../day/useDayEdits";
 import { computeReadiness, gapBounds, gapRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
+import { useActiveStay } from "./activeStay";
 import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
 import { AddStay, DeleteStayDialog } from "./stayDialogs";
@@ -45,19 +46,23 @@ interface Props {
   onAddTransport?: (defaults: TransportDefaults) => void;
   /** Opens the lodging picker (editors only; viewers get no buttons). */
   onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
+  /** The stay whose section is in view changed (null: none); the map highlights it. */
+  onStayInView?: (stayId: string | null) => void;
 }
 
 /**
  * The whole trip as one list: the readiness line, then each stay as a section with its day rows, travel days,
  * days without a stay and the origin rows. Exactly one day is open; it shows its content in place.
  */
-export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null }: Props) {
+export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, onStayInView }: Props) {
   const { t } = useTranslation("day");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
   // The day Add day created: its row scrolls into view once, whenever it first shows.
   const [created, setCreated] = useState<string | null>(null);
   const city = travelStyle === "city_trip";
+  const root = useRef<HTMLDivElement>(null);
+  useActiveStay(root, stays.map((s) => s.id), onStayInView);
   const readiness = computeReadiness({ days, stays, transport: transport ?? new Map(), origin, startDate });
   const shown = new Set(stays.flatMap((s) => s.days.map((d) => d.id)));
   // With stays, days of no stay (or of a stay whose place is not on this device) stay reachable here.
@@ -148,7 +153,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const stayOfDay = (id: string) => stays.find((s) => s.days.some((d) => d.id === id));
 
   return (
-    <div className="itinerary">
+    <div className="itinerary" ref={root}>
       <ReadinessLine
         readiness={readiness}
         canEdit={canEdit}

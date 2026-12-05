@@ -310,3 +310,47 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/* Desktop: the plan panel widens from the list (--size-panel) to list and opened day side by side. The width is
+   capped so the map keeps --size-map-min on narrow desktops. */
+.trip-page[data-layout='desktop'] {
+  transition: width var(--duration-base) var(--ease-out);
+}
+
+.trip-page[data-layout='desktop'][data-expanded] {
+  width: min(
+    var(--size-panel-expanded),
+    calc(100vw - var(--space-7) - var(--size-rail) - var(--space-3) - var(--size-map-min))
+  );
+}
+
+.trip-page__expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.trip-page__expand:active {
+  transform: scale(var(--press-scale));
+}
+
+.trip-page__expand:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-page[data-layout='desktop'],
+  .trip-page__expand {
+    transition: none;
+  }
+}

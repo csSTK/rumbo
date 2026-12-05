@@ -28,6 +28,8 @@ export interface MapMarker {
   wish?: boolean
   /** The trip origin ("Start and end", home), drawn as a home pin; it always joins the overview fit. */
   home?: boolean
+  /** The stay whose section is in view in the itinerary: drawn with an accent ring. */
+  active?: boolean
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }
@@ -116,12 +118,25 @@ function fitMarkers(markers: MapMarker[]): MapMarker[] {
 }
 
 /**
- * The points the map fits to: the stops (or the stay places while there are none) and both ends of the shown
- * transport, plus the trip origin (home pin).
+ * The points the map fits to: the stops (or the stay places while there are none), both ends of the shown
+ * transport, the shown routes' boxes (the opened day's legs, or all in the overview), plus the trip origin (home pin).
  */
-function fitPoints(markers: MapMarker[], transport: TransportLine[]): [number, number][] {
+function fitPoints(markers: MapMarker[], transport: TransportLine[], routes: RouteLine[]): [number, number][] {
   const home = markers.filter((m) => m.home).map((m) => m.lngLat)
-  return [...fitMarkers(markers).map((m) => m.lngLat), ...transportBounds(transport), ...home]
+  return [...fitMarkers(markers).map((m) => m.lngLat), ...transportBounds(transport), ...routeCorners(routes), ...home]
+}
+
+/** The corners of each route's box, so a leg that bulges outside its stops is still in view without a long fit key. */
+function routeCorners(routes: RouteLine[]): [number, number][] {
+  return routes.flatMap((r) => {
+    if (r.coordinates.length === 0) return []
+    const lngs = r.coordinates.map((c) => c[0])
+    const lats = r.coordinates.map((c) => c[1])
+    return [
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ] as [number, number][]
+  })
 }
 
 /** Full-bleed MapLibre map with one marker per stop; fits to the markers, clear of the sheet or panel. */
@@ -292,6 +307,7 @@ export default function TripMap({
       if (m.lodging) element.setAttribute('data-lodging', '')
       if (m.home) element.setAttribute('data-home', '')
       if (m.wish) element.setAttribute('data-wish', '')
+      if (m.active) element.setAttribute('data-active', '')
       return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
     })
     return () => placed.forEach((m) => m.remove())
@@ -330,13 +346,13 @@ export default function TripMap({
   const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
   const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
-    fitPoints(markers, transport)
+    fitPoints(markers, transport, routes)
       .map(([lng, lat]) => `${lng},${lat}`)
       .join(';') + (bboxKey ? `|${bboxKey}` : '')
 
   useEffect(() => {
     const map = mapRef.current
-    const stops = fitPoints(markersRef.current, transportRefFit.current)
+    const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
     const area =
       fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
         ? fitBbox

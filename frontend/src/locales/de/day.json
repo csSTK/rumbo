@@ -1,6 +1,7 @@
 {
   "sheet": {
     "label": "Tagesplan",
+    "detail": "Tagesdetails",
     "day": "Tag {{n}}",
     "addDay": "Tag hinzufügen",
     "saveFailed": "Die Änderung konnte nicht auf diesem Gerät gespeichert werden. Versuch es nochmal.",

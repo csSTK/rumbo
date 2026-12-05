@@ -67,6 +67,10 @@ interface Props {
   onOpenStopHandled?: () => void;
   /** The open stop detail changed (null when closed or its day is no longer selected). */
   onOpenStopChange?: (stopId: string | null) => void;
+  /** The stay whose section is in view changed (null: none), for the map highlight. */
+  onStayInView?: (stayId: string | null) => void;
+  /** Desktop expanded panel: the opened day (or the trip overview tools) moves to a second column beside the list. */
+  expanded?: boolean;
 }
 
 interface Anchor {
@@ -129,6 +133,8 @@ export function DaySheet({
   openStopRequest,
   onOpenStopHandled,
   onOpenStopChange,
+  onStayInView,
+  expanded = false,
 }: Props) {
   const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
@@ -362,20 +368,8 @@ export function DaySheet({
     );
   }
 
-  return (
-    <GlassSheet
-      label={t("sheet.label")}
-      onInsetChange={onInsetChange}
-      snap={snap}
-      onSnapChange={onSnapChange}
-      aboveBar={aboveBar}
-    >
-      {edits.failed && (
-        <p role="alert" className="day-sheet__notice">
-          {t("sheet.saveFailed")}
-        </p>
-      )}
-
+  const itinerary = (
+    <>
       {stays !== undefined && (
         <ItineraryList
           stays={stays}
@@ -393,10 +387,15 @@ export function DaySheet({
           transport={transport}
           onLodging={canEdit ? (request) => setPicker(request) : undefined}
           onAddTransport={canEdit ? setAddingTransport : undefined}
-          renderOpenDay={(day) => (day.id === selected?.id ? openDay(day) : null)}
+          renderOpenDay={expanded ? undefined : (day) => (day.id === selected?.id ? openDay(day) : null)}
+          onStayInView={onStayInView}
         />
       )}
+    </>
+  );
 
+  const overview = (
+    <>
       {!selected && days.length > 0 && (
         <DayWarningsSection
           tripId={tripId}
@@ -430,6 +429,37 @@ export function DaySheet({
       )}
 
       {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
+    </>
+  );
+
+  return (
+    <GlassSheet
+      label={t("sheet.label")}
+      onInsetChange={onInsetChange}
+      snap={snap}
+      onSnapChange={onSnapChange}
+      aboveBar={aboveBar}
+      widthKey={expanded}
+    >
+      {edits.failed && (
+        <p role="alert" className="day-sheet__notice">
+          {t("sheet.saveFailed")}
+        </p>
+      )}
+
+      {expanded ? (
+        <div className="day-sheet__columns">
+          <div className="day-sheet__list" data-scroll-root>{itinerary}</div>
+          <section className="day-sheet__detail" aria-label={t("sheet.detail")}>
+            {selected ? openDay(selected) : overview}
+          </section>
+        </div>
+      ) : (
+        <>
+          {itinerary}
+          {overview}
+        </>
+      )}
 
       {/* Wait for the local store: a start that settles late would fire a matrix request per intermediate start. */}
       {optimising && canEdit && selected && stays !== undefined && lodgingsLoaded !== undefined && tripData !== undefined && (

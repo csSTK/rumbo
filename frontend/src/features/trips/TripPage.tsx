@@ -4,8 +4,8 @@ import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -44,6 +44,7 @@ import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
 import { homeMarkers, originRoutes } from "./originRoutes";
+import { usePanelExpanded } from "./panelExpand";
 import "./trips.css";
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
@@ -83,6 +84,12 @@ export function TripPage({
   const transport = useTransportLines(tripId, data, selected);
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
+  // Desktop only: the plan panel can widen to two columns (list and opened day); one choice per device.
+  const [panelExpandedChoice, setPanelExpanded] = usePanelExpanded();
+  const panelExpanded = desktop && panelExpandedChoice;
+  // The stay whose section is in view in the itinerary, highlighted on the map.
+  const [activeStayId, setActiveStayId] = useState<string | null>(null);
+  const panelId = useId();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
@@ -152,9 +159,9 @@ export function TripPage({
     [dayList, selected],
   );
   const stayPins = useMemo(
-    () => (stayList ? stayMarkers(stayList) : []),
+    () => (stayList ? stayMarkers(stayList, activeStayId) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
-    [stayList, i18n.language],
+    [stayList, activeStayId, i18n.language],
   );
   const fitBbox = useMemo(
     () => (data ? cityFitBbox(data.travel_style, stayList ?? [], selectedId, data.destination) : null),
@@ -209,7 +216,7 @@ export function TripPage({
   )
 
   return (
-    <section className="trip-page" data-layout={desktop ? "desktop" : "phone"}>
+    <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
       <div className="trip-page__header">
         {isPending && <div aria-busy="true" />}
@@ -253,6 +260,16 @@ export function TripPage({
           <>
             <div className="trip-page__titlebar">
               <h1 className="trip-page__title">{data.title}</h1>
+              <button
+                type="button"
+                className="trip-page__expand"
+                aria-expanded={panelExpanded}
+                aria-controls={panelId}
+                aria-label={t(panelExpanded ? "page.collapsePanel" : "page.expandPanel")}
+                onClick={() => setPanelExpanded(!panelExpanded)}
+              >
+                {panelExpanded ? <ChevronsLeft size={20} strokeWidth={2} aria-hidden="true" /> : <ChevronsRight size={20} strokeWidth={2} aria-hidden="true" />}
+              </button>
               <TripOverflowMenu
                 tripId={tripId}
                 selectedDayId={selectedId}
@@ -372,6 +389,8 @@ export function TripPage({
           openStopRequest={stopRequest}
           onOpenStopHandled={clearStopRequest}
           onOpenStopChange={setOpenStopId}
+          onStayInView={setActiveStayId}
+          expanded={panelExpanded}
           aboveBar
         />
       )}
