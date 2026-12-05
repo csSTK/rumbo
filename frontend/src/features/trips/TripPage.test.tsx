@@ -160,6 +160,11 @@ interface Routing {
  * Seeds the local store (trips are read from Dexie) and stubs what is still online-only:
  * warnings, place search and leg recompute. A pull answers with the routing's legs.
  */
+/** The stop rows of the opened day (day rows of the itinerary are list items too). */
+function stopRows(root: HTMLElement = document.body): HTMLElement[] {
+  return within(root).getAllByRole('listitem').filter((li) => li.classList.contains('stop-row'))
+}
+
 async function setup(
   initial: DayJson[],
   role: 'owner' | 'editor' | 'viewer' = 'owner',
@@ -549,11 +554,11 @@ describe('TripPage map', () => {
     expect(await screen.findByRole('img', { name: 'Lisbon' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Faro' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
     expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(screen.getByRole('img', { name: 'Sintra' })).toHaveAttribute('data-destination')
     expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-destination')
   })
@@ -593,17 +598,17 @@ describe('desktop layout', () => {
     expect(sheet).toHaveAttribute('data-snap', 'full')
     expect(sheet.style.height).toBe('')
     expect(within(sheet).queryByRole('button', { name: 'Resize sheet' })).toBeNull()
-    expect(within(sheet).getByRole('button', { name: 'Day 1' })).toBeInTheDocument()
+    expect(await within(sheet).findByRole('button', { name: 'Day 1' })).toBeInTheDocument()
   })
 })
 
 describe('day sheet', () => {
-  it('puts the day pills inside the sheet and lists the selected day stops in order', async () => {
+  it('puts the day rows inside the sheet and lists the selected day stops in order', async () => {
     await setup([twoStopDay()])
     renderPage()
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Day 1' }))
-    const rows = within(sheet).getAllByRole('listitem')
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Day 1' }))
+    const rows = stopRows(sheet)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveTextContent('Lisbon')
     expect(rows[1]).toHaveTextContent('Sintra')
@@ -614,7 +619,7 @@ describe('day sheet', () => {
     await setup([twoStopDay()])
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Add day' }))
-    expect(await screen.findByRole('button', { name: 'Day 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: 'Day 2' })).toHaveAttribute('aria-expanded', 'true')
     const entry = (await db.outbox.toArray()).find((e) => e.table === 'days')
     expect(entry).toMatchObject({ base_version: null, data: { trip_id: TRIP_ID, position: 1 } })
   })
@@ -627,7 +632,7 @@ describe('day sheet', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add Porto' }))
 
     expect(await screen.findByRole('img', { name: 'Porto' })).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(stopRows()).toHaveLength(3)
     const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
     expect(entry).toMatchObject({ data: { day_id: 'd1', place_id: 'p-porto', position: 2 } })
   })
@@ -649,7 +654,7 @@ describe('day sheet', () => {
     })
     expect((await db.places.get('poi-camp'))?.latitude).toBe(38.8)
     await waitFor(() =>
-      expect(screen.getAllByRole('listitem').some((li) => li.textContent?.includes('Camping Sintra'))).toBe(true),
+      expect(stopRows().some((li) => li.textContent?.includes('Camping Sintra'))).toBe(true),
     )
   })
 
@@ -680,7 +685,7 @@ describe('day sheet', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
     await waitFor(() => expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument())
-    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(stopRows()).toHaveLength(1)
     expect(await queued('stops:s1')).toMatchObject({ deleted: true })
     expect((await db.stops.get('s1'))?.deleted_at).toBeTruthy() // a tombstone, kept for the sync
   })
@@ -690,8 +695,8 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Sintra' }), { key: 'ArrowUp' })
-    await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Sintra'))
-    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('Lisbon')
+    await waitFor(() => expect(stopRows()[0]).toHaveTextContent('Sintra'))
+    expect(stopRows()[1]).toHaveTextContent('Lisbon')
     expect(await queued('stops:s2')).toMatchObject({ data: { position: 0 } })
     expect((await db.stops.get('s1'))?.position).toBe(1)
   })
@@ -712,7 +717,7 @@ describe('day sheet', () => {
       expect(await queued('stops:s2')).toMatchObject({ data: { notes: 'Pena Palace' } }),
     )
     await userEvent.click(screen.getByRole('button', { name: 'Back to day' }))
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(stopRows()).toHaveLength(2)
   })
 
   it('removes a stop from its detail view', async () => {
@@ -721,7 +726,7 @@ describe('day sheet', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Details for Sintra' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove stop' }))
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    await waitFor(() => expect(stopRows()).toHaveLength(1))
     expect(await queued('stops:s2')).toMatchObject({ deleted: true })
   })
 
@@ -731,7 +736,7 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    await waitFor(() => expect(stopRows()).toHaveLength(1))
     expect(await queued('stops:s1')).toMatchObject({ deleted: true })
   })
 
@@ -741,7 +746,7 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(screen.getByRole('searchbox', { name: 'Search places' })).toBeDisabled()
-    expect(screen.getByText('Place search needs a connection.')).toBeInTheDocument()
+    expect(screen.getAllByText('Place search needs a connection.').length).toBeGreaterThan(0)
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeDisabled()
     expect(screen.getByText(/can only be refreshed online/)).toBeInTheDocument()
   })
@@ -771,7 +776,7 @@ describe('day sheet', () => {
     await setup([twoStopDay()], 'viewer')
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(stopRows()).toHaveLength(2)
     expect(screen.queryByRole('button', { name: 'Add day' })).not.toBeInTheDocument()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument()
@@ -806,7 +811,7 @@ describe('route lines, stats and warnings', () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {}, [leg('s1', 's2')])
     renderPage()
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Day 1' }))
     const stats = await within(sheet).findByRole('group', { name: 'Day stats' })
     expect(within(stats).getByText('45 min')).toBeInTheDocument()
     expect(within(stats).getByText('40 km')).toBeInTheDocument()
@@ -859,7 +864,7 @@ describe('route lines, stats and warnings', () => {
     const card = await screen.findByRole('region', { name: 'Tolls and vignettes' })
     expect(within(card).getByText('Distance-based tolls')).toBeInTheDocument()
     expect(within(card).getByRole('link', { name: /Portugal/ })).toHaveAttribute('href', 'https://example.test/pt')
-    await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(screen.queryByRole('region', { name: 'Tolls and vignettes' })).not.toBeInTheDocument()
     expect(await screen.findByText('Tolls: PT')).toBeInTheDocument()
   })
@@ -872,7 +877,7 @@ describe('route lines, stats and warnings', () => {
     renderPage()
     expect(await screen.findByRole('group', { name: 'Trip stats' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Tolls and vignettes' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
     expect(within(stats).getByText('45 min')).toBeInTheDocument()
     expect(within(stats).queryByText(/Add a vehicle|Drive time/)).not.toBeInTheDocument()
@@ -897,7 +902,7 @@ describe('route lines, stats and warnings', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect(await screen.findByLabelText(/Clear in Sintra/)).toHaveTextContent('21° / 12°')
-    await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
     expect(screen.queryByLabelText(/in Sintra/)).not.toBeInTheDocument()
   })
 
@@ -911,7 +916,7 @@ describe('route lines, stats and warnings', () => {
     const badge = await screen.findByLabelText(/Public holiday: Tag der Deutschen Einheit, German Unity Day/)
     expect(badge).toHaveTextContent('Tag der Deutschen Einheit')
     expect(badge).toHaveTextContent('German Unity Day')
-    await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
     expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
   })
 
@@ -1472,7 +1477,7 @@ describe('TripPage edit and delete', () => {
     await waitFor(async () => expect(await queued('days:d2')).toMatchObject({ data: { position: 0 } }))
     expect((await db.days.get('d1'))?.position).toBe(1)
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-pressed', 'true'),
+      expect(screen.getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-expanded', 'true'),
     )
     expect(screen.getByRole('button', { name: 'Move day earlier' })).toBeDisabled()
   })
@@ -1489,7 +1494,7 @@ describe('TripPage edit and delete', () => {
     await waitFor(async () => expect(await queued('days:d1')).toMatchObject({ deleted: true }))
     await waitFor(() => expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'Day 2' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Day 1' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Day 1' })).toBeInTheDocument()
   })
 
   it('hides day management from viewers', async () => {

@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
+import { useDays } from "../hooks";
 import { readDays, readStays } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { DaySheet } from "../day/DaySheet";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,7 +58,7 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean } = {}) {
   const style = opts.style ?? "city_trip";
   await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
@@ -80,25 +81,33 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hide
   const fetchMock = vi.mocked(fetch);
   const onSelect = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const sheet = (days: Awaited<ReturnType<typeof readDays>>) => (
+    <DaySheet
+      tripId={T}
+      days={days}
+      selectedId={opts.selectedId ?? null}
+      onSelect={onSelect}
+      canEdit={role !== "viewer"}
+      role={role}
+      legs={[]}
+      travelStyle={style}
+      issues={[]}
+      dailyBudget={null}
+      onRetryLegs={vi.fn()}
+      retryingLegs={false}
+      onPoiMarkers={vi.fn()}
+      onChargerMarkers={vi.fn()}
+      onPollMarkers={vi.fn()}
+    />
+  );
+  // The days follow the local store, as in the trip page, so rows appear and go with the nights.
+  const Live = () => {
+    const live = useDays(T);
+    return live ? sheet(live) : null;
+  };
   render(
     <QueryClientProvider client={client}>
-      <DaySheet
-        tripId={T}
-        days={await readDays(db, T)}
-        selectedId={null}
-        onSelect={onSelect}
-        canEdit={role !== "viewer"}
-        role={role}
-        legs={[]}
-        travelStyle={style}
-        issues={[]}
-        dailyBudget={null}
-        onRetryLegs={vi.fn()}
-        retryingLegs={false}
-        onPoiMarkers={vi.fn()}
-        onChargerMarkers={vi.fn()}
-        onPollMarkers={vi.fn()}
-      />
+      <Live />
     </QueryClientProvider>,
   );
   return { onSelect, fetchMock };
@@ -107,13 +116,13 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hide
 const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` });
 const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
 
-describe("stays in the day view", () => {
+describe("stays in the itinerary", () => {
   it("exposes the day title on the day button, and Day N without one", async () => {
     await setup("owner", { titled: true });
     const porto = await header("Porto");
-    const button = within(porto).getByRole("button", { name: "Day 3: Port cellars in Porto" });
+    const button = within(porto).getByRole("button", { name: "Day 3: Port cellars" });
     expect(button).toHaveTextContent("Port cellars");
-    expect(within(await header("Lisbon")).getByRole("button", { name: "Day 1 in Lisbon" })).toHaveTextContent("Day 1");
+    expect(within(await header("Lisbon")).getByRole("button", { name: "Day 1" })).toHaveTextContent("Day 1");
   });
 
   const searchUrls = (f: ReturnType<typeof vi.fn>) =>
@@ -132,17 +141,43 @@ describe("stays in the day view", () => {
     const lisbon = await header("Lisbon");
     expect(within(lisbon).getByText("2 nights")).toBeInTheDocument();
     expect(within(lisbon).getByText("Dec 1 – Dec 2, 2026")).toBeInTheDocument();
-    expect(within(lisbon).getByRole("button", { name: "Day 1 in Lisbon" })).toBeInTheDocument();
-    expect(within(lisbon).getByRole("button", { name: "Day 2 in Lisbon" })).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 2" })).toBeInTheDocument();
     const porto = await header("Porto");
     expect(within(porto).getByText("1 night")).toBeInTheDocument();
-    expect(within(porto).getByRole("button", { name: "Day 3 in Porto" })).toBeInTheDocument();
+    expect(within(porto).getByRole("button", { name: "Day 3" })).toBeInTheDocument();
   });
 
   it("selects a day from its stay group", async () => {
     const { onSelect } = await setup();
-    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Day 3 in Porto" }));
+    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Day 3" }));
     expect(onSelect).toHaveBeenCalledWith("d3");
+  });
+
+  it("the nights stepper adds and removes day rows of the stay", async () => {
+    await setup();
+    const porto = await header("Porto");
+    expect(within(porto).getAllByRole("button", { name: /^Day \d/ })).toHaveLength(1);
+    await userEvent.click(within(porto).getByRole("button", { name: "More nights in Porto" }));
+    await vi.waitFor(async () => expect(within(await header("Porto")).getAllByRole("button", { name: /^Day \d/ })).toHaveLength(2), { timeout: LOCAL_WRITE_TIMEOUT });
+    await userEvent.click(within(await header("Porto")).getByRole("button", { name: "Fewer nights in Porto" }));
+    await vi.waitFor(async () => expect(within(await header("Porto")).getAllByRole("button", { name: /^Day \d/ })).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT });
+  });
+
+  it("opens the day a deep link selects, and no other", async () => {
+    await setup("owner", { selectedId: "d3" });
+    const porto = await header("Porto");
+    expect(await within(porto).findByRole("button", { name: "Day 3" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(await header("Lisbon")).getByRole("button", { name: "Day 1" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
+  });
+
+  it("numbers the stays and gives each day row its date tile", async () => {
+    await setup();
+    const lisbon = await header("Lisbon");
+    expect(lisbon.querySelector(".stay__number")).toHaveTextContent("1");
+    expect((await header("Porto")).querySelector(".stay__number")).toHaveTextContent("2");
+    expect(within(lisbon).getByRole("button", { name: "Day 1" })).toHaveTextContent("Tue");
   });
 
   it("+ raises the nights at once through the local write", async () => {
@@ -229,7 +264,7 @@ describe("stays in the day view", () => {
     await setup("viewer");
     const lisbon = await header("Lisbon");
     expect(within(lisbon).getByText("2 nights")).toBeInTheDocument();
-    expect(within(lisbon).getByRole("button", { name: "Day 1 in Lisbon" })).toBeInTheDocument();
+    expect(within(lisbon).getByRole("button", { name: "Day 1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /More nights|Fewer nights|Move Lisbon|Delete stay/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("searchbox", { name: "Search a place to stay" })).not.toBeInTheDocument();
   });
@@ -266,7 +301,7 @@ describe("stays in the day view", () => {
   });
 });
 
-describe("trip origin in the stay list", () => {
+describe("trip origin in the itinerary", () => {
   it("lists Start and Back rows around the stays when an origin is set", async () => {
     await setup("owner", { origin: true });
     expect(await screen.findByRole("group", { name: "Start: Hamburg" })).toBeInTheDocument();

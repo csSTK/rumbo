@@ -1,8 +1,6 @@
 {
   "sheet": {
     "label": "Day plan",
-    "days": "Days",
-    "trip": "Trip",
     "day": "Day {{n}}",
     "addDay": "Add day",
     "saveFailed": "Could not save that change on this device. Try again.",
@@ -375,5 +373,12 @@
     "line": "Sunrise {{rise}} · Sunset {{set}}",
     "polarDay": "Sun doesn't set",
     "polarNight": "Sun doesn't rise"
+  },
+  "itinerary": {
+    "rowTitled": "Day {{n}}: {{title}}",
+    "stops_one": "{{count}} stop",
+    "stops_other": "{{count}} stops",
+    "arrives": "arrives {{time}}",
+    "ideas": "Ideas"
   }
 }

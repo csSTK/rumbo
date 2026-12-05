@@ -92,10 +92,11 @@ describe('TripPage (de)', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gib deiner Reise einen Titel.')
   })
 
-  it('shows the German day sheet with day pills', async () => {
+  it('shows the German itinerary with day rows', async () => {
     await renderPage()
-    const sheet = await screen.findByRole('group', { name: 'Tage' })
-    expect(within(sheet).getByRole('button', { name: 'Reise' })).toBeInTheDocument()
+    const sheet = await screen.findByRole('region', { name: 'Tagesplan' })
+    expect(await within(sheet).findByRole('button', { name: 'Tag 1' })).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'Reise' })).not.toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Tag 1' })).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Tag 2' })).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Tag hinzufügen' })).toBeInTheDocument()

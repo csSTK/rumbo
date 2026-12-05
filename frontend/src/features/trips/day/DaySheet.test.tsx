@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { meQuery } from "../../auth/api";
 import { type Member, membersQuery } from "../members/api";
+import { useDays } from "../hooks";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { DaySheet } from "./DaySheet";
@@ -461,13 +462,14 @@ describe("DaySheet participants", () => {
   });
 });
 
-describe("DaySheet overview with stays", () => {
-  it("hides the day pills in the overview when stays exist and keeps Add day", async () => {
+describe("DaySheet itinerary", () => {
+  it("renders no day pills: the days are rows under their stay, with Add day", async () => {
     await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", ["d1", "d2"], { selectedId: null });
-    expect(await screen.findByRole("group", { name: "Stay Porto" })).toBeInTheDocument();
+    const stay = await screen.findByRole("group", { name: "Stay Porto" });
+    expect(screen.queryByRole("group", { name: "Days" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Trip" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Day 2" })).not.toBeInTheDocument();
+    expect(within(stay).getByRole("button", { name: "Day 1" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(stay).getByRole("button", { name: "Day 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add day" })).toBeInTheDocument();
   });
 
@@ -477,12 +479,50 @@ describe("DaySheet overview with stays", () => {
     expect(screen.queryByRole("group", { name: "Days" })).not.toBeInTheDocument();
   });
 
-  it("keeps the day pills in the overview without stays", async () => {
+  it("lists the days of a trip without stays under Other days with the set-up prompt", async () => {
     await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", null, { selectedId: null });
-    expect(await screen.findByRole("button", { name: "Trip" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Day 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Day 2" })).toBeInTheDocument();
+    const other = await screen.findByRole("group", { name: "Other days" });
+    expect(within(other).getByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(within(other).getByRole("button", { name: "Day 2" })).toBeInTheDocument();
+    expect(screen.getByText("Set up your route")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /^Stay / })).not.toBeInTheDocument();
+  });
+
+  it("orders the readiness line, the stay header, its day rows and the next stay", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, []), day("d3", 2, [])], null, "city_trip", ["d1", "d2"], { selectedId: null });
+    const stay = await screen.findByRole("group", { name: "Stay Porto" });
+    const readiness = screen.getByText(/planned$/);
+    const dayTwo = await screen.findByRole("button", { name: "Day 2" });
+    const dayThree = screen.getByRole("button", { name: "Day 3, no stay" });
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(readiness, stay)).toBe(true);
+    expect(stay.contains(dayTwo)).toBe(true);
+    expect(follows(stay, dayThree)).toBe(true);
+  });
+
+  it("opens exactly the selected day in place under its row", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", ["d1", "d2"], { selectedId: "d2" });
+    const row = await screen.findByRole("button", { name: "Day 2" });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Day 1" })).toHaveAttribute("aria-expanded", "false");
+    expect(row.closest("li")).toContainElement(await screen.findByRole("searchbox", { name: "Search places" }));
+  });
+
+  it("gives viewers no Ideas chip and no stay or lodging controls", async () => {
+    await setup([day("d1", 0, [])], null, "city_trip", ["d1"], { selectedId: null, role: "viewer" });
+    const stay = await screen.findByRole("group", { name: "Stay Porto" });
+    const empty = within(stay).getByRole("button", { name: "Day 1" });
+    expect(empty).toBeInTheDocument();
+    expect(within(empty).queryByText("Ideas")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /More nights|Fewer nights/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add hotel" })).not.toBeInTheDocument();
+  });
+
+  it("shows an Ideas chip on an empty day to editors only", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, [stop("s1", "Alfama", -9.1, 38.7, 0)])], null, "city_trip", ["d1", "d2"], { selectedId: null });
+    const empty = await screen.findByRole("button", { name: "Day 1" });
+    expect(within(empty).getByText("Ideas")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "Day 2" })).queryByText("Ideas")).not.toBeInTheDocument();
   });
 });
 
@@ -576,11 +616,13 @@ type SheetLegs = Parameters<typeof DaySheet>[0]["legs"];
 /** Renders the day view with the selection in state, so a day pill click really changes the selected day. */
 function SelectableSheet({ days, legs }: { days: SheetDays; legs: SheetLegs }) {
   const [selectedId, setSelectedId] = useState<string | null>("d1");
+  // Live days, as on the trip page, so a day added with Add day shows up.
+  const live = useDays(TRIP_ID);
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <DaySheet
         tripId={TRIP_ID}
-        days={days}
+        days={live ?? days}
         selectedId={selectedId}
         onSelect={setSelectedId}
         canEdit
@@ -599,50 +641,50 @@ function SelectableSheet({ days, legs }: { days: SheetDays; legs: SheetLegs }) {
   );
 }
 
-/** The sheet body scrolls (GlassSheet); jsdom has no layout, so its scroll position is stubbed. */
-function stubScrollBody(body: HTMLElement, top: number) {
-  let position = top;
-  Object.defineProperty(body, "scrollTop", {
-    configurable: true,
-    get: () => position,
-    set: (v: number) => {
-      position = v;
-    },
-  });
-  const scrollTo = vi.fn((opts: { top: number }) => {
-    position = opts.top;
-  });
-  Object.defineProperty(body, "scrollTo", { configurable: true, value: scrollTo });
-  return { scrollTo, position: () => position };
-}
-
 async function renderTwoDays() {
   await seedItinerary({ ...trip, destination_place_id: null }, "owner", [day("d1", 0, []), day("d2", 1, [])], []);
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }))));
-  const { container } = render(<SelectableSheet days={await readDays(db, TRIP_ID)} legs={await readLegs(db, TRIP_ID)} />);
-  const body = container.querySelector<HTMLElement>(".glass-sheet__body");
-  expect(body).not.toBeNull();
-  return stubScrollBody(body!, 240);
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+  render(<SelectableSheet days={await readDays(db, TRIP_ID)} legs={await readLegs(db, TRIP_ID)} />);
+  return scrollIntoView;
 }
 
 describe("DaySheet scroll on day change", () => {
-  it("resets the sheet scroll to the top when another day is selected", async () => {
-    const scroll = await renderTwoDays();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Day 2" }));
-
-    expect(scroll.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
-    expect(scroll.position()).toBe(0);
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
-  it("jumps to the top without an animation under reduced motion", async () => {
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
-    const scroll = await renderTwoDays();
+  it("scrolls the opened day's row to the top of the sheet, and closed rows not at all", async () => {
+    const scrollIntoView = await renderTwoDays();
+    // The list renders once the local store has loaded the stays; its Other days group is that settled state.
+    await screen.findByRole("group", { name: "Other days" });
+    scrollIntoView.mockClear();
 
+    await userEvent.click(screen.getByRole("button", { name: "Day 2" }));
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("button", { name: "Day 2" }).closest("li"));
+  });
+
+  it("scrolls a day created with Add day into view once", async () => {
+    const scrollIntoView = await renderTwoDays();
+    await screen.findByRole("group", { name: "Other days" });
+    scrollIntoView.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Add day" }));
+    const row = (await screen.findByRole("button", { name: "Day 3" })).closest("li");
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(row);
+    expect(screen.getByRole("button", { name: "Day 3" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("closes the open day when its row is tapped again", async () => {
+    await renderTwoDays();
     await userEvent.click(await screen.findByRole("button", { name: "Day 2" }));
-
-    expect(scroll.scrollTo).not.toHaveBeenCalled();
-    expect(scroll.position()).toBe(0);
+    expect(screen.getByRole("button", { name: "Day 2" })).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Day 2" }));
+    expect(screen.getByRole("button", { name: "Day 2" })).toHaveAttribute("aria-expanded", "false");
   });
 });
 

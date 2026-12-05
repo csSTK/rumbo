@@ -1,8 +1,6 @@
 {
   "sheet": {
     "label": "Tagesplan",
-    "days": "Tage",
-    "trip": "Reise",
     "day": "Tag {{n}}",
     "addDay": "Tag hinzufügen",
     "saveFailed": "Die Änderung konnte nicht auf diesem Gerät gespeichert werden. Versuch es nochmal.",
@@ -375,5 +373,12 @@
     "line": "Sonnenaufgang {{rise}} · Sonnenuntergang {{set}}",
     "polarDay": "Die Sonne geht nicht unter",
     "polarNight": "Die Sonne geht nicht auf"
+  },
+  "itinerary": {
+    "rowTitled": "Tag {{n}}: {{title}}",
+    "stops_one": "{{count}} Stopp",
+    "stops_other": "{{count}} Stopps",
+    "arrives": "Ankunft {{time}}",
+    "ideas": "Ideen"
   }
 }

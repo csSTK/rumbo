@@ -102,7 +102,7 @@ describe("day view transport", () => {
 
   it("keeps the lodging prompt on a day without overnight transport", async () => {
     await setup("d3");
-    expect(await screen.findByRole("button", { name: "Add hotel" })).toBeInTheDocument();
+    expect((await screen.findAllByRole("button", { name: "Add hotel" })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: /Departs|Arrives|Overnight/ })).not.toBeInTheDocument();
   });
 

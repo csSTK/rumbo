@@ -207,6 +207,8 @@ describe('formatters', () => {
     renderWithI18n(<Probe />, { language: 'de' })
     expect(screen.getByTestId('date')).toHaveTextContent('11.11.2026')
     expect(createFormatters('de').formatDateRange('2027-05-01', '2027-05-08')).toBe('1. Mai – 8. Mai 2027')
+    expect(createFormatters('en').formatWeekday('2026-12-01')).toBe('Tue')
+    expect(createFormatters('de').formatWeekday('2026-12-01')).toBe('Di')
   })
 })
 

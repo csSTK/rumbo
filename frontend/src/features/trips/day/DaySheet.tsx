@@ -18,7 +18,6 @@ import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
-import { PlusIcon } from "./icons";
 import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
@@ -29,7 +28,8 @@ import { dayStartPoint } from "./optimiseOrder";
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
-import { DayHeaderSection, DayParticipantsSection, DayTransportSection, PlaceToSleepSection, DayActionsSection, DayWarningsSection, OverviewHint, OverviewStaysSection, PrivateNoteSection, DayStopsSection, AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection } from "./sections";
+import { ItineraryList } from "../itinerary/ItineraryList";
+import { DayHeaderSection, DayParticipantsSection, DayTransportSection, PlaceToSleepSection, DayActionsSection, DayWarningsSection, OverviewHint, PrivateNoteSection, DayStopsSection, AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection } from "./sections";
 
 interface Props {
   tripId: string;
@@ -103,11 +103,7 @@ interface PickerRequest {
   lodging?: Lodging;
 }
 
-/** The day view: day pills, the selected day's stops, add stop, stop detail. */
-function reducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
+/** The day view: the itinerary list with the opened day's stops, add stop and stop detail in place. */
 export function DaySheet({
   tripId,
   days,
@@ -165,18 +161,6 @@ export function DaySheet({
   const [optimising, setOptimising] = useState(false);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
-  // With stays the overview lists the days under their stays (StayList), so the day pills are hidden there.
-  const overviewByStay = selected === null && (stays?.length ?? 0) > 0;
-
-  // Another day starts at its stops, not at the scroll position of the previous one. The sheet body
-  // (GlassSheet) is the scroller and holds the pills, so it is found from the first child.
-  const top = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const body = top.current?.closest<HTMLElement>(".glass-sheet__body");
-    if (!body) return;
-    if (reducedMotion() || typeof body.scrollTo !== "function") body.scrollTop = 0;
-    else body.scrollTo({ top: 0, behavior: "smooth" });
-  }, [selectedId]);
 
   // ETAs come from the server; offline or with unsynced edits they may not match what is shown.
   const pending = usePendingChanges();
@@ -218,58 +202,10 @@ export function DaySheet({
     onSelect(id);
   }
 
-  return (
-    <GlassSheet
-      label={t("sheet.label")}
-      onInsetChange={onInsetChange}
-      snap={snap}
-      onSnapChange={onSnapChange}
-      aboveBar={aboveBar}
-    >
-      {(!overviewByStay || canEdit) && (
-      <div ref={top} className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
-        {!overviewByStay && (
-          <>
-            <button
-              type="button"
-              className="day-sheet__pill"
-              aria-pressed={selected === null}
-              onClick={() => select(null)}
-            >
-              {t("sheet.trip")}
-            </button>
-            {days.map((d, i) => (
-              <button
-                key={d.id}
-                type="button"
-                className="day-sheet__pill"
-                aria-pressed={selected?.id === d.id}
-                onClick={() => select(d.id)}
-              >
-                {t("sheet.day", { n: i + 1 })}
-              </button>
-            ))}
-          </>
-        )}
-        {canEdit && (
-          <button
-            type="button"
-            className="day-sheet__pill day-sheet__pill--add"
-            aria-label={t("sheet.addDay")}
-            onClick={() => void edits.newDay().then((id) => id && select(id))}
-          >
-            <PlusIcon />
-          </button>
-        )}
-      </div>
-      )}
-
-      {edits.failed && (
-        <p role="alert" className="day-sheet__notice">
-          {t("sheet.saveFailed")}
-        </p>
-      )}
-
+  /** The opened day's content under its row (until the timeline replaces it). */
+  function openDay(selected: Day) {
+    return (
+      <div className="day-row__body">
       {selected && !openStop && (
         <DayHeaderSection
           key={`title-${selected.id}`}
@@ -336,40 +272,6 @@ export function DaySheet({
           action={chargerAction}
         />
       )}
-
-      {!selected && <OverviewHint dayCount={days.length} canEdit={canEdit} />}
-
-      {!selected && stays && (stays.length > 0 || canEdit) && (
-        <OverviewStaysSection
-          stays={stays}
-          days={days}
-          startDate={tripData?.start_date ?? null}
-          origin={tripData?.origin ?? null}
-          canEdit={canEdit}
-          edits={edits}
-          near={destination ? [destination.longitude, destination.latitude] : null}
-          travelStyle={travelStyle}
-          onSelectDay={select}
-          lodgings={lodgings}
-          transport={transport}
-          onLodging={(request) => setPicker(request)}
-          onAddTransport={canEdit ? setAddingTransport : undefined}
-        />
-      )}
-
-      {!selected && (
-        <PollsSection
-          key="polls-trip"
-          tripId={tripId}
-          dayId={null}
-          dayLabel=""
-          canEdit={canEdit}
-          tray={tray}
-          onMarkers={onPollMarkers}
-        />
-      )}
-
-      {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
 
       {selected && openStop && (
         <StopDetail
@@ -466,6 +368,81 @@ export function DaySheet({
           <JournalSection key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
+      </div>
+    );
+  }
+
+  return (
+    <GlassSheet
+      label={t("sheet.label")}
+      onInsetChange={onInsetChange}
+      snap={snap}
+      onSnapChange={onSnapChange}
+      aboveBar={aboveBar}
+    >
+      {edits.failed && (
+        <p role="alert" className="day-sheet__notice">
+          {t("sheet.saveFailed")}
+        </p>
+      )}
+
+      {stays !== undefined && (
+        <ItineraryList
+          stays={stays}
+          days={days}
+          startDate={tripData?.start_date ?? null}
+          origin={tripData?.origin ?? null}
+          canEdit={canEdit}
+          edits={edits}
+          near={destination ? [destination.longitude, destination.latitude] : null}
+          travelStyle={travelStyle}
+          selectedId={selectedId}
+          onSelect={select}
+          issues={issues}
+          lodgings={lodgings}
+          transport={transport}
+          onLodging={canEdit ? (request) => setPicker(request) : undefined}
+          onAddTransport={canEdit ? setAddingTransport : undefined}
+          renderOpenDay={(day) => (day.id === selected?.id ? openDay(day) : null)}
+        />
+      )}
+
+      {!selected && days.length > 0 && (
+        <DayWarningsSection
+          tripId={tripId}
+          trip={tripData}
+          days={days}
+          selected={null}
+          legs={legs}
+          stays={stays}
+          issues={issues}
+          dailyBudget={dailyBudget}
+          role={role}
+          canEdit={canEdit}
+          walking={walking}
+          onRetryLegs={onRetryLegs}
+          retryingLegs={retryingLegs}
+          routingUnavailable={routingUnavailable}
+          action={chargerAction}
+        />
+      )}
+
+      {!selected && <OverviewHint dayCount={days.length} canEdit={canEdit} />}
+
+      {!selected && (
+        <PollsSection
+          key="polls-trip"
+          tripId={tripId}
+          dayId={null}
+          dayLabel=""
+          canEdit={canEdit}
+          tray={tray}
+          onMarkers={onPollMarkers}
+        />
+      )}
+
+      {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
+
       {/* Wait for the local store: a start that settles late would fire a matrix request per intermediate start. */}
       {optimising && canEdit && selected && stays !== undefined && lodgingsLoaded !== undefined && tripData !== undefined && (
         <OptimiseOrderSheet

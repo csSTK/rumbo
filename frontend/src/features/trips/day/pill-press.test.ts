@@ -43,7 +43,8 @@ describe('day sheet pill press feedback', () => {
     expect(css).toMatch(/\.day-title__edit:focus-visible,[^{]*\.day-title__input:focus-visible[^{]*\{[^}]*shadow-focus/)
   })
 
-  it('cuts long day titles on stay day buttons with an ellipsis', () => {
-    expect(css).toMatch(/\.stay__days \.day-sheet__pill,[^{]*\{[^}]*text-overflow:\s*ellipsis/)
+  it('cuts long day titles on itinerary day rows with an ellipsis', () => {
+    const itinerary = readFileSync(join(process.cwd(), 'src/features/trips/itinerary/itinerary.css'), 'utf8')
+    expect(itinerary).toMatch(/\.day-row__title\s*\{[^}]*text-overflow:\s*ellipsis/)
   })
 })

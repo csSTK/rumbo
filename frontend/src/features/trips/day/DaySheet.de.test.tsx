@@ -78,14 +78,14 @@ describe('DaySheet (de)', () => {
     expect(screen.getByTestId('leg-connector')).toHaveTextContent('Gehzeit unbekannt')
   })
 
-  it('labels the sheet, pills and the trip overview in German, with nights plurals', async () => {
+  it('labels the sheet, day rows and the trip overview in German, with nights plurals', async () => {
     await render([day('d1', 0, []), day('d2', 1, []), day('d3', 2, [])], null, { stay: { nights: 3, dayIds: ['d1', 'd2', 'd3'] } })
-    expect(await screen.findByRole('group', { name: 'Tage' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tag 3' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Tag 3' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Tage' })).not.toBeInTheDocument()
     const stay = await screen.findByRole('group', { name: 'Aufenthalt Porto' })
     expect(within(stay).getByText('3 Nächte')).toBeInTheDocument()
     expect(within(stay).getByRole('button', { name: 'Weniger Nächte in Porto' })).toBeInTheDocument()
-    expect(within(stay).getByRole('button', { name: 'Tag 2 in Porto' })).toBeInTheDocument()
+    expect(within(stay).getByRole('button', { name: 'Tag 2' })).toBeInTheDocument()
     expect(await within(stay).findByText('1. Juni – 3. Juni 2027')).toBeInTheDocument()
     expect(screen.getByText('Aufenthalt hinzufügen')).toBeInTheDocument()
   })

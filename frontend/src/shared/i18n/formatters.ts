@@ -11,6 +11,7 @@ export function createFormatters(language: Language) {
     year: 'numeric',
     timeZone: 'UTC',
   })
+  const weekday = new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' })
   const number = new Intl.NumberFormat(language)
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
 
@@ -47,6 +48,8 @@ export function createFormatters(language: Language) {
       if (!end || end === start) return dayMonthYear.format(utc(start))
       return `${dayMonth.format(utc(start))} – ${dayMonthYear.format(utc(end))}`
     },
+    /** Short weekday of a plain date: Tue (en), Di (de). */
+    formatWeekday: (iso: string) => weekday.format(utc(iso)),
     formatNumber: (n: number) => number.format(n),
     /** An instant (ISO 8601 with offset) as local date and time. */
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
