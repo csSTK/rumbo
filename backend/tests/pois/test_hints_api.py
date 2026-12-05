@@ -86,6 +86,18 @@ async def test_provider_failure_is_502_and_foreign_day_404(alice, source, db_ses
     assert (await alice.get(other)).status_code == 404
 
 
+async def test_real_day_of_another_trip_is_404(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    trip_id, d0, _ = await _setup(alice, db_session)
+    other_trip_id, other_day, _ = await _setup(alice, db_session)
+    await _stop(db_session, other_day, 0, await _place(db_session, "Porto", -8.6, 41.1))
+    await _stop(db_session, d0, 0, await _place(db_session, "A", -7.0, 38.0))
+    await db_session.flush()
+    # The day exists and has a stop, but belongs to a different trip of the same user.
+    r = await alice.get(_url(trip_id, other_day))
+    assert r.status_code == 404, r.text
+    assert source.calls == []
+
+
 async def test_other_users_trip_is_404(make_actor, source, db_session) -> None:  # type: ignore[no-untyped-def]
     alice = await make_actor("alice@example.com")
     bob = await make_actor("bob@example.com")
