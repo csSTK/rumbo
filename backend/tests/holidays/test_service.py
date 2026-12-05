@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -171,3 +171,22 @@ async def test_only_other_year_dates_record_the_fetch_and_store_nothing(
     assert await ensure_holidays(db_session, source, "DE", 2027, NOW) is True
     assert (await db_session.scalars(select(HolidayFetch))).all() != []
     assert (await db_session.scalars(select(HolidayRow))).all() == []
+
+
+async def test_failed_fetch_is_not_retried_within_backoff(db_session: AsyncSession) -> None:
+    source = FakeSource()
+    source.fail = True
+    assert await ensure_holidays(db_session, source, "PT", 2027, NOW) is False
+    assert (
+        await ensure_holidays(db_session, source, "PT", 2027, NOW + timedelta(minutes=30)) is False
+    )
+    assert source.calls == [("PT", 2027)]
+
+
+async def test_failed_fetch_is_retried_after_backoff(db_session: AsyncSession) -> None:
+    source = FakeSource({("PT", 2027): []})
+    source.fail = True
+    await ensure_holidays(db_session, source, "PT", 2027, NOW)
+    source.fail = False
+    assert await ensure_holidays(db_session, source, "PT", 2027, NOW + timedelta(hours=1)) is True
+    assert source.calls == [("PT", 2027), ("PT", 2027)]

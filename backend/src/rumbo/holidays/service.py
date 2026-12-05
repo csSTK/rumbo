@@ -26,6 +26,16 @@ from rumbo.trips.models import Day, Place, Stay, Stop, Trip
 logger = logging.getLogger(__name__)
 
 REFRESH_AFTER = dt.timedelta(days=30)
+FAILURE_BACKOFF = dt.timedelta(hours=1)
+
+# (country, year) -> when the last fetch failed; in-process, so a provider outage is not
+# retried by every request (and does not drain the shared daily cap).
+_failed_at: dict[tuple[str, int], dt.datetime] = {}
+
+
+def _in_backoff(country: str, year: int, now: dt.datetime) -> bool:
+    failed = _failed_at.get((country, year))
+    return failed is not None and dt.timedelta(0) <= now - failed < FAILURE_BACKOFF
 
 
 def day_date(trip: Trip, day: Day) -> dt.date | None:
@@ -111,12 +121,19 @@ async def stored_holidays(
 async def _fetch_and_store(
     session: AsyncSession, source: HolidaySource, country: str, year: int, now: dt.datetime
 ) -> bool:
-    """Fetch one country-year and replace its cached rows. False (nothing written) on failure."""
+    """Fetch one country-year and replace its cached rows. False (nothing written) on failure
+    or while the pair is in its failure backoff (no provider call then)."""
+    if _in_backoff(country, year, now):
+        return False
     try:
         holidays = await source.fetch(country, year)
     except HolidayError, ValueError:
         logger.warning("holiday fetch failed for %s %s", country, year)
+        for key in [k for k, t in _failed_at.items() if now - t >= FAILURE_BACKOFF]:
+            del _failed_at[key]
+        _failed_at[(country, year)] = now
         return False
+    _failed_at.pop((country, year), None)
     await session.execute(
         insert(HolidayFetch)
         .values(country=country, year=year, fetched_at=now)

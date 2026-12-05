@@ -1,5 +1,6 @@
 from datetime import date
 
+from rumbo.holidays.service import _failed_at
 from rumbo.integrations.holidays import HolidayError, PublicHoliday, get_holiday_source
 from rumbo.trips.models import Place
 from tests.helpers.trips import _day, _stop, _trip
@@ -69,6 +70,7 @@ async def test_source_error_returns_200_with_stored_data(make_actor, db_session)
     r = await a.get(f"/api/trips/{t}/holidays")
     assert r.status_code == 200 and r.json() == []
     fake.fail = False
+    _failed_at.clear()  # the failure backoff has passed
     assert len((await a.get(f"/api/trips/{t}/holidays")).json()) == 1
     fake.fail = True
     assert len((await a.get(f"/api/trips/{t}/holidays")).json()) == 1

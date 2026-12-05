@@ -15,6 +15,7 @@ from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
+from rumbo.holidays.service import _failed_at
 from rumbo.integrations.fx import EcbClient, FxFetchError
 from rumbo.integrations.holidays import HolidayError, NagerHolidaySource
 from rumbo.integrations.weather import OpenMeteoClient, WeatherError
@@ -165,6 +166,14 @@ def no_real_holidays(monkeypatch: pytest.MonkeyPatch) -> None:
         return await original(self, country, year)
 
     monkeypatch.setattr(NagerHolidaySource, "fetch", guarded)
+
+
+@pytest.fixture(autouse=True)
+def clear_holiday_backoff() -> Iterator[None]:
+    """The holiday failure backoff is process-wide state; no test inherits or leaves one."""
+    _failed_at.clear()
+    yield
+    _failed_at.clear()
 
 
 @pytest.fixture(autouse=True)
