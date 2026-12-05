@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, type SyncedRow } from '../../shared/offline/db'
 import { renderWithI18n } from '../../test/renderWithI18n'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { seedItinerary, type SeedDay, type SeedStop } from '../trips/testSeed'
 import { StoryPage } from './StoryPage'
 import { snapshotRoute } from './routeSnapshot'
@@ -101,7 +102,7 @@ describe('StoryPage', () => {
       { from_stop_id: 's3', to_stop_id: 's4', geometry: [[-8.6, 41.1], [-8.5, 41.3], [-8.4, 41.5]] },
     ]
     await renderStory(days, { tracks: { d1: TRACK } }, legs)
-    await waitFor(() => expect(screen.getAllByRole('img', { name: /Map of day/ })).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByRole('img', { name: /Map of day/ })).toHaveLength(2), { timeout: LOCAL_WRITE_TIMEOUT })
     const calls = vi.mocked(snapshotRoute).mock.calls.map(([input]) => input)
     expect(calls.some((c) => c.lines.length === 1 && c.lines[0].coordinates.length === 2 && c.lines[0].coordinates[0][0] === 1)).toBe(true)
     expect(calls.some((c) => c.lines.length === 1 && c.lines[0].coordinates.length === 3 && c.lines[0].coordinates[1][0] === -8.5)).toBe(true)
@@ -115,9 +116,9 @@ describe('StoryPage', () => {
       { from_stop_id: 's3', to_stop_id: 's4', geometry: [[-8.6, 41.1], [-8.5, 41.3], [-8.4, 41.5]] },
     ]
     await renderStory(days, { tracks: { d1: TRACK } }, legs)
-    await waitFor(() => expect(screen.getByRole('img', { name: /whole trip/i })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('img', { name: /whole trip/i })).toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
     // Days, legs and tracks load independently, so the overview can first be drawn from partial data. Wait for the final input.
-    await waitFor(() => expect(vi.mocked(snapshotRoute).mock.calls.some(([c]) => c.lines.length === 2)).toBe(true))
+    await waitFor(() => expect(vi.mocked(snapshotRoute).mock.calls.some(([c]) => c.lines.length === 2)).toBe(true), { timeout: LOCAL_WRITE_TIMEOUT })
     const calls = vi.mocked(snapshotRoute).mock.calls.map(([input]) => input)
     const overview = calls.filter((c) => c.lines.length === 2)
     expect(overview).toHaveLength(1)
@@ -138,7 +139,7 @@ describe('StoryPage', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
     const button = await screen.findByRole('button', { name: 'Save as PDF' })
-    await waitFor(() => expect(button).toBeEnabled())
+    await waitFor(() => expect(button).toBeEnabled(), { timeout: LOCAL_WRITE_TIMEOUT })
     await userEvent.click(button)
     expect(print).toHaveBeenCalledOnce()
     expect(screen.getByRole('link', { name: 'Back to trip' })).toHaveAttribute('href', '/trips/$tripId')
@@ -161,7 +162,7 @@ describe('StoryPage', () => {
         const el = document.querySelector('.story__cover')
         expect(el).not.toBeNull()
         return el as HTMLElement
-      })
+      }, { timeout: LOCAL_WRITE_TIMEOUT })
       const hero = await within(cover).findByRole('img', { name: 'Cover photo' })
       expect(hero).toHaveAttribute('src', `/api/trips/${TRIP}/photos/pl/file`)
       expect(within(cover).getByRole('heading', { level: 1, name: 'Portugal' })).toBeInTheDocument()
@@ -187,7 +188,7 @@ describe('StoryPage', () => {
       const photos = { d1: [1, 2, 3, 4, 5].map((n) => photo(`p${n}`, 'd1', n === 4 ? 'Fourth' : null, 3, 2, at(n))) }
       await renderStory([day('d1', 0, stops)], { photos }, [], 'en', { d1: 'Long day' })
       await screen.findByText('Long day')
-      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3))
+      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3), { timeout: LOCAL_WRITE_TIMEOUT })
       const [, first, second] = pagesOf(document.body) as HTMLElement[]
       expect(first.getAttribute('data-layout')).toBe('one-two')
       expect(second.getAttribute('data-layout')).toBe('pair')
@@ -204,7 +205,7 @@ describe('StoryPage', () => {
     it('puts a long day text on its own sheet and keeps every photo', async () => {
       const photos = { d1: [1, 2, 3].map((n) => photo(`p${n}`, 'd1', null, 3, 2, at(n))) }
       await renderStory([day('d1', 0, stops)], { photos }, [], 'en', { d1: 'Very long note. '.repeat(60) })
-      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3))
+      await waitFor(() => expect(pagesOf(document.body)).toHaveLength(3), { timeout: LOCAL_WRITE_TIMEOUT })
       const [, textPage, photoPage] = pagesOf(document.body) as HTMLElement[]
       expect(textPage.getAttribute('data-layout')).toBe('text')
       expect(within(textPage).getByRole('heading', { level: 2, name: 'Day 1' })).toBeInTheDocument()

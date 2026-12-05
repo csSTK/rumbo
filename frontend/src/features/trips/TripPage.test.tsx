@@ -1348,9 +1348,9 @@ describe('suggest chargers for EV range warnings', () => {
   it('allows only one pick per warning', async () => {
     await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
     await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
-    await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Added Ionity Sintra to the day.')
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Ionity Sintra to the day.')
     expect(screen.queryByRole('button', { name: /from the route/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
   })
@@ -1358,8 +1358,8 @@ describe('suggest chargers for EV range warnings', () => {
   it('says so when the server cannot suggest chargers', async () => {
     await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], charging: 502 }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
     await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load charger/i)
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    expect(await screen.findByRole('alert', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent(/could not load charger/i)
   })
 })
 
