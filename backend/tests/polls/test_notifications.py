@@ -59,3 +59,29 @@ async def test_no_notification_when_close_fails(make_actor, db_session) -> None:
     assert (await a.post(pu, {})).status_code == 200
     assert (await a.post(pu, {})).status_code == 409  # already closed: no second round
     assert len(await _rows(db_session)) == 2
+
+
+async def test_create_notifies_every_other_member_not_the_creator(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    await _poll(e, t, ps[:2])
+    rows = await _rows(db_session, "poll_started")
+    # Viewers can list and read polls (they just cannot vote), so they are told too;
+    # the outsider o is not a member and the creator e is skipped.
+    assert {r.user_id for r in rows} == {
+        await _uid(db_session, "a@example.com"),
+        await _uid(db_session, "v@example.com"),
+    }
+    assert len(rows) == 2
+    for r in rows:
+        assert str(r.trip_id) == t
+        assert r.payload == {"trip": "Portugal", "url": f"/trips/{t}"}
+    assert await _rows(db_session) == []  # no poll_closed
+
+
+async def test_no_notification_when_create_fails(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    url = f"/api/trips/{t}/polls"
+    assert (await a.post(url, {"question": "Q?", "place_ids": ps[:1]})).status_code == 422
+    assert (await v.post(url, {"question": "Q?", "place_ids": ps[:2]})).status_code == 403
+    assert (await o.post(url, {"question": "Q?", "place_ids": ps[:2]})).status_code == 404
+    assert await _rows(db_session, "poll_started") == []

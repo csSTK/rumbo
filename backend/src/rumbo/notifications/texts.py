@@ -49,6 +49,10 @@ _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
             "Die Abstimmung in {trip} ist beendet. Sieh dir das Ergebnis an.",
         ),
     },
+    "poll_started": {
+        "en": ("New poll", "A poll started in {trip}. Cast your vote."),
+        "de": ("Neue Abstimmung", "In {trip} läuft eine neue Abstimmung. Gib deine Stimme ab."),
+    },
     "trip_invite": {
         "en": ("Trip invitation", "You were invited to {trip}."),
         "de": ("Einladung zu einer Reise", "Du wurdest zu {trip} eingeladen."),

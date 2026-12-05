@@ -353,6 +353,18 @@ async def test_mute_leaves_other_groups_and_other_users_alone(maker: Maker) -> N
     assert len(sender.sent) == 2
 
 
+async def test_polls_mute_covers_poll_started(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    await _mute(maker, user, "poll_closed")
+    nid = await _note(maker, user, notif_kind="poll_started")
+    sender = FakePushSender()
+    await deliver_pushes(maker, NOW, sender)
+    assert sender.sent == []
+    n = await _get(maker, nid)
+    assert n.kind == "poll_started" and n.read_at is None and n.pushed_at == NOW
+
+
 async def test_muted_notification_row_stays_in_the_list(maker: Maker) -> None:
     user = await _user(maker)
     await _mute(maker, user, "document_expiry")

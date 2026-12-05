@@ -102,3 +102,9 @@ async def test_mutes_cascade_with_user(make_actor, db_session) -> None:  # type:
     await db_session.delete(await db_session.get_one(User, uid))
     await db_session.flush()
     assert (await db_session.scalars(select(PushMute))).all() == []
+
+
+def test_poll_started_belongs_to_the_polls_push_group() -> None:
+    from rumbo.notifications.models import PUSH_KIND_GROUPS
+
+    assert PUSH_KIND_GROUPS["poll_closed"] == ("poll_closed", "poll_started")

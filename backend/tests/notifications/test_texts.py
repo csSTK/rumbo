@@ -50,3 +50,10 @@ def test_document_expiring_keeps_unparseable_date_out_of_the_text_as_given() -> 
     out = render_push("document_expiring", {"kind": "visa", "date": "soon"}, "en", "t")
     assert "visa" in out["body"]
     assert "{" not in out["body"]
+
+
+def test_poll_started_text_in_both_languages() -> None:
+    en = render_push("poll_started", {"trip": "Portugal"}, "en", "t")
+    de = render_push("poll_started", {"trip": "Portugal"}, "de", "t")
+    assert "Portugal" in en["body"] and "vote" in en["body"].lower()
+    assert "Portugal" in de["body"] and "abstimm" in de["body"].lower()

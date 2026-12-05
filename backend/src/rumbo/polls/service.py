@@ -201,6 +201,7 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
         PollOption(poll_id=poll.id, place_id=pid, position=pos)
         for pos, pid in enumerate(body.place_ids)
     )
+    await _notify_members(db, access, "poll_started")
     await db.commit()
     await db.refresh(poll)
     return await _out(db, access, poll)
@@ -290,8 +291,11 @@ async def _winner(db: AsyncSession, poll: Poll, option_id: uuid.UUID | None) -> 
     return leaders[0]
 
 
-async def _notify_closed(db: AsyncSession, access: TripAccess) -> None:
-    """Queue a `poll_closed` notification for every member but the closer (no commit)."""
+async def _notify_members(db: AsyncSession, access: TripAccess, kind: str) -> None:
+    """Queue a notification of `kind` for every member but the acting user (no commit).
+
+    Every role can see polls (viewers read, they just cannot vote), so viewers are notified too.
+    """
     member_ids = await db.scalars(
         select(TripMember.user_id).where(
             TripMember.trip_id == access.trip.id, TripMember.user_id != access.user.id
@@ -301,7 +305,7 @@ async def _notify_closed(db: AsyncSession, access: TripAccess) -> None:
         create_notification(
             db,
             user_id,
-            "poll_closed",
+            kind,
             access.trip.id,
             {"trip": access.trip.title, "url": f"/trips/{access.trip.id}"},
         )
@@ -321,7 +325,7 @@ async def close_poll(
             raise _conflict("This poll is already closed")
         if not body.add_winner_to_day:
             poll.status = "closed"
-            await _notify_closed(db, access)
+            await _notify_members(db, access, "poll_closed")
             await db.commit()
             return await _out(db, access, poll)
 
@@ -339,7 +343,7 @@ async def close_poll(
             db, access, None, day.id, StopCreate(place_id=winner.place_id), commit=False
         )
         poll.status = "closed"
-        await _notify_closed(db, access)
+        await _notify_members(db, access, "poll_closed")
         new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:

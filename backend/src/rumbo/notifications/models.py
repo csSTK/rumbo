@@ -27,6 +27,7 @@ NOTIFICATION_KINDS = (
     "document_expiring",
     "poll_closed",
     "trip_invite",
+    "poll_started",
 )
 
 # Push preference groups (the switches users see) and the kinds each one covers. Every kind is in
@@ -41,7 +42,7 @@ PUSH_KIND_GROUPS: dict[str, tuple[str, ...]] = {
     "booking_import": ("booking_imported",),
     "settle_up": ("settle_up",),
     "document_expiry": ("document_expiring",),
-    "poll_closed": ("poll_closed",),
+    "poll_closed": ("poll_closed", "poll_started"),
     "trip_invite": ("trip_invite",),
 }
 

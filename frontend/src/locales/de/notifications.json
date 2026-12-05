@@ -21,6 +21,7 @@
     "settle_up": { "title": "Zeit für den Ausgleich", "body": "In {{trip}} gibt es offene Salden." },
     "document_expiring": { "title": "Dokument läuft bald ab", "body": "Dein Dokument ({{kind}}) läuft am {{date}} ab." },
     "poll_closed": { "title": "Abstimmung beendet", "body": "Die Abstimmung in {{trip}} ist beendet. Sieh dir das Ergebnis an." },
+    "poll_started": { "title": "Neue Abstimmung", "body": "In {{trip}} läuft eine neue Abstimmung. Gib deine Stimme ab." },
     "trip_invite": { "title": "Einladung zu einer Reise", "body": "Du wurdest zu {{trip}} eingeladen." },
     "unknown": { "title": "Rumbo", "body": "Du hast eine neue Benachrichtigung." }
   },
@@ -46,7 +47,7 @@
       "booking_import": {"title": "Importierte Buchungen", "description": "Eine Buchung aus deiner E-Mail wartet auf deine Prüfung."},
       "settle_up": {"title": "Ausgleichen", "description": "Erinnerungen an offene Salden in deinen Reisen."},
       "document_expiry": {"title": "Ablauf von Dokumenten", "description": "Ein Dokument wie dein Reisepass läuft bald ab."},
-      "poll_closed": {"title": "Beendete Abstimmungen", "description": "Eine Abstimmung in einer deiner Reisen ist beendet."},
+      "poll_closed": {"title": "Abstimmungen", "description": "Eine Abstimmung in einer deiner Reisen beginnt oder endet."},
       "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein."}
     }
   }

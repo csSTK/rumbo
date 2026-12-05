@@ -166,7 +166,7 @@ describe('NotificationsCard', () => {
     it('saves a changed group with PUT and keeps it switched off', async () => {
       const { fn } = setup()
       renderInApp(<NotificationsCard />)
-      const sw = await screen.findByRole('switch', { name: /Closed polls/ })
+      const sw = await screen.findByRole('switch', { name: /Polls/ })
       await userEvent.click(sw)
       await waitFor(() => expect(sw).not.toBeChecked())
       const put = fn.mock.calls.find(([url, init]) => url === '/api/notifications/preferences' && init?.method === 'PUT')

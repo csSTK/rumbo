@@ -21,6 +21,7 @@
     "settle_up": { "title": "Time to settle up", "body": "There are open balances in {{trip}}." },
     "document_expiring": { "title": "Document expires soon", "body": "Your {{kind}} expires on {{date}}." },
     "poll_closed": { "title": "Poll closed", "body": "The poll in {{trip}} is closed. See the result." },
+    "poll_started": { "title": "New poll", "body": "A poll started in {{trip}}. Cast your vote." },
     "trip_invite": { "title": "Trip invitation", "body": "You were invited to {{trip}}." },
     "unknown": { "title": "Rumbo", "body": "You have a new notification." }
   },
@@ -46,7 +47,7 @@
       "booking_import": {"title": "Imported bookings", "description": "A booking from your email is ready to review."},
       "settle_up": {"title": "Settle up", "description": "Reminders about open balances in your trips."},
       "document_expiry": {"title": "Document expiry", "description": "A document such as your passport expires soon."},
-      "poll_closed": {"title": "Closed polls", "description": "A vote in one of your trips has ended."},
+      "poll_closed": {"title": "Polls", "description": "A vote starts or ends in one of your trips."},
       "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip."}
     }
   }

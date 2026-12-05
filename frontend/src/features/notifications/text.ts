@@ -12,6 +12,7 @@ const KINDS = new Set([
   'document_expiring',
   'poll_closed',
   'trip_invite',
+  'poll_started',
 ])
 
 const DOCUMENT_KINDS = new Set(['passport', 'visa', 'insurance', 'id_card', 'other'])

@@ -47,7 +47,7 @@ async def _subscription(db: AsyncSession, user: User, **kwargs: object) -> PushS
     return subscription
 
 
-def test_notification_kinds_are_the_nine_documented_kinds() -> None:
+def test_notification_kinds_are_the_documented_kinds() -> None:
     assert NOTIFICATION_KINDS == (
         "transport_delay",
         "transport_cancelled",
@@ -58,6 +58,7 @@ def test_notification_kinds_are_the_nine_documented_kinds() -> None:
         "document_expiring",
         "poll_closed",
         "trip_invite",
+        "poll_started",
     )
 
 
