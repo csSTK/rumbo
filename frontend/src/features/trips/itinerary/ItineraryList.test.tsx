@@ -172,6 +172,23 @@ describe("stays in the itinerary", () => {
     expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
   });
 
+  it("renders a timeline only for the opened day", async () => {
+    await setup("owner", { selectedId: "d2" });
+    const lisbon = await header("Lisbon");
+    expect(await within(lisbon).findByRole("list", { name: "Timeline of Day 2" })).toBeInTheDocument();
+    expect(screen.getAllByRole("list", { name: /^Timeline of / })).toHaveLength(1);
+  });
+
+  it("opens and closes a day with the keyboard through aria-expanded", async () => {
+    const { onSelect } = await setup("owner", { selectedId: "d2" });
+    const lisbon = await header("Lisbon");
+    const toggle = await within(lisbon).findByRole("button", { name: "Day 2" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(null);
+  });
+
   it("numbers the stays and gives each day row its date tile", async () => {
     await setup();
     const lisbon = await header("Lisbon");

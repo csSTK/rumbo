@@ -380,5 +380,10 @@
     "stops_other": "{{count}} stops",
     "arrives": "arrives {{time}}",
     "ideas": "Ideas"
+  },
+  "timeline": {
+    "label": "Timeline of Day {{n}}",
+    "wakeUp": "Wake up at {{name}}",
+    "noBed": "No bed booked for last night"
   }
 }

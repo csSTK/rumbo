@@ -87,4 +87,28 @@ describe("DayRow", () => {
     row(day([]), "en", [], false);
     expect(screen.queryByText("Ideas")).not.toBeInTheDocument();
   });
+
+  it("opening another day scrolls only the newly opened row, to its top", () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+    const a = { ...day([stop("a", null)]), id: "a" } as Day;
+    const b = { ...day([stop("b", null)]), id: "b" } as Day;
+    const ui = (openId: string) => (
+      <ul>
+        {[a, b].map((d, i) => (
+          <DayRow key={d.id} day={d} number={i + 1} date={null} meta={dayMeta(d, [], true)} open={d.id === openId} onToggle={vi.fn()}>
+            <p>{`content ${d.id}`}</p>
+          </DayRow>
+        ))}
+      </ul>
+    );
+    const view = renderWithI18n(ui("a"));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    view.rerender(ui("b"));
+    expect(screen.queryByText("content a")).not.toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByText("content b").closest("li"));
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
 });
