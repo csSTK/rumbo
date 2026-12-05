@@ -225,6 +225,21 @@ describe('verifyTripTiles', () => {
     expect((await readTripTiles('t1'))?.complete).toBe(false)
   })
 
+  it('resolves when the TileJSON fetch never answers, skipping the template check', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const hanging = vi.fn(() => new Promise<Response>(() => {}))
+      const pending = verifyTripTiles('t1', { fetchFn: hanging as unknown as typeof fetch })
+      await vi.advanceTimersByTimeAsync(10_000)
+      const info = await pending
+      expect(hanging).toHaveBeenCalled()
+      expect(info?.complete).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('marks the trip incomplete when the whole cache is gone', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
     cache.store.clear()

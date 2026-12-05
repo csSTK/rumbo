@@ -254,6 +254,31 @@ async function runDownload(
 /** Bumped by every wipe, so a verifyTripTiles that started before it never writes after it. */
 let wipeGeneration = 0
 
+const TILEJSON_TIMEOUT_MS = 5000
+
+/** Read-only template refresh that gives up after a few seconds (hanging connection): null then. */
+async function refreshTemplateWithTimeout(
+  cache: Cache,
+  fetchFn: typeof fetch,
+): Promise<{ template: string; fresh: boolean } | null> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve(null)
+    }, TILEJSON_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([
+      currentTemplate(cache, fetchFn, controller.signal, false).catch(() => null),
+      timedOut,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Checks the index against the cache and, online, the tile template (the browser may have evicted tiles, e.g. iOS under storage
  * pressure). Missing tiles are dropped from the sizes and a complete trip becomes incomplete, so
@@ -272,7 +297,7 @@ export async function verifyTripTiles(
   // useless, so the trip needs a resume. Offline, or when the network gave no answer, skip it.
   let templateChanged = false
   if (cache) {
-    const current = await currentTemplate(cache, fetchFn, undefined, false).catch(() => null)
+    const current = await refreshTemplateWithTimeout(cache, fetchFn)
     if (current?.fresh) {
       templateChanged = trip.template
         ? trip.template !== current.template
