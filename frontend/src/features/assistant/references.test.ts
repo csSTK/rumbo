@@ -27,6 +27,14 @@ describe('findReferences', () => {
     expect(s).toHaveLength(1)
     expect(s[0]).toMatchObject({ type: 'stop', stop: { id: 's2' } })
   })
+  it('links a stop named like a day over the day at the same position', () => {
+    const c: RefContext = { dayCount: 3, stops: [{ id: 'cafe', dayId: 'd1', name: 'Day 1 Cafe' }] }
+    expect(findReferences('Visit Day 1 Cafe today', c)).toEqual([
+      { type: 'text', text: 'Visit ' },
+      { type: 'stop', text: 'Day 1 Cafe', stop: c.stops[0] },
+      { type: 'text', text: ' today' },
+    ])
+  })
   it('does not break on regex characters in names', () => {
     const c: RefContext = { dayCount: 1, stops: [{ id: 'x', dayId: 'd', name: 'Café (Alt)' }] }
     expect(findReferences('Café (Alt) ok', c)[0]).toMatchObject({ type: 'stop' })

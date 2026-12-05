@@ -32,9 +32,11 @@ export function findReferences(text: string, ctx: RefContext): Segment[] {
     const key = stop.name.trim().toLowerCase()
     if (key && !names.has(key)) names.set(key, stop)
   }
+  // Stop names come first so that, at the same position, a stop named like a day ('Day 1 Cafe') wins over 'Day 1'.
   const parts = [...names.keys()].sort((a, b) => b.length - a.length).map(escape)
-  const alternatives = ['(?:day|tag)\\s+(\\d{1,4})', ...parts.map((p) => `(${p})`)]
-  const re = new RegExp(`${BEFORE}(?:${alternatives.join('|')})${AFTER}`, 'giu')
+  // Group 1 is always the stop group (never matching when the trip has no stops), group 2 the day number.
+  const stopAlt = parts.length ? `(${parts.join('|')})` : '((?!))'
+  const re = new RegExp(`${BEFORE}(?:${stopAlt}|(?:day|tag)\\s+(\\d{1,4}))${AFTER}`, 'giu')
   const segments: Segment[] = []
   let last = 0
   const push = (s: Segment) => {
@@ -47,11 +49,11 @@ export function findReferences(text: string, ctx: RefContext): Segment[] {
     const hit = m[0]
     let seg: Segment | null = null
     if (m[1] !== undefined) {
-      const day = Number(m[1])
-      if (day >= 1 && day <= ctx.dayCount) seg = { type: 'day', text: hit, day }
-    } else {
       const stop = names.get(hit.toLowerCase())
       if (stop) seg = { type: 'stop', text: hit, stop }
+    } else {
+      const day = Number(m[2])
+      if (day >= 1 && day <= ctx.dayCount) seg = { type: 'day', text: hit, day }
     }
     if (!seg) continue
     if (index > last) push({ type: 'text', text: text.slice(last, index) })
