@@ -4,6 +4,8 @@
 
 Rumbo is a trip-planning app for road trippers, budget backpackers and city trips: map-based itineraries, booking import from confirmation emails, offline-ready on the road, multi-currency budgets with cost splitting, and AI itinerary drafts with feasibility checks. It is an installable PWA, built for specific niches rather than everyone.
 
+> **Not production-hardened:** this is a personal and portfolio project without an external security audit. Known security findings and how to report new ones: [SECURITY.md](SECURITY.md). Licensed under [MIT](LICENSE).
+
 Product scope and open decisions: [HANDOFF.md](HANDOFF.md). Architecture, stack and working rules: [CLAUDE.md](CLAUDE.md). Data model: [docs/DATA_MODEL.md](docs/DATA_MODEL.md). AI flow: [docs/AI_FLOW.md](docs/AI_FLOW.md). File map: [docs/CODE_MAP.md](docs/CODE_MAP.md).
 
 ## Development setup
