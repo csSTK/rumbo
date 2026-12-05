@@ -211,7 +211,9 @@ async def append_message(
 async def record_applied(db: AsyncSession, message: ChatMessage, applied: dict[str, Any]) -> None:
     """Store what a confirm applied, once: only on a confirmed message that has none yet. Written
     with a Core update (like `resolve_proposal`) in the confirm's transaction; after the commit of
-    a set_lodging or add_expense service, which commits itself."""
+    an add_expense or set_lodging write that has already committed on its own path: apply.py calls
+    `lodgings_service` with its default `commit=True` for set_lodging, so that proposal stays the
+    only op (the single-op rule), and add_expense commits itself the same way."""
     result = await db.execute(
         update(ChatMessage)
         .where(

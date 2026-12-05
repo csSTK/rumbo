@@ -71,8 +71,9 @@ function numberOf(b: Booking): string | null {
 
 /**
  * Zone of one end: the place's, else the booking's own (when it carries one), else the device's (null).
- * Difference to the backend (`planner/transport.py`): the backend falls back to the day's first stop
- * zone, then UTC; this helper has no stops, so it uses the device zone. Valid zones agree.
+ * Difference to the backend (`backend/src/rumbo/bookings/transport_windows.py`): the backend falls
+ * back to the day's first stop zone, then UTC; this helper has no stops, so it uses the device zone.
+ * Valid zones agree.
  */
 export function zoneOf(place: TransportPlace, booking: Booking): string | null {
   const own = (booking as Booking & { timezone?: unknown }).timezone
@@ -82,8 +83,9 @@ export function zoneOf(place: TransportPlace, booking: Booking): string | null {
 /**
  * The transport bookings that touch a trip day, as rows. The departure date is the date in the start
  * place's zone, the arrival date the one in the end place's zone (same semantics as the backend, which
- * also falls back differently for an invalid zone, see `zoneOf`), so every viewer sees the same days. A booking that arrives on a later local date than it departs is overnight:
- * it adds an `overnight` row on each day from the departure day up to the day before the arrival day.
+ * also falls back differently for an invalid zone, see `zoneOf`), so every viewer sees the same days.
+ * A booking that arrives on a later local date than it departs is overnight: it adds an `overnight`
+ * row on each day from the departure day up to the day before the arrival day.
  * Bookings without both times or both known places are skipped.
  */
 export function transportForDay(
