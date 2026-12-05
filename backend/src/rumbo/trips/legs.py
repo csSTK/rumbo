@@ -13,9 +13,11 @@ call:
 Trade-off: a concurrent edit between phases 2 and 3 can leave a leg missing for a moment; that is
 the same "uncomputed" state as a routing failure and is repaired by the recompute endpoint.
 
-On city trips a consecutive pair whose days belong to different stays (or a stay and no stay) is
-a transfer (`Pair.transfer`): never routed, never stored, listed as `not_applicable`, so
-Lisbon -> Porto is not a 300 km walk. `snapshot` and `prepare` only see routable pairs.
+On city trips a consecutive pair is a transfer (`Pair.transfer`, see `is_transfer`) when its days
+belong to different stays (or a stay and no stay) or its stops are more than `CITY_TRANSFER_KM`
+apart in a straight line: never routed, never stored, listed as `not_applicable`, so Lisbon -> Porto
+is not a 300 km walk. A pair that becomes a transfer (a stop moved) loses its stored leg in
+`prepare` because only routable pairs count as current.
 
 City trips are routed on foot (`foot` profile, leg mode `walk`, no tolls) whatever the trip's
 vehicle profile. Changing the vehicle profile or switching the travel style to or from
@@ -50,6 +52,7 @@ from rumbo.integrations.routing import (
     RoutingQuotaError,
     VehicleDimensions,
 )
+from rumbo.pois.charging import _haversine_m
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
 from rumbo.trips.locks import lock_trip
@@ -67,6 +70,9 @@ PairKey = tuple[uuid.UUID | None, uuid.UUID | None]
 # worker may retry once more); it needs no schema. The key includes the coordinates, the routing
 # profile and the vehicle dimensions, so moving a place or changing the dimensions makes the pair
 # eligible again.
+# City trips: stops further apart than this (straight line) are a transfer, not a walk. The same
+# rule is pinned by tests/trips/transfer_reference.json.
+CITY_TRANSFER_KM = 20
 MAX_RECOMPUTE_PER_CALL = 10
 UNROUTABLE_COOLDOWN_S = 3600.0
 _MAX_COOLDOWN_ENTRIES = 5000
@@ -102,13 +108,20 @@ def _cooling_down(pair: Pair, trip: Trip) -> bool:
     return until is not None and until > _now()
 
 
+def is_transfer(
+    city: bool, a: LonLat, b: LonLat, a_stay: uuid.UUID | None, b_stay: uuid.UUID | None
+) -> bool:
+    """City trips only: different stays, or more than CITY_TRANSFER_KM apart in a straight line."""
+    return city and (a_stay != b_stay or _haversine_m(a, b) / 1000 > CITY_TRANSFER_KM)
+
+
 @dataclass(frozen=True)
 class Pair:
     from_id: uuid.UUID | None
     to_id: uuid.UUID | None
     origin: LonLat
     destination: LonLat
-    transfer: bool = False  # city trip: the days belong to different stays, never routed
+    transfer: bool = False  # city trip: different stays or over 20 km apart, never routed
     origin_end: str | None = None  # 'start' / 'end' for a leg from / to the trip origin
 
     @property
@@ -128,7 +141,7 @@ async def consecutive_pairs(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     )
     stops = [(sid, (float(loc[0]), float(loc[1])), stay) for sid, loc, stay in rows]
     return [
-        Pair(a[0], b[0], a[1], b[1], transfer=bool(city) and a[2] != b[2])
+        Pair(a[0], b[0], a[1], b[1], transfer=is_transfer(bool(city), a[1], b[1], a[2], b[2]))
         for a, b in zip(stops, stops[1:], strict=False)
     ]
 

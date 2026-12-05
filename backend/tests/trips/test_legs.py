@@ -1,5 +1,8 @@
+import json
 import uuid
+from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
 from rumbo.integrations.routing import (
@@ -744,3 +747,116 @@ async def test_cooldown_key_differs_by_profile_and_dimensions() -> None:
     taller = legs_module._cooldown_key(pair, "camper", VehicleDimensions(height_m=3.5))
     assert len({car, camper, taller}) == 3
     assert camper == legs_module._cooldown_key(pair, "camper", VehicleDimensions(height_m=3.0))
+
+
+# 20 km transfer rule on city trips
+
+_REFERENCE = json.loads((Path(__file__).parent / "transfer_reference.json").read_text())
+
+
+def test_transfer_reference_threshold_matches_constant() -> None:
+    from rumbo.trips.legs import CITY_TRANSFER_KM
+
+    assert _REFERENCE["threshold_km"] == CITY_TRANSFER_KM
+
+
+@pytest.mark.parametrize("case", _REFERENCE["cases"], ids=lambda c: c["name"])
+def test_is_transfer_matches_shared_reference(case: dict) -> None:  # type: ignore[type-arg]
+    from rumbo.trips.legs import is_transfer
+
+    stay_a = uuid.uuid4()
+    b_stay = stay_a if case["same_stay"] else uuid.uuid4()
+    assert (
+        is_transfer(case["city"], tuple(case["from"]), tuple(case["to"]), stay_a, b_stay)
+        is case["transfer"]
+    )
+
+
+async def _far_places(db_session, km_offsets_deg):  # type: ignore[no-untyped-def]
+    ids = []
+    for i, lon in enumerate(km_offsets_deg):
+        p = Place(name=f"P{i}", location=(lon, 0.0), country_code="PT", timezone="Europe/Lisbon")
+        db_session.add(p)
+        await db_session.commit()
+        ids.append(str(p.id))
+    return ids
+
+
+async def _two_stops_in_one_day(make_actor, db_session, lon_b, **trip_extra):  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, **trip_extra)
+    d = await _day(a, t)
+    p0, p1 = await _far_places(db_session, [0.0, lon_b])
+    s0 = await _stop(a, t, d["id"], p0)
+    s1 = await _stop(a, t, d["id"], p1)
+    return a, t, [s0, s1], p0, p1, router
+
+
+@pytest.mark.parametrize(("lon", "transfer"), [(0.17896, False), (0.18076, True)])
+async def test_city_trip_pair_in_one_stay_is_walked_or_transfer_by_distance(  # type: ignore[no-untyped-def]
+    make_actor, db_session, lon, transfer
+) -> None:
+    a, t, stops, _, _, router = await _two_stops_in_one_day(
+        make_actor, db_session, lon, travel_style="city_trip"
+    )
+    (leg,) = await _legs(a, t)
+    if transfer:
+        assert leg["status"] == "not_applicable" and leg["distance_m"] is None
+        assert router.calls == []
+        rows = (await db_session.scalars(select(RouteLeg))).all()
+        assert rows == []
+        router.calls.clear()
+        r = await a.post(f"/api/trips/{t}/legs/recompute", {})
+        assert r.status_code == 200 and router.calls == []
+    else:
+        assert leg["status"] == "computed" and leg["mode"] == "walk"
+        assert [c[2] for c in router.calls] == ["foot"]
+
+
+async def test_city_trip_pair_across_stays_is_a_transfer_even_when_close(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, stops, router = await _two_stays(make_actor, db_session, travel_style="city_trip")
+    # all stops share one place: the pair across the two stays is 0 km apart
+    by_pair = {(x["from_stop_id"], x["to_stop_id"]): x for x in await _legs(a, t)}
+    assert by_pair[(stops[1]["id"], stops[2]["id"])]["status"] == "not_applicable"
+
+
+async def test_road_trip_pair_over_20_km_is_still_routed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, stops, _, _, router = await _two_stops_in_one_day(
+        make_actor, db_session, 0.18076, vehicle_profile="car"
+    )
+    (leg,) = await _legs(a, t)
+    assert leg["status"] == "computed" and leg["mode"] == "drive"
+    assert [c[2] for c in router.calls] == ["car"]
+
+
+async def test_moving_a_stop_across_the_threshold_flips_the_pair(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, stops, p0, p1, router = await _two_stops_in_one_day(
+        make_actor, db_session, 0.0, travel_style="city_trip"
+    )
+    far, near = await _far_places(db_session, [0.18076, 0.1])
+    (leg,) = await _legs(a, t)
+    assert leg["status"] == "computed"
+    assert (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    # Moving the second stop over 20 km away turns the pair into a transfer: the walk is dropped.
+    router.calls.clear()
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"place_id": far})
+    assert r.status_code == 200, r.text
+    assert router.calls == []
+    (leg,) = await _legs(a, t)
+    assert leg["status"] == "not_applicable"
+    db_session.expire_all()
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert live == []
+    assert len((await db_session.scalars(select(RouteLeg))).all()) == 1  # soft-deleted, kept
+    # Moving it back routes the walk again.
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[1]['id']}", {"place_id": near})
+    assert r.status_code == 200, r.text
+    assert [c[2] for c in router.calls] == ["foot"]
+    (leg,) = await _legs(a, t)
+    assert leg["status"] == "computed"

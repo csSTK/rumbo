@@ -52,6 +52,7 @@ interface Opts {
   language?: "en" | "de";
   /** The auth config request fails with a network error (cold start offline). */
   configFails?: boolean;
+  leg?: Leg;
   respond?: (url: URL) => Response | Promise<Response>;
 }
 
@@ -81,7 +82,7 @@ function setup(opts: Opts = {}) {
           tripId="t1"
           from={from}
           to={to}
-          leg={leg}
+          leg={opts.leg ?? leg}
           date={opts.date === undefined ? "2026-11-25" : opts.date}
           zone="Asia/Tokyo"
         />
@@ -102,6 +103,23 @@ async function openAndLoad(user: ReturnType<typeof userEvent.setup>) {
 
 const planUrls = (urls: URL[]) => urls.filter((u) => u.pathname.endsWith("/transit"));
 const err = (status: number, code: string) => () => Response.json({ code, message: "x" }, { status });
+
+describe("LegConnector transfer row", () => {
+  const transferLeg = { ...leg, status: "not_applicable", mode: null, distance_m: null, duration_s: null } as unknown as Leg;
+
+  it("shows a transfer with the Take transit link instead of a walking time", () => {
+    setup({ leg: transferLeg });
+    expect(screen.getByText("Transfer")).toBeInTheDocument();
+    expect(screen.queryByText(/Walk|Walking time unknown/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
+  });
+
+  it("still shows the walking time for a computed leg", () => {
+    setup();
+    expect(screen.getByText(/Walk 10/)).toBeInTheDocument();
+    expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
+  });
+});
 
 describe("LegConnector transit plan", () => {
   it("hides the plan control when the server has no transit plans", () => {

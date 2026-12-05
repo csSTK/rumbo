@@ -1,0 +1,13 @@
+{
+  "threshold_km": 20,
+  "cases": [
+    {"name": "city, same stay, 19.9 km", "city": true, "same_stay": true, "from": [0.0, 0.0], "to": [0.17896, 0.0], "transfer": false},
+    {"name": "city, same stay, 20.1 km", "city": true, "same_stay": true, "from": [0.0, 0.0], "to": [0.18076, 0.0], "transfer": true},
+    {"name": "city, different stays, 1 km", "city": true, "same_stay": false, "from": [0.0, 0.0], "to": [0.00899, 0.0], "transfer": true},
+    {"name": "city, different stays, 19.9 km", "city": true, "same_stay": false, "from": [0.0, 0.0], "to": [0.17896, 0.0], "transfer": true},
+    {"name": "city, same stay, same point", "city": true, "same_stay": true, "from": [5.0, 40.0], "to": [5.0, 40.0], "transfer": false},
+    {"name": "city, same stay, 300 km north-south", "city": true, "same_stay": true, "from": [0.0, 40.0], "to": [0.0, 42.7], "transfer": true},
+    {"name": "road trip, 20.1 km", "city": false, "same_stay": true, "from": [0.0, 0.0], "to": [0.18076, 0.0], "transfer": false},
+    {"name": "road trip, different stays, 300 km", "city": false, "same_stay": false, "from": [0.0, 40.0], "to": [0.0, 42.7], "transfer": false}
+  ]
+}

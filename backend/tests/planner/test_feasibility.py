@@ -255,6 +255,14 @@ def test_walk_legs_never_count_as_drive_time() -> None:
     assert f.check_day_overfull(t, days(D0, D1), stops, [walk]) == []
 
 
+def test_city_trip_transfer_pair_raises_no_walking_time_warning() -> None:
+    """A pair over 20 km on a city trip has no leg: no drive/overfull warning from walking time."""
+    stops = [stop(0, D0, 0), stop(1, D0, 1)]
+    t = trip(travel_style="city_trip")
+    out = f.run_checks(t, days(D0), stops, [])
+    assert not {"drive_time_exceeded", "day_overfull", "ev_range"} & set(codes(out))
+
+
 # unpaved_road / ferry_on_leg
 def _road_leg(a: int, b: int, mode: str = "drive", **kw) -> f.LegData:  # type: ignore[no-untyped-def]
     return f.LegData(S[a], S[b], mode, 50_000, 3600, **kw)

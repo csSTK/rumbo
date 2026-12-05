@@ -19,7 +19,7 @@ interface Props {
 }
 
 /**
- * Between two stop rows of a city trip: the walking time, a link to public transport directions and,
+ * Between two stop rows of a city trip: the walking time (or 'Transfer' for a pair the server does not route), a link to public transport directions and,
  * when the server offers it, an inline public-transport plan with a time picker (read only, also for viewers).
  */
 export function LegConnector({ tripId, from, to, leg, date, zone }: Props) {
@@ -27,13 +27,18 @@ export function LegConnector({ tripId, from, to, leg, date, zone }: Props) {
   const { available } = useTransitAvailable();
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const transfer = leg?.status === "not_applicable";
   const known = leg?.status === "computed" && leg.duration_s !== null;
   const url = transitUrl(from.place, to.place);
   const canPlan = available && date !== null;
   return (
     <li className="leg-connector" data-testid="leg-connector">
       <span className="leg-connector__walk">
-        {known ? t("leg.walk", { duration: formatDuration(leg.duration_s as number) }) : t("stats.timeUnknownWalking")}
+        {transfer
+          ? t("leg.transfer")
+          : known
+            ? t("leg.walk", { duration: formatDuration(leg.duration_s as number) })
+            : t("stats.timeUnknownWalking")}
       </span>
       <span className="leg-connector__actions">
         {canPlan && (
