@@ -59,6 +59,9 @@ jobs:
               # Backend files that frontend fs-tests read (fsBackendPaths in frontend/scripts/fsTests.mjs): a change
               # to them must run the frontend job, or the drift is only caught on the prd release.
               - 'backend/src/rumbo/assistant/chat.py'
+              - 'backend/src/rumbo/assistant/tools/read.py'
+              - 'backend/src/rumbo/assistant/tools/budget.py'
+              - 'backend/src/rumbo/assistant/tools/proposals.py'
               - 'backend/src/rumbo/checklist/categories.py'
               - 'backend/tests/planner/sun_reference.json'
             docker:

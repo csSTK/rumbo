@@ -14,12 +14,18 @@
   "recovering": "Ich arbeite noch an deiner letzten Nachricht…",
   "genericError": "Etwas ist schiefgelaufen.",
   "tool": {
-    "search_places": "Orte werden gesucht…",
     "get_trip": "Reise wird gelesen…",
     "get_day": "Tag wird gelesen…",
-    "get_route_leg": "Fahrt wird geprüft…",
+    "search_places": "Orte werden gesucht…",
+    "search_accommodation": "Unterkünfte werden gesucht…",
+    "get_route_leg": "Fahrzeiten werden geprüft…",
     "run_feasibility": "Plan wird geprüft…",
+    "get_budget_summary": "Budget wird geprüft…",
     "propose_changes": "Änderungen werden entworfen…",
+    "propose_expense": "Ausgabe wird entworfen…",
+    "propose_checklist_items": "Packliste wird entworfen…",
+    "set_lodging": "Unterkunft wird entworfen…",
+    "set_stay_nights": "Nächte werden entworfen…",
     "fallback": "Arbeitet…"
   },
   "proposal": {
@@ -85,5 +91,19 @@
     "day": "Tag {{n}}",
     "dayUnknown": "Dieser Tag"
   },
-  "startersLabel": "Vorschläge"
+  "startersLabel": "Vorschläge",
+  "stop": "Antwort stoppen",
+  "copy": "Kopieren",
+  "copyLabel": "Antwort kopieren",
+  "copied": "Kopiert",
+  "retry": "Nochmal versuchen",
+  "continue": "Weiter",
+  "continuePrompt": "Bitte mach weiter.",
+  "clear": {
+    "open": "Chat leeren",
+    "title": "Dieses Gespräch löschen?",
+    "confirm": "Gespräch löschen",
+    "cancel": "Abbrechen",
+    "failed": "Das Gespräch konnte nicht gelöscht werden."
+  }
 }

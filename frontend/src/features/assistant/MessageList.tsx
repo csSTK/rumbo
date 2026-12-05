@@ -39,6 +39,9 @@ export function MessageList({
   onOpenDay,
   openDayId,
   onAddPlaces,
+  onCopy,
+  copiedKey,
+  onRetry,
 }: {
   items: ChatItem[]
   tool: string | null
@@ -58,6 +61,12 @@ export function MessageList({
   openDayId?: string
   /** Asks for an add-to-day proposal for places of a reply; rejects with an ApiError. */
   onAddPlaces?: (messageId: string, placeIds: string[], dayId: string) => Promise<void>
+  /** Per-message Copy on finished replies (not while one is streaming). */
+  onCopy?: (key: string, text: string) => void
+  /** The reply whose Copy button shows the confirmation. */
+  copiedKey?: string | null
+  /** Re-sends the last user message; offered under the last reply. */
+  onRetry?: () => void
 }) {
   const { t } = useTranslation('assistant')
   const days = useDays(tripId ?? '')
@@ -97,7 +106,7 @@ export function MessageList({
   return (
     <div className="chat__list">
       {items.length === 0 && <p className="chat__hint">{t('hint')}</p>}
-      {items.map((item) => (
+      {items.map((item, index) => (
         <div key={item.key} className={`chat__message chat__message--${item.role}`}>
           {item.text &&
             (item.role === 'assistant' ? (
@@ -115,6 +124,20 @@ export function MessageList({
               openDayId={openDayId}
               onAdd={(ids, dayId) => onAddPlaces?.(item.messageId!, ids, dayId) ?? Promise.resolve()}
             />
+          )}
+          {item.role === 'assistant' && item.text && !working && (onCopy || (onRetry && index === items.length - 1)) && (
+            <div className="chat__actions">
+              {onCopy && (
+                <button type="button" className="chat__action" aria-label={t('copyLabel')} onClick={() => onCopy(item.key, item.text)}>
+                  {copiedKey === item.key ? t('copied') : t('copy')}
+                </button>
+              )}
+              {onRetry && index === items.length - 1 && (
+                <button type="button" className="chat__action" onClick={onRetry}>
+                  {t('retry')}
+                </button>
+              )}
+            </div>
           )}
           {item.proposal && (
             <ProposalCard
@@ -146,7 +169,10 @@ export function MessageList({
           </div>
         </div>
       )}
-      {tool && <p className="chat__tool">{tool}</p>}
+      {/* Always mounted so the phrase of a starting tool is announced politely. */}
+      <p className="chat__tool" aria-live="polite">
+        {tool}
+      </p>
       <div ref={end} />
     </div>
   )

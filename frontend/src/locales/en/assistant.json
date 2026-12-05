@@ -14,12 +14,18 @@
   "recovering": "Still working on your last message…",
   "genericError": "Something went wrong.",
   "tool": {
-    "search_places": "Searching places…",
     "get_trip": "Reading the trip…",
     "get_day": "Reading the day…",
-    "get_route_leg": "Checking the drive…",
+    "search_places": "Searching places…",
+    "search_accommodation": "Searching stays…",
+    "get_route_leg": "Checking drive times…",
     "run_feasibility": "Checking the plan…",
+    "get_budget_summary": "Checking the budget…",
     "propose_changes": "Drafting changes…",
+    "propose_expense": "Drafting an expense…",
+    "propose_checklist_items": "Drafting packing items…",
+    "set_lodging": "Drafting a stay…",
+    "set_stay_nights": "Drafting the nights…",
     "fallback": "Working…"
   },
   "proposal": {
@@ -85,5 +91,19 @@
     "day": "Day {{n}}",
     "dayUnknown": "This day"
   },
-  "startersLabel": "Suggestions"
+  "startersLabel": "Suggestions",
+  "stop": "Stop generating",
+  "copy": "Copy",
+  "copyLabel": "Copy reply",
+  "copied": "Copied",
+  "retry": "Try again",
+  "continue": "Continue",
+  "continuePrompt": "Please continue.",
+  "clear": {
+    "open": "Clear chat",
+    "title": "Delete this conversation?",
+    "confirm": "Delete conversation",
+    "cancel": "Cancel",
+    "failed": "Could not delete the conversation."
+  }
 }

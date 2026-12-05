@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
 import { apiErrorText, codeText } from '../../shared/api/errorText'
-import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { useLive } from '../../shared/offline/useLive'
@@ -18,6 +17,7 @@ import {
   type ChatMessage,
   confirmProposal,
   createSession,
+  deleteSession,
   listMessages,
   listSessions,
   rejectProposal,
@@ -26,10 +26,12 @@ import {
   type ViewContext,
 } from './api'
 import { ContextChip } from './ContextChip'
-import { CloseIcon, SendIcon } from './icons'
+import { CloseIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
+import { markdownToPlain } from './plainText'
 import { Starters } from './Starters'
 import { pickStarters } from './starters'
+import { toolStatusKey } from './toolStatus'
 import './chat.css'
 
 /** Waits between checks while a reply is still being written elsewhere (about 45 s in all). */
@@ -48,11 +50,6 @@ const wait = (ms: number, signal: AbortSignal) =>
     const timer = setTimeout(() => done(true), ms)
     signal.addEventListener('abort', onAbort)
   })
-
-const TOOLS = ['search_places', 'get_trip', 'get_day', 'get_route_leg', 'run_feasibility', 'propose_changes']
-
-/** The status line for a running tool call, in the active language. */
-const toolLabel = (name: string) => i18n.t(TOOLS.includes(name) ? `assistant:tool.${name}` : 'assistant:tool.fallback')
 
 function withDisplay(p: NonNullable<ChatMessage['proposal']>) {
   return p.ops.map((op, i) => ({ ...op, ...p.display?.[i] }))
@@ -112,6 +109,11 @@ export function ChatSheet({
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [announce, setAnnounce] = useState('')
+  const [limitReached, setLimitReached] = useState(false) // the last reply hit the tool-call limit
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [restored, setRestored] = useState(false) // the failed message went back into the composer
+  const [stopped, setStopped] = useState(0) // counts stops, to put focus back in the input
   // The chip of the open day or stop; removing it drops the view until another one opens.
   const viewKey = `${view?.day_id ?? ''}|${view?.stop_id ?? ''}`
   const [removedKey, setRemovedKey] = useState<string | null>(null)
@@ -126,14 +128,32 @@ export function ChatSheet({
   const input = useRef<HTMLInputElement>(null)
   const afterTool = useRef(false)
   const refocus = useRef(false)
+  const clearButton = useRef<HTMLButtonElement>(null)
+  const confirmRef = useRef(false)
+  const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   itemsRef.current = items
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  confirmRef.current = confirmClear
+  const closeConfirm = () => {
+    setConfirmClear(false)
+    clearButton.current?.focus() // the focused confirm button unmounts
+  }
 
   useEffect(() => {
     if (ready) input.current?.focus() // the input is disabled until the conversation has loaded
   }, [ready])
+
+  useEffect(() => {
+    if (stopped > 0) input.current?.focus() // a stopped reply gives the input back
+  }, [stopped])
+
+  useEffect(() => {
+    if (!copiedKey) return
+    const timer = setTimeout(() => setCopiedKey(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copiedKey])
 
   useEffect(() => {
     if (!recovering && refocus.current) {
@@ -144,7 +164,9 @@ export function ChatSheet({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current()
+      if (e.key !== 'Escape') return
+      if (confirmRef.current) closeConfirm() // Escape backs out of the confirm first
+      else onCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -208,7 +230,7 @@ export function ChatSheet({
     } else if (event.type === 'tool') {
       afterTool.current = true
       setWaiting(true)
-      setTool(event.status === 'running' ? toolLabel(event.name) : null)
+      setTool(event.status === 'running' ? t(toolStatusKey(event.name)) : null)
     } else if (event.type === 'proposal') {
       patchDraft(draftKey, {
         messageId: event.message_id,
@@ -218,6 +240,7 @@ export function ChatSheet({
         error: null,
       })
     } else if (event.type === 'done') {
+      setLimitReached(event.limit_reached)
       if (event.places.length > 0) {
         setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, messageId: event.message_id, places: event.places } : i)))
       }
@@ -271,6 +294,10 @@ export function ChatSheet({
     setText('')
     setError(null)
     setAnnounce('')
+    setLimitReached(false)
+    setConfirmClear(false)
+    setRestored(false)
+    const myTurn = ++turn.current
     setStreaming(true)
     setWaiting(true)
     const draftKey = `draft-${Date.now()}`
@@ -302,6 +329,7 @@ export function ChatSheet({
           // No chat was created, so there is nothing to wait for.
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
           setText(message)
+          setRestored(true)
           setError(t('unreachable'))
         } else if (busy || !(err instanceof ApiError)) {
           // The server may still be writing the reply: wait for it, then show what it stored.
@@ -320,16 +348,20 @@ export function ChatSheet({
               .map((i) => i.text || i.proposal?.summary || '')
               .join(' ')
             setAnnounce(reply)
-            if (!echoed) setText(message)
-            else if (!reply) {
+            if (!echoed) {
+              setText(message)
+              setRestored(true)
+            } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
               setText(message)
+              setRestored(true)
               setError(t('interrupted'))
             }
           } else {
             // Nothing to show: drop the question and the half-written reply, give the text back.
             setItems((all) => all.filter((i) => i.key !== `user-${draftKey}` && i.key !== draftKey))
             setText(message)
+            setRestored(true)
             setError(unreachable ? t('unreachable') : t('turnBusy'))
           }
         } else {
@@ -337,18 +369,65 @@ export function ChatSheet({
             // Nothing was sent or answered: take the message back so it can be retried.
             setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
             setText(message)
+            setRestored(true)
           }
           setError(apiErrorText(err))
         }
       }
     } finally {
       setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
-      setTool(null)
-      setWaiting(false)
-      setRecovering(false)
+      if (turn.current === myTurn) {
+        setTool(null)
+        setWaiting(false)
+        setRecovering(false)
+      }
       if (abort.current === controller) abort.current = null
       if (!controller.signal.aborted) setStreaming(false)
     }
+  }
+
+  /** Stops the running reply (or the wait for one): the stream is aborted, what arrived stays, input returns. */
+  function stop() {
+    turn.current += 1
+    abort.current?.abort() // the server cancels the turn when the client disconnects
+    abort.current = null
+    setTool(null)
+    setWaiting(false)
+    setRecovering(false)
+    setStreaming(false)
+    setStopped((n) => n + 1)
+  }
+
+  async function copyReply(key: string, reply: string) {
+    try {
+      await navigator.clipboard.writeText(markdownToPlain(reply))
+    } catch {
+      return // no clipboard access: nothing was copied, so nothing is confirmed
+    }
+    setCopiedKey(key)
+    setAnnounce('') // a second copy must change the live region again to be announced
+    setTimeout(() => setAnnounce(t('copied')), 50)
+  }
+
+  async function clearChat() {
+    setConfirmClear(false)
+    clearButton.current?.focus()
+    const id = sessionId.current
+    try {
+      if (id) await deleteSession(id)
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) {
+        setError(t('clear.failed'))
+        clearButton.current?.focus()
+        return
+      }
+    }
+    sessionId.current = null
+    setItems([])
+    setError(null)
+    setAnnounce('')
+    setLimitReached(false)
+    input.current?.focus()
   }
 
   async function currentStatus(messageId: string) {
@@ -398,6 +477,8 @@ export function ChatSheet({
     }
   }
 
+  const lastUserText = [...items].reverse().find((i) => i.role === 'user' && i.text)?.text
+  const retry = lastUserText && !streaming && ready && !restored ? () => void send(lastUserText) : undefined
   const dayInfo = (days ?? []).map((d, i) => ({ id: d.id, number: i + 1, sleepsSomewhere: d.lodging_id != null || d.overnight_stop_id != null }))
   const openDay = dayInfo.find((d) => d.id === view?.day_id)
   const chipName = (() => {
@@ -414,10 +495,37 @@ export function ChatSheet({
       <div className="chat">
         <div className="chat__header">
           <h2 className="chat__title">{t('title')}</h2>
-          <button type="button" className="chat__icon-button" aria-label={t('close')} onClick={onClose}>
-            <CloseIcon />
-          </button>
+          <div className="chat__header-actions">
+            {(items.length > 0 || sessionId.current) && (
+              <button
+                type="button"
+                className="chat__icon-button"
+                ref={clearButton}
+                aria-label={t('clear.open')}
+                disabled={streaming}
+                onClick={() => setConfirmClear(true)}
+              >
+                <TrashIcon />
+              </button>
+            )}
+            <button type="button" className="chat__icon-button" aria-label={t('close')} onClick={onClose}>
+              <CloseIcon />
+            </button>
+          </div>
         </div>
+        {confirmClear && (
+          <div role="group" aria-label={t('clear.title')} className="chat__confirm">
+            <p className="chat__confirm-text">{t('clear.title')}</p>
+            <div className="proposal__actions">
+              <button type="button" className="chat__button" autoFocus onClick={closeConfirm}>
+                {t('clear.cancel')}
+              </button>
+              <button type="button" className="chat__button chat__button--primary" onClick={() => void clearChat()}>
+                {t('clear.confirm')}
+              </button>
+            </div>
+          </div>
+        )}
         <MessageList
           items={items}
           tool={tool}
@@ -431,7 +539,24 @@ export function ChatSheet({
           onOpenDay={onOpenDay}
           openDayId={view?.day_id}
           onAddPlaces={addPlacesToDay}
+          onCopy={(key, reply) => void copyReply(key, reply)}
+          copiedKey={copiedKey}
+          onRetry={error ? undefined : retry}
         />
+        {streaming && (
+          <button type="button" className="chat__button chat__stop" onClick={stop}>
+            {t('stop')}
+          </button>
+        )}
+        {limitReached && !streaming && (
+          <button
+            type="button"
+            className="chat__button chat__button--primary chat__continue"
+            onClick={() => void send(t('continuePrompt'))}
+          >
+            {t('continue')}
+          </button>
+        )}
         {items.length === 0 && ready && trip && (
           <Starters
             starters={pickStarters({
@@ -454,9 +579,16 @@ export function ChatSheet({
           {announce}
         </div>
         {error && (
-          <p role="alert" className="chat__error">
-            {error}
-          </p>
+          <div className="chat__error-row">
+            <p role="alert" className="chat__error">
+              {error}
+            </p>
+            {retry && (
+              <button type="button" className="chat__button" onClick={retry}>
+                {t('retry')}
+              </button>
+            )}
+          </div>
         )}
         {chipName && <ContextChip name={chipName} onRemove={() => {
             setRemovedKey(viewKey)

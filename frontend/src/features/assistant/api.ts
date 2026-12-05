@@ -71,6 +71,10 @@ export const createSession = (tripId: string) =>
 export const listMessages = (sessionId: string) =>
   apiFetch<ChatMessage[]>(`/chat-sessions/${sessionId}/messages`)
 
+/** Deletes the chat session and its messages (owner only). */
+export const deleteSession = (sessionId: string) =>
+  apiFetch<void>(`/chat-sessions/${sessionId}`, { method: 'DELETE' })
+
 export const confirmProposal = (messageId: string) =>
   apiFetch<{ message: ChatMessage; applied: number }>(`/chat-messages/${messageId}/confirm`, {
     method: 'POST',

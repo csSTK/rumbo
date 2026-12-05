@@ -223,3 +223,54 @@ test('assistant: a reply shows a place card, Add to day returns a proposal card'
   await expect(card.getByText('Add 1 place to a day')).toBeVisible()
   await expect(card.getByText('Add Porto to day 1')).toBeVisible()
 })
+
+test('assistant: Stop generating ends a pending reply and gives the input back', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await new Promise((resolve) => setTimeout(resolve, 8000)) // never answers within the test
+    await route.abort().catch(() => {})
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Plan a long one')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByRole('button', { name: 'Stop generating' })).toBeVisible()
+  await chat.getByRole('button', { name: 'Stop generating' }).click()
+  await expect(chat.getByRole('button', { name: 'Stop generating' })).toHaveCount(0)
+  await expect(chat.getByRole('textbox', { name: 'Message' })).toBeEnabled()
+  await expect(chat.getByRole('alert')).toHaveCount(0)
+})
+
+test('assistant: Continue appears when the reply hit the limit and asks to go on', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  const bodies: string[] = []
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    bodies.push(route.request().postData() ?? '')
+    const limit = bodies.length === 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse('text', { delta: limit ? 'First part.' : 'Second part.' }) + sse('done', { message_id: `m${bodies.length}`, limit_reached: limit }),
+    })
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Plan everything')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Continue' }).click()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Second part.' })).toBeVisible()
+  expect(JSON.parse(bodies[1]).text).toBe('Please continue.')
+  await expect(chat.getByRole('button', { name: 'Continue' })).toHaveCount(0)
+})
