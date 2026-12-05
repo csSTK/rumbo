@@ -91,6 +91,13 @@ class ImportPreviewRow(BaseModel):
     flag: Literal["far", "unsure"] | None = None
 
 
+class ImportPreview(BaseModel):
+    rows: list[ImportPreviewRow]
+    # New places today's daily place quota still allows (a coordinate row creates one); the
+    # review screen preselects at most this many and a commit beyond it is refused.
+    place_quota_remaining: int
+
+
 class ImportCommitItem(BaseModel):
     """Either `place_id` alone, or `name` with `latitude` and `longitude` (a new user place)."""
 

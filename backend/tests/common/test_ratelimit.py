@@ -46,3 +46,20 @@ def test_cap_keeps_most_recent_keys(clock: list[float]) -> None:
         assert limiter.allow(key)
     assert not limiter.allow("d")
     assert len(limiter._hits) <= 3
+
+
+def test_remaining_counts_down_without_recording() -> None:
+    limiter = RateLimiter(3, 10)
+    assert limiter.remaining("k") == 3
+    assert limiter.remaining("k") == 3
+    assert limiter.allow("k")
+    assert limiter.remaining("k") == 2
+
+
+def test_allow_many_is_all_or_nothing() -> None:
+    limiter = RateLimiter(3, 10)
+    assert limiter.allow("k")
+    assert not limiter.allow_many("k", 3)
+    assert limiter.remaining("k") == 2
+    assert limiter.allow_many("k", 2)
+    assert limiter.remaining("k") == 0

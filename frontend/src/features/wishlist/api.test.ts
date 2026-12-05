@@ -26,10 +26,10 @@ describe('importPreview', () => {
     expect(init.headers).toBeUndefined()
   })
 
-  it('returns the rows as the server sent them', async () => {
-    const rows = [{ index: 0, name: 'Cafe', note: null, status: 'matched', candidate: null }]
-    apiFetch.mockResolvedValue(rows)
-    expect(await importPreview('t1', new File(['x'], 'a.csv'))).toBe(rows)
+  it('returns the preview as the server sent it', async () => {
+    const preview = { rows: [{ index: 0, name: 'Cafe', note: null, status: 'matched', candidate: null }], place_quota_remaining: 7 }
+    apiFetch.mockResolvedValue(preview)
+    expect(await importPreview('t1', new File(['x'], 'a.csv'))).toBe(preview)
   })
 
   it.each([

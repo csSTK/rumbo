@@ -47,6 +47,8 @@
     "choose": "Choose a file",
     "reading": "Reading the file…",
     "reviewHint": "Tick the places to add. Places we could not find need a search first.",
+    "quotaNote_one": "Today's limit allows {{count}} more new place from this file, so the rest start unticked. Tick them again tomorrow or import them in another run.",
+    "quotaNote_other": "Today's limit allows {{count}} more new places from this file, so the rest start unticked. Tick them again tomorrow or import them in another run.",
     "selectAll": "Select all",
     "selectNone": "Select none",
     "statusMatched": "Found",

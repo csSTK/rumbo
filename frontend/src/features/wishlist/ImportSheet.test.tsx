@@ -29,7 +29,7 @@ let commitResult: () => Response
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   calls = []
-  previewResult = () => Response.json(ROWS)
+  previewResult = () => Response.json({ rows: ROWS, place_quota_remaining: 200 })
   commitResult = () => Response.json([])
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body })
@@ -78,7 +78,7 @@ const FLAGGED = [
 
 describe('ImportButton', () => {
   it('drops the flag once Find replaces the candidate, and shows far without a distance', async () => {
-    previewResult = () => Response.json([{ ...FLAGGED[1], status: 'unmatched', candidate: null }, { ...FLAGGED[2], flag: 'far', distance_km: null }])
+    previewResult = () => Response.json({ rows: [{ ...FLAGGED[1], status: 'unmatched', candidate: null }, { ...FLAGGED[2], flag: 'far', distance_km: null }], place_quota_remaining: 200 })
     const user = userEvent.setup()
     renderButton()
     await upload(user)
@@ -91,7 +91,7 @@ describe('ImportButton', () => {
   })
 
   it('starts far and unsure matches unticked with a flag, and lets the user tick them', async () => {
-    previewResult = () => Response.json(FLAGGED)
+    previewResult = () => Response.json({ rows: FLAGGED, place_quota_remaining: 200 })
     const user = userEvent.setup()
     renderButton()
     await upload(user)
@@ -248,7 +248,7 @@ describe('ImportButton accessibility and busy state', () => {
   })
 
   it('moves focus to the heading when the last row is skipped', async () => {
-    previewResult = () => Response.json([ROWS[2]])
+    previewResult = () => Response.json({ rows: [ROWS[2]], place_quota_remaining: 200 })
     const user = userEvent.setup()
     renderButton()
     await upload(user)
@@ -270,6 +270,49 @@ describe('ImportButton accessibility and busy state', () => {
     expect(within(row('Castelo')).getByRole('checkbox')).toBeDisabled()
     release(Response.json([]))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('place quota', () => {
+  const coordRows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      index: i, name: `Spot ${i}`, note: null, status: 'matched',
+      candidate: { place_id: null, name: `Spot ${i}`, longitude: -9 + i / 100, latitude: 38.7, address: null },
+    }))
+
+  it('preselects at most the remaining quota of coordinate rows, notes the limit and confirms within it', async () => {
+    previewResult = () => Response.json({ rows: coordRows(5), place_quota_remaining: 3 })
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Spot 4' })
+    expect(screen.getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked)).toHaveLength(3)
+    expect(row('Spot 3')).toBeInTheDocument()
+    expect(within(row('Spot 3')).getByRole('checkbox')).not.toBeChecked()
+    expect(screen.getByRole('status')).toHaveTextContent("Today's limit allows 3 more new places")
+    await user.click(screen.getByRole('button', { name: 'Add 3 places' }))
+    await waitFor(() => expect(commits()).toHaveLength(1))
+    expect(JSON.parse(commits()[0].body as string).items).toHaveLength(3)
+  })
+
+  it('shows no note and keeps every row ticked when the quota covers them', async () => {
+    previewResult = () => Response.json({ rows: coordRows(2), place_quota_remaining: 2 })
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Spot 1' })
+    expect(screen.queryByText(/Today's limit/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add 2 places' })).toBeInTheDocument()
+  })
+
+  it('does not count rows with a cached place against the quota', async () => {
+    previewResult = () => Response.json({ rows: [ROWS[0]], place_quota_remaining: 0 })
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Cafe A Brasileira' })
+    expect(within(row('Cafe A Brasileira')).getByRole('checkbox')).toBeChecked()
+    expect(screen.queryByText(/Today's limit/)).toBeNull()
   })
 })
 

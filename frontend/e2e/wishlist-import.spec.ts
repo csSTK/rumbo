@@ -49,7 +49,7 @@ test('imports a KML list: deselect one, fix an unmatched row, confirm, items app
   api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, {
     respond: (request) => {
       uploaded = request.postData() ?? ''
-      return PREVIEW
+      return { rows: PREVIEW, place_quota_remaining: 200 }
     },
   })
   let committed: { items: Record<string, unknown>[] } | null = null

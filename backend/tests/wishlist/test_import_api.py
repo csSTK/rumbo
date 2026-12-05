@@ -130,7 +130,7 @@ async def test_preview_matches_titles_with_city_bbox(make_actor, geocoder, db_se
     geocoder.known["Belem Tower"] = _found("Belem Tower", "osm:belem")
     r = await _preview(a, trip, _csv("Belem Tower", "Nowhere"))
     assert r.status_code == 200, r.text
-    first, second = r.json()
+    first, second = r.json()["rows"]
     assert (first["index"], first["name"], first["status"]) == (0, "Belem Tower", "matched")
     assert first["candidate"]["name"] == "Belem Tower"
     assert first["candidate"]["place_id"] is not None
@@ -167,7 +167,7 @@ async def test_preview_marks_failed_lookups_unmatched(make_actor, geocoder, db_s
     geocoder.failing.add("Broken")
     geocoder.known["Fine"] = _found("Fine", "osm:fine")
     r = await _preview(a, trip, _csv("Broken", "Fine"))
-    assert [x["status"] for x in r.json()] == ["unmatched", "matched"]
+    assert [x["status"] for x in r.json()["rows"]] == ["unmatched", "matched"]
 
 
 async def test_preview_marks_slow_lookups_unmatched_after_the_deadline(
@@ -180,7 +180,7 @@ async def test_preview_marks_slow_lookups_unmatched_after_the_deadline(
     geocoder.known["Quick"] = _found("Quick", "osm:quick")
     r = await _preview(a, trip, _csv("Slow", "Quick"))
     assert r.status_code == 200
-    assert [x["status"] for x in r.json()] == ["unmatched", "matched"]
+    assert [x["status"] for x in r.json()["rows"]] == ["unmatched", "matched"]
 
 
 async def test_preview_limits_geocoder_concurrency(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
@@ -199,7 +199,7 @@ async def test_preview_keeps_kml_coordinates_without_geocoding(
     places_before = await db_session.scalar(select(func.count()).select_from(Place))
     r = await _preview(a, trip, (FIXTURES / "nested.kml").read_bytes(), "saved.kml")
     assert r.status_code == 200, r.text
-    rows = r.json()
+    rows = r.json()["rows"]
     miradouro = rows[0]
     assert miradouro["name"] == "Miradouro da Senhora do Monte"
     assert miradouro["status"] == "matched"
@@ -231,8 +231,8 @@ async def test_preview_flags_duplicates(make_actor, geocoder, db_session) -> Non
         external_ref=belem.external_ref or "",
     )
     r = await _preview(a, trip, _csv("Belem Tower"))
-    assert r.json()[0]["status"] == "duplicate"
-    assert r.json()[0]["candidate"]["place_id"] == str(belem.id)
+    assert r.json()["rows"][0]["status"] == "duplicate"
+    assert r.json()["rows"][0]["candidate"]["place_id"] == str(belem.id)
     # Coordinates about 20 m away count as the same place, 200 m away do not.
     kml = (
         '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
@@ -242,7 +242,7 @@ async def test_preview_flags_duplicates(make_actor, geocoder, db_session) -> Non
         "</Placemark></Document></kml>"
     )
     r = await _preview(a, trip, kml.encode(), "x.kml")
-    assert [x["status"] for x in r.json()] == ["duplicate", "matched"]
+    assert [x["status"] for x in r.json()["rows"]] == ["duplicate", "matched"]
 
 
 async def test_preview_writes_no_wishlist_items(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
@@ -269,7 +269,7 @@ async def test_preview_ignores_soft_deleted_items_for_duplicates(
         "<Point><coordinates>-9.2160,38.6916</coordinates></Point></Placemark></kml>"
     )
     r = await _preview(a, trip, kml.encode(), "x.kml")
-    assert r.json()[0]["status"] == "matched"
+    assert r.json()["rows"][0]["status"] == "matched"
 
 
 # --- preview: access, limits, bad files ------------------------------------------------------
@@ -577,6 +577,55 @@ async def test_commit_charges_the_daily_place_quota(make_actor, geocoder, db_ses
     assert await db_session.scalar(select(Place).where(Place.name == "X")) is None
 
 
+def _kml(count: int) -> bytes:
+    marks = "".join(
+        f"<Placemark><name>K{i}</name><Point><coordinates>{i / 100},1.0,0</coordinates></Point>"
+        "</Placemark>"
+        for i in range(count)
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2">'
+        f"<Document>{marks}</Document></kml>"
+    ).encode()
+
+
+async def test_preview_reports_the_remaining_place_quota(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    r = await _preview(a, trip, _kml(300), "s.kml")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["rows"]) == 300
+    assert body["place_quota_remaining"] == PLACES_PER_DAY
+    quota = a.app.state.place_quota
+    uid = str(await _user_id(db_session, a.email))
+    for _ in range(PLACES_PER_DAY - 5):
+        assert quota.allow(uid)
+    r = await _preview(a, trip, _kml(3), "s.kml")
+    assert r.json()["place_quota_remaining"] == 5
+
+
+async def test_a_preselection_within_the_quota_commits_and_the_rest_is_refused_uncharged(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    rows = (await _preview(a, trip, _kml(300), "s.kml")).json()["rows"]
+    items = [
+        {"name": r["candidate"]["name"], "latitude": 1.0, "longitude": r["candidate"]["longitude"]}
+        for r in rows
+    ]
+    refused = await _commit(a, trip, items)
+    assert (refused.status_code, refused.json()["code"]) == (429, "place_quota")
+    assert await _count(db_session) == 0
+    # The refusal charged nothing: the quota still takes exactly PLACES_PER_DAY places.
+    ok = await _commit(a, trip, items[:PLACES_PER_DAY])
+    assert ok.status_code == 201, ok.text
+    assert await _count(db_session) == PLACES_PER_DAY
+    r = await _preview(a, trip, _kml(1), "s.kml")
+    assert r.json()["place_quota_remaining"] == 0
+
+
 async def test_preview_skips_a_destination_box_wider_than_the_explore_cap(
     make_actor, geocoder, db_session
 ) -> None:  # type: ignore[no-untyped-def]
@@ -613,7 +662,7 @@ async def test_preview_flags_a_csv_match_far_from_a_city_trip(
     trip = await _city_trip(a, db_session)
     geocoder.known["Torre"] = _found("Torre", "osm:far", lon=-9.14, lat=44.1)
     geocoder.known["Belem"] = _found("Belem", "osm:near", lon=-9.2, lat=38.7)
-    far, near = (await _preview(a, trip, _csv("Torre", "Belem"))).json()
+    far, near = (await _preview(a, trip, _csv("Torre", "Belem"))).json()["rows"]
     assert far["status"] == "matched" and far["flag"] == "far"
     assert 550 < far["distance_km"] < 650
     assert near["flag"] is None and near["distance_km"] == 0
@@ -627,7 +676,7 @@ async def test_preview_far_threshold_is_300_km_for_other_styles(
     trip = await _trip(a, destination_place_id=str(city.id))
     geocoder.known["Mid"] = _found("Mid", "osm:mid", lon=-9.14, lat=40.72)  # about 222 km
     geocoder.known["Far"] = _found("Far", "osm:far2", lon=-9.14, lat=44.1)
-    mid, far = (await _preview(a, trip, _csv("Mid", "Far"))).json()
+    mid, far = (await _preview(a, trip, _csv("Mid", "Far"))).json()["rows"]
     assert mid["flag"] is None and 200 < mid["distance_km"] < 250
     assert far["flag"] == "far"
 
@@ -652,7 +701,7 @@ async def test_preview_match_inside_a_stay_box_is_not_far(make_actor, geocoder, 
     await db_session.commit()
     # Inside the box but more than 50 km from the Porto point.
     geocoder.known["Edge"] = _found("Edge", "osm:edge", lon=-8.78, lat=41.28)
-    (row,) = (await _preview(a, trip, _csv("Edge"))).json()
+    (row,) = (await _preview(a, trip, _csv("Edge"))).json()["rows"]
     assert row["flag"] is None and row["distance_km"] == 0
 
 
@@ -665,7 +714,7 @@ async def test_preview_kml_rows_get_the_same_far_check(make_actor, geocoder, db_
         b"</Placemark><Placemark><name>Away</name><Point><coordinates>-9.14,44.1,0</coordinates>"
         b"</Point></Placemark></Document></kml>"
     )
-    here, away = (await _preview(a, trip, kml, "s.kml")).json()
+    here, away = (await _preview(a, trip, kml, "s.kml")).json()["rows"]
     assert here["flag"] is None and away["flag"] == "far"
     assert away["distance_km"] > 500
 
@@ -677,7 +726,7 @@ async def test_preview_flags_a_match_whose_name_lacks_the_title_as_unsure(
     trip = await _city_trip(a, db_session)
     geocoder.known["Cafe Central"] = _found("Pastelaria Belem", "osm:other")
     geocoder.known["belem"] = _found("Torre de Belém", "osm:belem2")
-    odd, ok = (await _preview(a, trip, _csv("Cafe Central", "belem"))).json()
+    odd, ok = (await _preview(a, trip, _csv("Cafe Central", "belem"))).json()["rows"]
     assert odd["flag"] == "unsure"
     assert ok["flag"] is None
 
@@ -688,14 +737,14 @@ async def test_preview_without_a_trip_area_has_no_distance(
     a = await _actor(make_actor, geocoder)
     trip = await _trip(a)
     geocoder.known["Anywhere"] = _found("Anywhere", "osm:any")
-    (row,) = (await _preview(a, trip, _csv("Anywhere"))).json()
+    (row,) = (await _preview(a, trip, _csv("Anywhere"))).json()["rows"]
     assert row["flag"] is None and row["distance_km"] is None
 
 
 async def test_preview_unmatched_rows_carry_no_flag(make_actor, geocoder, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await _actor(make_actor, geocoder)
     trip = await _city_trip(a, db_session)
-    (row,) = (await _preview(a, trip, _csv("Nowhere"))).json()
+    (row,) = (await _preview(a, trip, _csv("Nowhere"))).json()["rows"]
     assert row["flag"] is None and row["distance_km"] is None
 
 

@@ -39,6 +39,25 @@ function toReviewRow(row: ImportPreviewRow): ReviewRow {
   return { row, candidate: row.candidate, selected: located && row.status === 'matched' && !row.flag, finding: false }
 }
 
+/**
+ * Preselects rows as usual, but at most `quota` of the coordinate-only rows (each creates a new place
+ * against today's quota); the rest start unticked. Returns how many were held back.
+ */
+function applyQuota(rows: ReviewRow[], quota: number): { rows: ReviewRow[]; heldBack: number } {
+  let left = Math.max(0, quota)
+  let heldBack = 0
+  const next = rows.map((r) => {
+    if (!r.selected || r.candidate?.place_id) return r
+    if (left > 0) {
+      left -= 1
+      return r
+    }
+    heldBack += 1
+    return { ...r, selected: false }
+  })
+  return { rows: next, heldBack }
+}
+
 const FOCUSABLE = ':is(button, input):not(:disabled)'
 
 function commitItem({ row, candidate }: ReviewRow): ImportCommitItem | null {
@@ -74,6 +93,8 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
   const [busy, setBusy] = useState<'reading' | 'adding' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Set to today's remaining place quota when the preselection had to leave rows unticked.
+  const [quota, setQuota] = useState<number | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLUListElement>(null)
   // Where focus goes after the control that had it unmounted: a row's first control, a named control of a row, or the heading.
@@ -108,7 +129,10 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
     setError(null)
     setBusy('reading')
     try {
-      setRows((await importPreview(tripId, file)).map(toReviewRow))
+      const preview = await importPreview(tripId, file)
+      const limited = applyQuota(preview.rows.map(toReviewRow), preview.place_quota_remaining)
+      setRows(limited.rows)
+      setQuota(limited.heldBack > 0 ? preview.place_quota_remaining : null)
     } catch (e) {
       setError(errorKey(e))
     } finally {
@@ -181,6 +205,11 @@ function ImportSheet({ tripId, near, bbox, onClose }: { tripId: string; near: [n
         {rows !== null && (
           <>
             <p className="wishlist__meta">{t('import.reviewHint')}</p>
+            {quota !== null && (
+              <p role="status" className="wishlist__meta">
+                {t('import.quotaNote', { count: quota })}
+              </p>
+            )}
             {rows.length === 0 && <p className="wishlist__meta">{t('import.noRows')}</p>}
             {rows.length > 0 && (
               <div className="wishlist-import__toolbar">

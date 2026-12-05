@@ -47,6 +47,8 @@
     "choose": "Datei wählen",
     "reading": "Datei wird gelesen …",
     "reviewHint": "Hak die Orte an, die du hinzufügen willst. Orte, die wir nicht gefunden haben, brauchen erst eine Suche.",
+    "quotaNote_one": "Das Tageslimit erlaubt heute noch {{count}} neuen Ort aus dieser Datei, die übrigen sind nicht angehakt. Hake sie morgen noch einmal an oder importiere sie in einem weiteren Durchgang.",
+    "quotaNote_other": "Das Tageslimit erlaubt heute noch {{count}} neue Orte aus dieser Datei, die übrigen sind nicht angehakt. Hake sie morgen noch einmal an oder importiere sie in einem weiteren Durchgang.",
     "selectAll": "Alle auswählen",
     "selectNone": "Keine auswählen",
     "statusMatched": "Gefunden",

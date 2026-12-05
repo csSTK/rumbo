@@ -43,3 +43,17 @@ class RateLimiter:
         while len(self._hits) > self._max_keys:
             del self._hits[next(iter(self._hits))]
         return allowed
+
+    def remaining(self, key: str) -> int:
+        """Hits still allowed for key in the current window; nothing is recorded."""
+        hits = self._hits.get(key)
+        if hits is None:
+            return self._limit
+        now = time.monotonic()
+        return max(0, self._limit - sum(1 for h in hits if now - h <= self._window))
+
+    def allow_many(self, key: str, count: int) -> bool:
+        """Record `count` hits for key, all or none: False (nothing counted) if they don't fit."""
+        if count > self.remaining(key):
+            return False
+        return all(self.allow(key) for _ in range(count))

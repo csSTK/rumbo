@@ -59,6 +59,12 @@ export interface ImportPreviewRow {
   flag?: ImportFlag | null
 }
 
+/** The preview: rows plus how many new places (coordinate rows) today's quota still allows. */
+export interface ImportPreview {
+  rows: ImportPreviewRow[]
+  place_quota_remaining: number
+}
+
 /** One row of the commit: an existing place, or a new place from name and coordinates. */
 export type ImportCommitItem =
   | { place_id: string; note?: string | null }
@@ -81,10 +87,10 @@ export interface WishlistItemOut {
 const base = (tripId: string) => `/trips/${tripId}/wishlist`
 
 /** Uploads a Google Takeout export (CSV or KML) as multipart `file`; nothing is saved. Online only. */
-export function importPreview(tripId: string, file: File): Promise<ImportPreviewRow[]> {
+export function importPreview(tripId: string, file: File): Promise<ImportPreview> {
   const body = new FormData()
   body.append('file', file)
-  return apiFetch<ImportPreviewRow[]>(`${base(tripId)}/import/preview`, { method: 'POST', body })
+  return apiFetch<ImportPreview>(`${base(tripId)}/import/preview`, { method: 'POST', body })
 }
 
 /** Saves the picked rows as wishlist items (online only); the caller then pulls so they show up locally. */

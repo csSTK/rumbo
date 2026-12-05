@@ -21,7 +21,7 @@ from rumbo.wishlist.importing import MAX_BYTES, ImportRow, parse_import
 from rumbo.wishlist.importing import ImportError as WishlistImportError
 from rumbo.wishlist.schemas import (
     ImportCommit,
-    ImportPreviewRow,
+    ImportPreview,
     WishlistItemCreate,
     WishlistItemOut,
     WishlistItemUpdate,
@@ -156,7 +156,7 @@ def _parse(filename: str, data: bytes) -> list[ImportRow]:
 @router.post("/import/preview", openapi_extra=_UPLOAD_BODY)
 async def import_preview(
     request: Request, access: Editor, db: Db, geocoder: Geo, route: Route
-) -> list[ImportPreviewRow]:
+) -> ImportPreview:
     """Parse an uploaded Takeout CSV or KML and resolve its rows; nothing is saved (owners and
     editors only)."""
     user, trip_id = access.user, access.trip.id
@@ -183,7 +183,8 @@ async def import_preview(
     preview = await import_service.build_preview(db, access, rows, found)
     await db.commit()
     await reroute_pending(db, route)
-    return preview
+    remaining = request.app.state.place_quota.remaining(str(user.id))
+    return ImportPreview(rows=preview, place_quota_remaining=remaining)
 
 
 @router.post("/import", status_code=status.HTTP_201_CREATED)
@@ -192,14 +193,14 @@ async def import_commit(
 ) -> list[WishlistItemOut]:
     """Append the chosen items in order, all or nothing (owners and editors only). Each
     coordinate item creates a place and is charged to the same daily place quota as sync."""
-    quota = request.app.state.place_quota
-    for item in body.items:
-        if item.place_id is None and not quota.allow(str(access.user.id)):
-            raise CodedHTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                "place_quota",
-                "Daily limit for creating places reached",
-            )
+    # Charged all or nothing up front, so a refusal burns no quota units.
+    new_places = sum(1 for item in body.items if item.place_id is None)
+    if not request.app.state.place_quota.allow_many(str(access.user.id), new_places):
+        raise CodedHTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "place_quota",
+            "Daily limit for creating places reached",
+        )
     try:
         items = await import_service.commit_items(db, access, body.items)
         outs = await service.item_outs(db, items)
