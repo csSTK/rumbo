@@ -217,3 +217,37 @@ async def test_search_without_scope_keeps_full_types() -> None:
 
     await _geocoder(httpx.MockTransport(handler)).search("lis")
     assert seen[0].url.params["types"] == SEARCH_TYPES
+
+
+async def test_search_sends_language_when_given() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    await _geocoder(httpx.MockTransport(handler)).search("munich", lang="de")
+    await _geocoder(httpx.MockTransport(handler)).search("munich")
+    assert seen[0].url.params["language"] == "de"
+    assert "language" not in seen[1].url.params
+
+
+async def test_search_ignores_malformed_language() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    await _geocoder(httpx.MockTransport(handler)).search("x", lang="de&key=evil")
+    assert "language" not in seen[0].url.params
+
+
+async def test_search_reads_relevance_and_settlement_flag() -> None:
+    city = {**CABO, "id": "municipality.1", "place_type": ["municipality"], "relevance": 0.9}
+    poi = {**CABO, "relevance": 0.7}
+    bad = {**CABO, "id": "poi.9", "relevance": "high"}
+    a, b, c = await _geocoder(_ok([city, poi, bad])).search("x")
+    assert (a.importance, a.settlement) == (0.9, True)
+    assert (b.importance, b.settlement) == (0.7, False)
+    assert c.importance is None

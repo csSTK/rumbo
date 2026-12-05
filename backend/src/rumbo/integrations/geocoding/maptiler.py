@@ -1,4 +1,6 @@
 import logging
+import math
+import re
 from typing import Annotated, Any
 from urllib.parse import quote
 
@@ -17,6 +19,8 @@ from rumbo.integrations.geocoding.base import (
     SearchScope,
     valid_bbox,
 )
+
+_LANG_RE = re.compile(r"[a-z]{2}")
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO, and MapTiler takes the key as a query parameter.
@@ -62,6 +66,7 @@ class MapTilerGeocoder:
         near: tuple[float, float] | None = None,
         bbox: BBox | None = None,
         scope: SearchScope | None = None,
+        lang: str | None = None,
     ) -> list[GeocodedPlace]:
         if not self._api_key:
             raise GeocodingNotConfiguredError("Place search is not configured")
@@ -72,6 +77,8 @@ class MapTilerGeocoder:
             "limit": str(MAX_RESULTS),
             "types": SETTLEMENT_TYPES if scope == "settlement" else SEARCH_TYPES,
         }
+        if lang is not None and _LANG_RE.fullmatch(lang):
+            params["language"] = lang
         if near is not None:
             params["proximity"] = f"{near[0]},{near[1]}"
         if bbox is not None and (box := valid_bbox(bbox)) is not None:
@@ -96,6 +103,16 @@ class MapTilerGeocoder:
             raise GeocodingError("Geocoding provider returned an invalid response") from None
         places = (_parse_feature(f) for f in features)
         return [p for p in places if p is not None]
+
+
+_SETTLEMENT_TYPES = frozenset(SETTLEMENT_TYPES.split(","))
+
+
+def _importance(feature: dict[str, Any]) -> float | None:
+    value = feature.get("relevance")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def _parse_feature(feature: Any) -> GeocodedPlace | None:
@@ -124,9 +141,16 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             category=category[:50] if category else None,
             external_ref=f"maptiler:{ref}"[:100],
             bbox=valid_bbox(feature.get("bbox"), allow_crossing=True),
+            importance=_importance(feature),
+            settlement=_is_settlement(feature),
         )
     except KeyError, IndexError, TypeError, ValueError, AttributeError:
         return None
+
+
+def _is_settlement(feature: dict[str, Any]) -> bool:
+    types = feature.get("place_type")
+    return isinstance(types, list) and any(t in _SETTLEMENT_TYPES for t in types)
 
 
 def _country_code(feature: dict[str, Any]) -> str | None:

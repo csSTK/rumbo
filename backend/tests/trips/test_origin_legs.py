@@ -240,7 +240,7 @@ async def test_search_reviving_moved_origin_place_reroutes_origin_legs(  # type:
     await db_session.commit()
 
     class _Geocoder:
-        async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+        async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
             return [
                 GeocodedPlace(
                     name="Home",

@@ -63,6 +63,7 @@ from rumbo.pois.service import (
     explore_bbox,
     find_pois,
     new_cache,
+    rank_search_results,
     reroute_pending,
     sort_by_distance,
     to_out,
@@ -144,7 +145,8 @@ async def search_places(
     ] = None,
 ) -> list[PlaceOut]:
     try:
-        results = await geocoder.search(q, near, explore_bbox(bbox), scope)
+        found = await geocoder.search(q, near, explore_bbox(bbox), scope, lang=user.locale[:2])
+        results = rank_search_results(found)
     except GeocodingNotConfiguredError:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Place search unavailable"

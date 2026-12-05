@@ -62,6 +62,10 @@ class GeocodedPlace:
     external_ref: str
     opening_hours: str | None = None
     bbox: BBox | None = None
+    # Provider relevance/importance, higher is better; None when the provider gives none.
+    importance: float | None = None
+    # A city, town, village or district (as opposed to a POI, address or road).
+    settlement: bool = False
 
 
 class Geocoder(Protocol):
@@ -71,7 +75,9 @@ class Geocoder(Protocol):
         near: tuple[float, float] | None = None,
         bbox: BBox | None = None,
         scope: SearchScope | None = None,
+        lang: str | None = None,
     ) -> list[GeocodedPlace]:
         """Search places; `near` is a (longitude, latitude) bias, `bbox` a box the provider
-        favours (e.g. the city the user is planning in), `scope` restricts the kind of result."""
+        favours (e.g. the city the user is planning in), `scope` restricts the kind of result,
+        `lang` is the two-letter language of the returned names (None = provider default)."""
         ...

@@ -284,3 +284,41 @@ def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
         external_ref=f"osm:{r.osm_id}",
         opening_hours=r.opening_hours,
     )
+
+
+DEDUPE_RADIUS_M = 100
+
+
+def _haversine_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    h = (
+        math.sin((p2 - p1) / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    )
+    return 2 * 6_371_000 * math.asin(math.sqrt(h))
+
+
+def _name_key(name: str) -> str:
+    return " ".join(name.casefold().split())
+
+
+def rank_search_results(results: Sequence[GeocodedPlace]) -> list[GeocodedPlace]:
+    """Order search results by provider importance (best first; settlements before other places
+    with the same score; no score last) and drop later results with the same name within
+    `DEDUPE_RADIUS_M` of a kept one. Stable: equal results keep the provider's order."""
+    ranked = sorted(
+        results,
+        key=lambda p: (-(p.importance if p.importance is not None else -1.0), not p.settlement),
+    )
+    kept: list[GeocodedPlace] = []
+    for place in ranked:
+        key = _name_key(place.name)
+        if any(
+            _name_key(k.name) == key
+            and _haversine_m(k.longitude, k.latitude, place.longitude, place.latitude)
+            <= DEDUPE_RADIUS_M
+            for k in kept
+        ):
+            continue
+        kept.append(place)
+    return kept
