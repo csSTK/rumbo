@@ -175,6 +175,23 @@ def _unprocessable(detail: str) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
 
 
+async def _refuse_while_turn_runs(
+    db: AsyncSession, session_id: uuid.UUID, *, lock: bool = False
+) -> None:
+    query = (
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .execution_options(populate_existing=True)  # the lease changes under a long-lived object
+    )
+    session = await db.scalar(query.with_for_update() if lock else query)
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat session not found")
+    if service.turn_running(session):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A reply is still being written in this chat. Please wait."
+        )
+
+
 async def add_place_proposal(
     db: AsyncSession, user: User, message_id: uuid.UUID, body: AddPlaceIn
 ) -> ChatMessageOut:
@@ -185,11 +202,7 @@ async def add_place_proposal(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat message not found")
     session = await service.get_own_session(db, user, message.session_id)  # 404 unless owner
     access = await get_trip_access(db, user, session.trip_id, "editor")  # 403 for viewers
-    await db.refresh(session)  # the lease changes under a long-lived object
-    if service.turn_running(session):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A reply is still being written in this chat. Please wait."
-        )
+    await _refuse_while_turn_runs(db, session.id)  # early, cheap rejection
     messages = await service.list_messages(db, session)
     shown = {p.place_id: p for p in (await _places(db, messages, {message.id})).get(message.id, [])}
     if len(set(body.place_ids)) != len(body.place_ids):
@@ -219,6 +232,10 @@ async def add_place_proposal(
     # Fixed, name-free text: this block is replayed to the model as an assistant turn, and
     # place names are provider data. The UI renders from `summary_code` and `display`.
     text = f"Proposed adding {len(ops)} place(s) to a day."
+    # Lock the session row and re-check the lease right before the append: a turn that claimed
+    # it since the first check is refused, and one claiming later waits for this commit (its
+    # claim updates the same row), so the messages never interleave.
+    await _refuse_while_turn_runs(db, session.id, lock=True)
     new = await service.append_message(
         db, session, "assistant", [{"type": "text", "text": text}], proposal=proposal
     )

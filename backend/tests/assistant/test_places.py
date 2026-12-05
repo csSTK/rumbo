@@ -250,6 +250,24 @@ async def test_add_place_is_refused_while_a_turn_runs(chat, llm, db_session) -> 
     assert len(await _messages(a, sid)) == 4  # user, tool-use, tool result, reply
 
 
+async def test_add_place_refuses_a_turn_claimed_before_the_append(
+    chat, llm, db_session, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    a, _tid, d1, _d2, sid, _, _ = chat
+    done, _ = await _search_turn(a, llm, sid, "Pena Palace is great.")
+    pid = done["places"][0]["place_id"]
+    original = service.list_messages
+
+    async def claim_in_between(db, session):  # type: ignore[no-untyped-def]
+        await service.begin_turn(db_session, uuid.UUID(sid))  # a turn starts after the check
+        return await original(db, session)
+
+    monkeypatch.setattr(service, "list_messages", claim_in_between)
+    assert (await _add(a, done["message_id"], [pid], d1["id"])).status_code == 409
+    monkeypatch.setattr(service, "list_messages", original)
+    assert len(await _messages(a, sid)) == 4  # nothing appended into the running turn
+
+
 async def test_names_with_regex_characters_match_only_literally(chat, llm) -> None:  # type: ignore[no-untyped-def]
     a, _tid, _d1, _d2, sid, _, geo = chat
     name = "Café (Old) [Bar] .*+?\\"
