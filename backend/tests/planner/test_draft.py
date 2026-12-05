@@ -910,3 +910,49 @@ async def test_draft_without_the_stored_holiday_has_no_closed_issue(  # type: ig
     llm.script = [reply(draft_json(days=2, arrival_time="11:00"))]
     run = await _run(db_session, job, _PhGeocoder(), FakeRouter(), rid)
     assert not [i for i in _proposal(run).issues if i.code == "closed"]
+
+
+async def _destination_place(db: AsyncSession, job, *, country: str, location, name="Ponto"):  # type: ignore[no-untyped-def]
+    from rumbo.planner.draft import load_destination
+    from rumbo.trips.models import Place, Trip
+
+    place = Place(name=name, location=location, country_code=country, timezone="Europe/Lisbon")
+    db.add(place)
+    await db.commit()
+    trip = await db.scalar(select(Trip))
+    assert trip is not None
+    trip.destination_place_id = place.id
+    await db.commit()
+    dest = await load_destination(db, trip)
+    return dataclasses.replace(job, trip=dataclasses.replace(job.trip, destination=dest))
+
+
+async def test_placeholder_destination_country_is_resolved_not_sent_as_zz(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm, style="city_trip")
+    job = await _destination_place(db_session, job, country="ZZ", location=(-9.14, 38.72))
+    assert job.trip.destination is not None
+    assert job.trip.destination["country_code"] == "PT"
+    llm.script = [reply(draft_json())]
+    await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    user = llm.requests[0].messages[0].content
+    assert isinstance(user, str)
+    assert '"country_code":"PT"' in user
+    assert "ZZ" not in user
+
+
+async def test_unknown_destination_country_is_omitted_from_the_prompt(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm, style="city_trip")
+    # open sea: no zone, no country; a stored empty code must not leak either
+    job = await _destination_place(db_session, job, country="", location=(-30.0, -30.0))
+    assert job.trip.destination is not None
+    assert "country_code" not in job.trip.destination
+    llm.script = [reply(draft_json())]
+    await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    user = llm.requests[0].messages[0].content
+    assert isinstance(user, str)
+    assert "country_code" not in user.split("User request")[0].split("destination", 1)[1][:200]
+    assert "ZZ" not in user

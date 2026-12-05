@@ -31,7 +31,7 @@ from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import Settings
 from rumbo.holidays.service import prompt_holidays, stored_holidays
-from rumbo.integrations.country import UNKNOWN_COUNTRY
+from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point, normalize_country
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
     Completed,
@@ -108,8 +108,9 @@ class TripSnapshot:
     ev_range_km: int | None
     daily_budget_minor: int | None
     daily_budget_currency: str | None
-    # {name, country_code, longitude, latitude} of the trip's destination place (see
-    # `load_destination`); the name is provider data, so it only travels inside <untrusted>.
+    # {name, country_code (omitted when unknown), longitude, latitude} of the trip's destination
+    # place (see `load_destination`); the name is provider data, so it only travels inside
+    # <untrusted>.
     destination: dict[str, Any] | None = None
     # [{name, nights}] of the trip's live stays in order (see `load_stays`); same provider-data
     # caveat as the destination.
@@ -229,19 +230,29 @@ async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
 
 
 async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
-    """The trip's destination place as prompt data, or None when none is set."""
+    """The trip's destination place as prompt data, or None when none is set. country_code is
+    left out when the country is unknown (no 'ZZ' or empty code reaches the model)."""
     if trip.destination_place_id is None:
         return None
     place = await db.get(Place, trip.destination_place_id)
     if place is None:
         return None
     lon, lat = place.location
-    return {
-        "name": place.name,
-        "country_code": place.country_code,
-        "longitude": lon,
-        "latitude": lat,
-    }
+    out: dict[str, Any] = {"name": place.name, "longitude": lon, "latitude": lat}
+    country = _known_country(place)
+    if country is not None:
+        out["country_code"] = country
+    return out
+
+
+def _known_country(place: Place) -> str | None:
+    """The stored ISO alpha-2 country when valid, else the country of the place's point; None
+    when neither resolves (placeholder 'ZZ', empty or malformed code, open sea)."""
+    stored = normalize_country(place.country_code)
+    if stored is not None and stored != UNKNOWN_COUNTRY:
+        return stored
+    found = country_for_point(*place.location)
+    return found if found is not None and found != UNKNOWN_COUNTRY else None
 
 
 async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | None:
