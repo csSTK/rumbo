@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -23,7 +23,7 @@ from rumbo.integrations.transport import (
 from rumbo.integrations.transport import TransportStatus as Status
 from rumbo.notifications import service as notifications_service
 from rumbo.notifications.models import Notification
-from rumbo.trips.models import Place, Trip, TripMember
+from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
 from tests.helpers.transport import FakeSource
 
 DEP = datetime(2026, 11, 14, 10, 0, tzinfo=UTC)
@@ -452,6 +452,64 @@ async def test_booking_before_arrival_is_not_a_connection(env: Env) -> None:
     await env.setup()
     await env.booking(type="activity", details={}, starts_at=DEP - timedelta(hours=3), ends_at=None)
     env.db_src.result = delayed(60)
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
+async def _plan_stop(env: Env, planned: time | None, position: int = 0) -> Stop:
+    """A stop on the trip's first day (2026-11-14, Berlin time), at its own place."""
+    async with env.maker() as s:
+        trip = await s.get(Trip, env.trip.id)
+        assert trip is not None
+        trip.start_date = DEP.date()
+        stop_place = Place(
+            name="Museum", location=(13.4, 52.5), country_code="DE", timezone="Europe/Berlin"
+        )
+        s.add(stop_place)
+        day = Day(trip_id=env.trip.id, position=position)
+        s.add(day)
+        await s.flush()
+        stop = Stop(day_id=day.id, position=0, place_id=stop_place.id, planned_arrival=planned)
+        s.add(stop)
+        await s.commit()
+        env.places.append(stop_place)
+        return stop
+
+
+async def test_delay_past_next_planned_stop_is_at_risk(env: Env) -> None:
+    await env.setup()
+    # ARR is 13:00 Berlin; a stop at 13:20 is reachable on time (10 min transfer) but not 15 late
+    await _plan_stop(env, time(13, 20))
+    t = DEP - timedelta(hours=1)
+    env.db_src.result = delayed(15)
+    await env.poll(t)
+    risk = await env.notes("connection_at_risk")
+    assert len(risk) == 2
+    assert risk[0].payload["label"] == "Museum"
+    await env.poll(t + 10 * MIN)
+    assert len(await env.notes("connection_at_risk")) == 2  # once per change
+
+
+async def test_stop_with_slack_is_not_at_risk(env: Env) -> None:
+    await env.setup()
+    await _plan_stop(env, time(13, 40))
+    env.db_src.result = delayed(15)
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
+async def test_stop_without_planned_time_is_ignored(env: Env) -> None:
+    await env.setup()
+    await _plan_stop(env, None)
+    env.db_src.result = delayed(60)
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
+async def test_stop_on_another_day_is_ignored(env: Env) -> None:
+    await env.setup()
+    await _plan_stop(env, time(13, 20), position=1)
+    env.db_src.result = delayed(15)
     await env.poll(DEP - timedelta(hours=1))
     assert await env.notes("connection_at_risk") == []
 

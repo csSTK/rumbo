@@ -24,8 +24,10 @@ by DELAY_STEP_MINUTES over the last notified value (`notified_delay_minutes`; dr
 threshold resets it). Cancelled: once (`notified_status`). Platform change: once per new
 departure platform (compared with the stored row). Connection at risk: when the next booking of
 the trip (starting after this one's scheduled arrival) can no longer be reached with
-MIN_TRANSFER_MINUTES of slack and it was reachable on the previous poll. Planned stop times are
-not checked: stops only carry a time of day without a reliable date or timezone.
+MIN_TRANSFER_MINUTES of slack and it was reachable on the previous poll. The same holds for the
+next stop with a planned arrival on the arrival day of the day plan (label = stop name): its
+dated time is the day's date (trip start + day position) plus the planned time in the stop
+place's timezone.
 """
 
 import logging
@@ -47,7 +49,7 @@ from rumbo.integrations.transport import (
 from rumbo.integrations.transport import TransportStatus as Fetched
 from rumbo.integrations.transport.base import split_train_number
 from rumbo.notifications.service import create_notification
-from rumbo.trips.models import Place, Trip, TripMember
+from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +330,56 @@ async def _events(
             was_at_risk = was is not None and was > deadline
             if at_risk and not was_at_risk:
                 events.append(("connection_at_risk", _name(nxt), None, nxt.id))
+        stop = await _next_stop(session, booking, row)
+        if stop is not None:
+            stop_name, stop_at = stop
+            deadline = stop_at - timedelta(minutes=MIN_TRANSFER_MINUTES)
+            now_expected = _expected_arrival(r)
+            was = prev.expected_arrival if prev else None
+            at_risk = now_expected is not None and now_expected > deadline
+            was_at_risk = was is not None and was > deadline
+            if at_risk and not was_at_risk:
+                events.append(("connection_at_risk", stop_name, None, booking.id))
     return events
+
+
+async def _next_stop(
+    session: AsyncSession, booking: Booking, row: TransportStatus
+) -> tuple[str, datetime] | None:
+    """The first planned stop after the scheduled arrival on the arrival day: name, dated time."""
+    scheduled = row.scheduled_arrival or booking.ends_at
+    if scheduled is None:
+        return None
+    trip = await session.get(Trip, booking.trip_id)
+    destination = await session.get(Place, booking.end_place_id) if booking.end_place_id else None
+    if trip is None or trip.start_date is None or destination is None:
+        return None
+    arrival_date = scheduled.astimezone(_tz(destination)).date()
+    position = (arrival_date - trip.start_date).days
+    if position < 0:
+        return None
+    rows = (
+        await session.execute(
+            select(Stop.planned_arrival, Place)
+            .join(Day, Day.id == Stop.day_id)
+            .join(Place, Place.id == Stop.place_id)
+            .where(
+                Day.trip_id == booking.trip_id,
+                Day.position == position,
+                Day.deleted_at.is_(None),
+                Stop.deleted_at.is_(None),
+                Stop.planned_arrival.is_not(None),
+            )
+        )
+    ).all()
+    best: tuple[str, datetime] | None = None
+    for planned, place in rows:
+        if planned is None:
+            continue
+        at = datetime.combine(arrival_date, planned, tzinfo=_tz(place))
+        if at > scheduled and (best is None or at < best[1]):
+            best = (place.name, at)
+    return best
 
 
 async def _next_booking(
