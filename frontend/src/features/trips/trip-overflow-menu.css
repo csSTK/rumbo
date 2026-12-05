@@ -136,3 +136,14 @@
     transform: translateY(calc(var(--enter-offset) * -1));
   }
 }
+
+/* Phone: the trigger sits mid-header, so anchor the panel to the header (positioned while the menu is
+   open, trips.css) and keep it inside the header (which has the page side margin) instead of right-aligning to the trigger. */
+.trip-page[data-layout='phone'] .trip-overflow {
+  position: static;
+}
+
+.trip-page[data-layout='phone'] .trip-overflow__panel {
+  right: 0;
+  max-width: 100%;
+}

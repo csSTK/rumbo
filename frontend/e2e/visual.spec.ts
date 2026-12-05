@@ -226,6 +226,22 @@ test.describe('trip', () => {
     await page.getByRole('button', { name: 'More' }).click()
     await expect(page.getByRole('menu', { name: 'Trip actions' })).toBeVisible()
     await expectNoOverflow(page)
+    // The open panel lies inside the viewport with a side margin and nothing draws over its items.
+    const bad = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth
+      const panel = document.querySelector('.trip-overflow__panel:not([hidden])')
+      if (!panel) return ['no open panel']
+      const r = panel.getBoundingClientRect()
+      const out: string[] = []
+      if (r.left < 8 || r.right > vw - 8) out.push(`panel outside viewport: ${r.left}..${r.right} of ${vw}`)
+      for (const item of panel.querySelectorAll('[role="menuitem"]')) {
+        const b = item.getBoundingClientRect()
+        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        if (b.bottom <= r.bottom && b.top >= r.top && !panel.contains(top)) out.push(`covered: ${item.textContent}`)
+      }
+      return out
+    })
+    expect(bad).toEqual([])
     await shot(page, 'trip-detail-export-menu')
   })
 

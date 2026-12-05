@@ -157,6 +157,13 @@
   z-index: var(--z-dialog);
 }
 
+/* Phone: an open menu's panel blurs what lies behind the page, not just the header (a nested backdrop-filter
+   only sees its own backdrop root), so the sheet and tab bar do not show through its items. */
+.trip-page[data-layout='phone'] .trip-page__header:has(.trip-overflow__panel:not([hidden])) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Phone: the title shares its line with the icon-only export trigger (the tools row has no room). */
 .trip-page__titlebar {
   display: flex;
