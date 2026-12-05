@@ -350,6 +350,34 @@ async def test_large_max_tokens_streams_internally_and_returns_a_response() -> N
     assert response.usage.output_tokens == 2
 
 
+async def test_max_tokens_at_streaming_threshold_is_a_plain_request() -> None:
+    seen: list[httpx.Request] = []
+    harness = AnthropicHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.text("ok")
+
+    response = await harness.client(handler).complete(_plain(max_tokens=16_000))
+    assert "stream" not in _body(seen[0])
+    assert _body(seen[0])["max_tokens"] == 16_000
+    assert response.content == [TextPart(text="ok")]
+
+
+async def test_max_tokens_just_above_streaming_threshold_is_streamed() -> None:
+    seen: list[httpx.Request] = []
+    harness = AnthropicHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.stream_text(["ok"], Usage(input_tokens=3, output_tokens=2))
+
+    response = await harness.client(handler).complete(_plain(max_tokens=16_001))
+    assert _body(seen[0])["stream"] is True
+    assert _body(seen[0])["max_tokens"] == 16_001
+    assert response.content == [TextPart(text="ok")]
+
+
 async def test_pdf_document_part_is_sent_as_base64_document_block() -> None:
     doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
     messages = [Message(role="user", content=[TextPart(text="read"), doc])]
