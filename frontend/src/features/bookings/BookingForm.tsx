@@ -2,7 +2,10 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
-import { useDays } from '../trips/hooks'
+import type { AccommodationResult } from '../trips/api'
+import { dateOfPosition } from '../trips/day/transportDefaults'
+import { useDays, useStays, useTrip } from '../trips/hooks'
+import { guardedTransaction } from '../trips/local'
 import { memberName } from '../trips/members/memberName'
 import { useMeId, useTripMembersSource } from '../trips/members/storedMembers'
 import {
@@ -16,6 +19,8 @@ import {
   type BookingType,
   isBookingType,
 } from './api'
+import { BookingPlaceField } from './BookingPlaceField'
+import { LODGING_BOOKING_TYPES } from './lodging'
 import { allZones, deviceZone, isoToZonedLocal, knownZone, zonedLocalToIso } from './dates'
 
 interface Props {
@@ -72,14 +77,25 @@ export function BookingForm({
   const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
   const [error, setError] = useState<string | null>(null)
 
-  const startPlaceZone = useLive(
-    async () => (initial?.start_place_id ? knownZone((await db.places.get(initial.start_place_id))?.timezone as string | null | undefined) : null),
+  // the booking's own place (accommodation and campsite only): undefined = untouched, null = removed
+  const [pickedPlace, setPickedPlace] = useState<AccommodationResult | null | undefined>(undefined)
+  const hasPlaceField = LODGING_BOOKING_TYPES.includes(type)
+  const trip = useTrip(tripId).data
+  const stays = useStays(tripId)
+  const storedPlace = useLive(
+    async () => (initial?.start_place_id ? ((await db.places.get(initial.start_place_id)) ?? null) : null),
     [initial?.start_place_id],
   )
+  const placeName = pickedPlace !== undefined ? (pickedPlace?.name ?? null) : ((storedPlace?.name as string | undefined) ?? null)
+  const startPlaceZone =
+    pickedPlace !== undefined
+      ? knownZone(pickedPlace?.timezone)
+      : knownZone(storedPlace?.timezone as string | null | undefined)
   const endPlaceZone = useLive(
     async () => (initial?.end_place_id ? knownZone((await db.places.get(initial.end_place_id))?.timezone as string | null | undefined) : null),
     [initial?.end_place_id],
   )
+  const stopPlace = (days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place
   const stopZone = knownZone((days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place.timezone)
   // a linked place decides the zone (like the list, .ics and day view), otherwise the user picks
   const placeZone = startPlaceZone ?? stopZone ?? null
@@ -89,6 +105,11 @@ export function BookingForm({
   const fallbackZone = knownZone(initial?.timezone) ?? deviceZone() ?? 'UTC'
   const starts = typedStarts ?? isoToZonedLocal(initial?.starts_at ?? null, placeZone ? startZone : fallbackZone)
   const ends = typedEnds ?? isoToZonedLocal(initial?.ends_at ?? null, endPlaceZone ?? (placeZone ? startZone : fallbackZone))
+  // the stay of the day the booking starts on, else the first stay, else the destination
+  const startDate = starts.slice(0, 10)
+  const startStay = trip?.start_date && startDate ? stays?.find((st) => st.days.some((d) => dateOfPosition(trip.start_date, d.position) === startDate)) : undefined
+  const stayPlace = startStay?.place ?? (stays ?? []).slice().sort((a, b) => a.position - b.position)[0]?.place
+  const anchor = stopPlace ?? stayPlace ?? trip?.destination ?? null
   const zones = allZones()
   const zoneOptions = zones.includes(pickedZone) ? zones : [pickedZone, ...zones]
 
@@ -149,6 +170,8 @@ export function BookingForm({
       currency: code3,
       details: cleaned,
       timezone: startZone,
+      // only a changed place is sent, and only for the types that have the field (transport keeps its places)
+      ...(hasPlaceField && pickedPlace !== undefined ? { start_place_id: pickedPlace?.id ?? null } : {}),
       // only sent when the picker was shown, so an offline edit keeps what the server has
       ...(members && !hideTravellers ? { traveller_ids: travellerIds(members.map((m) => m.user_id)) } : {}),
     })
@@ -213,6 +236,19 @@ export function BookingForm({
           <input value={currency} maxLength={3} autoCapitalize="characters" onChange={(e) => setCurrency(e.target.value)} />
         </label>
       </div>
+      {hasPlaceField && (
+        <BookingPlaceField
+          name={placeName}
+          near={anchor ? [anchor.longitude, anchor.latitude] : null}
+          bbox={trip?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null}
+          onPick={(p) => {
+            setPickedPlace(p)
+            // the place exists on the server already; cache it so the zone, 'Use as lodging' and offline reading work
+            void guardedTransaction(db, tripId, 'editor', (tx) => tx.cachePlace(p)).catch(() => undefined)
+          }}
+          onClear={() => setPickedPlace(null)}
+        />
+      )}
       {!hideStop && (
       <label className="booking-form__field">
         <span>{t('form.stop')}</span>

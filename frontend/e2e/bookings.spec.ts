@@ -85,6 +85,28 @@ test('lists bookings by day, creates and edits one', async ({ page, api }) => {
   })
 })
 
+test('picks a hotel for an accommodation booking, which then offers Use as lodging', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('GET', '/api/places/accommodation', {
+    body: [
+      { id: 'p-alfama', name: 'Hotel Alfama', longitude: -9.13, latitude: 38.71, address: 'Rua 1, Lisbon', country_code: 'PT', timezone: null, category: 'hotel', kind: 'hotel' },
+    ],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings/new`)
+  await page.getByLabel('Linked stop').selectOption('s1')
+  await page.getByLabel('Place', { exact: true }).fill('Alfama')
+  await page.getByRole('button', { name: /Hotel Alfama/ }).click()
+  await page.getByLabel('Starts').fill('2026-11-10T15:00')
+  await page.getByLabel('Ends').fill('2026-11-12T10:00')
+  await page.getByRole('button', { name: 'Save booking' }).click()
+
+  await expect.poll(() => server.bookings.find((b) => b.type === 'accommodation')?.start_place_id).toBe('p-alfama')
+  await page.getByRole('region', { name: /^Day 1/ }).getByText('Accommodation').first().click()
+  await expect(page.getByRole('button', { name: 'Use as lodging' })).toBeVisible()
+})
+
 test('picks travellers and filters the list to Mine, remembered per trip', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)
@@ -101,7 +123,7 @@ test('picks travellers and filters the list to Mine, remembered per trip', async
 
   await page.getByRole('link', { name: 'Add booking' }).click()
   await page.getByLabel('Provider').fill('Ada Tour')
-  await page.getByRole('group', { name: 'Who is it for?' }).getByRole('checkbox', { name: 'Ada' }).check()
+  await page.getByRole('group', { name: 'Who is it for?' }).getByRole('checkbox', { name: 'You' }).check()
   await page.getByRole('button', { name: 'Save booking' }).click()
   await expect.poll(() => server.bookings.find((b) => b.provider === 'Ada Tour')?.traveller_ids).toEqual(['u1'])
 })

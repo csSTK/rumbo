@@ -79,7 +79,32 @@
     "zoneFixedEnd": "Start times are in {{start}}, end times in {{end}}.",
     "timezoneHint": "The times above are in this time zone (your device zone by default).",
     "travellers": "Who is it for?",
-    "travellersHint": "Nobody selected means everyone."
+    "travellersHint": "Nobody selected means everyone.",
+    "place": {
+      "label": "Place",
+      "placeholder": "Hotel, hostel, campsite or address",
+      "hint": "Pick the place to use this booking as lodging.",
+      "change": "Change",
+      "remove": "Remove",
+      "needsConnection": "Searching needs a connection.",
+      "needsAnchor": "Add a destination, a stay or a stop first, so the search knows where to look.",
+      "none": "Nothing found.",
+      "notSetUp": "Place search is not set up.",
+      "rate": "Too many searches. Try again in a moment.",
+      "failed": "Search failed.",
+      "kind": {
+        "hotel": "Hotel",
+        "hostel": "Hostel",
+        "guest_house": "Guest house",
+        "camp_site": "Campsite",
+        "caravan_site": "Caravan site",
+        "motel": "Motel",
+        "apartment": "Apartment",
+        "chalet": "Chalet",
+        "address": "Address",
+        "other": "Other"
+      }
+    }
   },
   "detail": {
     "back": "All bookings",

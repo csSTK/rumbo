@@ -323,3 +323,114 @@ describe('BookingForm numberless flight', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })
+
+describe('BookingForm place for accommodation', () => {
+  const HOTEL = { id: 'p-hotel', name: 'Hotel Alfama', longitude: -9.13, latitude: 38.71, address: 'Rua 1, Lisbon', country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel', kind: 'hotel' }
+
+  async function seedTrip(style = 'road_trip') {
+    await db.setMeta('cursor', 'c0')
+    await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'Portugal', travel_style: style, destination_place_id: 'p-lisbon', start_date: null, end_date: null } as never)
+    await db.places.put({ id: 'p-lisbon', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9.14, latitude: 38.72, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city', bbox: [-9.3, 38.6, -9.0, 38.8] } as never)
+    await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+  }
+
+  /** The search input, once the trip's destination (the search centre) has loaded. */
+  async function enabledPlace() {
+    const input = await screen.findByLabelText('Place')
+    await waitFor(() => expect(input).toBeEnabled())
+    return input
+  }
+
+  function stubSearch() {
+    const fetchMock = vi.fn((url: string) => Promise.resolve(Response.json(url.startsWith('/api/places/accommodation') ? [HOTEL] : [])))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('stores the picked hotel as the booking place and caches it', async () => {
+    await seedTrip()
+    stubSearch()
+    const onSubmit = vi.fn()
+    renderForm(onSubmit)
+    const user = userEvent.setup()
+
+    await user.type(await enabledPlace(), 'Alfama')
+    await user.click(await screen.findByRole('button', { name: /Hotel Alfama/ }))
+    expect(screen.getByText('Hotel Alfama')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit.mock.calls[0][0].start_place_id).toBe('p-hotel')
+    expect(onSubmit.mock.calls[0][0].timezone).toBe('Europe/Lisbon')
+    expect((await db.places.get('p-hotel'))?.name).toBe('Hotel Alfama')
+  })
+
+  it('biases the search to the destination area on city trips only', async () => {
+    await seedTrip('city_trip')
+    const fetchMock = stubSearch()
+    renderForm(vi.fn())
+    await userEvent.type(await enabledPlace(), 'Alfama')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('bbox=-9.3'))).toBe(true))
+    expect(String(fetchMock.mock.calls.find(([u]) => String(u).includes('accommodation'))?.[0])).toContain('near=-9.14%2C38.72')
+  })
+
+  it('shows no place field for other booking types', async () => {
+    await seedTrip()
+    renderForm(vi.fn(), { type: 'train', details: {} })
+    expect(screen.queryByLabelText('Place')).toBeNull()
+  })
+
+  it('does not send a place for a transport booking, so its places stay', async () => {
+    await seedTrip()
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'train', details: {}, start_place_id: 'p-a', end_place_id: 'p-b' })
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('start_place_id')
+  })
+
+  it('shows the stored place offline and keeps it unless it is removed', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await seedTrip()
+    await db.places.put({ id: 'p-h', version: 1, deleted_at: null, name: 'Stored Hotel', longitude: 1, latitude: 2, address: null, country_code: 'PT', timezone: null, category: 'hotel' } as never)
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'accommodation', details: {}, start_place_id: 'p-h' })
+    expect(await screen.findByText('Stored Hotel')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('start_place_id')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(onSubmit.mock.calls[1][0].start_place_id).toBeNull()
+  })
+
+  it('shows the German labels', async () => {
+    await i18n.changeLanguage('de')
+    await seedTrip()
+    renderForm(vi.fn())
+    expect(await screen.findByLabelText('Ort')).toBeInTheDocument()
+  })
+})
+
+describe('BookingForm place search anchor', () => {
+  it('searches near the stay of the day the booking starts on', async () => {
+    await db.setMeta('cursor', 'c0')
+    await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'T', travel_style: 'road_trip', destination_place_id: null, start_date: '2026-12-01', end_date: '2026-12-04' } as never)
+    await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+    const pl = (id: string, lon: number) => ({ id, version: 1, deleted_at: null, name: id, longitude: lon, latitude: 40, address: null, country_code: 'PT', timezone: null, category: 'city' })
+    await db.places.bulkPut([pl('p-a', 1), pl('p-b', 2)] as never[])
+    await db.stays.bulkPut([
+      { id: 'A', version: 1, trip_id: TRIP, place_id: 'p-a', position: 0, nights: 2, notes: null, deleted_at: null },
+      { id: 'B', version: 1, trip_id: TRIP, place_id: 'p-b', position: 1, nights: 2, notes: null, deleted_at: null },
+    ] as never[])
+    for (const [i, st] of ['A', 'A', 'B', 'B'].entries()) {
+      await db.days.put({ id: `d${i}`, version: 1, deleted_at: null, trip_id: TRIP, position: i, title: null, notes: null, overnight_stop_id: null, stay_id: st, lodging_id: null } as never)
+    }
+    const fetchMock = vi.fn((_url: string) => Promise.resolve(Response.json([])))
+    vi.stubGlobal('fetch', fetchMock)
+    renderForm(vi.fn(), { type: 'accommodation', details: {}, starts_at: '2026-12-03T15:00:00Z', timezone: 'UTC' })
+    const input = await screen.findByLabelText('Place')
+    await waitFor(() => expect(input).toBeEnabled())
+    await userEvent.type(input, 'Alfama')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('accommodation'))).toBe(true))
+    expect(String(fetchMock.mock.calls.find(([u]) => String(u).includes('accommodation'))?.[0])).toContain('near=2%2C40')
+  })
+})

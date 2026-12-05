@@ -362,3 +362,71 @@
   flex-basis: 100%;
   width: 100%;
 }
+
+.booking-form__place {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.booking-form__place-label {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink);
+}
+
+.booking-form__place-input {
+  min-height: var(--size-touch);
+  min-width: 0;
+  padding: 0 var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.booking-form__place-input:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.booking-form__place-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.booking-form__place-name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  color: var(--color-ink);
+}
+
+.booking-form__place-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.booking-form__place-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-height: var(--size-touch);
+  padding: var(--space-3) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.booking-form__place-result:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
