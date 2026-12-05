@@ -125,7 +125,7 @@ class Trip(SyncMixin, Base):
             name="vehicle_profile",
         ),
         CheckConstraint(
-            "max_drive_minutes_per_day IS NULL OR max_drive_minutes_per_day >= 0",
+            "max_drive_minutes_per_day IS NULL OR max_drive_minutes_per_day > 0",
             name="max_drive_minutes_per_day",
         ),
         CheckConstraint("ev_range_km IS NULL OR ev_range_km >= 0", name="ev_range_km"),
