@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
 import { useExpenses, useTripCurrency } from "../../budget/hooks";
 import { dailySpendLabel, spendOnDate } from "../../budget/summary";
+import { useBookings } from "../../bookings/hooks";
 import { useTrip } from "../hooks";
 import type { TodaySectionProps } from "./TodaySections";
 
@@ -16,11 +17,12 @@ export function TodaySpending({ tripId, date }: TodaySectionProps) {
   const trip = useTrip(tripId);
   const currency = useTripCurrency(tripId);
   const expenses = useExpenses(tripId, currency);
+  const bookings = useBookings(tripId);
   const [adding, setAdding] = useState(false);
   if (!trip.data || !expenses) return null;
 
   const canEdit = trip.data.role !== "viewer";
-  const { spentMinor, unconverted } = spendOnDate(expenses, date);
+  const { spentMinor, unconverted } = spendOnDate(expenses, date, bookings ?? []);
   const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency);
   return (
     <section className="today__spending" aria-labelledby="today-spending-title">

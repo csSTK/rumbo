@@ -1,4 +1,6 @@
 import type { Expense } from './api'
+import type { Booking } from '../bookings/api'
+import { chargesOf } from './summary'
 import { computeBalances, flowsFromExpenses } from './balances'
 import type { Settlement } from './settlements'
 
@@ -18,6 +20,8 @@ export interface MySummaryInput {
   dayCount: number
   /** Local calendar date (YYYY-MM-DD) of today; injected so the average is testable. */
   today: string
+  /** The trip's bookings; linked multi-night accommodation expenses count per night in the average. */
+  bookings?: Pick<Booking, 'id' | 'type' | 'starts_at' | 'ends_at' | 'timezone'>[]
 }
 
 const DAY_MS = 86_400_000
@@ -42,7 +46,7 @@ export interface MySummary {
   averageDailyMinor: number | null
 }
 
-export function mySummary({ me, members, expenses, settlements, tripStart, dayCount, today }: MySummaryInput): MySummary {
+export function mySummary({ me, members, expenses, settlements, tripStart, dayCount, today, bookings = [] }: MySummaryInput): MySummary {
   const { flows } = flowsFromExpenses(expenses)
   const balances = computeBalances(
     members,
@@ -55,12 +59,21 @@ export function mySummary({ me, members, expenses, settlements, tripStart, dayCo
     if (f.payer === me) paidMinor += f.total
     shareMinor += f.shares[me] ?? 0
   }
+  // Nights after today have not been spent yet: they leave my share out of the average (paid, share and balance stay whole).
+  let futureShare = 0
+  for (const e of expenses) {
+    const charges = chargesOf(e, bookings)
+    if (charges[0].night === null) continue
+    const future = charges.filter((c) => c.date > today).reduce((sum, c) => sum + (c.minor ?? 0), 0)
+    const mine = flowsFromExpenses([e]).flows[0]?.shares[me] ?? 0
+    futureShare += (mine * future) / (e.amount_trip_minor as number || 1)
+  }
   const elapsed = tripStart === null ? -1 : daysBetween(tripStart, today) + 1
   const averageDays = Math.min(elapsed, dayCount)
   return {
     paidMinor,
     shareMinor,
     balanceMinor: balances[me] ?? 0,
-    averageDailyMinor: averageDays > 0 ? Math.round(shareMinor / averageDays) : null,
+    averageDailyMinor: averageDays > 0 ? Math.round((shareMinor - futureShare) / averageDays) : null,
   }
 }

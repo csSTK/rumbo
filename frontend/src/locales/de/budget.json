@@ -98,6 +98,8 @@
     "undo": "Rückgängig",
     "undoLabel": "Ausgleichszahlung rückgängig: {{label}}"
   },
+  "spreadOver": "Auf {{count}} Nächte verteilt",
+  "nightOf": "Nacht {{n}} von {{count}}",
   "paidByYou": "Bezahlt von dir",
   "paidByName": "Bezahlt von {{name}}"
 }

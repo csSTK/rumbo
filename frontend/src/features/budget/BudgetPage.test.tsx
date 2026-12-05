@@ -107,6 +107,24 @@ describe('budget list', () => {
     expect(within(day).getByText('Paid by Bo')).toBeInTheDocument()
   })
 
+  it('spreads a linked hotel over its nights and notes it on the card', async () => {
+    await setup('owner', [
+      expense('h', { booking_id: 'b1', category: 'accommodation', note: 'Hotel Sol', amount_minor: 30000, amount_trip_minor: 30000 }),
+    ])
+    await db.bookings.put({
+      id: 'b1', version: 1, deleted_at: null, trip_id: TRIP, stop_id: null, type: 'accommodation', provider: 'Hotel Sol',
+      confirmation_code: null, starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T09:00:00Z', timezone: 'Europe/Lisbon',
+      start_place_id: null, end_place_id: null, price_minor: 30000, currency: 'EUR', details: {}, has_attachment: false, source: 'manual',
+    } as never)
+    renderAt(PATH)
+    const day1 = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day1).findByText('Spread over 3 nights')).toBeInTheDocument()
+    expect(within(day1).getByText(/100.*of.*60/)).toBeInTheDocument()
+    const day2 = screen.getByRole('region', { name: /^Day 2/ })
+    expect(within(day2).getByText('Night 2 of 3')).toBeInTheDocument()
+    expect(within(day2).getByText(/100.*of.*60/)).toBeInTheDocument()
+  })
+
   it('marks a day over budget', async () => {
     await setup('owner', [expense('e1', { amount_minor: 7000, amount_trip_minor: 7000 })])
     renderAt(PATH)

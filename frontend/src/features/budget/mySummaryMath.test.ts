@@ -94,3 +94,25 @@ describe('mySummary', () => {
     expect(summary([expense({})], { tripStart: null }).averageDailyMinor).toBeNull()
   })
 })
+
+describe('mySummary with a spread hotel', () => {
+  const hotel = { id: 'b1', type: 'accommodation', starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T09:00:00Z', timezone: 'Europe/Lisbon' }
+  const stay = expense({
+    id: 'h', booking_id: 'b1', amount_minor: 30000, amount_trip_minor: 30000,
+    shares: [{ user_id: 'u1', share_minor: 30000, weight: null }],
+  })
+
+  it('leaves paid, share and balance whole', () => {
+    expect(summary([stay], { bookings: [hotel], today: '2026-11-10', dayCount: 3 })).toMatchObject({ paidMinor: 30000, shareMinor: 30000 })
+  })
+
+  it('counts only the nights up to today in the average', () => {
+    expect(summary([stay], { bookings: [hotel], today: '2026-11-10', dayCount: 3 }).averageDailyMinor).toBe(10000)
+    expect(summary([stay], { bookings: [hotel], today: '2026-11-11', dayCount: 3 }).averageDailyMinor).toBe(10000)
+    expect(summary([stay], { bookings: [hotel], today: '2026-12-01', dayCount: 3 }).averageDailyMinor).toBe(10000)
+  })
+
+  it('counts the whole amount without bookings (unlinked behaviour)', () => {
+    expect(summary([stay], { today: '2026-11-10', dayCount: 3 }).averageDailyMinor).toBe(30000)
+  })
+})

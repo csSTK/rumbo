@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { formatPrice } from '../bookings/api'
 import { membersQuery } from '../trips/members/api'
+import type { Booking } from '../bookings/api'
 import type { Expense } from './api'
 import { useSettlements } from './hooks'
 import { mySummary } from './mySummaryMath'
@@ -21,6 +22,7 @@ export function MySummary({
   dayCount,
   budgetMinor,
   today,
+  bookings,
 }: {
   tripId: string
   currency: string
@@ -30,6 +32,7 @@ export function MySummary({
   budgetMinor: number | null
   /** Today in the trip's zone (YYYY-MM-DD), the same day the add-expense sheet starts on. */
   today: string
+  bookings?: Pick<Booking, 'id' | 'type' | 'starts_at' | 'ends_at' | 'timezone'>[]
 }) {
   const { t } = useTranslation('budget')
   const me = useQuery(meQuery).data?.id
@@ -48,8 +51,9 @@ export function MySummary({
             tripStart,
             dayCount,
             today,
+            bookings,
           }),
-    [me, members, expenses, settlements, tripStart, dayCount, today],
+    [me, members, expenses, settlements, tripStart, dayCount, today, bookings],
   )
 
   if (summary === null) return null

@@ -9,6 +9,7 @@ import { usePlaceZones } from '../trips/today/usePlaceZones'
 import { useQuery } from '@tanstack/react-query'
 import { meQuery } from '../auth/api'
 import { formatPrice } from '../bookings/api'
+import { useBookings } from '../bookings/hooks'
 import { membersQuery } from '../trips/members/api'
 import { memberNameById } from '../trips/members/memberName'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
@@ -20,7 +21,7 @@ import { AddExpenseSheet } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { useExpenses, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
-import { dailySpendLabel, expenseDefaultDate, groupExpenses, totalSpent } from './summary'
+import { dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
 
 /** Expenses of a trip: spent vs the daily budget per day, the list by day and category. */
@@ -31,6 +32,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const days = useDays(tripId)
   const currency = useTripCurrency(tripId)
   const expenses = useExpenses(tripId, currency)
+  const bookings = useBookings(tripId)
   const zones = usePlaceZones(days)
   const now = useNow()
   // New expenses start on today in the trip's zone, the same day the Today view shows.
@@ -47,7 +49,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
 
   const canEdit = canEditTrip(trip.data)
   const budget = trip.data?.daily_budget_minor ?? null
-  const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null) : []
+  const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null, bookings ?? []) : []
 
   return (
     <section className="budget" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
@@ -90,10 +92,22 @@ export function BudgetPage({ tripId }: { tripId: string }) {
             </div>
             {g.unconverted > 0 && <p className="budget__hint">{t('unconvertedHint')}</p>}
             <ul className="budget__list">
+              {g.carried.map((c) => {
+                const label = c.expense.note ?? categoryLabel(c.expense.category)
+                return (
+                  <li key={`${c.expense.id}-${c.date}`} className="budget__card budget__card--carried">
+                    <span className="budget__chip">{categoryLabel(c.expense.category)}</span>
+                    <span className="budget__name">{label}</span>
+                    <span className="budget__amount">{formatPrice(c.minor ?? 0, currency)}</span>
+                    <span className="budget__meta">{t('nightOf', { n: c.night?.n, count: c.night?.of })}</span>
+                  </li>
+                )
+              })}
               {g.expenses.map((e) => {
                 const label = e.note ?? categoryLabel(e.category)
                 const foreign = e.currency !== currency
                 const payer = memberNameById(members, e.paid_by_user_id, meId)
+                const nights = spreadNights(e, bookings ?? [])
                 const paidBy = payer === null ? null : e.paid_by_user_id === meId ? t('paidByYou') : t('paidByName', { name: payer })
                 return (
                   <li key={e.id} className="budget__card">
@@ -101,6 +115,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
                     <span className="budget__name">{e.note ?? categoryLabel(e.category)}</span>
                     <span className="budget__amount">{formatPrice(e.amount_minor, e.currency)}</span>
                     {paidBy && <span className="budget__meta budget__paid-by">{paidBy}</span>}
+                    {nights !== null && <span className="budget__meta">{t('spreadOver', { count: nights })}</span>}
                     <span className="budget__meta">
                       {foreign && e.amount_trip_minor !== null
                         ? t('approx', { amount: formatPrice(e.amount_trip_minor, currency) })
@@ -144,6 +159,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           dayCount={days?.length ?? 0}
           budgetMinor={budget}
           today={today}
+          bookings={bookings ?? []}
         />
       )}
       {expenses !== undefined && (

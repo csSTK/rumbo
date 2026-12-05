@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { localDate, pickToday } from '../trips/today/pickToday'
-import { dailySpendLabel, expenseDefaultDate, groupExpenses, today, totalSpent } from './summary'
+import { bookingNights, chargesOf, dailySpendLabel, expenseDefaultDate, groupExpenses, spendOnDate, splitMinor, today, totalSpent } from './summary'
 import type { Expense } from './api'
 
 function exp(id: string, over: Partial<Expense> = {}): Expense {
@@ -82,5 +82,79 @@ describe('expenseDefaultDate', () => {
     expect(pick.status).toBe('after')
     expect(expenseDefaultDate(pick)).toBe(today())
     expect(expenseDefaultDate(null)).toBe(today())
+  })
+})
+
+const hotel = (over: Record<string, unknown> = {}) => ({
+  id: 'b1', type: 'accommodation', starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T09:00:00Z', timezone: 'Europe/Lisbon', ...over,
+})
+const hotelExpense = (over: Partial<Expense> = {}) => exp('h', { booking_id: 'b1', category: 'accommodation', amount_minor: 30000, amount_trip_minor: 30000, ...over })
+
+describe('splitMinor', () => {
+  it('puts the remainder on the first night so the parts add up exactly', () => {
+    expect(splitMinor(30000, 3)).toEqual([10000, 10000, 10000])
+    expect(splitMinor(10001, 3)).toEqual([3335, 3333, 3333])
+    expect(splitMinor(10002, 3).reduce((a, b) => a + b)).toBe(10002)
+  })
+})
+
+describe('spreading accommodation over nights', () => {
+  it('counts a 300 EUR hotel of 3 nights as 100 per night in the per-day totals', () => {
+    const groups = groupExpenses([hotelExpense()], 4, '2026-11-10', [hotel()])
+    expect(groups.map((g) => [g.key, g.spentMinor])).toEqual([['2026-11-10', 10000], ['2026-11-11', 10000], ['2026-11-12', 10000]])
+    expect(groups[0].expenses.map((e) => e.id)).toEqual(['h'])
+    expect(groups[1].expenses).toEqual([])
+    expect(groups[1].carried.map((c) => c.night)).toEqual([{ n: 2, of: 3 }])
+    expect(groups[0].carried).toEqual([])
+    expect(groups.every((g) => g.tripDay)).toBe(true)
+  })
+
+  it('adds the remainder in minor units on the first night and the nights sum to the amount', () => {
+    const groups = groupExpenses([hotelExpense({ amount_minor: 10001, amount_trip_minor: 10001 })], 4, '2026-11-10', [hotel()])
+    expect(groups.map((g) => g.spentMinor)).toEqual([3335, 3333, 3333])
+    expect(groups.reduce((n, g) => n + g.spentMinor, 0)).toBe(10001)
+  })
+
+  it('reads the nights in the booking zone, not the viewer zone', () => {
+    const late = hotel({ starts_at: '2026-11-10T23:30:00Z', ends_at: '2026-11-12T23:30:00Z', timezone: 'Asia/Tokyo' })
+    expect(bookingNights(late)).toEqual(['2026-11-11', '2026-11-12'])
+  })
+
+  it('leaves unlinked, non-accommodation, one-night and unconverted expenses unchanged', () => {
+    const plain = exp('a')
+    expect(chargesOf(plain, [hotel()]).map((c) => [c.date, c.minor, c.night])).toEqual([['2026-11-10', 1000, null]])
+    const train = hotelExpense({ id: 't' })
+    expect(chargesOf(train, [hotel({ type: 'train' })])).toHaveLength(1)
+    expect(chargesOf(hotelExpense(), [hotel({ ends_at: '2026-11-11T09:00:00Z' })])).toHaveLength(1)
+    expect(chargesOf(hotelExpense({ amount_trip_minor: null }), [hotel()])).toHaveLength(1)
+    expect(chargesOf(hotelExpense(), [])).toHaveLength(1)
+    expect(chargesOf(hotelExpense(), [hotel({ ends_at: null })])).toHaveLength(1)
+    expect(groupExpenses([plain, hotelExpense({ booking_id: null })], 3, '2026-11-10', [hotel()]).map((g) => g.spentMinor)).toEqual([31000])
+  })
+
+  it('spreads a campsite booking too', () => {
+    expect(chargesOf(hotelExpense(), [hotel({ type: 'campsite' })])).toHaveLength(3)
+  })
+
+  it('keeps nights outside the trip on their own date, without a daily budget', () => {
+    const groups = groupExpenses([hotelExpense()], 2, '2026-11-11', [hotel()])
+    expect(groups.map((g) => [g.key, g.tripDay, g.spentMinor])).toEqual([['2026-11-10', false, 10000], ['2026-11-11', true, 10000], ['2026-11-12', true, 10000]])
+  })
+
+  it('spreads on an undated trip too, without trip days', () => {
+    const groups = groupExpenses([hotelExpense()], 3, null, [hotel()])
+    expect(groups.map((g) => [g.tripDay, g.spentMinor])).toEqual([[false, 10000], [false, 10000], [false, 10000]])
+  })
+
+  it('shows the spent-on card in its own group when it is not a night', () => {
+    const groups = groupExpenses([hotelExpense({ spent_on: '2026-11-01' })], 3, '2026-11-10', [hotel()])
+    expect(groups[0]).toMatchObject({ key: '2026-11-01', spentMinor: 0, carried: [] })
+    expect(groups[0].expenses).toHaveLength(1)
+    expect(groups[1].carried).toHaveLength(1)
+  })
+
+  it('spendOnDate counts one night for the Today view', () => {
+    expect(spendOnDate([hotelExpense(), exp('a')], '2026-11-11', [hotel()])).toEqual({ spentMinor: 10000, unconverted: 0 })
+    expect(spendOnDate([hotelExpense()], '2026-11-13', [hotel()])).toEqual({ spentMinor: 0, unconverted: 0 })
   })
 })

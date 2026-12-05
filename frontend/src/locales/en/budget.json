@@ -98,6 +98,8 @@
     "undo": "Undo",
     "undoLabel": "Undo settlement: {{label}}"
   },
+  "spreadOver": "Spread over {{count}} nights",
+  "nightOf": "Night {{n}} of {{count}}",
   "paidByYou": "Paid by you",
   "paidByName": "Paid by {{name}}"
 }

@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n'
 import { formatPrice } from '../bookings/api'
-import { weekdayDate } from '../bookings/dates'
+import type { Booking } from '../bookings/api'
+import { knownZone, localDate, weekdayDate } from '../bookings/dates'
 import type { TodayPick } from '../trips/today/pickToday'
 import type { Expense } from './api'
 
@@ -10,6 +11,8 @@ export interface ExpenseGroup {
   /** Whether the date falls on one of the trip's days (only those have a daily budget). */
   tripDay: boolean
   expenses: Expense[]
+  /** Nights of other days' accommodation expenses that count on this date (listed after the cards). */
+  carried: Charge[]
   /** Sum of the known trip-currency amounts. */
   spentMinor: number
   /** Expenses left out of `spentMinor` because the server has not converted them yet. */
@@ -46,32 +49,93 @@ export function dayIdForDate(date: string, days: { id: string; position: number 
   return days.find((d) => addDays(tripStart, d.position) === date)?.id ?? null
 }
 
-/** Groups by `spent_on`; dates on a trip day are labelled "Day N · date", other dates by date alone. */
-export function groupExpenses(expenses: Expense[], dayCount: number, tripStart: string | null): ExpenseGroup[] {
+/** One date's part of an expense: the whole amount, or one night of a spread accommodation expense. */
+export interface Charge {
+  expense: Expense
+  date: string
+  /** Trip-currency minor units; null while the server has not converted the expense. */
+  minor: number | null
+  /** 1-based night and night count of a spread expense; null for an unspread one. */
+  night: { n: number; of: number } | null
+}
+
+type SpreadBooking = Pick<Booking, 'id' | 'type' | 'starts_at' | 'ends_at' | 'timezone'>
+
+/** `amount` split into `parts` whole minor units; the remainder goes on the first one, so the parts add up exactly. */
+export function splitMinor(amount: number, parts: number): number[] {
+  const base = Math.trunc(amount / parts)
+  return Array.from({ length: parts }, (_, i) => (i === 0 ? amount - base * (parts - 1) : base))
+}
+
+/**
+ * The nights (dates) of an accommodation or campsite booking: from its local start date up to, not
+ * including, its local end date, in the booking's zone (the device's zone when unknown). Fewer than two
+ * nights, or a missing start/end, return an empty list (nothing to spread).
+ */
+export function bookingNights(booking: SpreadBooking | undefined): string[] {
+  if (!booking || (booking.type !== 'accommodation' && booking.type !== 'campsite')) return []
+  if (!booking.starts_at || !booking.ends_at) return []
+  const zone = knownZone(booking.timezone)
+  const first = localDate(booking.starts_at, zone)
+  const last = localDate(booking.ends_at, zone)
+  const nights: string[] = []
+  for (let d = first; d < last && nights.length < 366; d = addDays(d, 1)) nights.push(d)
+  return nights.length >= 2 ? nights : []
+}
+
+/**
+ * The dates an expense counts on, in order. A converted expense linked to a multi-night accommodation
+ * booking counts per night (amount / nights, the remainder on the first night); every other expense
+ * counts whole on its `spent_on`. Nights outside the trip keep their own date: like any expense dated
+ * outside the trip they land in a group without a daily budget (they are not clamped to the trip).
+ */
+export function chargesOf(expense: Expense, bookings: SpreadBooking[] = []): Charge[] {
+  const nights = expense.booking_id && expense.amount_trip_minor !== null ? bookingNights(bookings.find((b) => b.id === expense.booking_id)) : []
+  if (nights.length === 0) return [{ expense, date: expense.spent_on, minor: expense.amount_trip_minor, night: null }]
+  const parts = splitMinor(expense.amount_trip_minor as number, nights.length)
+  return nights.map((date, i) => ({ expense, date, minor: parts[i], night: { n: i + 1, of: nights.length } }))
+}
+
+/** Number of nights an expense is spread over, or null when it counts whole on one date. */
+export function spreadNights(expense: Expense, bookings: SpreadBooking[] = []): number | null {
+  return chargesOf(expense, bookings)[0].night?.of ?? null
+}
+
+/** Groups by date; dates on a trip day are labelled "Day N · date", other dates by date alone. Cards sit on `spent_on`, the sums follow the charges (spread nights). */
+export function groupExpenses(expenses: Expense[], dayCount: number, tripStart: string | null, bookings: SpreadBooking[] = []): ExpenseGroup[] {
   const dayNumber = new Map<string, number>()
   if (tripStart) for (let i = 0; i < dayCount; i++) dayNumber.set(addDays(tripStart, i), i + 1)
-  const byDay = new Map<string, Expense[]>()
-  for (const e of expenses) byDay.set(e.spent_on, [...(byDay.get(e.spent_on) ?? []), e])
-  return [...byDay.keys()].sort().map((date) => {
-    const list = byDay.get(date)!
+  const cards = new Map<string, Expense[]>()
+  const charges = new Map<string, Charge[]>()
+  for (const e of expenses) {
+    cards.set(e.spent_on, [...(cards.get(e.spent_on) ?? []), e])
+    for (const c of chargesOf(e, bookings)) charges.set(c.date, [...(charges.get(c.date) ?? []), c])
+  }
+  const dates = new Set([...cards.keys(), ...charges.keys()])
+  return [...dates].sort().map((date) => {
+    const list = cards.get(date) ?? []
+    const own = charges.get(date) ?? []
     const n = dayNumber.get(date)
     return {
       key: date,
       tripDay: n !== undefined,
       label: n ? i18n.t('budget:dayLabel', { n, date: dateLabel(date) }) : dateLabel(date),
       expenses: list,
-      ...spendOf(list),
+      carried: own.filter((c) => c.night !== null && c.expense.spent_on !== date),
+      spentMinor: sumCharges(own),
+      unconverted: list.filter((e) => e.amount_trip_minor === null).length,
     }
   })
 }
 
-function spendOf(list: Expense[]): { spentMinor: number; unconverted: number } {
-  return { spentMinor: totalSpent(list), unconverted: list.filter((e) => e.amount_trip_minor === null).length }
+function sumCharges(charges: Charge[]): number {
+  return charges.reduce((sum, c) => sum + (c.minor ?? 0), 0)
 }
 
 /** Spent on one `spent_on` date; the same sums the budget screen shows for that day's group. */
-export function spendOnDate(expenses: Expense[], date: string): { spentMinor: number; unconverted: number } {
-  return spendOf(expenses.filter((e) => e.spent_on === date))
+export function spendOnDate(expenses: Expense[], date: string, bookings: SpreadBooking[] = []): { spentMinor: number; unconverted: number } {
+  const charges = expenses.flatMap((e) => chargesOf(e, bookings)).filter((c) => c.date === date)
+  return { spentMinor: sumCharges(charges), unconverted: charges.filter((c) => c.minor === null).length }
 }
 
 export function totalSpent(expenses: Expense[]): number {
