@@ -12,6 +12,8 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.uploads import declared_length
 from rumbo.integrations.geocoding import GeocodedPlace, Geocoder, get_geocoder
+from rumbo.integrations.routing import Router, get_router
+from rumbo.pois.service import reroute_pending
 from rumbo.trips.access import TripAccess, get_trip_access, require_trip_role
 from rumbo.trips.models import TripMember
 from rumbo.wishlist import import_service, service
@@ -31,6 +33,7 @@ Viewer = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
 Db = Annotated[AsyncSession, Depends(get_session)]
 Geo = Annotated[Geocoder, Depends(get_geocoder)]
+Route = Annotated[Router, Depends(get_router)]
 
 _CHUNK = 64 * 1024
 _MULTIPART_SLACK = 64 * 1024
@@ -152,7 +155,7 @@ def _parse(filename: str, data: bytes) -> list[ImportRow]:
 
 @router.post("/import/preview", openapi_extra=_UPLOAD_BODY)
 async def import_preview(
-    request: Request, access: Editor, db: Db, geocoder: Geo
+    request: Request, access: Editor, db: Db, geocoder: Geo, route: Route
 ) -> list[ImportPreviewRow]:
     """Parse an uploaded Takeout CSV or KML and resolve its rows; nothing is saved (owners and
     editors only)."""
@@ -179,6 +182,7 @@ async def import_preview(
     access = await get_trip_access(db, user, trip_id, "editor")
     preview = await import_service.build_preview(db, access, rows, found)
     await db.commit()
+    await reroute_pending(db, route)
     return preview
 
 

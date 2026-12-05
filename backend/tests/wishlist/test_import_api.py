@@ -697,3 +697,31 @@ async def test_preview_unmatched_rows_carry_no_flag(make_actor, geocoder, db_ses
     trip = await _city_trip(a, db_session)
     (row,) = (await _preview(a, trip, _csv("Nowhere"))).json()
     assert row["flag"] is None and row["distance_km"] is None
+
+
+async def test_preview_reviving_moved_origin_place_reroutes_origin_legs(  # type: ignore[no-untyped-def]
+    make_actor, geocoder, db_session
+) -> None:
+    from datetime import UTC, datetime
+
+    from tests.trips.test_origin_legs import _live, _setup
+
+    a, t, _d, _place, _stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    a.app.dependency_overrides[real_get_geocoder] = lambda: geocoder
+    old_ids = {leg.id for leg in await _live(db_session, t) if leg.origin_end}
+    home.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    geocoder.known["Home"] = _found("Home", home.external_ref, lon=-8.0, lat=39.0)
+    router.calls.clear()
+
+    r = await _preview(a, t, _csv("Home"))
+    assert r.status_code == 200, r.text
+
+    db_session.expire_all()
+    live = [leg for leg in await _live(db_session, t) if leg.origin_end]
+    assert sorted(leg.origin_end for leg in live) == ["end", "start"]
+    assert not old_ids & {leg.id for leg in live}
+    assert len(router.calls) == 2
+    assert all((-8.0, 39.0) in (c[0], c[1]) for c in router.calls)
