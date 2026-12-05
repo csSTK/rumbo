@@ -76,7 +76,7 @@ test('the trip opens and can be edited offline; the edit is sent when back onlin
   await card.click()
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
-  await expect(sheet.getByRole('listitem')).toHaveCount(2)
+  await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(2)
   await sheet.getByRole('button', { name: 'Details for Sintra' }).click()
   await sheet.getByRole('button', { name: 'Edit' }).click()
   await sheet.getByLabel('Notes').fill('Pena Palace')
@@ -86,7 +86,7 @@ test('the trip opens and can be edited offline; the edit is sent when back onlin
 
   // Online-only actions are off and say why.
   await expect(sheet.getByRole('searchbox', { name: 'Search places' })).toBeDisabled()
-  await expect(sheet.getByText('Place search needs a connection.')).toBeVisible()
+  await expect(sheet.getByText('Place search needs a connection.').first()).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Retry' })).toBeDisabled()
 
   // Nothing reached the server while offline.

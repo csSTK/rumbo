@@ -53,13 +53,13 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   const lisbon = sheet.getByRole('group', { name: 'Stay Lisbon' })
   const porto = sheet.getByRole('group', { name: 'Stay Porto' })
   await expect(lisbon.getByText('2 nights')).toBeVisible()
-  await expect(porto.getByRole('button', { name: 'Day 3 in Porto' })).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 3', exact: true })).toBeVisible()
 
   // One more night in Lisbon: Porto's day moves from day 3 to day 4.
   await lisbon.getByRole('button', { name: 'More nights in Lisbon' }).click()
   await expect(lisbon.getByText('3 nights')).toBeVisible()
-  await expect(lisbon.getByRole('button', { name: 'Day 3 in Lisbon' })).toBeVisible()
-  await expect(porto.getByRole('button', { name: 'Day 4 in Porto' })).toBeVisible()
+  await expect(lisbon.getByRole('button', { name: 'Day 3', exact: true })).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 4', exact: true })).toBeVisible()
   await expect(porto.getByText('Dec 4, 2026')).toBeVisible()
   await expect.poll(() => server.stays.find((s) => s.id === 'A')?.nights).toBe(3)
   await expect.poll(() => server.days.filter((d) => !d.deleted_at).length).toBe(4)
@@ -67,7 +67,7 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   // One night fewer again: the added last day goes away and Porto is back on day 3.
   await lisbon.getByRole('button', { name: 'Fewer nights in Lisbon' }).click()
   await expect(lisbon.getByText('2 nights')).toBeVisible()
-  await expect(porto.getByRole('button', { name: 'Day 3 in Porto' })).toBeVisible()
+  await expect(porto.getByRole('button', { name: 'Day 3', exact: true })).toBeVisible()
   await expect.poll(() => server.days.filter((d) => !d.deleted_at).length).toBe(3)
 
   // Reorder: Porto first.

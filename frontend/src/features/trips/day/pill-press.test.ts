@@ -24,14 +24,14 @@ function pressResetSelectors(source: string): string[] {
   return selectors
 }
 
-describe('day sheet pill press feedback', () => {
-  it('does not scale a disabled pill on press', () => {
+describe('day sheet chip (.day-sheet__pill) press feedback', () => {
+  it('does not scale a disabled chip on press', () => {
     const selectors = pressRuleSelectors(css)
     expect(selectors).not.toContain('.day-sheet__pill:active')
     expect(selectors).toContain('.day-sheet__pill:active:not(:disabled)')
   })
 
-  it('resets the press scale for enabled pills under reduced motion', () => {
+  it('resets the press scale for enabled chips under reduced motion', () => {
     const selectors = pressResetSelectors(css)
     expect(selectors).not.toContain('.day-sheet__pill:active')
     expect(selectors).toContain('.day-sheet__pill:active:not(:disabled)')

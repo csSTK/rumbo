@@ -41,6 +41,7 @@ test('writes private notes on the trip and a day, which sync to the server', asy
   await expect.poll(() => server.private_notes.map((n) => [n.day_id, n.text])).toEqual([[null, 'Plan a surprise dinner']])
 
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await page.getByRole('button', { name: 'More for this day' }).click()
   await page.getByRole('textbox', { name: 'My private note' }).fill('Leave early')
   await expect(page.getByText('Saved on this device')).toBeVisible()
   await expect.poll(() => server.private_notes.map((n) => n.day_id)).toEqual([null, 'd1'])

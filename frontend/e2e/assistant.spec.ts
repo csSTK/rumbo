@@ -83,7 +83,7 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
   await chat.getByRole('button', { name: 'Close assistant' }).click()
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
-  await expect(sheet.getByRole('listitem')).toHaveCount(2)
+  await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(2)
   await expect(sheet.getByText('Porto')).toBeVisible()
 })
 

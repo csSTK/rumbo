@@ -88,7 +88,7 @@ test('planner: draft a trip, see it on the map with issues, apply a day', async 
   await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeFocused()
   const day = page.getByRole('region', { name: 'Day plan' })
   await day.getByRole('button', { name: 'Day 1', exact: true }).click()
-  await expect(day.getByRole('listitem')).toHaveCount(2)
+  await expect(day.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(2)
 })
 
 test('planner: a daily limit error is shown', async ({ page, api }) => {

@@ -94,7 +94,7 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
-  const rows = sheet.getByRole('listitem')
+  const rows = sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')
   await expect(rows).toHaveCount(2)
 
   // add via place search

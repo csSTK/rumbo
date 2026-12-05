@@ -60,11 +60,13 @@ test('edit the trip, reorder and delete a day, delete the trip', async ({ page, 
   // move day 2 earlier
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 2', exact: true }).click()
+  await sheet.getByRole('button', { name: 'More for this day' }).click()
   await sheet.getByRole('button', { name: 'Move day earlier' }).click()
   await expect.poll(() => server.days.find((d) => d.id === 'd2')?.position).toBe(0)
 
-  // delete the first day after confirming
-  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  // the moved day stays open and is now Day 1: delete it after confirming
+  await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await expect(sheet.getByRole('button', { name: 'More for this day' })).toHaveAttribute('aria-expanded', 'true') // still open from the move
   await sheet.getByRole('button', { name: 'Delete day' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect.poll(() => server.days.filter((d) => !d.deleted_at).length).toBe(1)

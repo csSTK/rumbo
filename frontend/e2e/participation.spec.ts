@@ -39,6 +39,7 @@ test('an owner marks a member as not joining a day and it syncs', async ({ page,
   await blockTiles(page)
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await page.getByRole('button', { name: 'More for this day' }).click()
 
   const bo = page.getByRole('button', { name: 'Bo' })
   await expect(bo).toHaveAttribute('aria-pressed', 'true')
@@ -58,6 +59,7 @@ test('a viewer sees who joins but has no controls', async ({ page, api }) => {
   await blockTiles(page)
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await page.getByRole('button', { name: 'More for this day' }).click()
   await expect(page.getByRole('listitem', { name: 'Bo, not joining' })).toBeVisible()
   await expect(page.getByRole('listitem', { name: 'Ada, joining' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bo' })).toHaveCount(0)
@@ -97,6 +99,7 @@ test('after a reload without connection to the members list the row still shows 
   await page.route('**/api/trips/*/members', (route) => route.abort('internetdisconnected'))
   await page.reload()
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await page.getByRole('button', { name: 'More for this day' }).click()
   const bo = page.getByRole('button', { name: 'Bo' })
   await expect(bo).toHaveAttribute('aria-pressed', 'true')
   await bo.click()
