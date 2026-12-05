@@ -36,7 +36,7 @@ test('add a flight from the day view: departure and arrival in each place zone b
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).first().click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).first().click()
   await sheet.getByRole('button', { name: 'Add transport' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add transport' })
   await expect(dialog.getByRole('group', { name: 'From' })).toContainText('Hamburg')

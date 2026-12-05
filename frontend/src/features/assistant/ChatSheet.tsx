@@ -6,6 +6,7 @@ import { apiErrorText, codeText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { useLive } from '../../shared/offline/useLive'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { readBookings } from '../bookings/local'
 import { localIsoDate } from '../home/nextUp'
 import { feasibilityQuery } from '../trips/api'
@@ -28,7 +29,9 @@ import {
 import { ContextChip } from './ContextChip'
 import { CloseIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
+import { setPlaceMarkers } from './mapChannel'
 import { markdownToPlain } from './plainText'
+import { proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
 import { pickStarters } from './starters'
 import { toolStatusKey } from './toolStatus'
@@ -99,6 +102,7 @@ export function ChatSheet({
 }) {
   const { t } = useTranslation('assistant')
   const client = useQueryClient()
+  const online = useOnlineStatus()
   const [items, setItems] = useState<ChatItem[]>([])
   const [ready, setReady] = useState(false)
   const [text, setText] = useState('')
@@ -140,6 +144,9 @@ export function ChatSheet({
     setConfirmClear(false)
     clearButton.current?.focus() // the focused confirm button unmounts
   }
+
+  // Markers set by a place-card tap belong to the open chat.
+  useEffect(() => () => setPlaceMarkers(null), [])
 
   useEffect(() => {
     if (ready) input.current?.focus() // the input is disabled until the conversation has loaded
@@ -290,7 +297,7 @@ export function ChatSheet({
   }
 
   async function send(message: string) {
-    if (!message || streaming || !ready) return
+    if (!message || streaming || !ready || !online) return
     setText('')
     setError(null)
     setAnnounce('')
@@ -345,7 +352,7 @@ export function ChatSheet({
             const reply = next
               .slice(lastUser + 1)
               .filter((i) => i.role === 'assistant')
-              .map((i) => i.text || i.proposal?.summary || '')
+              .map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : ''))
               .join(' ')
             setAnnounce(reply)
             if (!echoed) {
@@ -423,6 +430,7 @@ export function ChatSheet({
       }
     }
     sessionId.current = null
+    setPlaceMarkers(null)
     setItems([])
     setError(null)
     setAnnounce('')
@@ -443,10 +451,11 @@ export function ChatSheet({
   /** Asks for the proposal and appends it as a card; errors go back to the place cards. */
   async function addPlacesToDay(messageId: string, placeIds: string[], dayId: string) {
     const created = await addPlaces(messageId, placeIds, dayId)
-    setItems((all) => {
-      const fresh = toItems([created]).filter((n) => !all.some((i) => i.key === n.key))
-      return [...all, ...fresh]
-    })
+    const fresh = toItems([created]).filter((n) => !itemsRef.current.some((i) => i.key === n.key))
+    setItems((all) => [...all, ...fresh.filter((n) => !all.some((i) => i.key === n.key))])
+    const title = fresh.map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : '')).join(' ')
+    setAnnounce('') // the same title twice must change the live region again
+    setTimeout(() => setAnnounce(title), 50)
   }
 
   async function answer(messageId: string, kind: 'confirm' | 'reject') {
@@ -455,12 +464,14 @@ export function ChatSheet({
     try {
       if (kind === 'confirm') {
         await confirmProposal(messageId)
+        setPlaceMarkers(null)
         patchProposal(messageId, { state: 'confirmed' })
         // The server changed the itinerary: pull it and refresh the warnings.
         await syncEngine.syncNow()
         void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })
       } else {
         await rejectProposal(messageId)
+        setPlaceMarkers(null)
         patchProposal(messageId, { state: 'rejected' })
       }
     } catch (err) {
@@ -502,7 +513,7 @@ export function ChatSheet({
                 className="chat__icon-button"
                 ref={clearButton}
                 aria-label={t('clear.open')}
-                disabled={streaming}
+                disabled={streaming || !online}
                 onClick={() => setConfirmClear(true)}
               >
                 <TrashIcon />
@@ -542,6 +553,7 @@ export function ChatSheet({
           onCopy={(key, reply) => void copyReply(key, reply)}
           copiedKey={copiedKey}
           onRetry={error ? undefined : retry}
+          retryDisabled={!online}
         />
         {streaming && (
           <button type="button" className="chat__button chat__stop" onClick={stop}>
@@ -551,6 +563,7 @@ export function ChatSheet({
         {limitReached && !streaming && (
           <button
             type="button"
+            disabled={!online}
             className="chat__button chat__button--primary chat__continue"
             onClick={() => void send(t('continuePrompt'))}
           >
@@ -567,7 +580,7 @@ export function ChatSheet({
               budgetSet: trip.daily_budget_minor != null,
               bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
             })}
-            disabled={streaming || recovering}
+            disabled={streaming || recovering || !online}
             onPick={(message) => {
               input.current?.focus() // the tapped starter unmounts
               void send(message)
@@ -584,7 +597,7 @@ export function ChatSheet({
               {error}
             </p>
             {retry && (
-              <button type="button" className="chat__button" onClick={retry}>
+              <button type="button" className="chat__button" disabled={!online} onClick={retry}>
                 {t('retry')}
               </button>
             )}
@@ -608,11 +621,16 @@ export function ChatSheet({
             type="submit"
             className="chat__send"
             aria-label={t('send')}
-            disabled={!ready || streaming || text.trim() === ''}
+            disabled={!ready || streaming || !online || text.trim() === ''}
           >
             <SendIcon />
           </button>
         </form>
+        {!online && (
+          <p role="status" className="chat__offline">
+            {t('offline')}
+          </p>
+        )}
       </div>
     </GlassSheet>
   )

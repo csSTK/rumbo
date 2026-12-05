@@ -1,8 +1,17 @@
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import type { ProposalOp, ProposalStatus } from './api'
 
 export type CardState = ProposalStatus | 'stale'
+
+/** The title a proposal card shows: the model's summary, else the text for the server's title code. */
+export function proposalTitle(
+  t: TFunction<'assistant'>,
+  p: { summary: string; summaryCode?: string | null; summaryParams?: Record<string, string | number | boolean> | null },
+): string {
+  return p.summary || (p.summaryCode ? t(`proposal.summary.${p.summaryCode}`, { ...p.summaryParams }) : '')
+}
 
 /** The assistant's proposed itinerary changes. Nothing is saved until the user confirms. */
 export function ProposalCard({
@@ -40,7 +49,7 @@ export function ProposalCard({
   return (
     <div role="group" aria-label={t('proposal.label')} className="proposal">
       <p className="proposal__summary">
-        {summary || (summaryCode ? t(`proposal.summary.${summaryCode}`, { ...summaryParams }) : '')}
+        {proposalTitle(t, { summary, summaryCode, summaryParams })}
       </p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (

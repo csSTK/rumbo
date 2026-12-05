@@ -73,7 +73,7 @@ for (const [name, viewport] of [
 
     await page.goto(`/trips/${TRIP_ID}`)
     const sheet = page.getByRole('region', { name: 'Day plan' })
-    await sheet.getByRole('button', { name: 'Day 1' }).click()
+    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await sheet.getByRole('button', { name: 'Details for Lisbon' }).click()
     await sheet.getByRole('button', { name: 'Edit' }).click()
     await sheet.getByLabel('Notes').fill('My note')

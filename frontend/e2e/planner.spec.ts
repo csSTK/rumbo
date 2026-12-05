@@ -87,7 +87,7 @@ test('planner: draft a trip, see it on the map with issues, apply a day', async 
   await sheet.getByRole('button', { name: 'Close draft' }).click()
   await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeFocused()
   const day = page.getByRole('region', { name: 'Day plan' })
-  await day.getByRole('button', { name: 'Day 1' }).click()
+  await day.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(day.getByRole('listitem')).toHaveCount(2)
 })
 

@@ -62,7 +62,7 @@ test('optimise the stop order of a day from a preview and apply it', async ({ pa
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await sheet.getByRole('button', { name: 'Optimise order' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
@@ -85,7 +85,7 @@ test('cancel leaves the order as it is', async ({ page, api }) => {
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await sheet.getByRole('button', { name: 'Optimise order' }).click()
   await page.getByRole('dialog', { name: 'Optimise stop order' }).getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)

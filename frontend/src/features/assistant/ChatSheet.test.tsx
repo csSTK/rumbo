@@ -383,12 +383,14 @@ describe('ChatSheet', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Where to eat?')
     })
 
-    it('does not wait when the device is offline', async () => {
-      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    it('does not wait when the device goes offline during the send', async () => {
       const calls = stubApi({
         [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
         'GET /api/chat-sessions/s1/messages': () => json([]),
-        'POST /api/chat-sessions/s1/messages': busy,
+        'POST /api/chat-sessions/s1/messages': () => {
+          vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+          return busy()
+        },
       })
       renderSheet()
       await send('hi')

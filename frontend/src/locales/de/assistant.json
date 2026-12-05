@@ -11,6 +11,7 @@
   "turnBusy": "Der Assistent antwortet noch auf deine letzte Nachricht.",
   "working": "Denke nach…",
   "interrupted": "Die Antwort wurde unterbrochen. Sende deine Nachricht noch einmal.",
+  "offline": "Du bist offline. Der Assistent braucht eine Verbindung.",
   "recovering": "Ich arbeite noch an deiner letzten Nachricht…",
   "genericError": "Etwas ist schiefgelaufen.",
   "tool": {

@@ -59,7 +59,7 @@ test('trip map shows markers for the selected day', async ({ page, api }) => {
   await page.goto(`/trips/${trip.id}`)
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Faro' })).toBeVisible()
-  await page.getByRole('button', { name: 'Day 2' }).click()
+  await page.getByRole('button', { name: 'Day 2', exact: true }).click()
   await expect(page.getByRole('img', { name: 'Lisbon' })).toHaveCount(0)
   await expect(page.getByRole('img', { name: 'Faro' })).toHaveAttribute('data-destination', '')
 })

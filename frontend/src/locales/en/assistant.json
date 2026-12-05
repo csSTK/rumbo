@@ -11,6 +11,7 @@
   "turnBusy": "Still answering the last message",
   "working": "Thinking…",
   "interrupted": "The answer was interrupted. Send your message again.",
+  "offline": "You are offline. The assistant needs a connection.",
   "recovering": "Still working on your last message…",
   "genericError": "Something went wrong.",
   "tool": {

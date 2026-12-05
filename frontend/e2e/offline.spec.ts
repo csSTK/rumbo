@@ -75,7 +75,7 @@ test('the trip opens and can be edited offline; the edit is sent when back onlin
   // Offline: open the trip from the local store and edit a stop.
   await card.click()
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(sheet.getByRole('listitem')).toHaveCount(2)
   await sheet.getByRole('button', { name: 'Details for Sintra' }).click()
   await sheet.getByRole('button', { name: 'Edit' }).click()

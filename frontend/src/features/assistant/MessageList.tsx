@@ -42,6 +42,7 @@ export function MessageList({
   onCopy,
   copiedKey,
   onRetry,
+  retryDisabled = false,
 }: {
   items: ChatItem[]
   tool: string | null
@@ -67,6 +68,8 @@ export function MessageList({
   copiedKey?: string | null
   /** Re-sends the last user message; offered under the last reply. */
   onRetry?: () => void
+  /** The retry action is shown but not usable (offline). */
+  retryDisabled?: boolean
 }) {
   const { t } = useTranslation('assistant')
   const days = useDays(tripId ?? '')
@@ -133,7 +136,7 @@ export function MessageList({
                 </button>
               )}
               {onRetry && index === items.length - 1 && (
-                <button type="button" className="chat__action" onClick={onRetry}>
+                <button type="button" className="chat__action" disabled={retryDisabled} onClick={onRetry}>
                   {t('retry')}
                 </button>
               )}

@@ -64,7 +64,7 @@ test('explore nearby in a city trip and add a museum as a stop', async ({ page, 
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(sheet.getByRole('heading', { name: 'Explore nearby' })).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Campsites' })).toHaveCount(0)
 

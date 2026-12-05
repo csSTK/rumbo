@@ -51,10 +51,10 @@ test('the day view shows a holiday badge on a holiday only', async ({ page, api 
   await page.clock.setFixedTime('2026-12-01T08:00:00Z') // after the trip: no redirect to Today
 
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday: Tag der Deutschen Einheit/ })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Day 2' }).click()
+  await page.getByRole('button', { name: 'Day 2', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday/ })).toHaveCount(0)
 })
 
@@ -64,7 +64,7 @@ test('the day view lists two holidays of one day', async ({ page, api }) => {
   await page.clock.setFixedTime('2026-12-01T08:00:00Z')
 
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday: Tag der Deutschen Einheit/ })).toBeVisible()
   await expect(page.getByRole('group', { name: /Public holiday: Zweiter Testtag, Second Test Day/ })).toBeVisible()
 })
@@ -85,12 +85,12 @@ test('the stored copy answers when the holidays request fails', async ({ page, a
   await page.clock.setFixedTime('2026-12-01T08:00:00Z')
 
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday/ })).toBeVisible()
 
   // Later routes win: from here on the holidays request fails at the network level.
   await page.route(`**/api/trips/${TRIP_ID}/holidays`, (route) => route.abort('internetdisconnected'))
   await page.reload()
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday: Tag der Deutschen Einheit/ })).toBeVisible()
 })

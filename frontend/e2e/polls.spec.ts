@@ -68,7 +68,7 @@ test('vote on a poll of the day and close it', async ({ page, api }) => {
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   const alfa = sheet.getByRole('button', { name: /Camping Alfa/ })
   await expect(page.getByRole('img', { name: 'Camping Alfa' })).toBeVisible()
   await alfa.click()

@@ -5,7 +5,7 @@ import { aiSettingsQuery } from '../settings/ai/api'
 import { ChatSheet } from './ChatSheet'
 import { SparkleButton } from './SparkleButton'
 
-/** Sparkle button plus the chat sheet. Shown only online and with a valid, active AI config. */
+/** Sparkle button plus the chat sheet. The button shows only online and with a valid, active AI config; an open sheet stays mounted offline. */
 export function AssistantLauncher({
   tripId,
   role,
@@ -36,7 +36,9 @@ export function AssistantLauncher({
     if (wasOpen.current && !open) sparkle.current?.focus()
     wasOpen.current = open
   }, [open])
-  if (!online || active?.status !== 'valid') return null
+  // An open sheet stays when the connection drops (the draft, history and offline saves keep working).
+  if (!open && (!online || active?.status !== 'valid')) return null
+  if (open && online && active?.status !== 'valid') return null
   return (
     <>
       {!open && <SparkleButton buttonRef={sparkle} onClick={() => setOpen(true)} />}

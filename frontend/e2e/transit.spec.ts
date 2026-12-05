@@ -47,7 +47,7 @@ test('a city-trip day shows the walking time and a take-transit link between two
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   const link = sheet.getByRole('link', { name: 'Take transit to Belem' })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute(
@@ -93,7 +93,7 @@ test('a city-trip leg opens a transit plan with lines and the attribution', asyn
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
   expect(requested).toHaveLength(0)
   await sheet.getByRole('button', { name: 'Load plan' }).click()

@@ -62,7 +62,7 @@ test('export the trip as GPX and as a calendar file', async ({ page, api }) => {
   await expect(menu).toHaveCount(0)
 
   // a selected day adds its own GPX
-  await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 2' }).click()
+  await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 2', exact: true }).click()
   await page.getByRole('button', { name: 'More' }).click()
   const day = page.waitForEvent('download')
   await page.getByRole('menuitem', { name: 'GPX (this day)' }).click()

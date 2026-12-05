@@ -93,7 +93,7 @@ test('plan a day: add, reorder and remove stops; the map follows', async ({ page
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   const rows = sheet.getByRole('listitem')
   await expect(rows).toHaveCount(2)
 
@@ -165,7 +165,7 @@ test('stats follow the day and warnings update after an edit', async ({ page, ap
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   const stats = sheet.getByRole('group', { name: 'Day stats' })
   await expect(stats).toContainText('30 min')
   await expect(stats).toContainText('30 km')
@@ -201,7 +201,7 @@ test('day view says routing is unavailable and Retry asks the server again', asy
   await page.goto(`/trips/${TRIP_ID}`)
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   const stats = sheet.getByRole('group', { name: 'Day stats' })
   await expect(stats).toContainText('Routing unavailable')
   await expect.poll(() => recomputes).toBeGreaterThan(0)

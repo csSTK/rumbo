@@ -57,6 +57,9 @@
   --text-caption-weight: 600;
   --text-caption-tracking: 0.01em;
   --text-caption-leading: 1.3;
+  /* Inline code scales with the text around it; links keep the underline a little off the baseline. */
+  --text-code-scale: 0.9em;
+  --text-underline-offset: 0.15em;
 
   /* Height of the sync warning above the routes (set by SyncConflictWarning); fixed trip layers start below it. */
   --sync-warning-offset: 0px;

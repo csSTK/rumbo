@@ -1138,6 +1138,22 @@ describe('day and stop links in assistant replies', () => {
   })
 })
 
+describe('assistant chat when the connection drops', () => {
+  it('keeps the chat open offline and brings the day sheet back after closing it', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    expect(screen.queryByRole('region', { name: 'Day plan' })).not.toBeInTheDocument()
+    setOnline(false)
+    expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
+  })
+})
+
 describe('suggest chargers for EV range warnings', () => {
   const evIssue = (extra: Record<string, unknown> = {}) =>
     issue('ev_range', 'Drive of 40 km exceeds the EV range of 30 km; add a charging stop.', {

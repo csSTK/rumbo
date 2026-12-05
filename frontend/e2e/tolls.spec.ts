@@ -55,6 +55,6 @@ test('the trip view lists toll countries with type, days and link; the day shows
   const moldova = card.getByRole('listitem', { name: 'Moldova' })
   await expect(moldova.getByText('Only for foreign-registered vehicles')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByText('Vignette: AT')).toBeVisible()
 })

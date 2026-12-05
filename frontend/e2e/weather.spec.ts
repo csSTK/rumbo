@@ -46,11 +46,11 @@ test('the day view shows the forecast chip and a weather warning', async ({ page
   })
 
   await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Day 1' }).click()
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Rain in Munich/ })).toContainText('9° / 3°')
   await page.getByRole('button', { name: /Heavy rain expected in Munich/ }).click()
   await expect(page.getByText(/Suggested fix: Check the forecast/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Day 2' }).click()
+  await page.getByRole('button', { name: 'Day 2', exact: true }).click()
   await expect(page.getByRole('group', { name: /in Munich/ })).toHaveCount(0)
 })

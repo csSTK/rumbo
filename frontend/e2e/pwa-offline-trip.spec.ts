@@ -72,7 +72,7 @@ test('cold start offline: the trip opens from Dexie, is edited, and the edit syn
   await expect(page.getByText("You're offline")).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(sheet.getByRole('listitem')).toHaveCount(2)
   await expect(page.getByRole('img', { name: 'Sintra' })).toBeVisible()
 

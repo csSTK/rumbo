@@ -66,7 +66,7 @@ test('search chargers along a leg and add one as a stop', async ({ page, api }) 
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await sheet.getByRole('radio', { name: 'Along a leg' }).check()
   await sheet.getByRole('combobox').selectOption({ label: 'Lisbon to Sintra' })
   await sheet.getByRole('button', { name: 'Chargers' }).click()
@@ -134,7 +134,7 @@ test('camper trip finds overnight parking, shows its services and adds a sleep s
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await sheet.getByRole('button', { name: 'Day 1' }).click()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await sheet.getByRole('button', { name: 'Overnight parking' }).click()
   await sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' }).click()
 
