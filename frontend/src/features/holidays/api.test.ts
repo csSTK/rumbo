@@ -1,8 +1,10 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { type ReactNode, createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
-import { type DayHolidays, holidaysQuery, pickDayHolidays } from './api'
+import { type DayHolidays, holidaysQuery, pickDayHolidays, useDayHolidays } from './api'
 
 const apiFetch = vi.hoisted(() => vi.fn())
 vi.mock('../../shared/api/apiFetch', async (orig) => ({
@@ -71,5 +73,24 @@ describe('pickDayHolidays', () => {
     expect(pickDayHolidays(ROWS, 'd2')).toEqual([])
     expect(pickDayHolidays(ROWS, null)).toEqual([])
     expect(pickDayHolidays(undefined, 'd1')).toEqual([])
+  })
+})
+
+describe('holiday refetch on local changes', () => {
+  const NOW = '2026-12-01T00:00:00Z'
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, children)
+
+  it('refetches GET /holidays when a day changes its stay', async () => {
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'T' })
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 0, stay_id: null })
+    apiFetch.mockResolvedValue(ROWS)
+    renderHook(() => useDayHolidays('t1', 'd1'), { wrapper })
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(apiFetch).toHaveBeenCalledTimes(1) // loading the store is no change
+    await db.days.update('d1', { stay_id: 's2', version: 2, updated_at: NOW })
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+    expect(apiFetch).toHaveBeenLastCalledWith('/trips/t1/holidays')
   })
 })

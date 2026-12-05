@@ -1,6 +1,8 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
+import { useDays, useStays } from "../trips/hooks";
 
 export interface HolidayName {
   /** Name in the language of the country. */
@@ -70,6 +72,39 @@ export const holidaysQuery = (tripId: string) =>
     networkMode: "always",
   });
 
+/**
+ * Refetches the trip's holidays when what decides a day's country changes in the local store: a
+ * day's stay, its stops' places or a stay's place (local writes and sync pulls both land there).
+ * The first loaded state is the baseline, not a change.
+ */
+function useHolidaysInvalidation(tripId: string): void {
+  const queryClient = useQueryClient();
+  const days = useDays(tripId);
+  const stays = useStays(tripId);
+  const signature =
+    days && stays
+      ? JSON.stringify([
+          days.map((d) => [d.id, d.stay_id, d.stops.map((s) => s.place_id)]),
+          stays.map((s) => [s.id, s.place_id]),
+        ])
+      : undefined;
+  const last = useRef<{ tripId: string; signature: string } | undefined>(undefined);
+  useEffect(() => {
+    if (signature === undefined) return;
+    const previous = last.current;
+    last.current = { tripId, signature };
+    if (previous && previous.tripId === tripId && previous.signature !== signature) {
+      void queryClient.invalidateQueries({ queryKey: holidaysQuery(tripId).queryKey });
+    }
+  }, [queryClient, tripId, signature]);
+}
+
+/** The holidays query of a trip, refetched when its days, stops or stays change. */
+function useTripHolidays(tripId: string) {
+  useHolidaysInvalidation(tripId);
+  return useQuery(holidaysQuery(tripId));
+}
+
 /** The holiday row of one day (with its country); undefined for a day without holidays, an unknown day or no day. */
 export function pickDayHolidayRow(rows: DayHolidays[] | undefined, dayId: string | null): DayHolidays | undefined {
   if (!dayId) return undefined;
@@ -79,7 +114,7 @@ export function pickDayHolidayRow(rows: DayHolidays[] | undefined, dayId: string
 
 /** The day's holidays with its country, or undefined when the day has none. */
 export function useDayHolidayRow(tripId: string, dayId: string | null): DayHolidays | undefined {
-  const rows = useQuery(holidaysQuery(tripId)).data?.rows;
+  const rows = useTripHolidays(tripId).data?.rows;
   return pickDayHolidayRow(rows, dayId);
 }
 
@@ -107,6 +142,6 @@ export function pickDayHolidays(rows: DayHolidays[] | undefined, dayId: string |
 
 /** The public holidays of one day, or an empty list. */
 export function useDayHolidays(tripId: string, dayId: string | null): HolidayName[] {
-  const rows = useQuery(holidaysQuery(tripId)).data?.rows;
+  const rows = useTripHolidays(tripId).data?.rows;
   return pickDayHolidays(rows, dayId);
 }
