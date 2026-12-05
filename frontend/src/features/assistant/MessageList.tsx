@@ -52,7 +52,7 @@ export function MessageList({
   workingLabel?: string
   canConfirm: boolean
   busyId: string | null
-  onConfirm: (messageId: string) => void
+  onConfirm: (messageId: string, opIndexes?: number[]) => void
   onReject: (messageId: string) => void
   /** Trip whose days and stops replies may name; without it (or without `onOpenDay`) replies show no buttons. */
   tripId?: string
@@ -144,6 +144,7 @@ export function MessageList({
           )}
           {item.proposal && (
             <ProposalCard
+              messageId={item.proposal.messageId}
               summary={item.proposal.summary}
               summaryCode={item.proposal.summaryCode}
               summaryParams={item.proposal.summaryParams}
@@ -153,7 +154,7 @@ export function MessageList({
               canConfirm={canConfirm}
               busy={busyId === item.proposal.messageId}
               error={item.proposal.error}
-              onConfirm={() => onConfirm(item.proposal!.messageId)}
+              onConfirm={(indexes) => onConfirm(item.proposal!.messageId, indexes)}
               onReject={() => onReject(item.proposal!.messageId)}
             />
           )}

@@ -87,6 +87,7 @@ test('assistant: a skeleton proposal is confirmed and the planner shows stays, t
       body: sse('text', { delta: 'Here is a skeleton.' }) + sse('proposal', { message_id: 'm1', ...proposal, status: 'pending' }) + sse('done', { message_id: 'm1', limit_reached: false }),
     }),
   )
+  api.mock('GET', '/api/chat-messages/m1/preview', { respond: (r) => ({ mode: null, op_indexes: (new URL(r.url()).searchParams.get('ops') ?? '').split(',').map(Number), unsimulated_op_indexes: [], days: [], added_stops: [], removed_stops: [], moved_stops: [] }) })
   api.mock('POST', '/api/chat-messages/m1/confirm', {
     respond: () => {
       applySkeleton(server)
@@ -98,7 +99,7 @@ test('assistant: a skeleton proposal is confirmed and the planner shows stays, t
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Fly to Lisbon, then Porto')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
 
   const card = chat.getByRole('group', { name: 'Proposed changes' })
   await expect(card.getByText('Stay in Lisbon for 2 nights (days 2-3)')).toBeVisible()

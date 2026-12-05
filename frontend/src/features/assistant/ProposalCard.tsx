@@ -1,8 +1,12 @@
 import type { TFunction } from 'i18next'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
+import { useIssueText } from '../trips/day/issueText'
+import { formatDuration } from '../trips/day/stats'
 import { useDays, useTrip } from '../trips/hooks'
-import type { ProposalOp, ProposalStatus } from './api'
+import type { PreviewWarning, ProposalOp, ProposalPreview, ProposalStatus } from './api'
+import { useProposalPreview } from './useProposalPreview'
 
 /** ISO date `days` after `iso` (UTC arithmetic, so no DST drift). */
 function plusDays(iso: string, days: number): string {
@@ -23,6 +27,7 @@ export function proposalTitle(
 
 /** The assistant's proposed itinerary changes. Nothing is saved until the user confirms. */
 export function ProposalCard({
+  messageId,
   summary,
   summaryCode,
   summaryParams,
@@ -35,6 +40,8 @@ export function ProposalCard({
   onConfirm,
   onReject,
 }: {
+  /** The chat message of the proposal: with it, the card previews the ticked ops on the map. */
+  messageId?: string
   summary: string
   /** Title code for proposals the server built itself (used when `summary` is empty). */
   summaryCode?: string | null
@@ -46,13 +53,76 @@ export function ProposalCard({
   canConfirm: boolean
   busy: boolean
   error: string | null
-  onConfirm: () => void
+  /** `opIndexes` is set when only some of the ops are ticked. */
+  onConfirm: (opIndexes?: number[]) => void
   onReject: () => void
 }) {
   const { t, i18n } = useTranslation('assistant')
   const { formatDate, formatTime } = useFormatters()
   const { data: trip } = useTrip(tripId ?? '')
   const days = useDays(tripId ?? '')
+  const issueText = useIssueText()
+  const root = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined') // without observer support (tests) every card counts as in view
+  const [off, setOff] = useState<ReadonlySet<number>>(new Set())
+  const editable = state === 'pending' && canConfirm
+  const selected = ops.map((_, i) => i).filter((i) => !off.has(i))
+  const hintId = useId()
+  const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible)
+  // The preview belongs to the card in view: one that scrolled out of the list gives the map back.
+  useEffect(() => {
+    const el = root.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => setVisible(entries[entries.length - 1].isIntersecting))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const toggle = (i: number) =>
+    setOff((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(i)) next.add(i)
+      return next
+    })
+  const warnings = (label: string, list: PreviewWarning[]) =>
+    list.length > 0 && (
+      <>
+        <p className="proposal__warn-label">{label}</p>
+        <ul className="proposal__warnings">
+          {list.map((w, i) => (
+            <li key={`${w.code}-${i}`}>{issueText(w)}</li>
+          ))}
+        </ul>
+      </>
+    )
+  const summaryBlock = (p: ProposalPreview | null) => (
+    <div
+      className={p && (p.days.length > 0 || p.unsimulated_op_indexes.length > 0) ? 'proposal__preview proposal__preview--filled' : 'proposal__preview'}
+      role="status"
+      aria-label={t('preview.label')} aria-busy={updating} data-updating={updating || undefined}>
+      {p?.days.map((d) => (
+        <div key={d.day_id} className="proposal__day">
+          <p className="proposal__day-line">
+            <span className="proposal__day-name">{t('preview.day', { n: d.day_number })}</span>
+            <span>{t('preview.stops', { count: d.stops_after, before: d.stops_before, after: d.stops_after })}</span>
+            {/* Unchanged time is left out: the line only names what the proposal changes. */}
+            {p.mode && d.minutes_before !== null && d.minutes_after !== null && d.minutes_before !== d.minutes_after && (
+              <span>
+                {t(`preview.time.${p.mode}`, {
+                  before: formatDuration(d.minutes_before * 60),
+                  after: formatDuration(d.minutes_after * 60),
+                })}
+              </span>
+            )}
+          </p>
+          {warnings(t('preview.warningsAdded'), d.warnings_added)}
+          {warnings(t('preview.warningsCleared'), d.warnings_cleared)}
+        </div>
+      ))}
+      {p && p.unsimulated_op_indexes.length > 0 && (
+        <p className="proposal__hint">{t('preview.unsimulated', { count: p.unsimulated_op_indexes.length })}</p>
+      )}
+    </div>
+  )
   // The trip's end today: start date + live days. Once confirmed the local days already hold the appended ones.
   const currentEnd = state === 'pending' && trip?.start_date && days?.length ? plusDays(trip.start_date, days.length - 1) : null
   const text = (op: ProposalOp) => {
@@ -89,14 +159,21 @@ export function ProposalCard({
   }
   const estimated = (op: ProposalOp) => op.code === 'add_transport' && op.params?.estimated === true
   return (
-    <div role="group" aria-label={t('proposal.label')} className="proposal">
+    <div ref={root} role="group" aria-label={t('proposal.label')} className="proposal">
       <p className="proposal__summary">
         {proposalTitle(t, { summary, summaryCode, summaryParams })}
       </p>
       <ul className="proposal__ops">
         {ops.map((op, i) => (
           <li key={i}>
-            {text(op)}
+            {editable ? (
+              <label className="proposal__op">
+                <input type="checkbox" className="proposal__check" checked={!off.has(i)} disabled={busy} onChange={() => toggle(i)} />
+                <span>{text(op)}</span>
+              </label>
+            ) : (
+              text(op)
+            )}
             {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
             {estimated(op) && (
               <>
@@ -107,15 +184,28 @@ export function ProposalCard({
           </li>
         ))}
       </ul>
+      {/* Mounted empty as soon as the card can preview, so screen readers announce what gets filled in. */}
+      {state === 'pending' && messageId && visible && summaryBlock(preview)}
       {error && (
         <p role="alert" className="chat__error">
           {error}
         </p>
       )}
+      {editable && selected.length === 0 && (
+        <p id={hintId} className="proposal__hint">
+          {t('proposal.selectOne')}
+        </p>
+      )}
       {state === 'pending' ? (
         canConfirm && (
           <div className="proposal__actions">
-            <button type="button" className="chat__button chat__button--primary" disabled={busy} onClick={onConfirm}>
+            <button
+              type="button"
+              className="chat__button chat__button--primary"
+              disabled={busy || selected.length === 0}
+              aria-describedby={selected.length === 0 ? hintId : undefined}
+              onClick={() => onConfirm(selected.length === ops.length ? undefined : selected)}
+            >
               {t('proposal.confirm')}
             </button>
             <button type="button" className="chat__button" disabled={busy} onClick={onReject}>

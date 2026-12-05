@@ -695,3 +695,67 @@ button.chat__status-line:disabled {
   padding-block: var(--space-2);
   color: var(--color-ink-muted);
 }
+
+.proposal__op {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.proposal__check {
+  flex: none;
+  margin-block-start: var(--space-1);
+  accent-color: var(--color-ink);
+}
+
+.proposal__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.proposal__preview--filled {
+  padding-block-start: var(--space-3);
+  border-block-start: thin solid var(--color-glass-border);
+}
+
+.proposal__day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.proposal__day-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.proposal__day-name {
+  font-weight: var(--text-title-weight);
+}
+
+.proposal__warn-label {
+  margin: 0;
+  color: var(--color-ink-muted);
+}
+
+.proposal__warnings {
+  margin: 0;
+  padding-inline-start: var(--space-8);
+  color: var(--color-ink-muted);
+}
+
+.proposal__check:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.proposal__preview[data-updating] {
+  opacity: var(--opacity-ghost);
+}

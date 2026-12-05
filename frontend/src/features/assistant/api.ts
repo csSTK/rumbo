@@ -75,10 +75,54 @@ export const listMessages = (sessionId: string) =>
 export const deleteSession = (sessionId: string) =>
   apiFetch<void>(`/chat-sessions/${sessionId}`, { method: 'DELETE' })
 
-export const confirmProposal = (messageId: string) =>
+/** Confirms a proposal; `opIndexes` applies only those ops (omitted: all of them). */
+export const confirmProposal = (messageId: string, opIndexes?: number[]) =>
   apiFetch<{ message: ChatMessage; applied: number }>(`/chat-messages/${messageId}/confirm`, {
     method: 'POST',
+    ...(opIndexes ? { body: JSON.stringify({ op_indexes: opIndexes }) } : {}),
   })
+
+export interface PreviewWarning {
+  code: string
+  severity: string
+  message: string
+  params: Record<string, string | number>
+}
+
+export interface PreviewDay {
+  day_id: string
+  day_number: number
+  stops_before: number
+  stops_after: number
+  minutes_before: number | null
+  minutes_after: number | null
+  warnings_added: PreviewWarning[]
+  warnings_cleared: PreviewWarning[]
+  route: { mode: 'drive' | 'walk' | 'transfer' | null; estimated: boolean; geometry: [number, number][] }[]
+}
+
+export interface PreviewStop {
+  op_index: number | null
+  stop_id: string | null
+  day_id: string
+  name: string | null
+  lat: number
+  lon: number
+}
+
+/** What a pending proposal would change (simulated server-side, nothing saved). */
+export interface ProposalPreview {
+  mode: 'drive' | 'walk' | null
+  op_indexes: number[]
+  unsimulated_op_indexes: number[]
+  days: PreviewDay[]
+  added_stops: PreviewStop[]
+  removed_stops: PreviewStop[]
+  moved_stops: (PreviewStop & { from_day_id: string; from_position: number; to_position: number })[]
+}
+
+export const getProposalPreview = (messageId: string, opIndexes: number[], signal?: AbortSignal) =>
+  apiFetch<ProposalPreview>(`/chat-messages/${messageId}/preview?${new URLSearchParams({ ops: opIndexes.join(',') })}`, { signal })
 
 export const rejectProposal = (messageId: string) =>
   apiFetch<ChatMessage>(`/chat-messages/${messageId}/reject`, { method: 'POST' })

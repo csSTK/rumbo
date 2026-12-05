@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { seedItinerary } from '../trips/testSeed'
+import { getSnapshot, setPreview } from './mapChannel'
 import { ProposalCard } from './ProposalCard'
+import { stubApi } from './testUtil'
 
 const card = (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
   renderWithI18n(
@@ -314,5 +316,213 @@ describe('ProposalCard new end date', () => {
     await seed('2027-05-01')
     view([2], 'confirmed')
     expect(await screen.findByText('adds 2 days to the trip')).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard per-op selection and preview', () => {
+  const ops = [
+    { op: 'add_stop', label: 'Add Porto' },
+    { op: 'add_stop', label: 'Add Braga' },
+    { op: 'remove_stop', label: 'Remove Cascais' },
+  ]
+  const warning = (code: string, message: string, params: Record<string, unknown> = {}) => ({ code, severity: 'warning', message, params })
+  const previewOut = {
+    mode: 'drive',
+    op_indexes: [0, 1, 2],
+    unsimulated_op_indexes: [],
+    days: [
+      {
+        day_id: 'd1',
+        day_number: 1,
+        stops_before: 2,
+        stops_after: 3,
+        minutes_before: 60,
+        minutes_after: 150,
+        warnings_added: [warning('no_overnight', 'Day 1 has no place to sleep.', { day: 1 })],
+        warnings_cleared: [warning('closed', 'Cafe is closed.', { name: 'Cafe', date: '2026-07-01', time: '10:00' })],
+        route: [{ mode: 'drive', estimated: false, geometry: [[-9, 38], [-8, 41]] }],
+      },
+    ],
+    added_stops: [{ op_index: 0, stop_id: null, day_id: 'd1', name: 'Porto', lat: 41, lon: -8 }],
+    removed_stops: [{ op_index: 2, stop_id: 's9', day_id: 'd1', name: 'Cascais', lat: 38, lon: -9 }],
+    moved_stops: [],
+  }
+  const open = (props: { canConfirm?: boolean; onConfirm?: (i?: number[]) => void; language?: 'en' | 'de' } = {}) =>
+    renderWithI18n(
+      <ProposalCard
+        messageId="m1"
+        summary="Changes"
+        ops={ops}
+        state="pending"
+        canConfirm={props.canConfirm ?? true}
+        busy={false}
+        error={null}
+        onConfirm={props.onConfirm ?? vi.fn()}
+        onReject={vi.fn()}
+      />,
+      { language: props.language },
+    )
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setPreview(null)
+  })
+
+  it('shows a ticked checkbox per op for editors and none for viewers', () => {
+    stubApi({})
+    open()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+    screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeChecked())
+  })
+
+  it('shows no checkboxes to viewers', () => {
+    stubApi({})
+    open({ canConfirm: false })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('confirms only the ticked op indexes', async () => {
+    stubApi({})
+    const onConfirm = vi.fn()
+    open({ onConfirm })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith([0, 2])
+  })
+
+  it('disables Confirm when no op is ticked', async () => {
+    stubApi({})
+    open()
+    for (const c of screen.getAllByRole('checkbox')) await userEvent.click(c)
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  })
+
+  it('fetches the preview for the ticked subset and publishes it to the map', async () => {
+    const calls = stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
+    open()
+    await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
+    expect(calls[0].key).toBe('GET /api/chat-messages/m1/preview?ops=0%2C1%2C2')
+    expect(getSnapshot().preview).toMatchObject({
+      added: [{ lat: 41, lon: -8, name: 'Porto' }],
+      removed: ['s9'],
+      routes: [{ type: 'LineString', coordinates: [[-9, 38], [-8, 41]] }],
+    })
+  })
+
+  it('refetches the subset when a checkbox changes', async () => {
+    const calls = stubApi({
+      'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut),
+      'GET /api/chat-messages/m1/preview?ops=0%2C2': () => Response.json({ ...previewOut, op_indexes: [0, 2] }),
+    })
+    open()
+    await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
+    await waitFor(() => expect(calls.some((c) => c.key.endsWith('ops=0%2C2'))).toBe(true))
+  })
+
+  it('renders the before/after summary with added and cleared warnings in English', async () => {
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
+    open()
+    expect(await screen.findByText(/2 → 3 stops/)).toBeInTheDocument()
+    expect(screen.getByText(/→ 2 h 30/)).toBeInTheDocument()
+    expect(screen.getByText('Day 1 has no place to sleep.')).toBeInTheDocument()
+    expect(screen.getByText('Cafe is closed.')).toBeInTheDocument()
+  })
+
+  it('renders the summary and warnings in German', async () => {
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
+    open({ language: 'de' })
+    expect(await screen.findByText(/2 → 3 Stopps/)).toBeInTheDocument()
+    expect(screen.queryByText('Day 1 has no place to sleep.')).toBeNull()
+    expect(screen.getByText(/Neue Warnungen/)).toBeInTheDocument()
+    expect(screen.getByText(/Behobene Warnungen/)).toBeInTheDocument()
+  })
+
+  it('keeps the card usable and hides only the summary when the preview fails', async () => {
+    const calls = stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json({ code: 'rate_limited', message: 'x' }, { status: 429 }) })
+    const onConfirm = vi.fn()
+    open({ onConfirm })
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/stops/)).toBeNull()
+    expect(getSnapshot().preview).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith(undefined)
+  })
+
+  it('clears the map preview when it unmounts', async () => {
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
+    const { unmount } = open()
+    await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
+    unmount()
+    expect(getSnapshot().preview).toBeNull()
+  })
+
+  it('labels the time as drive time, in a status region, and hides an unchanged time', async () => {
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
+    open()
+    expect(await screen.findByText(/Drive time 1 h → 2 h 30/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'What changes' })).toBeInTheDocument()
+  })
+
+  it('names walking time in German and omits the time when it is unchanged', async () => {
+    const same = { ...previewOut, mode: 'walk', days: [{ ...previewOut.days[0], minutes_after: 60 }] }
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(same) })
+    open({ language: 'de' })
+    expect(await screen.findByText(/2 → 3 Stopps/)).toBeInTheDocument()
+    expect(screen.queryByText(/Gehzeit/)).toBeNull()
+  })
+
+  it('keeps the summary mounted and marked busy while a refetch is pending', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    stubApi({
+      'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut),
+      'GET /api/chat-messages/m1/preview?ops=0%2C2': () => gate.then(() => Response.json(previewOut)) as unknown as Response,
+    })
+    open()
+    await screen.findByText(/2 → 3 stops/)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'What changes' })).toHaveAttribute('aria-busy', 'true'))
+    expect(screen.getByText(/2 → 3 stops/)).toBeInTheDocument()
+    release()
+    await waitFor(() => expect(screen.getByRole('status', { name: 'What changes' })).toHaveAttribute('aria-busy', 'false'))
+  })
+
+  it('mounts an empty status region while pending and shows no block for an empty preview', async () => {
+    stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json({ ...previewOut, days: [], unsimulated_op_indexes: [] }) })
+    open()
+    const region = screen.getByRole('status', { name: 'What changes' })
+    expect(region).toBeEmptyDOMElement()
+    await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
+    expect(region).toBeEmptyDOMElement()
+    expect(region).not.toHaveClass('proposal__preview--filled')
+  })
+
+  it('explains the disabled Confirm when nothing is ticked', async () => {
+    stubApi({})
+    open()
+    expect(screen.queryByText('Select at least one change to confirm.')).toBeNull()
+    for (const c of screen.getAllByRole('checkbox')) await userEvent.click(c)
+    const hint = screen.getByText('Select at least one change to confirm.')
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-describedby', hint.id)
+  })
+
+  it('disables the checkboxes while confirm or reject is in flight', () => {
+    stubApi({})
+    renderWithI18n(
+      <ProposalCard messageId="m1" summary="x" ops={ops} state="pending" canConfirm busy error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+    )
+    screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeDisabled())
+  })
+
+  it('does not fetch before the card is reported in view', async () => {
+    const observe = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class { observe = observe; disconnect = vi.fn() })
+    const calls = stubApi({})
+    open()
+    await new Promise((r) => setTimeout(r, 350))
+    expect(observe).toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
   })
 })

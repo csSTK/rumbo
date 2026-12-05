@@ -667,7 +667,8 @@ describe('ChatSheet', () => {
     live.push('proposal', { message_id: 'a1', ...proposal, status: 'pending' })
     live.push('done', { message_id: 'a1', limit_reached: false })
     live.close()
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Add a stop in Sintra'))
+    // The card's own preview region is a status too; the announcer is the one that names the proposal.
+    await waitFor(() => expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('Add a stop in Sintra'))).toBe(true))
   })
   describe('place cards', () => {
     const cafe = { place_id: 'p1', name: 'Cafe Alfama', category: 'cafe', lat: 2.1, lon: 1, opening_hours: null }

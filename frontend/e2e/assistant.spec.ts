@@ -16,6 +16,8 @@ const providers = (status: string) => [
   { provider: 'anthropic', status, hint: null, base_url: null, model: null },
 ]
 
+const emptyPreview = (ops: number[]) => ({ mode: null, op_indexes: ops, unsimulated_op_indexes: [], days: [], added_stops: [], removed_stops: [], moved_stops: [] })
+
 async function blockTiles(page: Page) {
   await page.route('https://tiles.openfreemap.org/**', (route) =>
     route.request().url().endsWith('/planet')
@@ -56,6 +58,7 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
         sse('done', { message_id: 'm1', limit_reached: false }),
     }),
   )
+  api.mock('GET', '/api/chat-messages/m1/preview', { body: emptyPreview([0]) })
   api.mock('POST', '/api/chat-messages/m1/confirm', {
     respond: () => {
       server.addStop('s2', 'd1', 1, 'p-porto')
@@ -67,7 +70,7 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Add Porto')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.locator('.chat__bubble', { hasText: 'Porto is a great stop.' })).toBeVisible()
   await expect(chat.getByRole('status')).toHaveText('Porto is a great stop.')
 
@@ -146,7 +149,7 @@ test('assistant: a delayed stream shows the working indicator, then the reply', 
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('img', { name: 'Thinking…' })).toBeVisible()
   await expect(chat.locator('.chat__bubble', { hasText: 'Here you go.' })).toBeVisible()
   await expect(chat.getByRole('img', { name: 'Thinking…' })).toHaveCount(0)
@@ -174,7 +177,7 @@ test('assistant: an aborted stream is followed by the stored reply', async ({ pa
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
   await expect(chat.locator('.chat__bubble', { hasText: 'Recovered reply.' })).toBeVisible({ timeout: 10_000 })
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
@@ -195,6 +198,7 @@ test('assistant: a reply shows a place card, Add to day returns a proposal card'
       body: sse('text', { delta: 'Try Porto.' }) + sse('done', { message_id: 'm1', limit_reached: false, places: [place] }),
     }),
   )
+  api.mock('GET', '/api/chat-messages/m2/preview', { body: emptyPreview([0]) })
   api.mock('POST', '/api/chat-messages/m1/add-place', {
     body: {
       id: 'm2',
@@ -216,7 +220,7 @@ test('assistant: a reply shows a place card, Add to day returns a proposal card'
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Coffee in Porto?')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByText('Mo-Su 08:00-20:00')).toBeVisible()
   await chat.getByRole('button', { name: 'Add to day 1: Porto' }).click()
   const card = chat.getByRole('group', { name: 'Proposed changes' })
@@ -239,7 +243,7 @@ test('assistant: Stop generating ends a pending reply and gives the input back',
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Plan a long one')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('button', { name: 'Stop generating' })).toBeVisible()
   await chat.getByRole('button', { name: 'Stop generating' }).click()
   await expect(chat.getByRole('button', { name: 'Stop generating' })).toHaveCount(0)
@@ -268,9 +272,51 @@ test('assistant: Continue appears when the reply hit the limit and asks to go on
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Plan everything')
-  await chat.getByRole('button', { name: 'Send' }).click()
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await chat.getByRole('button', { name: 'Continue' }).click()
   await expect(chat.locator('.chat__bubble', { hasText: 'Second part.' })).toBeVisible()
   expect(JSON.parse(bodies[1]).text).toBe('Please continue.')
   await expect(chat.getByRole('button', { name: 'Continue' })).toHaveCount(0)
+})
+
+test('assistant: unticking an op narrows the preview and the confirm to the rest', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  const proposal = {
+    summary: 'Two changes',
+    ops: [
+      { op: 'add_stop', label: 'Add Porto' },
+      { op: 'add_stop', label: 'Add Braga' },
+    ],
+  }
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [{ id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Here you go' }], proposal, proposal_status: 'pending', created_at: NOW }],
+  })
+  const previewOps: string[] = []
+  api.mock('GET', '/api/chat-messages/m1/preview', {
+    respond: (request) => {
+      const ops = new URL(request.url()).searchParams.get('ops') ?? ''
+      previewOps.push(ops)
+      return emptyPreview(ops.split(',').map(Number))
+    },
+  })
+  let confirmBody: unknown = null
+  api.mock('POST', '/api/chat-messages/m1/confirm', {
+    respond: (request) => {
+      confirmBody = request.postDataJSON()
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', created_at: NOW }, applied: 1 }
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
+  await expect.poll(() => previewOps).toContain('0,1')
+  await card.getByRole('checkbox', { name: 'Add Braga' }).uncheck()
+  await expect.poll(() => previewOps).toContain('0')
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await expect(card.getByText('Applied')).toBeVisible()
+  expect(confirmBody).toEqual({ op_indexes: [0] })
 })

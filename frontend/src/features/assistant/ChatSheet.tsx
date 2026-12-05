@@ -31,7 +31,7 @@ import {
 import { ContextChip } from './ContextChip'
 import { CloseIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
-import { setPlaceMarkers } from './mapChannel'
+import { setPlaceMarkers, setPreview } from './mapChannel'
 import { markdownToPlain } from './plainText'
 import { proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
@@ -155,7 +155,13 @@ export function ChatSheet({
   }
 
   // Markers set by a place-card tap belong to the open chat.
-  useEffect(() => () => setPlaceMarkers(null), [])
+  useEffect(
+    () => () => {
+      setPlaceMarkers(null)
+      setPreview(null)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (ready) input.current?.focus() // the input is disabled until the conversation has loaded
@@ -446,6 +452,7 @@ export function ChatSheet({
     }
     sessionId.current = null
     setPlaceMarkers(null)
+    setPreview(null)
     setItems([])
     setError(null)
     setAnnounce('')
@@ -473,13 +480,14 @@ export function ChatSheet({
     setTimeout(() => setAnnounce(title), 50)
   }
 
-  async function answer(messageId: string, kind: 'confirm' | 'reject') {
+  async function answer(messageId: string, kind: 'confirm' | 'reject', opIndexes?: number[]) {
     setBusyId(messageId)
     patchProposal(messageId, { error: null })
     try {
       if (kind === 'confirm') {
-        await confirmProposal(messageId)
+        await confirmProposal(messageId, opIndexes)
         setPlaceMarkers(null)
+        setPreview(null)
         patchProposal(messageId, { state: 'confirmed' })
         // The server changed the itinerary: pull it and refresh the warnings.
         await syncEngine.syncNow()
@@ -487,6 +495,7 @@ export function ChatSheet({
       } else {
         await rejectProposal(messageId)
         setPlaceMarkers(null)
+        setPreview(null)
         patchProposal(messageId, { state: 'rejected' })
       }
     } catch (err) {
@@ -559,7 +568,7 @@ export function ChatSheet({
           workingLabel={recovering ? t('recovering') : undefined}
           canConfirm={canConfirm}
           busyId={busyId}
-          onConfirm={(id) => void answer(id, 'confirm')}
+          onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
           onReject={(id) => void answer(id, 'reject')}
           tripId={tripId}
           onOpenDay={onOpenDay}

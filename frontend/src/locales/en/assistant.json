@@ -33,6 +33,7 @@
   },
   "proposal": {
     "label": "Proposed changes",
+    "selectOne": "Select at least one change to confirm.",
     "confirm": "Confirm",
     "reject": "Reject",
     "confirmed": "Applied",
@@ -74,7 +75,19 @@
     }
   },
   "preview": {
-    "added": "{{name}} (suggested)"
+    "added": "{{name}} (suggested)",
+    "label": "What changes",
+    "time": {
+      "drive": "Drive time {{before}} → {{after}}",
+      "walk": "Walking time {{before}} → {{after}}"
+    },
+    "day": "Day {{n}}",
+    "stops_one": "{{before}} → {{after}} stop",
+    "stops_other": "{{before}} → {{after}} stops",
+    "warningsAdded": "New warnings",
+    "warningsCleared": "Resolved warnings",
+    "unsimulated_one": "{{count}} change is not part of this summary.",
+    "unsimulated_other": "{{count}} changes are not part of this summary."
   },
   "ref": {
     "openDay": "Open day {{name}}",

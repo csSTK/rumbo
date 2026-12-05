@@ -32,6 +32,7 @@
     "fallback": "Arbeitet…"
   },
   "proposal": {
+    "selectOne": "Wähle mindestens eine Änderung aus, um zu bestätigen.",
     "label": "Vorgeschlagene Änderungen",
     "confirm": "Bestätigen",
     "reject": "Ablehnen",
@@ -74,7 +75,19 @@
     }
   },
   "preview": {
-    "added": "{{name}} (Vorschlag)"
+    "added": "{{name}} (Vorschlag)",
+    "label": "Was sich ändert",
+    "time": {
+      "drive": "Fahrzeit {{before}} → {{after}}",
+      "walk": "Gehzeit {{before}} → {{after}}"
+    },
+    "day": "Tag {{n}}",
+    "stops_one": "{{before}} → {{after}} Stopp",
+    "stops_other": "{{before}} → {{after}} Stopps",
+    "warningsAdded": "Neue Warnungen",
+    "warningsCleared": "Behobene Warnungen",
+    "unsimulated_one": "{{count}} Änderung ist nicht Teil dieser Übersicht.",
+    "unsimulated_other": "{{count}} Änderungen sind nicht Teil dieser Übersicht."
   },
   "ref": {
     "openDay": "{{name}} öffnen",
