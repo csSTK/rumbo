@@ -1,7 +1,8 @@
 /* "Where to?": full-bleed map with the form as a glass bottom sheet (phone) or left panel (desktop). */
 .new-trip {
   position: fixed;
-  inset: 0;
+  /* Starts below the sync conflict panel so that stays visible and reachable. */
+  inset: var(--sync-warning-offset) 0 0;
   z-index: var(--z-dialog);
   display: flex;
   align-items: flex-end;
@@ -16,7 +17,7 @@
   gap: var(--space-5);
   width: 100%;
   max-width: var(--content-form);
-  max-height: 80dvh;
+  max-height: min(80dvh, calc(100dvh - var(--sync-warning-offset) - var(--space-7)));
   overflow-y: auto;
   padding: var(--space-9) var(--space-9) max(var(--space-9), env(safe-area-inset-bottom));
   border: thin solid var(--color-glass-border);

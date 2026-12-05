@@ -94,6 +94,31 @@ for (const [name, viewport] of [
     const [p, h] = await Promise.all([panel.boundingBox(), header.boundingBox()])
     expect(p && h && (p.y + p.height <= h.y || h.y + h.height <= p.y)).toBe(true)
 
+    // The new-trip overlay starts below the sync panel: the panel stays reachable and the form usable.
+    await header.click()
+    await page.getByRole('button', { name: 'Plan a new trip' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Where to?' })
+    const search = dialog.getByRole('searchbox', { name: 'Where to?' })
+    await expect(search).toBeVisible()
+    expect(await reachable(search)).toBe(true)
+    expect(await reachable(panel)).toBe(true)
+    expect(await reachable(keepTheirs)).toBe(true)
+    const [panelBox, dialogBox] = await Promise.all([panel.boundingBox(), dialog.boundingBox()])
+    expect(dialogBox!.y).toBeGreaterThanOrEqual(panelBox!.y + panelBox!.height - 1)
+    expect(await reachable(dialog.getByRole('button', { name: 'Create trip' }))).toBe(true)
+    await page.keyboard.press('Escape')
+
+    // Pinned: on a scrolled page the panel stays put and fixed controls sit right below it.
+    await page.addStyleTag({ content: 'body { min-height: 300vh; }' })
+    await page.evaluate(() => window.scrollTo(0, 200))
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    const after = await panel.boundingBox()
+    expect(after!.y).toBeCloseTo(panelBox!.y, 0)
+    const signOut = page.getByRole('button', { name: 'Sign out' })
+    const so = await signOut.boundingBox()
+    expect(so!.y).toBeGreaterThanOrEqual(after!.y + after!.height)
+    expect(so!.y - (after!.y + after!.height)).toBeLessThan(80)
+
     await keepTheirs.click()
     await expect(panel).toHaveCount(0)
   })

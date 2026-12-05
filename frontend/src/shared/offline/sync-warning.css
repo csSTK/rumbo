@@ -4,8 +4,10 @@
   gap: var(--space-5);
   max-width: var(--content-narrow);
   max-height: 40dvh;
-  /* Above the fixed map, rail and tab bar so its buttons stay reachable; they start below it (--sync-warning-offset). */
-  position: relative;
+  /* Above the fixed map, rail and tab bar so its buttons stay reachable; they start below it (--sync-warning-offset).
+     Sticky at its own top margin: it keeps its flow space but stays pinned when the page scrolls, so the offset stays true. */
+  position: sticky;
+  top: max(var(--space-5), env(safe-area-inset-top));
   z-index: var(--z-toast-high);
   margin: max(var(--space-5), env(safe-area-inset-top)) auto var(--space-5);
   padding: var(--space-7);

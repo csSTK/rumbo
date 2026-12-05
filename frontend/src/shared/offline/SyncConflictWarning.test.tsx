@@ -172,7 +172,9 @@ describe('SyncConflictWarning readability', () => {
 
   it('stays in the layout flow so it never covers the trip header or list', async () => {
     const css = await import('node:fs').then((fs) => fs.readFileSync('src/shared/offline/sync-warning.css', 'utf8'))
-    expect(css).not.toMatch(/position:\s*(fixed|absolute|sticky)/)
+    // Sticky keeps its flow space but stays pinned, so the fixed layers' --sync-warning-offset stays true after scrolling.
+    expect(css).not.toMatch(/position:\s*(fixed|absolute)/)
+    expect(css).toMatch(/position:\s*sticky/)
     const app = await import('node:fs').then((fs) => fs.readFileSync('src/app/App.tsx', 'utf8'))
     expect(app.indexOf('<SyncConflictWarning')).toBeLessThan(app.indexOf('<RouterProvider'))
   })
