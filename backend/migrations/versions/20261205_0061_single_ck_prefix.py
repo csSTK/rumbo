@@ -3,8 +3,8 @@
 Earlier migrations passed full names (ck_<table>_<x>) to CheckConstraint while the naming
 convention adds ck_<table>_ again. The models already produce the single-prefixed names.
 
-Revision ID: 0060
-Revises: 0059
+Revision ID: 0061
+Revises: 0060
 Create Date: 2026-12-05
 """
 
@@ -13,12 +13,12 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0060"
-down_revision: str | None = "0059"
+revision: str = "0061"
+down_revision: str | None = "0060"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# (table, single-prefixed name, doubled name) as found at revision 0059. The doubled
+# (table, single-prefixed name, doubled name) as found at revision 0060. The doubled
 # user_ai_provider_configs name was truncated to 63 characters with a hash by SQLAlchemy.
 _RENAMES: tuple[tuple[str, str, str], ...] = (
     ("ai_usage", "ck_ai_usage_feature", "ck_ai_usage_ck_ai_usage_feature"),
@@ -56,6 +56,7 @@ _RENAMES: tuple[tuple[str, str, str], ...] = (
     ("expenses", "ck_expenses_split_method", "ck_expenses_ck_expenses_split_method"),
     ("fx_rates", "ck_fx_rates_currency", "ck_fx_rates_ck_fx_rates_currency"),
     ("fx_rates", "ck_fx_rates_rate", "ck_fx_rates_ck_fx_rates_rate"),
+    ("inbound_emails", "ck_inbound_emails_kind", "ck_inbound_emails_ck_inbound_emails_kind"),
     ("inbound_emails", "ck_inbound_emails_status", "ck_inbound_emails_ck_inbound_emails_status"),
     (
         "magic_link_tokens",

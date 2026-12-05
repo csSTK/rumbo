@@ -4,8 +4,8 @@ The API schemas have required a positive value since rumbo-zmi.33, but the CHECK
 Existing zeros become NULL (no limit) and the CHECK becomes `> 0`. Downgrade restores the
 `>= 0` CHECK; the NULLs stay.
 
-Revision ID: 0061
-Revises: 0060
+Revision ID: 0062
+Revises: 0061
 Create Date: 2026-12-05
 """
 
@@ -13,8 +13,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0061"
-down_revision: str | None = "0060"
+revision: str = "0062"
+down_revision: str | None = "0061"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

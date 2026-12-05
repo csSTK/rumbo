@@ -38,9 +38,9 @@ def test_no_check_constraint_keeps_a_doubled_prefix_and_round_trips(database_url
     assert after
     assert _doubled(after) == []
 
-    command.downgrade(config, "0059")
+    command.downgrade(config, "0060")
     before = asyncio.run(_run(url, CHECKS))
-    assert len(_doubled(before)) == 56
+    assert len(_doubled(before)) == 57
     assert len(before) == len(after)
 
     command.upgrade(config, "head")
