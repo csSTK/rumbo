@@ -78,12 +78,6 @@ test.describe('phone screens (city trip)', () => {
     return sheet
   }
 
-  test('Plan tab renders: header, half sheet and handle', async ({ page, api }) => {
-    const sheet = await planReady(page, api)
-    await boxSettled(sheet)
-    expect((await page.locator('.trip-page__header').boundingBox())!.height).toBeGreaterThan(0)
-  })
-
   test('Plan tab: the trip header leaves the map and the half sheet uncovered', async ({ page, api }) => {
     const sheet = await planReady(page, api)
     const sheetBox = await boxSettled(sheet)
