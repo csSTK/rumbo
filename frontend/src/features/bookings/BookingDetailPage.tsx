@@ -3,8 +3,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
+import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
+import { bookingExpenseInput, readBookingExpense, writeCreateExpenseFromBooking } from '../budget/local'
+import { dayIdForDate } from '../budget/summary'
+import { useParticipants } from '../trips/day/DayParticipants'
 import { canEditTrip, useDays, useLodgings, useTrip } from '../trips/hooks'
 import { memberName } from '../trips/members/memberName'
 import { useMeId, useTripMembers } from '../trips/members/storedMembers'
@@ -19,6 +23,7 @@ import {
   type Booking,
   type BookingInput,
 } from './api'
+import { knownZone, localDate } from './dates'
 import { BookingForm } from './BookingForm'
 import { useBooking, useBookingPending } from './hooks'
 import { writeDeleteBooking, writePatchBooking } from './local'
@@ -42,6 +47,15 @@ function travellerNames(booking: Booking, members: { user_id: string; display_na
   return ids.map((id) => members.find((m) => m.user_id === id)).filter((m) => m !== undefined).map((m) => memberName(m, meId)).join(', ')
 }
 
+/** The inputs of `bookingExpenseInput` that come from hooks: who joins the booking's date. */
+function useExpenseContext(tripId: string, booking: Booking | null | undefined, tripStart: string | null, days: { id: string; position: number }[] | undefined, meId: string | undefined) {
+  const date = booking?.starts_at ? localDate(booking.starts_at, knownZone(booking.timezone) ?? 'UTC') : (tripStart ?? '')
+  const participants = useParticipants(tripId, dayIdForDate(date, days ?? [], tripStart) ?? '')
+  // Nobody joining that day falls back to everyone, as in the add-expense sheet.
+  const joining = participants?.filter((p) => p.joining).map((p) => p.userId) ?? null
+  return { meId, tripStart, participantIds: joining && joining.length > 0 && joining.length < (participants?.length ?? 0) ? joining : null }
+}
+
 /** One booking: details, ticket, and (for editors) edit, delete and ticket upload. */
 export function BookingDetailPage({ tripId, bookingId }: { tripId: string; bookingId: string }) {
   const { t } = useTranslation('bookings')
@@ -57,10 +71,13 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
   const placeZones = usePlaceZones(booking ? [booking] : undefined)
+  const linkedExpense = useLive(() => readBookingExpense(db, bookingId), [bookingId])
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const expenseCtx = useExpenseContext(tripId, booking, trip.data?.start_date ?? null, days, meId)
 
   const layout = desktop ? 'desktop' : 'phone'
   const canEdit = canEditTrip(trip.data)
@@ -99,6 +116,14 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   async function save(input: BookingInput) {
     await writePatchBooking(db, bookingId, input)
     setEditing(false)
+  }
+
+  async function addExpense() {
+    const input = booking && expenseCtx && bookingExpenseInput(booking, expenseCtx)
+    if (!input) return
+    await run(async () => {
+      await writeCreateExpenseFromBooking(db, tripId, input)
+    })
   }
 
   async function remove() {
@@ -195,6 +220,25 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
               </div>
             ))}
           </dl>
+
+          {linkedExpense ? (
+            <p className="bookings__hint">
+              <Link to="/trips/$tripId/budget" params={{ tripId }}>
+                {t('detail.inBudget')}
+              </Link>
+            </p>
+          ) : (
+            canEdit &&
+            linkedExpense === null &&
+            booking.price_minor != null &&
+            booking.currency && (
+              <div className="bookings__ticket-actions">
+                <button type="button" className="bookings__button" disabled={busy || !meId} onClick={() => void addExpense()}>
+                  {t('detail.addExpense')}
+                </button>
+              </div>
+            )
+          )}
 
           <section className="bookings__ticket" aria-label={t('detail.ticketTitle')}>
             <h2 className="bookings__group-title">{t('detail.ticketTitle')}</h2>

@@ -155,3 +155,69 @@ describe('use as lodging', () => {
     expect(screen.queryByRole('button', { name: /lodging/ })).not.toBeInTheDocument()
   })
 })
+
+describe('add as expense', () => {
+  const addButton = () => screen.findByRole('button', { name: 'Add as expense' })
+  const queued = () => db.expenses.toArray()
+
+  it('queues one expense linked to the booking offline and turns into In budget', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await renderDetail(booking('b-exp'), { role: 'owner', offline: true, extra: () => db.setMeta(`members:${TRIP}`, MEMBERS) })
+    await userEvent.click(await addButton())
+    expect(await screen.findByRole('link', { name: 'In budget' })).toHaveAttribute('href', `/trips/${TRIP}/budget`)
+    expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+    const entry = (await db.outbox.toArray()).find((e) => e.table === 'expenses')
+    expect(entry?.data).toMatchObject({
+      trip_id: TRIP, booking_id: 'b-exp', paid_by_user_id: 'u1', category: 'transport', amount_minor: 4550, currency: 'EUR', note: 'Renfe', split_method: 'equal', shares: [],
+    })
+    expect(await queued()).toHaveLength(1)
+  })
+
+  it('creates a single expense on a double tap', async () => {
+    await renderDetail(booking('b-dbl'), { role: 'owner' })
+    const button = await addButton()
+    await userEvent.dblClick(button)
+    await screen.findByRole('link', { name: 'In budget' })
+    expect(await queued()).toHaveLength(1)
+  })
+
+  it('splits among the travellers of the booking', async () => {
+    await renderDetail(booking('b-trav', { traveller_ids: ['u2'] }), { role: 'owner' })
+    await userEvent.click(await addButton())
+    await screen.findByRole('link', { name: 'In budget' })
+    expect((await db.outbox.toArray())[0].data).toMatchObject({ shares: [{ user_id: 'u2' }] })
+  })
+
+  it('splits among the people joining the booking date without travellers', async () => {
+    await renderDetail(booking('b-day'), {
+      role: 'owner',
+      extra: async () => {
+        await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null, lodging_id: null } as never)
+        await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
+      },
+    })
+    await userEvent.click(await addButton())
+    await screen.findByRole('link', { name: 'In budget' })
+    expect((await db.outbox.toArray())[0].data).toMatchObject({ shares: [{ user_id: 'u1' }] })
+  })
+
+  it('shows In budget instead of the button when a live expense exists, and the button again after it is deleted', async () => {
+    const exp = { id: 'e1', version: 2, deleted_at: null, trip_id: TRIP, booking_id: 'b-has', amount_minor: 1, currency: 'EUR', spent_on: '2026-11-10' }
+    await renderDetail(booking('b-has'), { role: 'owner', extra: () => db.expenses.put(exp as never).then(() => undefined) })
+    expect(await screen.findByRole('link', { name: 'In budget' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+    cleanup()
+    await renderDetail(booking('b-has'), { role: 'owner', extra: () => db.expenses.put({ ...exp, deleted_at: 'x' } as never).then(() => undefined) })
+    expect(await addButton()).toBeInTheDocument()
+  })
+
+  it('shows no button without a price or for viewers', async () => {
+    await renderDetail(booking('b-free', { price_minor: null, currency: null }), { role: 'owner' })
+    await screen.findByText('Confirmation code')
+    expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+    cleanup()
+    await renderDetail(booking('b-view'), { role: 'viewer' })
+    await screen.findByText('Confirmation code')
+    expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+  })
+})

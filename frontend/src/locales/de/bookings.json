@@ -126,6 +126,8 @@
     "delete": "Löschen",
     "edit": "Bearbeiten",
     "travellers": "Für",
+    "addExpense": "Als Ausgabe hinzufügen",
+    "inBudget": "Im Budget",
     "everyone": "Alle",
     "travellerCount_one": "{{count}} Person",
     "travellerCount_other": "{{count}} Personen"
