@@ -14,6 +14,7 @@ import { isMine, useMineFilter, useMyId } from "../bookings/mine";
 import { isTransport, isTravelDay, transportForDay } from "../bookings/transport";
 import { useTransportPlaces } from "./day/useTransport";
 import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl } from "./today/pickToday";
+import { PreTrip } from "./today/PreTrip";
 import { TodayTransit } from "./today/TodayTransit";
 import { TodaySections } from "./today/TodaySections";
 import { SunLine } from "./sun/SunLine";
@@ -201,11 +202,14 @@ export function TodayPage({ tripId }: { tripId: string }) {
     body = <Empty tripId={tripId} title={t("noDates.title")} text={t("noDates.text")} />;
   } else if (pick.status === "before") {
     body = (
-      <Empty
-        tripId={tripId}
-        title={t("before.title")}
-        text={t("before.text", { count: pick.daysUntil })}
-      />
+      <>
+        <Empty
+          tripId={tripId}
+          title={t("before.title")}
+          text={t("before.text", { count: pick.daysUntil })}
+        />
+        <PreTrip trip={trip} days={days ?? []} />
+      </>
     );
   } else if (pick.status === "after") {
     body = <Empty tripId={tripId} title={t("after.title")} text={t("after.text")} />;

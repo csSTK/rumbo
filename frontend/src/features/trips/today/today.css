@@ -428,3 +428,47 @@ a.today__lodging-link:focus-visible {
 .today__transit-error {
   color: var(--color-danger-ink);
 }
+
+.today__pretrip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.today__pretrip-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.today__pretrip-title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink);
+}
+
+.today__pretrip-value {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.today__pretrip-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

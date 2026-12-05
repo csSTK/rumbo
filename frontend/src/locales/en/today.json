@@ -67,5 +67,33 @@
     "joining": "Joining today: {{names}}",
     "nobody": "Nobody is joining today.",
     "skipping": "You're not joining today."
+  },
+  "pretrip": {
+    "packing": {
+      "title": "Packing",
+      "progress": "{{checked}} of {{total}} items packed",
+      "mine": "Mine: {{checked}} of {{total}}",
+      "open": "Open packing list"
+    },
+    "documents": {
+      "title_one": "{{count}} document expires before the trip ends",
+      "title_other": "{{count}} documents expire before the trip ends",
+      "row": "{{title}} · {{date}}",
+      "open": "Open documents"
+    },
+    "lodging": {
+      "title": "Places to sleep",
+      "count_one": "{{count}} night without a place to sleep",
+      "count_other": "{{count}} nights without a place to sleep",
+      "add": "Add lodging"
+    },
+    "balance": {
+      "title": "Open balances",
+      "open_one": "{{count}} payment still open",
+      "open_other": "{{count}} payments still open",
+      "owedToMe": "The group owes you {{amount}}",
+      "iOwe": "You owe {{amount}}",
+      "link": "Open budget"
+    }
   }
 }

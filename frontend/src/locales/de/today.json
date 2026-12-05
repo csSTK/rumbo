@@ -67,5 +67,33 @@
     "joining": "Heute dabei: {{names}}",
     "nobody": "Heute ist niemand dabei.",
     "skipping": "Du bist heute nicht dabei."
+  },
+  "pretrip": {
+    "packing": {
+      "title": "Packen",
+      "progress": "{{checked}} von {{total}} Dingen gepackt",
+      "mine": "Meine: {{checked}} von {{total}}",
+      "open": "Packliste öffnen"
+    },
+    "documents": {
+      "title_one": "{{count}} Dokument läuft vor Reiseende ab",
+      "title_other": "{{count}} Dokumente laufen vor Reiseende ab",
+      "row": "{{title}} · {{date}}",
+      "open": "Dokumente öffnen"
+    },
+    "lodging": {
+      "title": "Unterkünfte",
+      "count_one": "{{count}} Nacht ohne Schlafplatz",
+      "count_other": "{{count}} Nächte ohne Schlafplatz",
+      "add": "Unterkunft hinzufügen"
+    },
+    "balance": {
+      "title": "Offene Salden",
+      "open_one": "{{count}} Zahlung noch offen",
+      "open_other": "{{count}} Zahlungen noch offen",
+      "owedToMe": "Die Gruppe schuldet dir {{amount}}",
+      "iOwe": "Du schuldest {{amount}}",
+      "link": "Budget öffnen"
+    }
   }
 }
