@@ -367,7 +367,8 @@
     "cancel": "Abbrechen",
     "timedNote": "Stopps mit festgelegter Zeit bleiben an ihrem Platz.",
     "stops": "Vorgeschlagene Reihenfolge",
-    "start": "Start: {{name}}"
+    "start": "Start: {{name}}",
+    "stopsChanged": "Die Stopps haben sich geändert. Schließe das Fenster und öffne es erneut."
   },
   "sun": {
     "line": "Sonnenaufgang {{rise}} · Sonnenuntergang {{set}}",

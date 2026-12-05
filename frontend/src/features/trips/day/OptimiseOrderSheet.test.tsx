@@ -109,9 +109,39 @@ describe("OptimiseOrderSheet", () => {
 
   it("applies the proposed order and closes", async () => {
     const { onApply, onClose } = renderSheet(UNSORTED, fail(503));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onApply).toHaveBeenCalledWith(["s1", "s3", "s2"]);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("disables Apply while the travel-time check is pending, so the shown order is the applied one", async () => {
+    let resolve: (r: Response) => void = () => {};
+    const { onApply } = renderSheet(UNSORTED, () => new Promise<Response>((r) => (resolve = r)));
+    expect(screen.getByText("Checking travel times…")).toBeInTheDocument();
+    const apply = screen.getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+    await userEvent.click(apply);
+    expect(onApply).not.toHaveBeenCalled();
+    resolve(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: [[0, 6000, 600], [6000, 0, 600], [600, 600, 0]] }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply).toHaveBeenCalledWith(["s1", "s3", "s2"]);
+  });
+
+  it("blocks Apply when the day's stops changed since the sheet opened", async () => {
+    vi.stubGlobal("fetch", vi.fn(fail(503)));
+    const onApply = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (stops: Stop[]) => (
+      <QueryClientProvider client={client}>
+        <OptimiseOrderSheet tripId="t1" dayId="d1" stops={stops} start={null} onApply={onApply} onClose={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(UNSORTED));
+    rerender(ui([...UNSORTED, stop("s4", 3, 3)]));
+    expect(screen.getByText("The stops changed. Close this and open Optimise order again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 
   it("changes nothing on Cancel", async () => {

@@ -367,7 +367,8 @@
     "cancel": "Cancel",
     "timedNote": "Stops with a set time keep their place.",
     "stops": "Proposed order",
-    "start": "Start: {{name}}"
+    "start": "Start: {{name}}",
+    "stopsChanged": "The stops changed. Close this and open Optimise order again."
   },
   "sun": {
     "line": "Sunrise {{rise}} · Sunset {{set}}",

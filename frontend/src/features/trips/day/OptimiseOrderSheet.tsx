@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { Sheet } from "../../../shared/ui/Sheet";
@@ -32,6 +32,9 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
   const { t } = useTranslation("day");
   const online = useOnlineStatus();
   const stopIds = stops.map((s) => s.id);
+  // The stop ids the user opened the sheet on: Apply is blocked once sync changes the day's stops.
+  const [openedWith] = useState(() => stopIds.join("|"));
+  const stopsChanged = stopIds.join("|") !== openedWith;
   const pointCount = stops.length + (start ? 1 : 0);
   const usable = online && pointCount >= 2 && pointCount <= MATRIX_MAX_POINTS;
 
@@ -64,6 +67,7 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
 
   const result = timed?.result ?? straight;
   const names = new Map(stops.map((s) => [s.id, s.place.name]));
+  const checking = usable && matrix.isPending;
   const format = timed ? formatDuration : formatDistance;
 
   return (
@@ -95,7 +99,12 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
           {t("optimise.best")}
         </p>
       )}
-      {usable && matrix.isPending && (
+      {stopsChanged && (
+        <p className="sheet__text" role="status">
+          {t("optimise.stopsChanged")}
+        </p>
+      )}
+      {checking && (
         <p className="sheet__text" role="status">
           {t("optimise.refining")}
         </p>
@@ -108,6 +117,7 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
           <button
             type="button"
             className="sheet__button"
+            disabled={checking || stopsChanged}
             onClick={() => {
               onApply(result.order);
               onClose();
