@@ -607,6 +607,16 @@ export async function writeMoveDay(db: RumboDb, dayId: string, position: number)
   await enqueueChange(db, "days", dayId, { position: at });
 }
 
+/** Sets (or clears, with null/blank) a day's title; the title is trimmed and capped at the server's 200 characters. */
+export async function writeSetDayTitle(db: RumboDb, dayId: string, title: string | null): Promise<void> {
+  await requireRole(db, await tripOfDay(db, dayId));
+  const day = await db.days.get(dayId);
+  if (!day || !live(day)) return;
+  const clean = title?.trim().slice(0, 200) || null;
+  if ((day.title ?? null) === clean) return;
+  await enqueueChange(db, "days", dayId, { title: clean });
+}
+
 /** Deletes a day (tombstone) and closes the position gap. Its stops hide with it. */
 export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> {
   await requireRole(db, await tripOfDay(db, dayId));

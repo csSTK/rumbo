@@ -46,8 +46,8 @@ const stop = (id: string, position: number): SeedStop => ({
   version: 1,
 });
 
-const day = (id: string, position: number, stay: string | null, stops: SeedStop[] = []): SeedDay =>
-  ({ id, trip_id: T, position, title: null, notes: null, overnight_stop_id: null, stay_id: stay, version: 1, stops }) as SeedDay;
+const day = (id: string, position: number, stay: string | null, stops: SeedStop[] = [], title: string | null = null): SeedDay =>
+  ({ id, trip_id: T, position, title, notes: null, overnight_stop_id: null, stay_id: stay, version: 1, stops }) as SeedDay;
 
 const place = (id: string, name: string) => ({
   id, version: 1, deleted_at: null, name, longitude: -9, latitude: 38, address: null, country_code: "PT", timezone: null, category: "city",
@@ -57,12 +57,12 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip"; origin?: boolean } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { hidePortoPlace?: boolean; style?: "city_trip" | "road_trip"; origin?: boolean; titled?: boolean } = {}) {
   const style = opts.style ?? "city_trip";
   await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
     day("d2", 1, "A", [stop("s2", 0)]),
-    day("d3", 2, "B"),
+    day("d3", 2, "B", [], opts.titled ? "Port cellars" : null),
     day("d4", 3, null),
   ]);
   await db.places.bulkPut([...(opts.origin ? [place("p-ham", "Hamburg")] : []), place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
@@ -108,6 +108,14 @@ const header = (name: string) => screen.findByRole("group", { name: `Stay ${name
 const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
 
 describe("stays in the day view", () => {
+  it("exposes the day title on the day button, and Day N without one", async () => {
+    await setup("owner", { titled: true });
+    const porto = await header("Porto");
+    const button = within(porto).getByRole("button", { name: "Day 3: Port cellars in Porto" });
+    expect(button).toHaveTextContent("Port cellars");
+    expect(within(await header("Lisbon")).getByRole("button", { name: "Day 1 in Lisbon" })).toHaveTextContent("Day 1");
+  });
+
   const searchUrls = (f: ReturnType<typeof vi.fn>) =>
     f.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/places/search"));
 

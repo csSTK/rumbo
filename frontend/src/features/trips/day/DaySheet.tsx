@@ -30,6 +30,7 @@ import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { DayParticipants } from "./DayParticipants";
 import { DayStats } from "./DayStats";
+import { DayTitle } from "./DayTitle";
 import { DriveLegRow } from "./DriveLegRow";
 import { LegConnector } from "./LegConnector";
 import { GlassSheet } from "./GlassSheet";
@@ -274,6 +275,16 @@ export function DaySheet({
         <p role="alert" className="day-sheet__notice">
           {t("sheet.saveFailed")}
         </p>
+      )}
+
+      {selected && !openStop && (
+        <DayTitle
+          key={`title-${selected.id}`}
+          number={selectedIndex + 1}
+          title={selected.title}
+          canEdit={canEdit}
+          onRename={(title) => void edits.renameDay(selected.id, title)}
+        />
       )}
 
       {selected && !openStop && <DayParticipants key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}

@@ -22,7 +22,10 @@
     "pickDay": "Wähle einen Tag, um seine Stopps zu sehen und zu planen.",
     "noStops": "Noch keine Stopps.",
     "timesOutdated": "Zeiten sind evtl. veraltet, bis du online und synchronisiert bist.",
-    "resize": "Größe ändern"
+    "resize": "Größe ändern",
+    "renameDay": "Tag {{n}} umbenennen",
+    "titleLabel": "Tagestitel",
+    "titlePlaceholder": "Tag benennen"
   },
   "leg": {
     "walk": "{{duration}} zu Fuß",
@@ -166,7 +169,9 @@
     "addAs": "{{name}} als Aufenthalt hinzufügen",
     "nightsLabel": "Nächte",
     "markerName_one": "{{place}}, {{count}} Nacht",
-    "markerName_other": "{{place}}, {{count}} Nächte"
+    "markerName_other": "{{place}}, {{count}} Nächte",
+    "dayInTitled": "Tag {{n}}: {{title}} in {{place}}",
+    "dayNoStayTitled": "Tag {{n}}: {{title}}"
   },
   "issues": {
     "aStop": "Ein Stopp",

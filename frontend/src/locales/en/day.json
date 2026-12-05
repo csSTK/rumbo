@@ -22,7 +22,10 @@
     "pickDay": "Pick a day to see and plan its stops.",
     "noStops": "No stops yet.",
     "timesOutdated": "Times may be outdated until you are online and synced.",
-    "resize": "Resize sheet"
+    "resize": "Resize sheet",
+    "renameDay": "Rename Day {{n}}",
+    "titleLabel": "Day title",
+    "titlePlaceholder": "Name this day"
   },
   "leg": {
     "walk": "Walk {{duration}}",
@@ -166,7 +169,9 @@
     "addAs": "Add {{name}} as a stay",
     "nightsLabel": "Nights",
     "markerName_one": "{{place}}, {{count}} night",
-    "markerName_other": "{{place}}, {{count}} nights"
+    "markerName_other": "{{place}}, {{count}} nights",
+    "dayInTitled": "Day {{n}}: {{title}} in {{place}}",
+    "dayNoStayTitled": "Day {{n}}: {{title}}"
   },
   "issues": {
     "aStop": "A stop",

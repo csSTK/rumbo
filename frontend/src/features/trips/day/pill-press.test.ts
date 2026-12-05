@@ -36,4 +36,14 @@ describe('day sheet pill press feedback', () => {
     expect(selectors).not.toContain('.day-sheet__pill:active')
     expect(selectors).toContain('.day-sheet__pill:active:not(:disabled)')
   })
+
+  it('gives the day title edit button press, reduced-motion and focus rules', () => {
+    expect(pressRuleSelectors(css)).toContain('.day-title__edit:active')
+    expect(pressResetSelectors(css)).toContain('.day-title__edit:active')
+    expect(css).toMatch(/\.day-title__edit:focus-visible,[^{]*\.day-title__input:focus-visible[^{]*\{[^}]*shadow-focus/)
+  })
+
+  it('cuts long day titles on stay day buttons with an ellipsis', () => {
+    expect(css).toMatch(/\.stay__days \.day-sheet__pill,[^{]*\{[^}]*text-overflow:\s*ellipsis/)
+  })
 })

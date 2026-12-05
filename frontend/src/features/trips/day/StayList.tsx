@@ -97,9 +97,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
         <ul className="transport__list">
           {list.map((d) => (
             <li key={d.id} className="stay__travel">
-              <button type="button" className="day-sheet__pill" aria-label={t("stay.dayNoStay", { n: days.findIndex((x) => x.id === d.id) + 1 })} onClick={() => onSelectDay(d.id)}>
-                {t("sheet.day", { n: days.findIndex((x) => x.id === d.id) + 1 })}
-              </button>
+              {dayButton(d, (n, title) => t(title ? "stay.dayNoStayTitled" : "stay.dayNoStay", { n, title }))}
               <span className="stay__meta">
                 {(transport?.get(d.id) ?? []).map((r) => (
                   <span key={`${r.booking.id}-${r.role}`}>{rowLabel(t, r)}{r.role !== "overnight" && r.number ? ` · ${r.number}` : ""}</span>
@@ -118,17 +116,15 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
     else void edits.setNights(stay.id, stay.nights - 1);
   }
 
-  const dayButton = (d: Day, label: string) => (
-    <button
-      key={d.id}
-      type="button"
-      className="day-sheet__pill"
-      aria-label={label}
-      onClick={() => onSelectDay(d.id)}
-    >
-      {t("sheet.day", { n: days.findIndex((x) => x.id === d.id) + 1 })}
-    </button>
-  );
+  const dayButton = (d: Day, label: (n: number, title: string | null) => string) => {
+    const n = days.findIndex((x) => x.id === d.id) + 1;
+    const title = d.title?.trim() || null;
+    return (
+      <button key={d.id} type="button" className="day-sheet__pill" aria-label={label(n, title)} onClick={() => onSelectDay(d.id)}>
+        {title ?? t("sheet.day", { n })}
+      </button>
+    );
+  };
 
   // Add transport for the gap before `next` (null: after the last stay), from the previous stay or the origin.
   const addTransport = (next: Stay | null) => {
@@ -222,7 +218,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
                   </div>
                 )}
               </div>
-              <div className="stay__days">{stay.days.map((d) => dayButton(d, t("stay.dayIn", { n: days.findIndex((x) => x.id === d.id) + 1, place: stay.place.name })))}</div>
+              <div className="stay__days">{stay.days.map((d) => dayButton(d, (n, title) => t(title ? "stay.dayInTitled" : "stay.dayIn", { n, title, place: stay.place.name })))}</div>
               {lodgings.some((l) => l.days[0]?.stay_id === stay.id) && (
               <ul className="lodging-list" aria-label={t("lodging.listLabel", { place: stay.place.name })}>
                 {lodgings
@@ -267,7 +263,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
         <section className="stay" role="group" aria-label={t("stay.other")}>
           <h3 className="stay__name">{t("stay.other")}</h3>
           <div className="stay__days">
-            {loose.map((d) => dayButton(d, t("stay.dayNoStay", { n: days.findIndex((x) => x.id === d.id) + 1 })))}
+            {loose.map((d) => dayButton(d, (n, title) => t(title ? "stay.dayNoStayTitled" : "stay.dayNoStay", { n, title })))}
           </div>
         </section>
       )}

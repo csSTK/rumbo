@@ -13,6 +13,7 @@ import {
   writeMoveDay,
   writeMoveStay,
   writePatchStop,
+  writeSetDayTitle,
   writeSetStayNights,
   writeUpdateLodging,
   type LodgingEdit,
@@ -41,6 +42,7 @@ export function useDayEdits(tripId: string) {
     /** Appends a day; resolves to its id (undefined when the write failed). */
     newDay: () => run(() => writeCreateDay(db, tripId)),
     moveDay: (dayId: string, position: number) => run(() => writeMoveDay(db, dayId, position)),
+    renameDay: (dayId: string, title: string | null) => run(() => writeSetDayTitle(db, dayId, title)),
     removeDay: (dayId: string) => run(() => writeDeleteDay(db, dayId)),
     add: (dayId: string, place: PlaceResult, kind?: StopKind) =>
       run(() => writeAddStop(db, dayId, place, kind)),
