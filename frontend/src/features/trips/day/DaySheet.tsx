@@ -1,56 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
-import { Link } from "@tanstack/react-router";
 import { useBookings } from "../../bookings/hooks";
-import { coversNight, isTravelDay } from "../../bookings/transport";
-import { DayTransport, overnightLabel } from "./DayTransport";
+import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
 import { writeAddItem } from "../../wishlist/local";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
-import { useTolls } from "../../tolls/api";
-import { TollCard } from "../../tolls/TollCard";
-import { useDayWeather } from "../../weather/api";
-import { useDayHolidayRow } from "../../holidays/api";
-import { BudgetIdeas } from "../../hints/BudgetIdeas";
-import { CityExplore } from "../../pois/CityExplore";
-import { PoiSearch } from "../../pois/PoiSearch";
 import { FixDay } from "../../planner/FixDay";
-import { PrivateNote } from "../../notes/PrivateNote";
-import { DayJournal } from "../../journal/DayJournal";
 import { PollsSection } from "../../polls/PollsSection";
 import { useVoteTray } from "../../polls/useVoteTray";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
-import { AddStop } from "./AddStop";
 import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
-import { DayParticipants } from "./DayParticipants";
-import { DayStats } from "./DayStats";
-import { DayTitle } from "./DayTitle";
-import { DriveLegRow } from "./DriveLegRow";
-import { LegConnector } from "./LegConnector";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { PlusIcon, TrashIcon } from "./icons";
-import { legsForDay, summarize } from "./stats";
+import { PlusIcon } from "./icons";
 import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
-import { StayList } from "./StayList";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
-import { StopRow } from "./StopRow";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
-import { dayStartPoint, isPinned } from "./optimiseOrder";
+import { dayStartPoint } from "./optimiseOrder";
 import { useDayEdits } from "./useDayEdits";
-import { Warnings } from "./Warnings";
 import "./day.css";
-import { SunLine } from "../sun/SunLine";
+import { DayHeaderSection, DayParticipantsSection, DayTransportSection, PlaceToSleepSection, DayActionsSection, DayWarningsSection, OverviewHint, OverviewStaysSection, PrivateNoteSection, DayStopsSection, AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection } from "./sections";
 
 interface Props {
   tripId: string;
@@ -148,13 +126,9 @@ export function DaySheet({
   const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
   const edits = useDayEdits(tripId);
-  const tolls = useTolls().data;
-  const weather = useDayWeather(tripId, selectedId);
-  const holidays = useDayHolidayRow(tripId, selectedId);
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const rows = useRef<HTMLElement[]>([]);
   const [announcement, setAnnouncement] = useState("");
   const selected = days.find((d) => d.id === selectedId) ?? null;
@@ -191,8 +165,6 @@ export function DaySheet({
   const etas = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
   const etaOutdated = !online || (pending ?? 0) > 0 || schedule.data?.fromCache === true;
 
-  const summary = summarize(legsForDay(days, selected, legs));
-  const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
 
   /** "Suggest chargers" for an EV range warning on a routed leg; editors, online (the control disables itself offline). */
   function chargerAction(issue: Issue) {
@@ -278,7 +250,7 @@ export function DaySheet({
       )}
 
       {selected && !openStop && (
-        <DayTitle
+        <DayHeaderSection
           key={`title-${selected.id}`}
           number={selectedIndex + 1}
           title={selected.title}
@@ -287,10 +259,10 @@ export function DaySheet({
         />
       )}
 
-      {selected && !openStop && <DayParticipants key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}
+      {selected && !openStop && <DayParticipantsSection key={selected.id} tripId={tripId} dayId={selected.id} role={role} />}
 
       {selected && !openStop && (
-        <DayTransport
+        <DayTransportSection
           key={`transport-${selected.id}`}
           tripId={tripId}
           rows={transport.get(selected.id) ?? []}
@@ -299,118 +271,55 @@ export function DaySheet({
         />
       )}
 
-      {selected && !openStop && (canEdit || selected.lodging_id || coversNight(transport.get(selected.id) ?? [])) && (
-        <div className="lodging-row" role="group" aria-label={t("lodging.rowLabel")}>
-          {(() => {
-            const tonight = lodgings.find((l) => l.id === selected.lodging_id);
-            const overnight = transport.get(selected.id)?.find((r) => r.role === "overnight");
-            return !tonight && overnight ? (
-              <Link to="/trips/$tripId/bookings/$bookingId" params={{ tripId, bookingId: overnight.booking.id }} className="lodging-row__name transport__overnight">
-                {overnightLabel(t, overnight)}
-              </Link>
-            ) : tonight ? (
-              <>
-                <span className="lodging-row__name">{tonight.place.name}</span>
-                {canEdit && (
-                  <button type="button" className="lodging-list__button" onClick={() => setPicker({ mode: "place", day: selected, lodging: tonight })}>
-                    {t("lodging.changePlace")}
-                  </button>
-                )}
-              </>
-            ) : canEdit ? (
-              <>
-                <span className="lodging-row__label">{t("lodging.rowLabel")}</span>
-                <button type="button" className="lodging-list__button" onClick={() => setPicker({ mode: "add", day: selected })}>
-                  {t(walking ? "lodging.addHotel" : "lodging.addPlace")}
-                </button>
-              </>
-            ) : null;
-          })()}
-        </div>
+      {selected && !openStop && (
+        <PlaceToSleepSection
+          tripId={tripId}
+          day={selected}
+          lodgings={lodgings}
+          rows={transport.get(selected.id) ?? []}
+          canEdit={canEdit}
+          walking={walking}
+          onPick={setPicker}
+        />
       )}
 
       {canEdit && selected && !openStop && (
-        <div className="day-sheet__manage" role="group" aria-label={t("sheet.manage")}>
-          <button
-            type="button"
-            className="day-sheet__secondary"
-            disabled={selectedIndex === 0}
-            onClick={() => void edits.moveDay(selected.id, selectedIndex - 1)}
-          >
-            {t("sheet.moveEarlier")}
-          </button>
-          <button
-            type="button"
-            className="day-sheet__secondary"
-            disabled={selectedIndex === days.length - 1}
-            onClick={() => void edits.moveDay(selected.id, selectedIndex + 1)}
-          >
-            {t("sheet.moveLater")}
-          </button>
-          <button type="button" className="day-sheet__danger" onClick={() => setConfirmDelete(true)}>
-            <TrashIcon />
-            {t("sheet.delete")}
-          </button>
-        </div>
-      )}
-
-      {confirmDelete && selected && (
-        <ConfirmDialog
-          title={t("sheet.deleteTitle", { n: selectedIndex + 1 })}
-          message={
-            selected.stops.length > 0
-              ? t("sheet.deleteStops", { count: selected.stops.length })
-              : t("sheet.deleteNoStops")
-          }
-          confirmLabel={t("sheet.deleteConfirm")}
-          onCancel={() => setConfirmDelete(false)}
-          onConfirm={() => {
-            setConfirmDelete(false);
-            void edits.removeDay(selected.id);
+        <DayActionsSection
+          day={selected}
+          index={selectedIndex}
+          dayCount={days.length}
+          onMove={(id, position) => void edits.moveDay(id, position)}
+          onRemove={(id) => {
+            void edits.removeDay(id);
             select(null);
           }}
         />
       )}
 
       {days.length > 0 && !openStop && (
-        <>
-          {selected && <SunLine trip={tripData} day={selected} stays={stays} />}
-          <DayStats
-            scope={selected ? "Day" : "Trip"}
-            summary={summary}
-            budget={dailyBudget}
-            dayCount={selected ? null : days.length}
-            canEdit={canEdit}
-            retrying={retryingLegs}
-            onRetry={onRetryLegs}
-            routingUnavailable={routingUnavailable}
-            tolls={tolls}
-            weather={weather}
-            holidays={holidays}
-            walking={walking}
-          />
-          {!selected && !walking && <TollCard days={days} legs={legs} tolls={tolls} />}
-          {!online && (
-            <p className="day-sheet__hint">
-              {t(walking ? "sheet.onlineOnlyWalking" : "sheet.onlineOnlyDriving")}
-            </p>
-          )}
-          <Warnings key={selected?.id ?? "trip"} issues={shownIssues} action={chargerAction} tripId={tripId} role={role} />
-        </>
+        <DayWarningsSection
+          tripId={tripId}
+          trip={tripData}
+          days={days}
+          selected={selected}
+          legs={legs}
+          stays={stays}
+          issues={issues}
+          dailyBudget={dailyBudget}
+          role={role}
+          canEdit={canEdit}
+          walking={walking}
+          onRetryLegs={onRetryLegs}
+          retryingLegs={retryingLegs}
+          routingUnavailable={routingUnavailable}
+          action={chargerAction}
+        />
       )}
 
-      {!selected && (
-        <p className="day-sheet__hint">
-          {days.length === 0
-            ? canEdit
-              ? t("sheet.noDaysEdit")
-              : t("sheet.noDaysView")
-            : t("sheet.pickDay")}
-        </p>
-      )}
+      {!selected && <OverviewHint dayCount={days.length} canEdit={canEdit} />}
 
       {!selected && stays && (stays.length > 0 || canEdit) && (
-        <StayList
+        <OverviewStaysSection
           stays={stays}
           days={days}
           startDate={tripData?.start_date ?? null}
@@ -439,7 +348,7 @@ export function DaySheet({
         />
       )}
 
-      {!selected && <PrivateNote key="note-trip" tripId={tripId} target={{ kind: "trip" }} />}
+      {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
 
       {selected && openStop && (
         <StopDetail
@@ -458,59 +367,27 @@ export function DaySheet({
 
       {selected && !openStop && (
         <>
-          {selected.stops.length === 0 && <p className="day-sheet__hint">{t("sheet.noStops")}</p>}
-          {etas.size > 0 && etaOutdated && (
-            <p className="day-sheet__hint">{t("sheet.timesOutdated")}</p>
-          )}
-          <p className="stop-row__live" aria-live="polite" aria-atomic="true" data-testid="stop-live">
-            {announcement}
-          </p>
-          {canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 && (
-            <div className="day-sheet__manage">
-              <button type="button" className="day-sheet__secondary" onClick={() => setOptimising(true)}>
-                {t("optimise.action")}
-              </button>
-            </div>
-          )}
-          <ul className="day-sheet__stops">
-            {selected.stops.map((s, i) => (
-              <Fragment key={s.id}>
-              <StopRow
-                stop={s}
-                eta={etas.get(s.id)}
-                index={i}
-                count={selected.stops.length}
-                rows={rows}
-                onAnnounce={(m) => setAnnouncement((prev) => (prev === m ? `${m}\u00a0` : m))}
-                overnight={
-                  selected.overnight_stop_id
-                    ? s.id === selected.overnight_stop_id
-                    : false
-                }
-                canEdit={canEdit}
-                onMove={(to) => void edits.patch(s.id, { position: to })}
-                onRemove={() => void edits.remove(s.id)}
-                onOpen={() => setOpenStopId(s.id)}
-              />
-              {!walking && i < selected.stops.length - 1 && (
-                <DriveLegRow leg={legs.find((l) => l.from_stop_id === s.id && l.to_stop_id === selected.stops[i + 1].id)} />
-              )}
-              {walking && i < selected.stops.length - 1 && (
-                <LegConnector
-                  tripId={tripId}
-                  date={dateOfPosition(tripData?.start_date ?? null, selected.position)}
-                  zone={zones?.get(s.place_id) ?? null}
-                  from={s}
-                  to={selected.stops[i + 1]}
-                  leg={legs.find((l) => l.from_stop_id === s.id && l.to_stop_id === selected.stops[i + 1].id)}
-                />
-              )}
-              </Fragment>
-            ))}
-          </ul>
+          <DayStopsSection
+            tripId={tripId}
+            day={selected}
+            legs={legs}
+            walking={walking}
+            canEdit={canEdit}
+            startDate={tripData?.start_date ?? null}
+            etas={etas}
+            etaOutdated={etaOutdated}
+            zones={zones}
+            rows={rows}
+            announcement={announcement}
+            onAnnounce={(m) => setAnnouncement((prev) => (prev === m ? `${m}\u00a0` : m))}
+            onMove={(s, to) => void edits.patch(s.id, { position: to })}
+            onRemove={(s) => void edits.remove(s.id)}
+            onOpen={(s) => setOpenStopId(s.id)}
+            onOptimise={() => setOptimising(true)}
+          />
           <FixDay key={selected.id} tripId={tripId} dayId={selected.id} role={role} />
           {canEdit && (
-            <AddStop
+            <AddStopSection
               near={near}
               bbox={bbox}
               onPick={(place) => void edits.add(selected.id, place)}
@@ -518,7 +395,7 @@ export function DaySheet({
               onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
             />
           )}
-          <BudgetIdeas
+          <BudgetIdeasSection
             key={`hints-${selected.id}`}
             tripId={tripId}
             dayId={selected.id}
@@ -526,7 +403,8 @@ export function DaySheet({
             onAdd={(poi, kind) => void edits.add(selected.id, poi, kind)}
           />
           {walking ? (
-            <CityExplore
+            <ExploreSection
+              walking
               bbox={bbox}
               key={`explore-${selected.id}`}
               near={near}
@@ -537,7 +415,8 @@ export function DaySheet({
               onMarkers={onPoiMarkers}
             />
           ) : (
-            <PoiSearch
+            <ExploreSection
+              walking={false}
               key={`poi-${selected.id}`}
               tripId={tripId}
               days={days}
@@ -562,8 +441,8 @@ export function DaySheet({
             tray={tray}
             onMarkers={onPollMarkers}
           />
-          <PrivateNote key={`note-${selected.id}`} tripId={tripId} target={{ kind: "day", id: selected.id }} />
-          <DayJournal key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
+          <PrivateNoteSection key={`note-${selected.id}`} tripId={tripId} dayId={selected.id} />
+          <JournalSection key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
       {/* Wait for the local store: a start that settles late would fire a matrix request per intermediate start. */}
