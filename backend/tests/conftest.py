@@ -15,6 +15,7 @@ from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
 from rumbo.common.db import get_session
+from rumbo.config import Settings
 from rumbo.holidays.service import _failed_at
 from rumbo.integrations.fx import EcbClient, FxFetchError
 from rumbo.integrations.holidays import HolidayError, NagerHolidaySource
@@ -136,6 +137,20 @@ def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
     client = DraftClient()
     monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
     return client
+
+
+# The env files Settings reads in production; the autouse fixture below blanks them per test.
+SETTINGS_ENV_FILES = Settings.model_config["env_file"]
+
+
+@pytest.fixture(autouse=True)
+def no_dotenv_in_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A developer's root .env never leaks into Settings() in tests.
+
+    Tests that need a value set the environment or pass it explicitly; one that checks the
+    env-file loading itself passes `_env_file=...` (which overrides this).
+    """
+    monkeypatch.setitem(Settings.model_config, "env_file", ())
 
 
 @pytest.fixture(autouse=True)

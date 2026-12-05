@@ -18,8 +18,9 @@ def test_settings_read_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_default_env_file_is_repo_root_env_independent_of_cwd() -> None:
     from rumbo.config import REPO_ROOT_ENV_FILE
+    from tests.conftest import SETTINGS_ENV_FILES
 
-    env_files = Settings.model_config["env_file"]
+    env_files = SETTINGS_ENV_FILES
     assert REPO_ROOT_ENV_FILE in env_files
     assert REPO_ROOT_ENV_FILE.is_absolute()
     # the repo root is the directory holding backend/ and CLAUDE.md
