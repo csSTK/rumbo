@@ -32,8 +32,11 @@ const proposal = {
   ],
 }
 
-function renderSheet(props: { canConfirm?: boolean; onClose?: () => void; view?: { day_id?: string } } = {}) {
+function renderSheet(
+  props: { canConfirm?: boolean; onClose?: () => void; view?: { day_id?: string; stop_id?: string }; issues?: unknown[] } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (props.issues) client.setQueryData(['trips', TRIP, 'feasibility'], props.issues)
   return render(
     <QueryClientProvider client={client}>
       <ChatSheet tripId={TRIP} canConfirm={props.canConfirm ?? true} view={props.view} onClose={props.onClose ?? (() => {})} />
@@ -722,6 +725,106 @@ describe('ChatSheet', () => {
       renderSheet({ canConfirm: false, view: { day_id: 'd1' } })
       expect(await screen.findByText('Cafe Alfama')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('starters and context chip', () => {
+    const day = (id: string, position: number, title: string | null = null) => ({
+      id,
+      trip_id: TRIP,
+      position,
+      title,
+      notes: null,
+      overnight_stop_id: null,
+      version: 1,
+      stops: [],
+    })
+    const seed = () =>
+      seedItinerary({ id: TRIP, title: 'T', travel_style: 'road_trip', daily_budget_minor: 5000 }, 'editor', [
+        day('d1', 0),
+        day('d2', 1, 'Coast'),
+      ])
+    const overfull = { severity: 'warning', day_id: 'd2', stop_id: null, code: 'day_overfull', message: '' }
+    const empty = () =>
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([]),
+        [`POST /api/trips/${TRIP}/chat-sessions`]: () => json(session, 201),
+        'POST /api/chat-sessions/s1/messages': () => new Response(sse('done', { message_id: 'm1', places: [] }), { status: 200 }),
+      })
+
+    it('offers starters for the trip state when the chat is empty and sends the tapped one', async () => {
+      await seed()
+      const calls = empty()
+      renderSheet({ view: { day_id: 'd2' }, issues: [overfull] })
+      const starter = await screen.findByRole('button', { name: 'Make day 2 less packed' })
+      expect(screen.getByRole('button', { name: "What's left in the budget?" })).toBeInTheDocument()
+      await userEvent.click(starter)
+      const post = await waitFor(() => calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')!)
+      expect(JSON.parse(post.init!.body as string)).toEqual({ text: 'Make day 2 less packed', view: { day_id: 'd2' } })
+      expect(await screen.findByText('Make day 2 less packed')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: "What's left in the budget?" })).not.toBeInTheDocument()
+    })
+
+    it('offers no starters when the conversation already has messages', async () => {
+      await seed()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Hello' }] })]),
+      })
+      renderSheet({ issues: [overfull] })
+      expect(await screen.findByText('Hello')).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Suggestions' })).not.toBeInTheDocument()
+    })
+
+    it('shows the open day in a chip and drops the view from the send when it is removed', async () => {
+      await seed()
+      const calls = empty()
+      renderSheet({ view: { day_id: 'd2' } })
+      expect(await screen.findByText('Coast')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Remove Coast from the question' }))
+      expect(screen.queryByText('Coast')).not.toBeInTheDocument()
+      await send('Where to eat?')
+      const post = await waitFor(() => calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')!)
+      expect(JSON.parse(post.init!.body as string)).toEqual({ text: 'Where to eat?' })
+    })
+
+    it('moves focus to the input when the chip is removed', async () => {
+      await seed()
+      empty()
+      renderSheet({ view: { day_id: 'd2' } })
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove Coast from the question' }))
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+    })
+
+    it('keeps focus on the input after a starter is tapped', async () => {
+      await seed()
+      empty()
+      renderSheet()
+      await userEvent.click(await screen.findByRole('button', { name: 'Check my trip for problems' }))
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('brings the chip back when another day opens', async () => {
+      await seed()
+      empty()
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const sheet = (day: string) => (
+        <QueryClientProvider client={client}>
+          <ChatSheet tripId={TRIP} canConfirm view={{ day_id: day }} onClose={() => {}} />
+        </QueryClientProvider>
+      )
+      const { rerender } = render(sheet('d2'))
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove Coast from the question' }))
+      expect(screen.queryByText('Coast')).not.toBeInTheDocument()
+      rerender(sheet('d1'))
+      expect(await screen.findByText('Day 1')).toBeInTheDocument()
+    })
+
+    it('shows the day number when the day has no title', async () => {
+      await seed()
+      empty()
+      renderSheet({ view: { day_id: 'd1' } })
+      expect(await screen.findByText('Day 1')).toBeInTheDocument()
     })
   })
 })

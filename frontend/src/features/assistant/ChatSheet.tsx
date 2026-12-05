@@ -1,11 +1,17 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
 import { apiErrorText, codeText } from '../../shared/api/errorText'
 import { i18n } from '../../shared/i18n'
+import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
+import { useLive } from '../../shared/offline/useLive'
+import { readBookings } from '../bookings/local'
+import { localIsoDate } from '../home/nextUp'
 import { feasibilityQuery } from '../trips/api'
+import { readDays, readTrip } from '../trips/local'
+import { todaysBookings } from '../trips/today/bookingEvents'
 import { GlassSheet } from '../trips/day/GlassSheet'
 import {
   addPlaces,
@@ -19,8 +25,11 @@ import {
   type StreamEvent,
   type ViewContext,
 } from './api'
+import { ContextChip } from './ContextChip'
 import { CloseIcon, SendIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
+import { Starters } from './Starters'
+import { pickStarters } from './starters'
 import './chat.css'
 
 /** Waits between checks while a reply is still being written elsewhere (about 45 s in all). */
@@ -103,6 +112,15 @@ export function ChatSheet({
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [announce, setAnnounce] = useState('')
+  // The chip of the open day or stop; removing it drops the view until another one opens.
+  const viewKey = `${view?.day_id ?? ''}|${view?.stop_id ?? ''}`
+  const [removedKey, setRemovedKey] = useState<string | null>(null)
+  const activeView = view && removedKey !== viewKey ? view : undefined
+  const trip = useLive(() => readTrip(db, tripId), [tripId])?.trip
+  const days = useLive(() => readDays(db, tripId), [tripId])
+  const bookings = useLive(() => readBookings(db, tripId), [tripId])
+  // Cached warnings only: the sheet never fetches them itself.
+  const issues = useQuery({ ...feasibilityQuery(tripId), enabled: false }).data
   const sessionId = useRef<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -243,9 +261,12 @@ export function ChatSheet({
     return { messages: null, unreachable: failures === RECOVERY.delays.length }
   }
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
-    const message = text.trim()
+    void send(text.trim())
+  }
+
+  async function send(message: string) {
     if (!message || streaming || !ready) return
     setText('')
     setError(null)
@@ -267,7 +288,7 @@ export function ChatSheet({
     afterTool.current = false
     try {
       if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
-      for await (const event of sendMessage(sessionId.current, message, view, controller.signal)) {
+      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal)) {
         received = true
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
@@ -377,6 +398,17 @@ export function ChatSheet({
     }
   }
 
+  const dayInfo = (days ?? []).map((d, i) => ({ id: d.id, number: i + 1, sleepsSomewhere: d.lodging_id != null || d.overnight_stop_id != null }))
+  const openDay = dayInfo.find((d) => d.id === view?.day_id)
+  const chipName = (() => {
+    if (!activeView) return null
+    const day = (days ?? []).find((d) => d.id === activeView.day_id)
+    const stop = activeView.stop_id ? day?.stops.find((s) => s.id === activeView.stop_id) : undefined
+    if (stop) return stop.place.name
+    if (!day) return t('chip.dayUnknown')
+    return day.title || t('chip.day', { n: (openDay?.number ?? 0) })
+  })()
+
   return (
     <GlassSheet label={t('title')}>
       <div className="chat">
@@ -400,6 +432,23 @@ export function ChatSheet({
           openDayId={view?.day_id}
           onAddPlaces={addPlacesToDay}
         />
+        {items.length === 0 && ready && trip && (
+          <Starters
+            starters={pickStarters({
+              style: trip.travel_style,
+              issues: issues ?? [],
+              openDay: openDay && { id: openDay.id, number: openDay.number },
+              days: dayInfo,
+              budgetSet: trip.daily_budget_minor != null,
+              bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
+            })}
+            disabled={streaming || recovering}
+            onPick={(message) => {
+              input.current?.focus() // the tapped starter unmounts
+              void send(message)
+            }}
+          />
+        )}
         {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
         <div role="status" aria-live="polite" className="chat__sr">
           {announce}
@@ -409,7 +458,11 @@ export function ChatSheet({
             {error}
           </p>
         )}
-        <form className="chat__composer" onSubmit={(e) => void submit(e)}>
+        {chipName && <ContextChip name={chipName} onRemove={() => {
+            setRemovedKey(viewKey)
+            input.current?.focus() // the focused remove button unmounts
+          }} />}
+        <form className="chat__composer" onSubmit={submit}>
           <input
             ref={input}
             className="chat__input"

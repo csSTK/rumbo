@@ -66,5 +66,24 @@
     "addAll": "Add all {{count}} to day {{n}}",
     "onWishlist": "On the wishlist",
     "offline": "Adding places needs a connection."
-  }
+  },
+  "starters": {
+    "fixOverfull": "Make day {{day}} less packed",
+    "shortenDrive": "Shorten the drive on day {{day}}",
+    "lodgingRoad": "Find a campsite for tonight",
+    "lodgingBackpacking": "Find a hostel for tonight",
+    "weatherDay": "What should I do on day {{day}} given the weather?",
+    "bookingsToday": "What is booked for today?",
+    "budgetLeft": "What's left in the budget?",
+    "checkTrip": "Check my trip for problems",
+    "suggestPlaces": "Suggest places worth a stop",
+    "busiestDay": "Which day is the busiest?"
+  },
+  "chip": {
+    "label": "Open in the chat: {{name}}",
+    "remove": "Remove {{name}} from the question",
+    "day": "Day {{n}}",
+    "dayUnknown": "This day"
+  },
+  "startersLabel": "Suggestions"
 }

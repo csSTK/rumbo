@@ -66,5 +66,24 @@
     "addAll": "Alle {{count}} zu Tag {{n}} hinzufügen",
     "onWishlist": "Auf der Merkliste",
     "offline": "Orte hinzufügen braucht eine Verbindung."
-  }
+  },
+  "starters": {
+    "fixOverfull": "Entzerre Tag {{day}}",
+    "shortenDrive": "Verkürze die Fahrt an Tag {{day}}",
+    "lodgingRoad": "Finde einen Campingplatz für heute Nacht",
+    "lodgingBackpacking": "Finde ein Hostel für heute Nacht",
+    "weatherDay": "Was machen wir an Tag {{day}} bei dem Wetter?",
+    "bookingsToday": "Was ist für heute gebucht?",
+    "budgetLeft": "Wie viel ist im Budget noch übrig?",
+    "checkTrip": "Prüfe meine Reise auf Probleme",
+    "suggestPlaces": "Schlage lohnende Stopps vor",
+    "busiestDay": "Welcher Tag ist am vollsten?"
+  },
+  "chip": {
+    "label": "Im Chat geöffnet: {{name}}",
+    "remove": "{{name}} aus der Frage entfernen",
+    "day": "Tag {{n}}",
+    "dayUnknown": "Dieser Tag"
+  },
+  "startersLabel": "Vorschläge"
 }
