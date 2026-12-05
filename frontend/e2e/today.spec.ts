@@ -45,6 +45,9 @@ function backend(api: ApiMock, withStay = false, withLodging = false): FakeSyncS
   api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/days/d2/schedule`, { status: 404, body: { code: 'not_found', message: 'x' } })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'en', theme: 'system' } })
+  api.mock('GET', '/api/documents', {
+    body: [{ id: 'doc1', kind: 'passport', title: 'Passport', expires_on: '2027-07-13', trip_id: null, content_type: 'application/pdf', size: 1, created_at: NOW }],
+  })
   api.mock('GET', '/api/ai-settings', {
     body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
   })
@@ -114,6 +117,7 @@ test('outside the trip dates the trip opens on the overview and Today shows an e
   await expect(page).not.toHaveURL(/today/)
   await page.locator('.trip-rail').getByRole('link', { name: 'Today' }).click()
   await expect(page.getByText(/starts in 41 days/)).toBeVisible()
+  await expect(page.getByRole('region', { name: /1 document expires/ })).toContainText('Passport')
 })
 
 test('Today names the current stay and the night number', async ({ page, api }) => {
