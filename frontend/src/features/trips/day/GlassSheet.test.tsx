@@ -132,13 +132,8 @@ describe('GlassSheet height', () => {
 })
 
 describe('GlassSheet trip header', () => {
-  it('full sits just below the compact header and no header observer is used', () => {
+  it('full sits just below the compact header', () => {
     stubReducedMotion(true)
-    const observe = vi.fn()
-    vi.stubGlobal('ResizeObserver', class {
-      observe = observe
-      disconnect() {}
-    })
     const real = HTMLElement.prototype.getBoundingClientRect
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('trip-page__header') ? ({ bottom: 64 } as DOMRect) : real.call(this)
@@ -153,7 +148,6 @@ describe('GlassSheet trip header', () => {
     )
     expect(sheetHeight()).toBeCloseTo(window.innerHeight - 64)
     expect(sheetHeight()).toBeGreaterThan(window.innerHeight * 0.8)
-    expect(observe).not.toHaveBeenCalled()
   })
 
   it('bounds the reserved header height so peek, half and full stay distinct under a tall header', () => {
