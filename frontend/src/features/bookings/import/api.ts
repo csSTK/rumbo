@@ -35,16 +35,55 @@ export interface InboxEmail {
   error: string | null
   drafts: Draft[]
   raw_available: boolean
+  /** A file import (PDF, screenshot, Wallet pass, .ics) has a file name instead of sender and subject. Absent on older servers: an email. */
+  kind?: 'email' | 'file'
+  file_name?: string | null
 }
 
 export interface InboxAddress {
   address: string
 }
 
+/** How often the list is re-read while an item is still being extracted in the background. */
+export const INBOX_POLL_MS = 2000
+
 export const inboxEmailsQuery = queryOptions({
   queryKey: ['inbox', 'emails'],
   queryFn: () => apiFetch<InboxEmail[]>('/inbox/emails'),
+  // Polls only while something is pending (a new file, or a retried one the worker picks up); stops by itself afterwards.
+  refetchInterval: (query) => (query.state.data?.some((e) => e.status === 'pending') ? INBOX_POLL_MS : false),
 })
+
+/** The item to scroll to and focus on the review screen after an upload (read once by ImportInboxPage). */
+let focusId: string | null = null
+/** The trip the upload started from, for the "Back to bookings" link (read once, in memory only). */
+let returnTripId: string | null = null
+export const setInboxFocus = (id: string | null, tripId: string | null = null) => {
+  focusId = id
+  returnTripId = tripId
+}
+export const takeInboxReturnTrip = (): string | null => {
+  const id = returnTripId
+  returnTripId = null
+  return id
+}
+export const takeInboxFocus = (): string | null => {
+  const id = focusId
+  focusId = null
+  return id
+}
+
+/** Uploads one booking file. PDFs and images answer 202 (pending, extracted in the background), .pkpass/.ics 201 (already read). */
+export function uploadBookingFile(file: File, tripId: string): Promise<InboxEmail> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('trip_id', tripId)
+  return apiFetch<InboxEmail>('/inbox/files', { method: 'POST', body })
+}
+
+/** The file types the file picker offers (the server checks the content, not this list). */
+export const IMPORT_FILE_ACCEPT =
+  '.pdf,.jpg,.jpeg,.png,.webp,.pkpass,.ics,application/pdf,image/jpeg,image/png,image/webp,application/vnd.apple.pkpass,text/calendar'
 
 export const inboxAddressQuery = queryOptions({
   queryKey: ['inbox', 'address'],
@@ -91,12 +130,21 @@ export const ERROR_CODES = [
   'ai_provider_error',
   'extraction_failed',
   'ai_daily_limit',
+  'file_unreadable',
+  'image_input_unsupported',
 ] as const
 
-export const NEEDS_AI_SETTINGS = new Set(['ai_key_required', 'ai_key_invalid'])
+/** Failed file items for which a retry cannot help (the same file gives the same result). */
+export const NO_RETRY_FOR_FILES = new Set(['file_unreadable', 'no_booking_found'])
+
+export const NEEDS_AI_SETTINGS = new Set(['ai_key_required', 'ai_key_invalid', 'image_input_unsupported'])
 
 /** Human wording per error code (never raw server text). Not reactive: the calling component must use `useTranslation`. */
-export function errorMessage(code: string | null): string {
+export function errorMessage(code: string | null, isFile = false): string {
+  if (isFile) {
+    const key = `bookingImport:errorFile.${code}`
+    return code && i18n.exists(key) ? i18n.t(key) : i18n.t(code && (ERROR_CODES as readonly string[]).includes(code) && !code.startsWith('mail_') ? `bookingImport:error.${code}` : 'bookingImport:errorFile.default')
+  }
   return code && (ERROR_CODES as readonly string[]).includes(code)
     ? i18n.t(`bookingImport:error.${code}`)
     : i18n.t('bookingImport:error.default')

@@ -1,0 +1,527 @@
+"""File import API (rumbo-3br.6): POST /api/inbox/files, confirm with attachments, cleanup.
+
+Detection is by content only; .pkpass/.ics need no AI key, PDFs and images do. The LLM is a
+scripted fake. The stored import file is encrypted, each confirmed booking gets its own copy as
+attachment and the import file is deleted once every draft is handled.
+"""
+
+import uuid
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select
+from starlette.formparsers import MultiPartParser
+
+from rumbo.bookings.models import Booking, InboundEmail
+from rumbo.common.storage import FileStorage
+from rumbo.documents import quota
+from tests.bookings.conftest import new_trip, stored_files
+from tests.bookings.test_extraction import FakeGeocoder, answer, hotel
+from tests.helpers.ai import save_key
+from tests.helpers.bookings import (
+    BASE,
+    FILES_URL,
+    NOW,
+    PDF,
+    body,
+    confirm_url,
+    fixture_bytes,
+    image_bytes,
+    invite,
+    make_email,
+    upload_file,
+    user_of,
+    wire_import,
+)
+from tests.helpers.llm import DraftClient
+
+ICS = fixture_bytes("two_events.ics")
+PKPASS = fixture_bytes("train.pkpass")
+
+
+@pytest.fixture
+def inbound(tmp_path: Path) -> FileStorage:
+    return FileStorage(tmp_path / "inbound")
+
+
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
+    client = DraftClient()
+    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
+    return client
+
+
+async def actor(make_actor, db_session, storage, inbound, email="a@example.com", **settings):  # type: ignore[no-untyped-def]
+    a = await make_actor(email)
+    wire_import(a, db_session, storage, inbound, FakeGeocoder(), **settings)
+    return a
+
+
+async def rows(db) -> list[InboundEmail]:  # type: ignore[no-untyped-def]
+    return list((await db.scalars(select(InboundEmail))).all())
+
+
+# --- validation -----------------------------------------------------------------------------
+
+
+async def test_requires_session(client) -> None:  # type: ignore[no-untyped-def]
+    r = await client.post(FILES_URL, files={"file": ("a.ics", ICS, "text/calendar")})
+    assert r.status_code == 401
+
+
+async def test_rejects_missing_csrf(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await a.client.post(FILES_URL, files={"file": ("a.ics", ICS, "text/calendar")})
+    assert r.status_code == 403
+    assert await rows(db_session) == []
+
+
+async def test_missing_file_is_422(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await a.client.post(FILES_URL, data={"trip_id": ""}, headers=a._headers())
+    assert r.status_code == 422
+    r = await a.client.post(FILES_URL, json={}, headers=a._headers())
+    assert r.status_code == 422
+
+
+async def test_oversized_file_is_413_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound, document_max_bytes=100)
+    r = await upload_file(a, ICS + b"x" * 200, "a.ics")
+    assert r.status_code == 413
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"MZ\x90\x00" + b"\x00" * 200, fixture_bytes("train.pkpass")[:4] + b"not a pass", b"hello"],
+    ids=["exe", "zip-not-a-pass", "text"],
+)
+async def test_other_content_is_415_whatever_the_name_says(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, data
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, data, "ticket.pdf", "application/pdf")
+    assert r.status_code == 415
+    assert r.json()["code"] == "unsupported_file_type"
+    assert "PDF, JPEG, PNG, WebP, .pkpass or .ics" in r.json()["message"]
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+
+
+async def test_pdf_over_the_reader_limit_is_413_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, fake_factory
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    await save_key(a)
+    big = PDF + b"\x00" * (5 * 1024 * 1024)
+    r = await upload_file(a, big, "big.pdf", "application/pdf")
+    assert r.status_code == 413
+    assert r.json()["code"] == "pdf_too_large"
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+    assert await quota.storage_used(db_session, (await user_of(db_session, a)).id) == 0
+
+
+async def test_detects_by_content_not_name_or_content_type(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, ICS, "notes.exe", "application/pdf")
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "needs_review"
+
+
+# --- .pkpass / .ics -------------------------------------------------------------------------
+
+
+async def test_ics_without_ai_key_returns_drafts(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, ICS, "trip.ics", "text/calendar")
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert (out["kind"], out["file_name"], out["status"]) == ("file", "trip.ics", "needs_review")
+    assert out["subject"] == "trip.ics" and out["sender"] == "" and out["raw_available"] is True
+    assert len(out["drafts"]) == 2
+    assert "raw_object_key" not in out
+    (blob,) = stored_files(inbound)
+    assert ICS not in blob.read_bytes()  # sealed
+
+
+async def test_pkpass_without_ai_key_returns_drafts(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, PKPASS, "ticket.pkpass")
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "needs_review" and len(r.json()["drafts"]) == 1
+
+
+async def test_unreadable_ics_is_a_failed_row(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "x.ics")
+    assert r.status_code == 201, r.text
+    assert (r.json()["status"], r.json()["error"]) == ("failed", "file_unreadable")
+    assert r.json()["drafts"] == []
+
+
+# --- PDF / images ---------------------------------------------------------------------------
+
+
+async def test_pdf_without_ai_key_is_403_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    r = await upload_file(a, PDF, "t.pdf")
+    assert r.status_code == 403
+    assert r.json()["code"] == "AI_KEY_REQUIRED"
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+
+
+async def test_image_without_ai_key_is_403(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    assert (await upload_file(a, image_bytes("PNG"), "s.png")).status_code == 403
+    assert await rows(db_session) == []
+
+
+async def test_daily_limit_is_429_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, fake_factory
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound, ai_daily_limit_extractions=0)
+    await save_key(a)
+    r = await upload_file(a, PDF, "t.pdf")
+    assert r.status_code == 429
+    assert r.json()["code"] == "AI_DAILY_LIMIT"
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+
+
+async def test_pdf_is_pending_with_inflight_window_then_extracted(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, llm
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    await save_key(a)
+    trip = await new_trip(a)
+    llm.script = [answer(hotel())]
+    r = await upload_file(a, PDF, "booking.pdf", "application/pdf", trip_id=trip)
+    assert r.status_code == 202, r.text
+    assert (r.json()["status"], r.json()["kind"]) == ("pending", "file")
+    # the background run (same process here) has finished by now: one document went to the LLM
+    (request,) = llm.requests
+    assert request.tools == []
+    got = (await a.get(f"{BASE}/{r.json()['id']}")).json()
+    assert got["status"] == "needs_review"
+    assert got["drafts"][0]["provider"] == "Hotel Sol"
+    assert got["drafts"][0]["trip_id"] == trip  # the chosen trip is preselected
+
+
+async def test_pending_row_is_held_back_from_the_job(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, llm, monkeypatch
+) -> None:
+    ran: list[Any] = []
+
+    async def record(*args: Any) -> str:
+        ran.append(args)
+        return "skipped"
+
+    monkeypatch.setattr("rumbo.bookings.inbox_router.extraction.extract_file", record)
+    a = await actor(make_actor, db_session, storage, inbound)
+    await save_key(a)
+    r = await upload_file(a, PDF, "t.pdf")
+    assert r.status_code == 202
+    (row,) = await rows(db_session)
+    assert row.status == "pending"
+    assert row.next_attempt_at is not None
+    # clearly longer than an LLM call plus one repair round with a provider retry each
+    assert row.next_attempt_at - row.received_at >= timedelta(minutes=30)
+    assert row.extracted is None and (row.file_size, row.kind) == (len(PDF), "file")
+    assert len(ran) == 1 and ran[0][4] == row.id
+
+
+# --- rate limit ------------------------------------------------------------------------------
+
+
+async def test_rate_limit_is_per_user(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound, upload_rate_limit=2)
+    b = await actor(make_actor, db_session, storage, inbound, "b@example.com", upload_rate_limit=2)
+    assert (await upload_file(a, ICS, "1.ics")).status_code == 201
+    assert (await upload_file(a, ICS, "2.ics")).status_code == 201
+    r = await upload_file(a, ICS, "3.ics")
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    assert (await upload_file(b, ICS, "1.ics")).status_code == 201
+
+
+# --- trip choice -----------------------------------------------------------------------------
+
+
+async def test_foreign_or_viewer_trip_is_404(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    owner = await make_actor("o@example.com")
+    trip = await new_trip(owner)
+    viewer = await actor(make_actor, db_session, storage, inbound, "v@example.com")
+    stranger = await actor(make_actor, db_session, storage, inbound, "s@example.com")
+    await invite(owner, trip, "v@example.com", "viewer")
+    for who in (viewer, stranger):
+        r = await upload_file(who, ICS, "a.ics", trip_id=trip)
+        assert r.status_code == 404
+    assert (await upload_file(viewer, ICS, "a.ics", trip_id=str(uuid.uuid4()))).status_code == 404
+    assert (await upload_file(viewer, ICS, "a.ics", trip_id="nope")).status_code == 422
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+
+
+async def test_editor_trip_is_preselected(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    r = await upload_file(a, ICS, "a.ics", trip_id=trip)
+    assert r.status_code == 201
+    assert {d["trip_id"] for d in r.json()["drafts"]} == {trip}
+
+
+# --- confirm: each booking gets its own attachment --------------------------------------------
+
+
+async def test_confirming_drafts_attaches_copies_and_deletes_the_import(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    user = await user_of(db_session, a)
+    trip = await new_trip(a)
+    out = (await upload_file(a, ICS, "trip.ics", trip_id=trip)).json()
+    assert await quota.storage_used(db_session, user.id) == len(ICS)  # the pending file counts
+    (row,) = await rows(db_session)
+    key = row.raw_object_key
+    assert key is not None
+
+    first = await a.post(confirm_url(out["id"], 0), body(trip, provider="One"))
+    assert first.status_code == 201, first.text
+    assert first.json()["has_attachment"] is True
+    assert len(await inbound.list_blobs()) == 1  # still needed for the second draft
+    second = await a.post(confirm_url(out["id"], 1), body(trip, provider="Two"))
+    assert second.status_code == 201, second.text
+
+    assert await inbound.list_blobs() == []  # the import file is gone after the last draft
+    await db_session.refresh(row)
+    assert row.status == "parsed" and row.raw_object_key is None
+    assert (await a.get(f"{BASE}/{out['id']}")).json()["raw_available"] is False
+    assert await quota.storage_used(db_session, user.id) == 2 * len(ICS)  # two attachments
+
+    bookings = list((await db_session.scalars(select(Booking))).all())
+    assert {b.source for b in bookings} == {"file"}
+    assert len({b.attachment_key for b in bookings}) == 2
+    for b in (first.json(), second.json()):
+        assert b["attachment_version"] >= 1
+        r = await a.get(f"/api/trips/{trip}/bookings/{b['id']}/attachment")
+        assert r.status_code == 200 and r.content == ICS
+
+
+ICS3 = ICS.replace(
+    b"END:VCALENDAR",
+    b"BEGIN:VEVENT\r\nUID:3@x\r\nDTSTART:20261102T120000Z\r\nSUMMARY:Dinner\r\nEND:VEVENT\r\nEND:VCALENDAR",
+)
+
+
+async def test_quota_failure_on_confirm_rolls_back_with_413(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    size = len(ICS3)
+    a = await actor(
+        make_actor,
+        db_session,
+        storage,
+        inbound,
+        user_storage_quota_mb=2 * size / (1024 * 1024),
+    )
+    user = await user_of(db_session, a)
+    trip = await new_trip(a)
+    out = (await upload_file(a, ICS3, "trip.ics", trip_id=trip)).json()
+    assert len(out["drafts"]) == 3
+    assert await quota.storage_used(db_session, user.id) == size
+    assert (await a.post(confirm_url(out["id"], 0), body(trip))).status_code == 201
+    assert await quota.storage_used(db_session, user.id) == 2 * size  # file + one copy
+    r = await a.post(confirm_url(out["id"], 1), body(trip))
+    assert r.status_code == 413 and r.json()["code"] == "storage_quota_exceeded"
+    assert (await db_session.scalar(select(func.count()).select_from(Booking))) == 1
+    got = (await a.get(f"{BASE}/{out['id']}")).json()
+    assert got["status"] == "needs_review" and got["raw_available"] is True
+    assert got["drafts"][1]["confirmed_booking_id"] is None
+    assert len(stored_files(storage)) == 1  # no blob left by the failed attach
+    assert await quota.storage_used(db_session, user.id) == 2 * size
+
+
+async def test_last_confirm_counts_the_vanishing_import_file_out(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    size = len(ICS)
+    a = await actor(
+        make_actor, db_session, storage, inbound, user_storage_quota_mb=2 * size / (1024 * 1024)
+    )
+    user = await user_of(db_session, a)
+    trip = await new_trip(a)
+    out = (await upload_file(a, ICS, "trip.ics", trip_id=trip)).json()
+    assert (await a.post(confirm_url(out["id"], 0), body(trip))).status_code == 201
+    assert await quota.storage_used(db_session, user.id) == 2 * size
+    assert (await a.post(confirm_url(out["id"], 1), body(trip))).status_code == 201
+    assert await quota.storage_used(db_session, user.id) == 2 * size
+
+
+async def test_one_dismissed_one_confirmed_leaves_one_attachment(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    user = await user_of(db_session, a)
+    trip = await new_trip(a)
+    out = (await upload_file(a, ICS, "trip.ics", trip_id=trip)).json()
+    assert (await a.post(f"{BASE}/{out['id']}/drafts/0/dismiss")).status_code == 200
+    r = await a.post(confirm_url(out["id"], 1), body(trip))
+    assert r.status_code == 201 and r.json()["has_attachment"] is True
+    assert await inbound.list_blobs() == []
+    assert await quota.storage_used(db_session, user.id) == len(ICS)
+    assert (await a.get(f"{BASE}/{out['id']}")).json()["status"] == "parsed"
+
+
+async def test_unreadable_import_blob_confirms_without_attachment(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    out = (await upload_file(a, ICS, "trip.ics", trip_id=trip)).json()
+    (blob,) = stored_files(inbound)
+    blob.unlink()
+    for i in (0, 1):
+        r = await a.post(confirm_url(out["id"], i), body(trip))
+        assert r.status_code == 201, r.text
+        assert r.json()["has_attachment"] is False
+    got = (await a.get(f"{BASE}/{out['id']}")).json()
+    assert got["status"] == "parsed" and got["raw_available"] is False
+
+
+# --- multipart cleanup ------------------------------------------------------------------------
+
+
+class _SpyParser(MultiPartParser):
+    seen: list[_SpyParser] = []  # noqa: RUF012
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.seen.append(self)
+
+
+async def test_413_closes_the_multipart_files(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, monkeypatch
+) -> None:
+    _SpyParser.seen = []
+    monkeypatch.setattr("rumbo.bookings.inbox_router.MultiPartParser", _SpyParser)
+    monkeypatch.setattr("rumbo.bookings.inbox_router._MULTIPART_SLACK", 200)
+    a = await actor(make_actor, db_session, storage, inbound, document_max_bytes=100)
+    boundary = "xbound"
+    payload = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.ics"\r\n'
+        "Content-Type: text/calendar\r\n\r\n"
+    ).encode() + b"x" * 5000
+
+    async def stream():  # type: ignore[no-untyped-def]
+        # no Content-Length: the size cap trips while the parser is reading the stream
+        for i in range(0, len(payload), 500):
+            yield payload[i : i + 500]
+
+    r = await a.client.post(
+        FILES_URL,
+        content=stream(),
+        headers={**a._headers(), "content-type": f"multipart/form-data; boundary={boundary}"},
+    )
+    assert r.status_code == 413
+    # and the in-limit-framing case: file larger than the limit read after a complete parse
+    r2 = await upload_file(a, ICS + b"x" * 100, "a.ics")
+    assert r2.status_code == 413
+    assert len(_SpyParser.seen) >= 1
+    for parser in _SpyParser.seen:
+        assert all(f.closed for f in parser._files_to_close_on_error)  # noqa: SLF001
+
+
+# --- dismiss / ignore -------------------------------------------------------------------------
+
+
+async def test_dismissing_all_drafts_deletes_the_file(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    user = await user_of(db_session, a)
+    before = await quota.storage_used(db_session, user.id)
+    out = (await upload_file(a, ICS, "trip.ics")).json()
+    for i in (0, 1):
+        r = await a.post(f"{BASE}/{out['id']}/drafts/{i}/dismiss")
+        assert r.status_code == 200
+    assert r.json()["raw_available"] is False and r.json()["status"] == "parsed"
+    assert await inbound.list_blobs() == []
+    assert await quota.storage_used(db_session, user.id) == before
+    assert (await db_session.scalar(select(func.count()).select_from(Booking))) == 0
+
+
+async def test_ignoring_deletes_the_file(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    user = await user_of(db_session, a)
+    before = await quota.storage_used(db_session, user.id)
+    out = (await upload_file(a, ICS, "trip.ics")).json()
+    r = await a.post(f"{BASE}/{out['id']}/ignore")
+    assert r.status_code == 200 and r.json()["raw_available"] is False
+    assert await inbound.list_blobs() == []
+    assert await quota.storage_used(db_session, user.id) == before
+
+
+# --- isolation --------------------------------------------------------------------------------
+
+
+async def test_another_user_gets_404_on_every_call(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    b = await actor(make_actor, db_session, storage, inbound, "b@example.com")
+    trip = await new_trip(b)
+    out = (await upload_file(a, ICS, "trip.ics")).json()
+    eid = out["id"]
+    assert (await b.get(f"{BASE}/{eid}")).status_code == 404
+    assert (await b.post(confirm_url(eid, 0), body(trip))).status_code == 404
+    assert (await b.post(f"{BASE}/{eid}/drafts/0/dismiss")).status_code == 404
+    assert (await b.post(f"{BASE}/{eid}/ignore")).status_code == 404
+    assert (await b.post(f"{BASE}/{eid}/retry")).status_code == 404
+    assert len(await inbound.list_blobs()) == 1
+
+
+# --- failed file rows -------------------------------------------------------------------------
+
+
+async def test_failed_file_row_lists_and_retries_keeping_the_trip(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    eid = await make_email(db_session, a, status="failed", error="file_unreadable", drafts=[])
+    row = await db_session.get(InboundEmail, eid)
+    assert row is not None
+    row.kind, row.file_name, row.file_size = "file", "t.pdf", 10
+    row.extracted = {"trip_id": trip}  # what a failed file row keeps: no `bookings` key
+    await db_session.flush()
+
+    listed = {x["id"]: x for x in (await a.get(BASE)).json()}
+    assert listed[str(eid)]["drafts"] == [] and listed[str(eid)]["kind"] == "file"
+    r = await a.post(f"{BASE}/{eid}/retry")
+    assert r.status_code == 200 and r.json()["status"] == "pending"
+    await db_session.refresh(row)
+    assert row.extracted == {"trip_id": trip}
+    assert (row.extraction_attempts, row.error) == (0, None)
+    assert row.received_at == NOW
+
+
+async def test_retry_without_the_file_is_409(make_actor, db_session, storage, inbound) -> None:  # type: ignore[no-untyped-def]
+    a = await actor(make_actor, db_session, storage, inbound)
+    eid = await make_email(db_session, a, status="failed", error="x", raw_key=None, drafts=[])
+    row = await db_session.get(InboundEmail, eid)
+    assert row is not None
+    row.kind = "file"
+    await db_session.flush()
+    assert (await a.post(f"{BASE}/{eid}/retry")).status_code == 409

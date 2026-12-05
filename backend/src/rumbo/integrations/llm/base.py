@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import abc
+import logging
 from typing import Self
 
 from pydantic import BaseModel, ValidationError
 
 from rumbo.integrations.llm.types import (
+    ImagePart,
     LlmAuthError,
     LlmOutputError,
     LlmRefusalError,
@@ -16,6 +18,28 @@ from rumbo.integrations.llm.types import (
     LlmStream,
     LlmTruncatedError,
 )
+
+_IMAGE_REJECTION_WORDS = ("image", "vision", "multimodal", "multi-modal")
+
+
+def has_image(request: LlmRequest) -> bool:
+    return any(
+        isinstance(part, ImagePart)
+        for message in request.messages
+        if not isinstance(message.content, str)
+        for part in message.content
+    )
+
+
+def rejects_image_input(request: LlmRequest, status: int, detail: str) -> bool:
+    """True for a provider 400/422 on a request with an image whose error is about image input.
+
+    ``detail`` is only inspected, never copied into an error message.
+    """
+    if status not in (400, 422) or not has_image(request):
+        return False
+    text = detail.lower()
+    return any(word in text for word in _IMAGE_REJECTION_WORDS)
 
 
 def require_api_key(api_key: str) -> str:
@@ -89,3 +113,21 @@ def _validate(schema: type[BaseModel], text: str) -> BaseModel:
     except ValidationError:
         # Never include the input: it is model output and may echo user data.
         raise LlmOutputError("The model output did not match the expected schema.") from None
+
+
+class _RedactRequestOptions(logging.Filter):
+    """The OpenAI and Anthropic SDKs log the whole request body at DEBUG ("Request options"),
+    which would put base64 image/PDF bytes and prompts into the logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.getMessage().startswith("Request options"):
+            record.msg = "Request options: <redacted>"
+            record.args = None
+        return True
+
+
+def redact_sdk_request_logs(logger_name: str) -> None:
+    """Attach the redaction filter to an SDK's ``_base_client`` logger (idempotent)."""
+    sdk_logger = logging.getLogger(logger_name)
+    if not any(isinstance(f, _RedactRequestOptions) for f in sdk_logger.filters):
+        sdk_logger.addFilter(_RedactRequestOptions())

@@ -9,6 +9,8 @@ provider's wire format, so the suite itself stays provider-neutral.
 from __future__ import annotations
 
 import abc
+import base64
+import logging
 import traceback
 from collections.abc import Callable
 from typing import Any
@@ -20,6 +22,7 @@ from pydantic import BaseModel
 from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import (
     Completed,
+    ImagePart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -29,9 +32,12 @@ from rumbo.integrations.llm.types import (
     LlmRateLimitError,
     LlmRefusalError,
     LlmRequest,
+    LlmRequestError,
     LlmTruncatedError,
+    LlmUnsupportedInputError,
     Message,
     TextDelta,
+    TextPart,
     ToolSpec,
     Usage,
 )
@@ -310,3 +316,52 @@ class LlmClientContract:
         client = harness.client(lambda _r: harness.text("x"))
         assert harness.secret not in repr(client)
         assert harness.secret not in str(client)
+
+
+IMAGE_BYTES = b"\x89PNG\r\n-IMAGE-PAYLOAD-\x00\x01\x02\xfe"
+IMAGE_B64 = base64.b64encode(IMAGE_BYTES).decode()
+IMAGE_B64_URLSAFE = base64.urlsafe_b64encode(IMAGE_BYTES).decode()  # Gemini SDK encoding
+
+
+def image_request(*, with_image: bool = True) -> LlmRequest:
+    content: list[Any] = [TextPart(text="read this")]
+    if with_image:
+        content.append(ImagePart(data=IMAGE_BYTES, media_type="image/png"))
+    return LlmRequest(system="s", messages=[Message(role="user", content=content)])
+
+
+async def _failure(harness: AdapterHarness, response: httpx.Response, request: LlmRequest) -> Any:
+    client = harness.client(lambda _r: response)
+    with pytest.raises(LlmError) as info:
+        await client.complete(request)
+    return info.value
+
+
+async def check_image_rejection_is_unsupported_input(
+    harness: AdapterHarness, response: httpx.Response
+) -> None:
+    """A provider 400 about image input becomes ``LlmUnsupportedInputError`` (no chained
+    cause); the same 400 on a text-only request stays a plain ``LlmRequestError``."""
+    error = await _failure(harness, response, image_request())
+    assert isinstance(error, LlmUnsupportedInputError)
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    plain = await _failure(harness, response, image_request(with_image=False))
+    assert type(plain) is LlmRequestError
+
+
+async def check_image_bytes_never_leak(
+    harness: AdapterHarness, response: httpx.Response, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    part = ImagePart(data=IMAGE_BYTES, media_type="image/png")
+    texts = [str(part), repr(part), repr(image_request())]
+    texts.append(str(await _failure(harness, response, image_request())))
+    texts.append(str(await _failure(harness, harness.error("server"), image_request())))
+    texts.append(caplog.text)
+    texts += [r.getMessage() for r in caplog.records]
+    for text in texts:
+        assert IMAGE_B64 not in text
+        assert IMAGE_B64_URLSAFE not in text
+        assert repr(IMAGE_BYTES) not in text
+        assert "IMAGE-PAYLOAD" not in text

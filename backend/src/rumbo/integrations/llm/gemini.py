@@ -24,11 +24,17 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as gt
 
-from rumbo.integrations.llm.base import LlmClient, finalize_response, require_api_key
+from rumbo.integrations.llm.base import (
+    LlmClient,
+    finalize_response,
+    rejects_image_input,
+    require_api_key,
+)
 from rumbo.integrations.llm.types import (
     Completed,
     ContentPart,
     DocumentPart,
+    ImagePart,
     LlmAuthError,
     LlmConnectionError,
     LlmError,
@@ -39,6 +45,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmResponse,
     LlmStream,
+    LlmUnsupportedInputError,
     Message,
     OpaquePart,
     StopReason,
@@ -103,7 +110,7 @@ class GeminiClient(LlmClient):
                 model=self.model, contents=contents, config=config
             )
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         else:
             return finalize_response(_to_response(result, self.model), request)
         # Raised outside the except block so the SDK error (its request carries the API key
@@ -126,7 +133,7 @@ class GeminiClient(LlmClient):
                 if delta:
                     yield TextDelta(text=delta)
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
-            error = _map_error(exc)
+            error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
@@ -188,6 +195,8 @@ def _content(message: Message, names: dict[str, str]) -> gt.Content:
         if isinstance(part, TextPart):
             parts.append(gt.Part(text=part.text))
         elif isinstance(part, DocumentPart):
+            parts.append(gt.Part(inline_data=gt.Blob(mime_type=part.media_type, data=part.data)))
+        elif isinstance(part, ImagePart):
             parts.append(gt.Part(inline_data=gt.Blob(mime_type=part.media_type, data=part.data)))
         elif isinstance(part, ToolUsePart):
             signature = _decode(signatures.get(part.id))
@@ -311,7 +320,7 @@ def _to_response(result: Any, model: str) -> LlmResponse:
     return acc.response()
 
 
-def _map_error(exc: Exception) -> LlmError:
+def _map_error(exc: Exception, request: LlmRequest) -> LlmError:
     """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
     if isinstance(exc, UnsafeUrlError):
         return LlmConnectionError("The AI provider URL is not allowed.")
@@ -322,6 +331,8 @@ def _map_error(exc: Exception) -> LlmError:
     if isinstance(exc, genai_errors.APIError):
         status = exc.code
         detail = str(exc).lower()
+        if rejects_image_input(request, status, detail):
+            return LlmUnsupportedInputError("The AI model cannot read image input.")
         # Gemini answers a bad key with 400 INVALID_ARGUMENT, not 401.
         if status in (401, 403) or "api_key_invalid" in detail or "api key not valid" in detail:
             return LlmAuthError("The AI provider rejected the API key.")

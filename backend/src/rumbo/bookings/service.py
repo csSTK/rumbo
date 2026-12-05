@@ -5,6 +5,7 @@ is only ever set by `set_attachment` with a key the storage generated.
 """
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.bookings.file_parsers import is_pkpass
 from rumbo.bookings.models import Booking, BookingTraveller
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
@@ -324,11 +326,22 @@ class StoredAttachment:
     content_type: str
 
 
+PKPASS = "application/vnd.apple.pkpass"
+_ICS_HEAD = re.compile(rb"\A(?:\xef\xbb\xbf)?\s*BEGIN:VCALENDAR", re.IGNORECASE)
+
+
 def sniff(data: bytes) -> str | None:
-    """The real type from magic bytes (PDF, PNG, JPEG); declared types and names are ignored."""
+    """The real type from the content (PDF, PNG, JPEG, WebP, Wallet pass, calendar); declared
+    types and names are ignored. The one list of types for attachments and file imports."""
     for content_type, signature in _SIGNATURES:
         if data.startswith(signature):
             return content_type
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"PK\x03\x04") and is_pkpass(data):
+        return PKPASS
+    if _ICS_HEAD.match(data[:64]):
+        return "text/calendar"
     return None
 
 
@@ -368,10 +381,11 @@ async def set_attachment(
     if len(data) > max_bytes:
         await db.rollback()
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-    if sniff(data) is None or sniff(data) != declared:
+    if (real := sniff(data)) is None or real != declared:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF, PNG and JPEG files are allowed"
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Only PDF, PNG, JPEG, WebP, Wallet pass and calendar files are allowed",
         )
     replaced = (
         booking.attachment_size or 0
@@ -407,6 +421,40 @@ async def set_attachment(
         await _discard(storage, old_key)
     await db.refresh(booking)
     return BookingOut.from_model(booking)
+
+
+async def attach_copy(
+    db: AsyncSession,
+    storage: FileStorage,
+    booking: Booking,
+    user_id: uuid.UUID,
+    data: bytes,
+    *,
+    quota_bytes: int,
+    replacing: int = 0,
+) -> str:
+    """Give a just-created booking its own sealed copy of already sniffed bytes (an imported
+    file), with `set_attachment` semantics but no commit: the caller commits and, if that fails,
+    discards the returned key. 413 `storage_quota_exceeded` when the copy does not fit (the
+    caller rolls back); `replacing` is a file of the user's that goes away with this change."""
+    await quota.ensure_room(db, user_id, quota_bytes, len(data), replacing=replacing)
+    try:
+        key = await storage.put_with(
+            lambda k: get_cipher().encrypt_bytes(data, _context(booking.id, k))
+        )
+    except StorageError as exc:
+        logger.warning("attachment blob write failed: %s", exc)
+        raise StorageUnavailable() from exc
+    booking.attachment_key = key
+    booking.attachment_size = len(data)
+    booking.attachment_user_id = user_id
+    booking.attachment_version += 1
+    return key
+
+
+async def discard_blob(storage: FileStorage, key: str) -> None:
+    """Best-effort delete of an unreferenced attachment blob (the orphan sweep is the backstop)."""
+    await _discard(storage, key)
 
 
 async def clear_attachment(

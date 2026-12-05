@@ -5,6 +5,10 @@ outcome), so one bad mail never blocks the others and a worker kill loses at mos
 flight, which is still `pending` and picked up again. Transient failures back off
 (`next_attempt_at`) and fail after MAX_ATTEMPTS; nothing stays pending forever. The runner's
 session only holds the advisory lock.
+
+File rows (`kind` 'file', rumbo-3br) are picked by the same query: the upload runs one inline right
+after its response and sets `next_attempt_at` ahead (the in-flight window), so the job only
+recovers a lost inline run and never extracts the same file twice at once.
 """
 
 import logging

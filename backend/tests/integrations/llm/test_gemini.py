@@ -12,6 +12,7 @@ import pytest
 from rumbo.integrations.llm.gemini import GeminiClient
 from rumbo.integrations.llm.types import (
     DocumentPart,
+    ImagePart,
     LlmAuthError,
     LlmConnectionError,
     LlmQuotaError,
@@ -27,7 +28,17 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.integrations.llm.url_safety import create_safe_client
 
-from .contract import SECRET, AdapterHarness, Answer, Handler, LlmClientContract
+from .contract import (
+    IMAGE_B64_URLSAFE,
+    IMAGE_BYTES,
+    SECRET,
+    AdapterHarness,
+    Answer,
+    Handler,
+    LlmClientContract,
+    check_image_bytes_never_leak,
+    check_image_rejection_is_unsupported_input,
+)
 
 PUBLIC_IP = "93.184.216.34"
 MODEL = "gemini-test"
@@ -322,3 +333,22 @@ async def test_pdf_document_part_is_sent_as_inline_data() -> None:
         "mimeType": "application/pdf",
         "data": base64.b64encode(b"%PDF-1.4 x").decode(),
     }
+
+
+def _image_400(message: str = "Image input is not supported by this model.") -> httpx.Response:
+    return _json(400, {"error": {"code": 400, "message": message, "status": "INVALID_ARGUMENT"}})
+
+
+async def test_image_part_is_sent_as_inline_data() -> None:
+    img = ImagePart(data=IMAGE_BYTES, media_type="image/png")
+    messages = [Message(role="user", content=[TextPart(text="read"), img])]
+    sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
+    assert sent[1]["inlineData"] == {"mimeType": "image/png", "data": IMAGE_B64_URLSAFE}
+
+
+async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> None:
+    await check_image_rejection_is_unsupported_input(GeminiHarness(), _image_400())
+
+
+async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
+    await check_image_bytes_never_leak(GeminiHarness(), _image_400(), caplog)

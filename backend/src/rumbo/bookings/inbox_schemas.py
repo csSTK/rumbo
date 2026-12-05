@@ -34,6 +34,8 @@ class InboundEmailOut(BaseModel):
     error: str | None
     drafts: list[DraftOut]
     raw_available: bool
+    kind: Literal["email", "file"] = "email"
+    file_name: str | None = None
 
 
 class ConfirmDraftIn(BaseModel):

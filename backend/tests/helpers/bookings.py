@@ -1,15 +1,25 @@
 """Booking test helpers: trip invites, attachment upload and the import-review fixtures."""
 
+import io
+import json
+import struct
 import uuid
+import zipfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
+from rumbo.bookings.inbox_router import get_background_sessionmaker, get_inbound_storage
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
+from rumbo.config import get_settings
+from rumbo.integrations.geocoding import get_geocoder
 from tests.bookings.conftest import Actor, new_booking, new_trip, with_storage
 
 
@@ -102,3 +112,130 @@ def confirm_url(email_id: object, index: int = 0) -> str:
 def body(trip: str, **fields: Any) -> dict[str, Any]:
     booking = {"type": "accommodation", "provider": "Hotel Sol", **fields}
     return {"trip_id": trip, "booking": booking}
+
+
+# --- .pkpass / .ics file builders (in memory, for file_parsers tests) -------------------------
+
+
+def build_zip(entries: dict[str, bytes], compress: bool = True) -> bytes:
+    """A zip archive in memory; entry names are used verbatim (also `../x` and `/abs`)."""
+    buffer = io.BytesIO()
+    kind = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+    with zipfile.ZipFile(buffer, "w", kind) as archive:
+        for name, content in entries.items():
+            archive.writestr(zipfile.ZipInfo(name), content, compress_type=kind)
+    return buffer.getvalue()
+
+
+def build_pkpass(pass_json: dict[str, Any] | bytes, extra: dict[str, bytes] | None = None) -> bytes:
+    body = pass_json if isinstance(pass_json, bytes) else json.dumps(pass_json).encode()
+    return build_zip({"pass.json": body, "icon.png": b"\x89PNG", **(extra or {})})
+
+
+def lie_about_size(archive: bytes, name: str, declared: int, field: str = "size") -> bytes:
+    """Rewrite the declared uncompressed size (`field="size"`) or compressed size
+    (`field="compress"`) of `name` in the local and central headers."""
+    data = bytearray(archive)
+    encoded = name.encode()
+    shift = 0 if field == "size" else -4
+    for signature, offset in ((b"PK\x03\x04", 22 + shift), (b"PK\x01\x02", 24 + shift)):
+        start = 0
+        while (at := data.find(signature, start)) != -1:
+            name_len_at = at + (26 if signature == b"PK\x03\x04" else 28)
+            (name_len,) = struct.unpack_from("<H", data, name_len_at)
+            header = 30 if signature == b"PK\x03\x04" else 46
+            if bytes(data[at + header : at + header + name_len]) == encoded:
+                struct.pack_into("<I", data, at + offset, declared)
+            start = at + 4
+    return bytes(data)
+
+
+# --- file import builders (PDF and images, in memory) -----------------------------------------
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def image_bytes(
+    fmt: str = "JPEG", size: tuple[int, int] = (64, 48), *, gps: bool = False, mode: str = "RGB"
+) -> bytes:
+    """A small image; with `gps=True` the JPEG/PNG/WEBP carries EXIF with a GPS latitude."""
+    from PIL import Image
+
+    img = Image.new(mode, size, "white" if mode != "1" else 1)
+    kwargs: dict[str, Any] = {}
+    if gps:
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCameraMaker"
+        exif.get_ifd(0x8825)[2] = (38.0, 42.0, 0.0)
+        exif.get_ifd(0x8825)[1] = "N"
+        kwargs["exif"] = exif
+    out = io.BytesIO()
+    img.save(out, fmt, **kwargs)
+    return out.getvalue()
+
+
+# --- file import (POST /api/inbox/files) ------------------------------------------------------
+
+FIXTURES = Path(__file__).parent.parent / "bookings" / "fixtures"
+FILES_URL = "/api/inbox/files"
+
+
+class SharedSessionmaker:
+    """Stands in for the background sessionmaker: the extraction run after the upload response
+    uses the test's own session (the rolled-back transaction), where the uploaded row lives."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    def __call__(self) -> Any:
+        db = self._db
+
+        @asynccontextmanager
+        async def session() -> AsyncIterator[AsyncSession]:
+            yield db
+
+        return session()
+
+
+def wire_import(
+    actor: Actor,
+    db: AsyncSession,
+    attachments: FileStorage,
+    inbound: FileStorage,
+    geocoder: Any,
+    **settings: Any,
+) -> None:
+    """Point the actor's app at throwaway storages, a fake geocoder and the test session, and
+    override settings fields (e.g. `document_max_bytes=10`)."""
+    with_storage(actor, attachments)
+    overrides = actor.app.dependency_overrides  # type: ignore[attr-defined]
+    if settings:
+        limited = overrides[get_settings]().model_copy(update=settings)
+        overrides[get_settings] = lambda: limited
+    overrides[get_inbound_storage] = lambda: inbound
+    overrides[get_background_sessionmaker] = lambda: SharedSessionmaker(db)
+    overrides[get_geocoder] = lambda: geocoder
+
+
+async def upload_file(
+    actor: Actor,
+    data: bytes,
+    name: str = "ticket.pdf",
+    ctype: str = "application/octet-stream",
+    *,
+    trip_id: str | None = None,
+):  # type: ignore[no-untyped-def]
+    return await actor.client.post(
+        FILES_URL,
+        files={"file": (name, data, ctype)},
+        data={"trip_id": trip_id} if trip_id else None,
+        headers=actor._headers(),
+    )
+
+
+def fixture_bytes(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+async def user_of(db: AsyncSession, actor: Actor) -> User:
+    return (await db.execute(select(User).where(User.email == actor.email))).scalar_one()

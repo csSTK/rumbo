@@ -1,14 +1,14 @@
 """Per-user storage quota over everything a user put into the file store: document vault files,
-booking attachments they uploaded and journal photos they uploaded. Sizes are the stored plaintext
-bytes (photo plus thumbnail). Files stored before the quota existed have no recorded size and are
-not counted."""
+booking attachments and journal photos they uploaded, and imported files still stored (kept until
+their drafts are handled). Sizes are the stored plaintext bytes (photo plus thumbnail). Files
+stored before the quota existed have no recorded size and are not counted."""
 
 import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.bookings.models import Booking
+from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.errors import CodedHTTPException
 from rumbo.documents.models import Document
 from rumbo.journal.models import JournalPhoto
@@ -30,7 +30,14 @@ async def storage_used(db: AsyncSession, user_id: uuid.UUID) -> int:
             JournalPhoto.uploader_user_id == user_id
         )
     )
-    return int(documents or 0) + int(attachments or 0) + int(photos or 0)
+    imports = await db.scalar(
+        select(func.coalesce(func.sum(InboundEmail.file_size), 0)).where(
+            InboundEmail.user_id == user_id,
+            InboundEmail.kind == "file",
+            InboundEmail.raw_object_key.is_not(None),
+        )
+    )
+    return int(documents or 0) + int(attachments or 0) + int(photos or 0) + int(imports or 0)
 
 
 async def ensure_room(

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
 import { db } from '../../../shared/offline/db'
 import { syncEngine } from '../../../shared/offline/instance'
+import { setInboxFocus } from './api'
 
 const TRIP_A = '11111111-1111-4111-8111-111111111111'
 const TRIP_B = '22222222-2222-4222-8222-222222222222'
@@ -254,5 +255,134 @@ describe('draft review', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e1/drafts/0/dismiss')).toBe(true))
     await userEvent.click(screen.getAllByRole('button', { name: 'Ignore email' })[1])
     await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e2/ignore')).toBe(true))
+  })
+})
+
+function fileItem(id: string, over: Record<string, unknown> = {}) {
+  return email(id, { kind: 'file', file_name: 'ticket.pdf', subject: '', sender: '', ...over })
+}
+
+describe('file imports', () => {
+  it('shows the file name and an Imported file label instead of sender and subject', async () => {
+    await setup([fileItem('f1', { drafts: [draft(0), draft(1, { provider: 'Iryo' })] })])
+    renderAt('/inbox')
+    expect(await screen.findByRole('heading', { name: 'ticket.pdf' })).toBeInTheDocument()
+    expect(screen.getByText(/Imported file/)).toBeInTheDocument()
+    expect(screen.queryByText('noreply@renfe.example')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(2)
+  })
+
+  it('confirms one draft of a file and the list refreshes', async () => {
+    let confirmed = false
+    const { calls } = await setup([], (c) => {
+      if (c.url === '/api/inbox/emails/f1/drafts/0/confirm') {
+        confirmed = true
+        return Response.json({ id: 'b1' }, { status: 201 })
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails')
+        return Response.json([fileItem('f1', { drafts: [draft(0, { confirmed_booking_id: confirmed ? 'b1' : null }), draft(1, { provider: 'Iryo' })] })])
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(1)
+  })
+
+  it('polls while an item is pending and stops once it needs review', async () => {
+    let n = 0
+    const { calls } = await setup([], (c) => {
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        n += 1
+        return Response.json([n < 2 ? fileItem('f1', { status: 'pending', drafts: [] }) : fileItem('f1')])
+      }
+      return undefined
+    })
+    renderAt('/inbox')
+    expect(await screen.findByText('Reading…')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Confirm' }, { timeout: 8000 })).toBeInTheDocument()
+    const listCalls = () => calls.filter((c) => c.url === '/api/inbox/emails').length
+    const settled = listCalls()
+    await new Promise((r) => setTimeout(r, 2600))
+    expect(listCalls()).toBe(settled)
+  }, 15000)
+
+  it('says the model cannot read images', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'image_input_unsupported', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText("Your model can't read images.")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'AI settings' })).toBeInTheDocument()
+  })
+
+  it('says a file could not be read', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'file_unreadable', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('We could not read this file.')).toBeInTheDocument()
+  })
+
+  it('says no booking was found in a file and offers no retry', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'no_booking_found', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('No booking found in this file.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('offers no retry for an unreadable file', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'file_unreadable', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    await screen.findByText('We could not read this file.')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it.each(['file_unreadable', 'no_booking_found'])('offers Ignore file for a failed file with no retry (%s)', async (error) => {
+    const { calls } = await setup([fileItem('f1', { status: 'failed', error, raw_available: true, drafts: [] })], (c) =>
+      c.method === 'POST' ? Response.json(fileItem('f1', { status: 'ignored', drafts: [] })) : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ignore file' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/inbox/emails/f1/ignore')).toBe(true))
+  })
+
+  it('links back to the bookings of the trip the import started from', async () => {
+    await setup([])
+    setInboxFocus('f1', TRIP_A)
+    renderAt('/inbox')
+    expect(await screen.findByRole('link', { name: 'Back to bookings' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings`)
+    expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
+  })
+
+  it('links back to the settings without a trip', async () => {
+    await setup([])
+    renderAt('/inbox')
+    expect(await screen.findByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+    expect(screen.queryByRole('link', { name: 'Back to bookings' })).toBeNull()
+  })
+
+  it('still offers retry for a file that failed on a provider error', async () => {
+    await setup([fileItem('f1', { status: 'failed', error: 'ai_provider_error', raw_available: true, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+})
+
+describe('file wording', () => {
+  it.each([
+    ['extraction_invalid_output', 'The AI answer could not be understood.'],
+    ['extraction_failed', 'Something went wrong while reading this file.'],
+    ['ai_key_required', 'Add your AI key to read booking files.'],
+    ['mystery', 'This file could not be read.'],
+  ])('uses file wording for a failed file with %s', async (error, text) => {
+    await setup([fileItem('f1', { status: 'failed', error, drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText(/email/i)).toBeNull()
+  })
+
+  it('shows Imported file once when the file has no name', async () => {
+    await setup([fileItem('f1', { file_name: null })])
+    renderAt('/inbox')
+    await screen.findByRole('heading', { name: 'Imported file' })
+    expect(screen.getAllByText(/Imported file/)).toHaveLength(1)
   })
 })
