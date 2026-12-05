@@ -109,6 +109,7 @@ async function setupStart(opts: { lodging: boolean; stay: boolean; origin: boole
       />
     </QueryClientProvider>,
   );
+  await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
   await userEvent.click(await screen.findByRole("button", { name: "Optimise order" }));
   return { dialog: await screen.findByRole("dialog"), fetchMock };
 }
@@ -148,23 +149,27 @@ describe("DaySheet optimise order start", () => {
 describe("DaySheet optimise order", () => {
   it("offers the action to editors and owners", async () => {
     await setup(UNSORTED(), "owner");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(await screen.findByRole("button", { name: "Optimise order" })).toBeInTheDocument();
   });
 
   it("hides the action from viewers", async () => {
     await setup(UNSORTED(), "viewer");
     expect(await screen.findByText("Place s1")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(screen.queryByRole("button", { name: "Optimise order" })).not.toBeInTheDocument();
   });
 
   it("hides the action with fewer than two untimed stops", async () => {
     await setup([stop("s1", 0, 0), stop("s2", 2, 1, "2026-11-09T10:00:00Z")]);
     expect(await screen.findByText("Place s1")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(screen.queryByRole("button", { name: "Optimise order" })).not.toBeInTheDocument();
   });
 
   it("applies the new order through the local store and outbox", async () => {
     await setup(UNSORTED());
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     await userEvent.click(await screen.findByRole("button", { name: "Optimise order" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
@@ -178,6 +183,7 @@ describe("DaySheet optimise order", () => {
 
   it("changes nothing on Cancel", async () => {
     await setup(UNSORTED());
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     await userEvent.click(await screen.findByRole("button", { name: "Optimise order" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(await db.outbox.count()).toBe(0);

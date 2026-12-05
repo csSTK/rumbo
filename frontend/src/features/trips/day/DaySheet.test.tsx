@@ -379,6 +379,7 @@ describe("DaySheet place discovery", () => {
 describe("DaySheet private notes", () => {
   it("offers a private note on the day and saves it for that day", async () => {
     await setup([day("d1", 0, [])], null);
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     await userEvent.type(await screen.findByRole("textbox", { name: "My private note" }), "Book the early ferry");
     await userEvent.tab();
     await vi.waitFor(async () =>
@@ -415,6 +416,7 @@ describe("DaySheet private notes", () => {
 
   it("lets a viewer write their own private note", async () => {
     await setup([day("d1", 0, [])], null, "city_trip", null, { role: "viewer" });
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(await screen.findByRole("textbox", { name: "My private note" })).toBeEnabled();
   });
 });
@@ -454,9 +456,11 @@ describe("DaySheet participants", () => {
       { user_id: "u1", email: "a@x.de", display_name: "Ada", role: "owner" },
       { user_id: "u2", email: "b@x.de", display_name: "Bo", role: "editor" },
     ]);
-    expect(await screen.findByRole("group", { name: "Who joins this day" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
+        expect(await screen.findByRole("group", { name: "Who joins this day" })).toBeInTheDocument();
     cleanup();
     await renderSheet([{ user_id: "u1", email: "a@x.de", display_name: "Ada", role: "owner" }]);
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Who joins this day" })).not.toBeInTheDocument();
   });

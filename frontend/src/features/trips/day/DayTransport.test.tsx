@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { readDays } from "../local";
@@ -80,6 +81,7 @@ async function setup(selectedId: string | null, role: "owner" | "viewer" = "owne
 describe("day view transport", () => {
   it("shows the departure in the start place's zone, links to the booking and labels a travel day", async () => {
     await setup("d1");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     const section = await screen.findByRole("region", { name: "Transport" });
     const link = await within(section).findByRole("link", { name: /Departs 18:40 Hamburg/ });
     expect(link).toHaveAttribute("href", `/trips/${T}/bookings/b1`);
@@ -89,6 +91,7 @@ describe("day view transport", () => {
 
   it("shows the arrival with local time, the +1 marker and the place", async () => {
     await setup("d2");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     const link = await screen.findByRole("link", { name: /Arrives 10:55 \+1 Beijing/ });
     expect(link).toHaveAttribute("href", `/trips/${T}/bookings/b1`);
   });

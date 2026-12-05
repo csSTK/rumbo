@@ -392,5 +392,9 @@
     "missing": "Kein Transport von {{from}} nach {{to}} gebucht",
     "missingUnknown": "Für diesen Transfer ist kein Transport gebucht",
     "warningPrefix": "Warnung: "
+  },
+  "more": {
+    "label": "Mehr zu diesem Tag",
+    "exportGpx": "Diesen Tag als GPX exportieren"
   }
 }

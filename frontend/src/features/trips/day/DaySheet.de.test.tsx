@@ -97,6 +97,7 @@ describe('DaySheet (de)', () => {
 
   it('asks in German with plural forms before deleting a day with stops', async () => {
     const user = await render([day('d1', 0, [stop('a', 'Lissabon', 0), stop('b', 'Sintra', 1)])], 'd1')
+    await user.click(await screen.findByRole('button', { name: 'Mehr zu diesem Tag' }))
     await user.click(await screen.findByRole('button', { name: 'Tag löschen' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Tag 1 löschen?' })
     expect(dialog).toHaveTextContent('2 Stopps werden mit entfernt.')
@@ -105,17 +106,19 @@ describe('DaySheet (de)', () => {
 
   it('asks with the singular for one stop', async () => {
     const user = await render([day('d1', 0, [stop('a', 'Lissabon', 0)])], 'd1')
+    await user.click(await screen.findByRole('button', { name: 'Mehr zu diesem Tag' }))
     await user.click(await screen.findByRole('button', { name: 'Tag löschen' }))
     expect(screen.getByRole('alertdialog')).toHaveTextContent('1 Stopp wird mit entfernt.')
   })
 
   it('shows stop rows, hints and the add-stop control in German', async () => {
-    await render([day('d1', 0, [stop('a', 'Lissabon', 0, { duration_minutes: 45 })]), day('d2', 1, [])], 'd1')
+    const user = await render([day('d1', 0, [stop('a', 'Lissabon', 0, { duration_minutes: 45 })]), day('d2', 1, [])], 'd1')
     expect(await screen.findByRole('button', { name: 'Details zu Lissabon' })).toHaveTextContent('Sehenswürdigkeit · 45 Min.')
     expect(screen.getByRole('button', { name: 'Lissabon umsortieren' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Lissabon entfernen' })).toBeInTheDocument()
     expect(screen.getByText('Stopp hinzufügen')).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Orte suchen' })).toHaveAttribute('placeholder', 'Ort suchen')
+    await user.click(await screen.findByRole('button', { name: 'Mehr zu diesem Tag' }))
     expect(screen.getByRole('group', { name: 'Tag verwalten' })).toBeInTheDocument()
   })
 

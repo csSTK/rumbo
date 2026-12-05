@@ -9,8 +9,8 @@ import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
 import { writeAddItem } from "../../wishlist/local";
+import { DayMoreMenu } from "../itinerary/DayMoreMenu";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
-import { FixDay } from "../../planner/FixDay";
 import { PollsSection } from "../../polls/PollsSection";
 import { useVoteTray } from "../../polls/useVoteTray";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -30,7 +30,7 @@ import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { DayHeaderSection, DayParticipantsSection, DayTransportSection, DayActionsSection, DayWarningsSection, OverviewHint, PrivateNoteSection, AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection } from "./sections";
+import { DayHeaderSection, DayWarningsSection, OverviewHint, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 interface Props {
   tripId: string;
@@ -156,8 +156,19 @@ export function DaySheet({
   const lodgings = lodgingsLoaded ?? [];
   const bookings = useBookings(tripId);
   const transport = useTransportByDay(tripId, tripData, days);
-  // Where the day's ideas are; the Ideas button scrolls here (retarget when they move into the menu).
+  // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  /** 'Add to vote' collects the candidate in the tray, which lives in the menu: open it so the tray shows. */
+  const addToVote = (poi: Parameters<typeof tray.add>[0]) => {
+    tray.add(poi);
+    if (selected) setMoreFor(selected.id);
+  };
+  const [ideasRequest, setIdeasRequest] = useState(0);
   const ideasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = ideasRef.current;
+    if (ideasRequest > 0 && typeof target?.scrollIntoView === "function") target.scrollIntoView({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [ideasRequest]);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [optimising, setOptimising] = useState(false);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
@@ -275,7 +286,7 @@ export function DaySheet({
                     near={near}
                     bbox={bbox}
                     onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
-                    onAddToVote={tray.add}
+                    onAddToVote={addToVote}
                     onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
                   />
                 )}
@@ -287,7 +298,7 @@ export function DaySheet({
                     near={near}
                     canEdit={canEdit}
                     onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
-                    onAddToVote={tray.add}
+                    onAddToVote={addToVote}
                     onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
                     onMarkers={onPoiMarkers}
                   />
@@ -304,7 +315,7 @@ export function DaySheet({
                     lodgings={lodgings}
                     onUseAsLodging={async (dayId, poi) => (await edits.addLodging(poi, [dayId])) !== undefined}
                     onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
-                    onAddToVote={tray.add}
+                    onAddToVote={addToVote}
                     onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
                     onMarkers={onPoiMarkers}
                   />
@@ -315,58 +326,36 @@ export function DaySheet({
             onRemove={(s) => void edits.remove(s.id)}
             onOpen={(s) => setOpenStopId(s.id)}
             onPickLodging={setPicker}
-            onIdeas={() => ideasRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" })}
+            onIdeas={() => {
+              setMoreFor(selected.id);
+              setIdeasRequest((n) => n + 1);
+            }}
           />
 
-          {/* Not part of the timeline; the 'More for this day' menu takes these over. */}
-          {canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 && (
-            <div className="day-sheet__manage">
-              <button type="button" className="day-sheet__secondary" onClick={() => setOptimising(true)}>
-                {t("optimise.action")}
-              </button>
-            </div>
-          )}
-          <DayParticipantsSection key={selected.id} tripId={tripId} dayId={selected.id} role={role} />
-          <DayTransportSection
-            key={`transport-${selected.id}`}
+          <DayMoreMenu
             tripId={tripId}
-            rows={dayRows}
-            travelDay={isTravelDay(selected, dayRows)}
-            onAdd={canEdit ? () => setAddingTransport(dayDefaults(stays ?? [], selected, tripData?.origin ?? null, tripData?.start_date ?? null)) : undefined}
-          />
-          {canEdit && (
-            <DayActionsSection
-              day={selected}
-              index={selectedIndex}
-              dayCount={days.length}
-              onMove={(id, position) => void edits.moveDay(id, position)}
-              onRemove={(id) => {
-                void edits.removeDay(id);
-                select(null);
-              }}
-            />
-          )}
-          <FixDay key={selected.id} tripId={tripId} dayId={selected.id} role={role} />
-          <div ref={ideasRef}>
-            <BudgetIdeasSection
-              key={`hints-${selected.id}`}
-              tripId={tripId}
-              dayId={selected.id}
-              canEdit={canEdit}
-              onAdd={(poi, kind) => void edits.add(selected.id, poi, kind)}
-            />
-          </div>
-          <PollsSection
-            key={`polls-${selected.id}`}
-            tripId={tripId}
-            dayId={selected.id}
-            dayLabel={t("sheet.day", { n: days.findIndex((d) => d.id === selected.id) + 1 })}
+            day={selected}
+            index={selectedIndex}
+            dayCount={days.length}
+            dayLabel={t("sheet.day", { n: selectedIndex + 1 })}
+            role={role}
             canEdit={canEdit}
+            transportRows={dayRows}
+            travelDay={isTravelDay(selected, dayRows)}
+            onAddTransport={canEdit ? () => setAddingTransport(dayDefaults(stays ?? [], selected, tripData?.origin ?? null, tripData?.start_date ?? null)) : undefined}
+            onOptimise={canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 ? () => setOptimising(true) : undefined}
+            onMoveDay={(id, position) => void edits.moveDay(id, position)}
+            onRemoveDay={(id) => {
+              void edits.removeDay(id);
+              select(null);
+            }}
+            onAddIdea={(poi, kind) => void edits.add(selected.id, poi, kind)}
             tray={tray}
-            onMarkers={onPollMarkers}
+            onPollMarkers={onPollMarkers}
+            open={moreFor === selected.id}
+            onOpenChange={(open) => setMoreFor(open ? selected.id : null)}
+            ideasRef={ideasRef}
           />
-          <PrivateNoteSection key={`note-${selected.id}`} tripId={tripId} dayId={selected.id} />
-          <JournalSection key={`journal-${selected.id}`} tripId={tripId} dayId={selected.id} role={role} />
         </>
       )}
       </div>

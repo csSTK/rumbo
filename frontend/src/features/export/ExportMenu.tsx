@@ -71,6 +71,20 @@ async function placesOf(trip: Trip, days: Day[], stays: Stay[], lodgings: Lodgin
   return places
 }
 
+/** Downloads one day as GPX, built from the local store (offline, any role); nothing for an unknown day. */
+export async function downloadDayGpx(tripId: string, dayId: string | null): Promise<void> {
+  const { trip } = await readTrip(db, tripId)
+  if (!trip) return
+  const days = (await readDays(db, tripId)).sort((a, b) => a.position - b.position)
+  const index = days.findIndex((d) => d.id === dayId)
+  if (index < 0) return
+  const legs = await readLegs(db, tripId)
+  const lodgings = await readLodgings(db, tripId)
+  const originLegs = trip.origin ? await readOriginLegs(db, tripId) : []
+  const gpx = buildGpx(trip, days, legs, { dayId: days[index].id, lodgings, originLegs })
+  download(`${fileStem(trip.title)}-${i18n.t('export:file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
+}
+
 /**
  * Export of the trip from the local store (works offline and for viewers): GPX for the whole trip,
  * GPX for the selected day, and an .ics calendar. Sits in the trip header.
@@ -194,10 +208,7 @@ export function ExportMenu({
       download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs, { lodgings, originLegs }))
       return
     }
-    const index = days.findIndex((d) => d.id === selectedDayId)
-    if (index < 0) return
-    const gpx = buildGpx(trip, days, legs, { dayId: days[index].id, lodgings, originLegs })
-    download(`${base}-${t('file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
+    await downloadDayGpx(tripId, selectedDayId)
   }
 
   const items = (

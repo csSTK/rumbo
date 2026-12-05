@@ -183,6 +183,7 @@ describe("Add transport entry points", () => {
     // loaded, so wait for that, then select the day and open the sheet.
     await screen.findByRole("group", { name: "Start: Hamburg" });
     rerender("d1");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     const add = await screen.findByRole("button", { name: "Add transport" });
     await userEvent.click(add);
     const dialog = await screen.findByRole("dialog", { name: "Add transport" });
