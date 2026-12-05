@@ -97,6 +97,16 @@ describe("DayMoreMenu", () => {
     expect(screen.queryByRole("textbox", { name: "Your note for this day" })).not.toBeInTheDocument();
   });
 
+  it("lets an editor start a vote for the day and hides it from viewers", async () => {
+    renderMenu({ role: "editor" });
+    expect(screen.queryByRole("textbox", { name: "Question" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start a vote" }));
+    expect(await screen.findByRole("textbox", { name: "Question" })).toBeInTheDocument();
+    cleanup();
+    renderMenu({ role: "viewer" });
+    expect(screen.queryByRole("button", { name: "Start a vote" })).not.toBeInTheDocument();
+  });
+
   it("offers no Optimise order unless the day can be optimised", () => {
     renderMenu({ optimise: false });
     expect(screen.queryByRole("button", { name: "Optimise order" })).not.toBeInTheDocument();

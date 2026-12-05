@@ -45,6 +45,13 @@
   color: var(--color-ink-muted);
 }
 
+.poll-card__result {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink);
+}
+
 .poll-card__options,
 .vote-tray__list,
 .poll-card__tie {

@@ -395,6 +395,7 @@
     "warningPrefix": "Warning: "
   },
   "more": {
+    "startVote": "Start a vote",
     "label": "More for this day",
     "exportGpx": "Export this day as GPX"
   }

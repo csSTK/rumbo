@@ -1,4 +1,4 @@
-import { type Ref, useId } from "react";
+import { type Ref, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Day, StopKind } from "../api";
 import type { Poi } from "../../pois/api";
@@ -67,6 +67,7 @@ export function DayMoreMenu({
 }: Props) {
   const { t } = useTranslation("day");
   const panelId = useId();
+  const [startingVote, setStartingVote] = useState(false);
   return (
     <div className="day-more">
       <button
@@ -85,6 +86,13 @@ export function DayMoreMenu({
             {t("more.exportGpx")}
           </button>
         </div>
+        {canEdit && (
+          <div className="day-sheet__manage">
+            <button type="button" className="day-sheet__secondary" onClick={() => setStartingVote(true)}>
+              {t("more.startVote")}
+            </button>
+          </div>
+        )}
         {onOptimise && (
           <div className="day-sheet__manage">
             <button type="button" className="day-sheet__secondary" onClick={onOptimise}>
@@ -99,7 +107,7 @@ export function DayMoreMenu({
         <div ref={ideasRef}>
           <BudgetIdeasSection key={`hints-${day.id}`} tripId={tripId} dayId={day.id} canEdit={canEdit} onAdd={onAddIdea} />
         </div>
-        <PollsSection key={`polls-${day.id}`} tripId={tripId} dayId={day.id} dayLabel={dayLabel} canEdit={canEdit} tray={tray} onMarkers={onPollMarkers} />
+        <PollsSection key={`polls-${day.id}`} tripId={tripId} dayId={day.id} dayLabel={dayLabel} canEdit={canEdit} tray={tray} starting={startingVote} onStarted={() => setStartingVote(false)} onMarkers={onPollMarkers} />
         <PrivateNoteSection key={`note-${day.id}`} tripId={tripId} dayId={day.id} />
         <JournalSection key={`journal-${day.id}`} tripId={tripId} dayId={day.id} role={role} />
       </div>

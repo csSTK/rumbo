@@ -10,6 +10,7 @@
     "placeholder": "Where do we sleep?",
     "needsConnection": "Starting a vote needs a connection.",
     "failed": "Could not start the vote.",
+    "addFirst": "Search a place and choose Add to vote from its menu. Add at least two.",
     "start": "Start vote"
   },
   "card": {
@@ -27,6 +28,11 @@
     "tiePick": "Tie. Pick the winner",
     "closeAndAdd": "Close and add to {{day}}",
     "closeOnly": "Close without adding",
+    "yourVote": "Your vote",
+    "winner_one": "Winner: {{name}} with {{count}} vote",
+    "winner_other": "Winner: {{name}} with {{count}} votes",
+    "tie": "Tie: {{names}}",
+    "noVotes": "Closed without votes",
     "cancel": "Cancel",
     "delete": "Delete vote",
     "deleteTitle": "Delete this vote?",

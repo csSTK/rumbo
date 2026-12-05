@@ -37,10 +37,12 @@ function Harness({
   canEdit = true,
   onMarkers = () => {},
   tripScope = false,
+  starting = false,
 }: {
   canEdit?: boolean
   onMarkers?: (m: MapMarker[]) => void
   tripScope?: boolean
+  starting?: boolean
 }) {
   const tray = useVoteTray()
   trayApi = tray
@@ -52,6 +54,7 @@ function Harness({
       dayLabel="Day 1"
       canEdit={canEdit}
       tray={tray}
+      starting={starting}
       onMarkers={onMarkers}
     />
   )
@@ -399,5 +402,45 @@ describe('pollsQuery refetch interval', () => {
     ['no data yet', undefined],
   ])('does not poll with %s', (_n, data) => {
     expect(interval(data)).toBe(false)
+  })
+})
+
+describe('PollsSection start and result', () => {
+  it('shows the new vote form with a hint when a vote is started from the day menu', async () => {
+    setup({}, { starting: true })
+    expect(await screen.findByRole('textbox', { name: 'Question' })).toBeInTheDocument()
+    expect(screen.getByText(/Search a place and choose Add to vote/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start vote' })).toBeDisabled()
+  })
+
+  it('does not show the form to viewers who start nothing', async () => {
+    setup({}, { starting: true, canEdit: false })
+    expect(screen.queryByRole('textbox', { name: 'Question' })).not.toBeInTheDocument()
+  })
+
+  it('marks my vote with text on the option', async () => {
+    setup({ [POLLS]: () => Response.json([poll({ my_vote_option_id: 'o2' })]) })
+    const beta = await screen.findByRole('button', { name: /Camping Beta/ })
+    expect(within(beta).getByText('Your vote')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /Camping Alfa/ })).queryByText('Your vote')).not.toBeInTheDocument()
+  })
+
+  it('shows the winner of a closed poll', async () => {
+    setup({ [POLLS]: () => Response.json([poll({ status: 'closed' })]) })
+    expect(await screen.findByText('Winner: Camping Alfa with 2 votes')).toBeInTheDocument()
+  })
+
+  it('shows a tie on a closed poll', async () => {
+    const tied = poll({ status: 'closed' })
+    tied.options[1].votes = 2
+    setup({ [POLLS]: () => Response.json([tied]) })
+    expect(await screen.findByText('Tie: Camping Alfa, Camping Beta')).toBeInTheDocument()
+  })
+
+  it('says nobody voted on a closed poll without votes', async () => {
+    const empty = poll({ status: 'closed', total_votes: 0 })
+    empty.options.forEach((o) => (o.votes = 0))
+    setup({ [POLLS]: () => Response.json([empty]) })
+    expect(await screen.findByText('Closed without votes')).toBeInTheDocument()
   })
 })

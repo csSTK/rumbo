@@ -8,7 +8,19 @@ import { createPoll, pollsKey, type Poll } from './api'
 import type { VoteTray as Tray } from './useVoteTray'
 
 /** The candidates collected with "Add to vote" and the question; Start vote creates the poll. */
-export function VoteTray({ tripId, dayId, tray }: { tripId: string; dayId: string; tray: Tray }) {
+export function VoteTray({
+  tripId,
+  dayId,
+  tray,
+  starting = false,
+  onStarted,
+}: {
+  tripId: string
+  dayId: string
+  tray: Tray
+  starting?: boolean
+  onStarted?: () => void
+}) {
   const { t } = useTranslation('polls')
   const client = useQueryClient()
   const online = useOnlineStatus()
@@ -21,10 +33,11 @@ export function VoteTray({ tripId, dayId, tray }: { tripId: string; dayId: strin
       client.setQueryData<Poll[]>(pollsKey(tripId), (all) => [...(all ?? []), created])
       tray.clear()
       setQuestion('')
+      onStarted?.()
     },
   })
 
-  if (tray.candidates.length === 0) return null
+  if (tray.candidates.length === 0 && !starting) return null
   const ready = online && tray.candidates.length >= 2 && question.trim().length > 0 && !start.isPending
   const error = start.error && (start.error instanceof ApiError ? apiErrorText(start.error) : t('tray.failed'))
 
@@ -46,7 +59,8 @@ export function VoteTray({ tripId, dayId, tray }: { tripId: string; dayId: strin
           </li>
         ))}
       </ul>
-      {tray.candidates.length < 2 && <p className="day-sheet__hint">{t('tray.needMore')}</p>}
+      {tray.candidates.length === 0 && <p className="day-sheet__hint">{t('tray.addFirst')}</p>}
+      {tray.candidates.length === 1 && <p className="day-sheet__hint">{t('tray.needMore')}</p>}
       <label htmlFor={questionId} className="vote-tray__label">
         {t('tray.question')}
       </label>

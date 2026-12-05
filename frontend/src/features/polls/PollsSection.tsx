@@ -16,12 +16,16 @@ interface Props {
   dayLabel: string
   canEdit: boolean
   tray: Tray
+  /** An editor chose 'Start a vote': show the form even before any candidate was added. */
+  starting?: boolean
+  /** The vote was created: the caller can drop its 'starting' state. */
+  onStarted?: () => void
   /** Options of the open polls to draw on the map; empty when unmounted. */
   onMarkers: (markers: MapMarker[]) => void
 }
 
 /** Votes of the selected day, or of the trip without a day (and, for a day, the tray that starts a new one). Offline shows the last stored counts read-only. */
-export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers }: Props) {
+export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, starting = false, onStarted, onMarkers }: Props) {
   const { t } = useTranslation('polls')
   const online = useOnlineStatus()
   const result = useQuery(pollsQuery(tripId, dayId ?? undefined))
@@ -46,7 +50,7 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers
   }, [optionKey, onMarkers])
   useEffect(() => () => onMarkers([]), [onMarkers])
 
-  if (polls.length === 0 && (!canEdit || !dayId || tray.candidates.length === 0)) return null
+  if (polls.length === 0 && (!canEdit || !dayId || (tray.candidates.length === 0 && !starting))) return null
   return (
     <section className="polls" aria-label={t('title')}>
       <h2 className="polls__title">{t('title')}</h2>
@@ -58,7 +62,7 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, onMarkers
       {polls.map((p) => (
         <PollCard key={p.id} tripId={tripId} poll={p} dayId={dayId} dayLabel={dayLabel} canEdit={canEdit} online={online} />
       ))}
-      {canEdit && dayId && <VoteTray tripId={tripId} dayId={dayId} tray={tray} />}
+      {canEdit && dayId && <VoteTray tripId={tripId} dayId={dayId} tray={tray} starting={starting} onStarted={onStarted} />}
     </section>
   )
 }

@@ -10,6 +10,7 @@
     "placeholder": "Wo schlafen wir?",
     "needsConnection": "Zum Starten einer Abstimmung brauchst du eine Verbindung.",
     "failed": "Die Abstimmung konnte nicht gestartet werden.",
+    "addFirst": "Suche einen Ort und wähle im Menü Zur Abstimmung. Füge mindestens zwei hinzu.",
     "start": "Abstimmung starten"
   },
   "card": {
@@ -27,6 +28,11 @@
     "tiePick": "Gleichstand. Wähle den Gewinner",
     "closeAndAdd": "Beenden und zu {{day}} hinzufügen",
     "closeOnly": "Beenden ohne Hinzufügen",
+    "yourVote": "Deine Stimme",
+    "winner_one": "Gewinner: {{name}} mit {{count}} Stimme",
+    "winner_other": "Gewinner: {{name}} mit {{count}} Stimmen",
+    "tie": "Gleichstand: {{names}}",
+    "noVotes": "Ohne Stimmen beendet",
     "cancel": "Abbrechen",
     "delete": "Abstimmung löschen",
     "deleteTitle": "Diese Abstimmung löschen?",
