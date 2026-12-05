@@ -70,5 +70,5 @@ test('assistant status card: a day line opens that day in the planner', async ({
   await chat.getByRole('region', { name: 'What is still missing' }).getByRole('button', { name: /1 day without stops/ }).click()
   await expect(chat).toHaveCount(0)
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  await expect(sheet.getByRole('button', { name: 'Day 2', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(sheet.getByRole('button', { name: 'Day 2', exact: true })).toHaveAttribute('aria-expanded', 'true')
 })
