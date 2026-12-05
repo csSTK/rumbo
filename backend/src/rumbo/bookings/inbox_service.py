@@ -27,6 +27,7 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import require_ai
 from rumbo.auth.models import User
 from rumbo.bookings import service
+from rumbo.bookings.extraction import MAX_PDF_BYTES
 from rumbo.bookings.inbound import mail_context, read_stored_blob
 from rumbo.bookings.inbox_schemas import ConfirmDraftIn, DraftOut, InboundEmailOut
 from rumbo.bookings.models import Booking, InboundEmail
@@ -54,6 +55,9 @@ _MAX_FILE_NAME = 200
 UNSUPPORTED_MESSAGE = (
     "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file."
 )
+
+
+PDF_TOO_LARGE_MESSAGE = "This PDF is too large to read. Use a file under 4 MB."
 
 
 def _conflict(message: str) -> HTTPException:
@@ -310,6 +314,9 @@ async def create_file_import(
     content_type = service.sniff(data)
     if content_type is None:
         raise CodedHTTPException(415, "unsupported_file_type", UNSUPPORTED_MESSAGE)
+    if content_type == "application/pdf" and len(data) > MAX_PDF_BYTES:
+        # The reader would fail it later with no retry: refuse it now, store and count nothing.
+        raise CodedHTTPException(413, "pdf_too_large", PDF_TOO_LARGE_MESSAGE)
     await quota.ensure_room(db, user.id, settings.user_storage_quota_bytes, len(data))
     if content_type in AI_FILE_TYPES:
         await require_ai(user, db)

@@ -110,7 +110,7 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
   const upload = useMutation({
     mutationFn: (file: File) => uploadBookingFile(file, tripId),
     onSuccess: (item) => {
-      setInboxFocus(item.id)
+      setInboxFocus(item.id, tripId)
       void navigate({ to: '/inbox' })
     },
   })
@@ -119,31 +119,31 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
   return (
     <>
       <div className="bookings__actions">
-      {children}
-      <input
-        ref={input}
-        type="file"
-        className="bookings__file-input"
-        aria-label={t('importFile.fileLabel')}
-        accept={IMPORT_FILE_ACCEPT}
-        tabIndex={-1}
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = '' // the same file can be picked again after an error
-          if (file) upload.mutate(file)
-        }}
-      />
-      <button
-        type="button"
-        className="bookings__button bookings__button--quiet"
-        disabled={!online}
-        aria-disabled={upload.isPending || undefined}
-        onClick={() => {
-          if (!upload.isPending) input.current?.click() // aria-disabled, not disabled: the focused button keeps focus while uploading
-        }}
-      >
-        {upload.isPending ? t('importFile.importing') : t('list.importFile')}
-      </button>
+        {children}
+        <input
+          ref={input}
+          type="file"
+          className="bookings__file-input"
+          aria-label={t('importFile.fileLabel')}
+          accept={IMPORT_FILE_ACCEPT}
+          tabIndex={-1}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = '' // the same file can be picked again after an error
+            if (file) upload.mutate(file)
+          }}
+        />
+        <button
+          type="button"
+          className="bookings__button bookings__button--quiet"
+          disabled={!online}
+          aria-disabled={upload.isPending || undefined}
+          onClick={() => {
+            if (!upload.isPending) input.current?.click() // aria-disabled, not disabled: the focused button keeps focus while uploading
+          }}
+        >
+          {upload.isPending ? t('importFile.importing') : t('list.importFile')}
+        </button>
       </div>
       {upload.isPending && (
         <p role="status" className="bookings__hint bookings__feedback">

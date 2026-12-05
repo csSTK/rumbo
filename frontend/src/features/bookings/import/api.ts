@@ -56,7 +56,17 @@ export const inboxEmailsQuery = queryOptions({
 
 /** The item to scroll to and focus on the review screen after an upload (read once by ImportInboxPage). */
 let focusId: string | null = null
-export const setInboxFocus = (id: string | null) => void (focusId = id)
+/** The trip the upload started from, for the "Back to bookings" link (read once, in memory only). */
+let returnTripId: string | null = null
+export const setInboxFocus = (id: string | null, tripId: string | null = null) => {
+  focusId = id
+  returnTripId = tripId
+}
+export const takeInboxReturnTrip = (): string | null => {
+  const id = returnTripId
+  returnTripId = null
+  return id
+}
 export const takeInboxFocus = (): string | null => {
   const id = focusId
   focusId = null

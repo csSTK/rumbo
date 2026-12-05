@@ -1,5 +1,6 @@
 {
   "back": "Einstellungen",
+  "backToBookings": "Zurück zu den Buchungen",
   "title": "Buchungsimport",
   "offline": "Du bist offline. Zum Prüfen importierter Buchungen brauchst du eine Verbindung.",
   "loadError": "Deine importierten E-Mails konnten nicht geladen werden.",

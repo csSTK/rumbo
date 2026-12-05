@@ -118,7 +118,8 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
   await page.getByRole('button', { name: 'Dismiss' }).click()
   await expect(page.getByText('Dismissed: Kayak tour')).toBeVisible()
 
-  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await page.getByRole('link', { name: 'Back to bookings' }).click()
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))
   const saved = page.getByRole('link', { name: /CP Alfa Pendular/ })
   await expect(saved).toBeVisible()
   await expect(saved.getByText('Ticket')).toBeVisible()

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
 import { db } from '../../../shared/offline/db'
 import { syncEngine } from '../../../shared/offline/instance'
+import { setInboxFocus } from './api'
 
 const TRIP_A = '11111111-1111-4111-8111-111111111111'
 const TRIP_B = '22222222-2222-4222-8222-222222222222'
@@ -332,6 +333,30 @@ describe('file imports', () => {
     renderAt('/inbox')
     await screen.findByText('We could not read this file.')
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it.each(['file_unreadable', 'no_booking_found'])('offers Ignore file for a failed file with no retry (%s)', async (error) => {
+    const { calls } = await setup([fileItem('f1', { status: 'failed', error, raw_available: true, drafts: [] })], (c) =>
+      c.method === 'POST' ? Response.json(fileItem('f1', { status: 'ignored', drafts: [] })) : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ignore file' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/inbox/emails/f1/ignore')).toBe(true))
+  })
+
+  it('links back to the bookings of the trip the import started from', async () => {
+    await setup([])
+    setInboxFocus('f1', TRIP_A)
+    renderAt('/inbox')
+    expect(await screen.findByRole('link', { name: 'Back to bookings' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings`)
+    expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
+  })
+
+  it('links back to the settings without a trip', async () => {
+    await setup([])
+    renderAt('/inbox')
+    expect(await screen.findByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+    expect(screen.queryByRole('link', { name: 'Back to bookings' })).toBeNull()
   })
 
   it('still offers retry for a file that failed on a provider error', async () => {

@@ -16,6 +16,7 @@ import {
   dismissDraft,
   errorMessage,
   ignoreEmail,
+  takeInboxReturnTrip,
   inboxEmailsQuery,
   NEEDS_AI_SETTINGS,
   NO_RETRY_FOR_FILES,
@@ -57,12 +58,19 @@ export function ImportInboxPage() {
   const writable = (trips.data ?? []).filter((t) => t.role !== 'viewer')
   // Set by the Bookings page after an upload; read once, so a later visit does not scroll.
   const [focusId] = useState(takeInboxFocus)
+  const [returnTripId] = useState(takeInboxReturnTrip)
 
   return (
     <section className="bookings import">
-      <Link to="/settings" className="bookings__back">
-        {t('back')}
-      </Link>
+      {returnTripId ? (
+        <Link to="/trips/$tripId/bookings" params={{ tripId: returnTripId }} className="bookings__back">
+          {t('backToBookings')}
+        </Link>
+      ) : (
+        <Link to="/settings" className="bookings__back">
+          {t('back')}
+        </Link>
+      )}
       <h1 className="bookings__title">{t('title')}</h1>
       {!online && (
         <p role="status" className="import__hint">
@@ -132,10 +140,18 @@ function EmailCard({ email, trips, online, focused }: { email: InboxEmail; trips
                 {t('retry')}
               </button>
             )}
+            <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || ignore.isPending} onClick={() => ignore.mutate()}>
+              {isFile ? t('ignoreFile') : t('ignore')}
+            </button>
           </div>
           {retry.isError && (
             <p role="alert" className="bookings__notice">
               {failureMessage(retry.error)}
+            </p>
+          )}
+          {ignore.isError && (
+            <p role="alert" className="bookings__notice">
+              {failureMessage(ignore.error)}
             </p>
           )}
         </div>

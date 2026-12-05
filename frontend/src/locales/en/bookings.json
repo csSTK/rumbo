@@ -156,6 +156,7 @@
     "error": {
       "unsupported_file_type": "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file.",
       "too_large": "This file is too large.",
+      "pdf_too_large": "This PDF is too large to read. Use a file under 4 MB.",
       "storage_quota_exceeded": "Your storage is full. Delete documents, tickets or photos first.",
       "ai_key_required": "Add your AI key to import PDFs and screenshots.",
       "rate_limited": "Too many uploads. Try again in a minute.",

@@ -1,5 +1,6 @@
 {
   "back": "Settings",
+  "backToBookings": "Back to bookings",
   "title": "Booking import",
   "offline": "You are offline. Reviewing imported bookings needs a connection.",
   "loadError": "Could not load your imported emails.",

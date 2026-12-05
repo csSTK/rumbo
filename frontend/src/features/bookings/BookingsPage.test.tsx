@@ -516,6 +516,7 @@ describe('import from file', () => {
   it.each([
     [415, 'unsupported_file_type', "This file type can't be imported. Use a PDF, JPEG, PNG, WebP, .pkpass or .ics file."],
     [413, 'error', 'This file is too large.'],
+    [413, 'pdf_too_large', 'This PDF is too large to read. Use a file under 4 MB.'],
     [413, 'storage_quota_exceeded', 'Your storage is full. Delete documents, tickets or photos first.'],
     [403, 'AI_KEY_REQUIRED', 'Add your AI key to import PDFs and screenshots.'],
     [429, 'rate_limited', 'Too many uploads. Try again in a minute.'],

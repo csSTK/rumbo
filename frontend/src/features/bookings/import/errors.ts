@@ -3,6 +3,7 @@ import { ApiError } from '../../../shared/api/apiFetch'
 export type ImportErrorKey =
   | 'unsupported_file_type'
   | 'too_large'
+  | 'pdf_too_large'
   | 'storage_quota_exceeded'
   | 'ai_key_required'
   | 'rate_limited'
@@ -15,6 +16,7 @@ export function importErrorKey(error: unknown): ImportErrorKey {
   if (!(error instanceof ApiError)) return 'default'
   switch (error.code) {
     case 'unsupported_file_type':
+    case 'pdf_too_large':
     case 'storage_quota_exceeded':
     case 'ai_daily_limit':
       return error.code

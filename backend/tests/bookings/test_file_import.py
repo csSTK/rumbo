@@ -111,6 +111,19 @@ async def test_other_content_is_415_whatever_the_name_says(  # type: ignore[no-u
     assert await rows(db_session) == [] and stored_files(inbound) == []
 
 
+async def test_pdf_over_the_reader_limit_is_413_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, fake_factory
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    await save_key(a)
+    big = PDF + b"\x00" * (5 * 1024 * 1024)
+    r = await upload_file(a, big, "big.pdf", "application/pdf")
+    assert r.status_code == 413
+    assert r.json()["code"] == "pdf_too_large"
+    assert await rows(db_session) == [] and stored_files(inbound) == []
+    assert await quota.storage_used(db_session, (await user_of(db_session, a)).id) == 0
+
+
 async def test_detects_by_content_not_name_or_content_type(  # type: ignore[no-untyped-def]
     make_actor, db_session, storage, inbound
 ) -> None:
