@@ -589,8 +589,8 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261201_0056_magic_link_email.py: `magic_link_tokens.email` (nullable), `user_id` nullable, CHECK one of them set; downgrade deletes user-less tokens.
 - backend/migrations/versions/20261201_0057_camper_dimensions_leg_surface.py: adds nullable trips `vehicle_height_m`/`vehicle_width_m`/`vehicle_length_m`/`vehicle_weight_t` (range CHECKs) and route_legs `unpaved_m` (>= 0) and `has_ferry`; no backfill, existing rows NULL (0057)
 - backend/migrations/versions/20261128_0052_share_link_include_wishlist.py: adds `trip_share_links.include_wishlist` (boolean NOT NULL, server default false so existing links copy no wishlist; downgrade drops it) (0052)
-- backend/migrations/versions/20261205_0059_booking_file_import.py: adds `inbound_emails.kind` (email/file, CHECK, existing rows email), nullable `file_name`/`file_content_type`/`file_size`, and widens `ck_bookings_source` to include `file`; downgrade raises while file bookings or file inbound rows exist (0059)
-- backend/tests/bookings/test_migration_file_import.py: 0059 backfills kind email, kind and source CHECKs, downgrade refuses with file data
+- backend/migrations/versions/20261205_0060_booking_file_import.py: adds `inbound_emails.kind` (email/file, CHECK, existing rows email), nullable `file_name`/`file_content_type`/`file_size`, and widens `ck_bookings_source` to include `file`; downgrade raises while file bookings or file inbound rows exist (0060)
+- backend/tests/bookings/test_migration_file_import.py: 0060 backfills kind email, kind and source CHECKs, downgrade refuses with file data
 - backend/tests/trips/test_share_link_include_wishlist_migration.py: 0052 up/down and the NOT NULL false default
 - backend/tests/calendar_feeds/test_models.py: one active feed per member and trip, revoked does not block, unique token_hash, cascades on trip and user delete; test_migration.py: up/down and constraint/index names
 - backend/src/rumbo/holidays/__init__.py: public holiday cache package (per country and year; not trip data, never synced)

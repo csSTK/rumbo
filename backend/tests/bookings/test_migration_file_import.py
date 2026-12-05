@@ -40,7 +40,7 @@ def _insert_booking(trip: uuid.UUID, source: str) -> str:
 
 def test_existing_inbound_rows_become_email_and_checks_hold(database_url: str) -> None:
     config, url = _config(database_url)
-    command.upgrade(config, "0058")
+    command.upgrade(config, "0059")
     uid, trip, row = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     _sql(url, f"INSERT INTO users (id, email, inbox_token) VALUES ('{uid}', 'm@example.com', 't')")  # noqa: S608
     _sql(url, f"INSERT INTO trips (id, title, travel_style) VALUES ('{trip}', 'T', 'road_trip')")  # noqa: S608
@@ -51,7 +51,7 @@ def test_existing_inbound_rows_become_email_and_checks_hold(database_url: str) -
     )
     assert _rejected(url, _insert_booking(trip, "file"))
 
-    command.upgrade(config, "0059")
+    command.upgrade(config, "0060")
     assert _sql(url, f"SELECT kind FROM inbound_emails WHERE id = '{row}'") == ["email"]  # noqa: S608
     assert _rejected(
         url,
@@ -70,16 +70,16 @@ def test_existing_inbound_rows_become_email_and_checks_hold(database_url: str) -
 
 def test_downgrade_refuses_while_file_bookings_exist_then_succeeds(database_url: str) -> None:
     config, url = _config(database_url)
-    command.upgrade(config, "0059")
+    command.upgrade(config, "0060")
     trip = uuid.uuid4()
     _sql(url, f"INSERT INTO trips (id, title, travel_style) VALUES ('{trip}', 'T', 'road_trip')")  # noqa: S608
     _sql(url, _insert_booking(trip, "file"))
-    with pytest.raises(RuntimeError, match="Cannot downgrade 0059"):
-        command.downgrade(config, "0058")
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0060"):
+        command.downgrade(config, "0059")
     assert _sql(url, "SELECT count(*) FROM bookings WHERE source = 'file'") == ["1"]
 
     _sql(url, "DELETE FROM bookings")
-    command.downgrade(config, "0058")
+    command.downgrade(config, "0059")
     assert _rejected(url, _insert_booking(trip, "file"))
     cols = _sql(
         url,
