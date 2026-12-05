@@ -226,6 +226,7 @@ export function DaySheet({
       onSnapChange={onSnapChange}
       aboveBar={aboveBar}
     >
+      {(!overviewByStay || canEdit) && (
       <div ref={top} className="day-sheet__pills" role="group" aria-label={t("sheet.days")}>
         {!overviewByStay && (
           <>
@@ -261,6 +262,7 @@ export function DaySheet({
           </button>
         )}
       </div>
+      )}
 
       {edits.failed && (
         <p role="alert" className="day-sheet__notice">

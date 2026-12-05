@@ -37,7 +37,8 @@
     "deleteTitle": "Diese Reise löschen?",
     "deleteMessage": "Die Reise mit allen Tagen und Stopps wird für alle Beteiligten entfernt.",
     "deleteConfirm": "Löschen",
-    "story": "Reisegeschichte"
+    "story": "Reisegeschichte",
+    "viewOnly": "Nur Ansicht"
   },
   "form": {
     "searchPlaceholder": "Ort suchen",

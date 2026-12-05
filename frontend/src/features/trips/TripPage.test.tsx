@@ -421,6 +421,35 @@ describe('TripPage tab bar', () => {
     expect(await screen.findByRole('dialog', { name: 'Share this trip' })).toBeInTheDocument()
   })
 
+  it('shows a View only banner to viewers on the phone', async () => {
+    await setup([], 'viewer')
+    renderPage()
+    expect(await screen.findByText('View only')).toBeInTheDocument()
+  })
+
+  it('shows a View only banner to viewers on desktop', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([], 'viewer')
+    renderPage()
+    expect(await screen.findByText('View only')).toBeInTheDocument()
+  })
+
+  it('shows no View only banner to editors', async () => {
+    await setup([], 'editor')
+    renderPage()
+    await screen.findByRole('button', { name: 'More' })
+    expect(screen.queryByText('View only')).not.toBeInTheDocument()
+  })
+
+  it('hides Edit and Delete from the phone menu for viewers and Delete for editors', async () => {
+    await setup([], 'viewer')
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete trip' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Members' })).toBeInTheDocument()
+  })
+
   it('shows no Share item to viewers on desktop', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
     await setup([], 'viewer')

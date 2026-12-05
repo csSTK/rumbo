@@ -15,7 +15,7 @@ import { TabBar } from '../trips/TabBar'
 import { aiSettingsQuery } from '../settings/ai/api'
 import { memberNameById } from '../trips/members/memberName'
 import { useTripMembers } from '../trips/members/storedMembers'
-import { useTrip } from '../trips/hooks'
+import { canEditTrip, useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
 import { categoryLabel, compareCategories, isPreset, normalizeCategory, PRESET_CATEGORIES } from './categories'
 import { useChecklist } from './hooks'
@@ -70,7 +70,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const [refocus, setRefocus] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
 
-  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const canEdit = canEditTrip(trip.data)
   // Who an item can be assigned to: the members, plus me while the list has not loaded (offline start).
   const assignable = [
     ...(members ?? []).map((m) => [m.user_id, memberNameById(members, m.user_id, me?.id) ?? ''] as const),

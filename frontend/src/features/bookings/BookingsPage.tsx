@@ -6,7 +6,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { IMPORT_FILE_ACCEPT, setInboxFocus, uploadBookingFile } from './import/api'
 import { importErrorKey } from './import/errors'
 import { useBookings } from './hooks'
-import { useDays, useTrip } from '../trips/hooks'
+import { canEditTrip, useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -37,7 +37,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
   const scopeReady = !mine || me !== undefined
   const shown = bookings && scopeReady ? (mine && me ? bookings.filter((b) => isMine(b, me)) : bookings) : undefined
-  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const canEdit = canEditTrip(trip.data)
   const groups = bookings && days ? groupBookings(shown ?? [], days.length, trip.data?.start_date ?? null, placeZones) : []
 
   return (

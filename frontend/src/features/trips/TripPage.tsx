@@ -19,7 +19,7 @@ import {
   scheduleKeys,
   STYLE_LABEL,
 } from "./api";
-import { useDays, useLegs, useOriginLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
+import { canEditTrip, useDays, useLegs, useOriginLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { lodgingMarkers, mergeMarkers, stayMarkers } from "./mergeMarkers";
 import { useWishlist } from "../wishlist/hooks";
 import { wishlistMarkers } from "../wishlist/wishlistMarkers";
@@ -234,7 +234,7 @@ export function TripPage({
                   online={online}
                   onShare={() => setShareOpen(true)}
                   sections
-                  onEdit={data.role !== "viewer" ? () => setEditOpen(true) : undefined}
+                  onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
                   onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
                 >
                   {offlineMap}
@@ -242,6 +242,9 @@ export function TripPage({
               </>
             )}
           </div>
+        )}
+        {data && !canEditTrip(data) && (
+          <p className="trip-page__viewonly">{t("page.viewOnly")}</p>
         )}
         {!desktop && data && !online && pending !== undefined && pending > 0 && (
           <p className="trip-page__hint">{t("page.warningsStale")}</p>
@@ -269,7 +272,7 @@ export function TripPage({
               {!online && pending !== undefined && pending > 0 && (
                 <p className="trip-page__hint">{t("page.warningsStale")}</p>
               )}
-              {data.role !== "viewer" && (
+              {canEditTrip(data) && (
                 <div className="trip-page__tools">
                   <button
                     type="button"
@@ -337,7 +340,7 @@ export function TripPage({
           days={dayList ?? []}
           stays={stayList ?? []}
           startDate={data.start_date}
-          canEdit={data.role !== "viewer"}
+          canEdit={canEditTrip(data)}
           onClose={() => setWishId(null)}
         />
       )}
@@ -347,7 +350,7 @@ export function TripPage({
           days={dayList}
           selectedId={selectedId}
           onSelect={setSelectedId}
-          canEdit={data?.role !== "viewer" && data !== undefined}
+          canEdit={canEditTrip(data)}
           role={data.role}
           legs={legs}
           travelStyle={data.travel_style}

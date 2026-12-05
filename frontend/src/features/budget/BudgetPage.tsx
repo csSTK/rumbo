@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
-import { useDays, useTrip } from '../trips/hooks'
+import { canEditTrip, useDays, useTrip } from '../trips/hooks'
 import { pickToday } from '../trips/today/pickToday'
 import { useNow } from '../trips/today/useNow'
 import { usePlaceZones } from '../trips/today/usePlaceZones'
@@ -39,7 +39,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
 
-  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const canEdit = canEditTrip(trip.data)
   const budget = trip.data?.daily_budget_minor ?? null
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null) : []
 

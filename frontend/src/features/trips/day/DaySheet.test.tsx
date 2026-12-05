@@ -470,6 +470,12 @@ describe("DaySheet overview with stays", () => {
     expect(screen.getByRole("button", { name: "Add day" })).toBeInTheDocument();
   });
 
+  it("renders no empty Days group for a viewer in the stays overview", async () => {
+    await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", ["d1", "d2"], { selectedId: null, role: "viewer" });
+    expect(await screen.findByRole("group", { name: "Stay Porto" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Days" })).not.toBeInTheDocument();
+  });
+
   it("keeps the day pills in the overview without stays", async () => {
     await setup([day("d1", 0, []), day("d2", 1, [])], null, "city_trip", null, { selectedId: null });
     expect(await screen.findByRole("button", { name: "Trip" })).toBeInTheDocument();

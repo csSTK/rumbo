@@ -23,6 +23,16 @@ export function useTrip(id: string): { data: Trip | undefined; isPending: boolea
   };
 }
 
+/** Owners and editors may change a trip; viewers (and a trip not loaded yet) may not. */
+export function canEditTrip(trip: Pick<Trip, "role"> | undefined): boolean {
+  return trip !== undefined && trip.role !== "viewer";
+}
+
+/** Whether the current member may edit the trip (false until it is loaded). */
+export function useCanEdit(tripId: string): boolean {
+  return canEditTrip(useTrip(tripId).data);
+}
+
 export function useDays(tripId: string): Day[] | undefined {
   return useLive(() => readDays(db, tripId), [tripId]);
 }

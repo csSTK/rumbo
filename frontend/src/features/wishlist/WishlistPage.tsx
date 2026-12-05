@@ -12,7 +12,7 @@ import { TabBar } from '../trips/TabBar'
 import { memberNameById } from '../trips/members/memberName'
 import { useTripMembers } from '../trips/members/storedMembers'
 import { AddStop } from '../trips/day/AddStop'
-import { useDays, useStays, useTrip } from '../trips/hooks'
+import { canEditTrip, useDays, useStays, useTrip } from '../trips/hooks'
 import type { PlaceResult } from '../trips/api'
 import '../trips/create-trip-sheet.css'
 import '../trips/day/day.css'
@@ -41,7 +41,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const [planning, setPlanning] = useState<WishlistItem | null>(null)
   const [already, setAlready] = useState<string | null>(null)
 
-  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const canEdit = canEditTrip(trip.data)
 
   const all = items ?? []
   const dayNumbers = wishlistDayNumbers(all, days ?? [])

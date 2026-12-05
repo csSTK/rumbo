@@ -5,7 +5,7 @@ import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
-import { useDays, useLodgings, useTrip } from '../trips/hooks'
+import { canEditTrip, useDays, useLodgings, useTrip } from '../trips/hooks'
 import { memberName } from '../trips/members/memberName'
 import { useMeId, useTripMembers } from '../trips/members/storedMembers'
 import {
@@ -63,7 +63,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const [error, setError] = useState<string | null>(null)
 
   const layout = desktop ? 'desktop' : 'phone'
-  const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
+  const canEdit = canEditTrip(trip.data)
   const back = (
     <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
       {t('detail.back')}

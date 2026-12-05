@@ -193,6 +193,20 @@
   color: var(--color-ink-muted);
 }
 
+/* Viewer mode: a quiet pill, not an alert; the controls viewers cannot use are simply absent. */
+.trip-page__viewonly {
+  align-self: flex-start;
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+}
+
 @keyframes trip-page-in {
   from {
     opacity: 0;
