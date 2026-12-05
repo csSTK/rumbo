@@ -61,7 +61,10 @@
       "amount": "Enter an amount such as 12.50.",
       "date": "Pick the date of the expense.",
       "payer": "Who paid is still loading. Try again in a moment."
-    }
+    },
+    "leftToAssign": "Left to assign: {{amount}}",
+    "overAssigned": "Over-assigned by {{amount}}",
+    "leftDone": "Everything is assigned"
   },
   "mySummary": {
     "title": "My summary",
@@ -94,5 +97,7 @@
     "paidToYou": "you",
     "undo": "Undo",
     "undoLabel": "Undo settlement: {{label}}"
-  }
+  },
+  "paidByYou": "Paid by you",
+  "paidByName": "Paid by {{name}}"
 }

@@ -61,7 +61,10 @@
       "amount": "Gib einen Betrag wie 12,50 ein.",
       "date": "Wähle das Datum der Ausgabe.",
       "payer": "Wer bezahlt hat, wird noch geladen. Versuch es gleich noch einmal."
-    }
+    },
+    "leftToAssign": "Noch zuzuweisen: {{amount}}",
+    "overAssigned": "Zu viel zugewiesen: {{amount}}",
+    "leftDone": "Alles ist zugewiesen"
   },
   "mySummary": {
     "title": "Meine Übersicht",
@@ -94,5 +97,7 @@
     "paidToYou": "dich",
     "undo": "Rückgängig",
     "undoLabel": "Ausgleichszahlung rückgängig: {{label}}"
-  }
+  },
+  "paidByYou": "Bezahlt von dir",
+  "paidByName": "Bezahlt von {{name}}"
 }

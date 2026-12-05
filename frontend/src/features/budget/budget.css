@@ -214,6 +214,29 @@
   animation: budget-fade var(--duration-base) var(--ease-out) both;
 }
 
+/* Phone: the sheet floats above the tab bar (safe area included) as a rounded card. */
+.budget-backdrop[data-bar='true'] {
+  padding-bottom: var(--size-bar-clearance);
+}
+
+.budget-backdrop[data-bar='true'] .budget-sheet {
+  max-height: calc(92dvh - var(--size-bar-clearance));
+  padding-bottom: var(--space-9);
+  border-radius: var(--radius-sheet);
+}
+
+.budget-sheet__left {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.budget-sheet__left--off {
+  color: var(--color-danger-ink);
+}
+
 .budget-sheet {
   display: flex;
   flex-direction: column;
@@ -554,4 +577,9 @@
   font-weight: var(--text-title-weight);
   letter-spacing: var(--text-title-tracking);
   line-height: var(--text-title-leading);
+}
+
+.budget-sheet__button:disabled {
+  cursor: not-allowed;
+  opacity: var(--opacity-disabled);
 }

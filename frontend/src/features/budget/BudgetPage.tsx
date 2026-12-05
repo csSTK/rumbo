@@ -6,7 +6,11 @@ import { canEditTrip, useDays, useTrip } from '../trips/hooks'
 import { pickToday } from '../trips/today/pickToday'
 import { useNow } from '../trips/today/useNow'
 import { usePlaceZones } from '../trips/today/usePlaceZones'
+import { useQuery } from '@tanstack/react-query'
+import { meQuery } from '../auth/api'
 import { formatPrice } from '../bookings/api'
+import { membersQuery } from '../trips/members/api'
+import { memberNameById } from '../trips/members/memberName'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -35,6 +39,8 @@ export function BudgetPage({ tripId }: { tripId: string }) {
     [trip.data, days, zones, now],
   )
   const today = expenseDefaultDate(todayPick)
+  const members = useQuery(membersQuery(tripId)).data
+  const meId = useQuery(meQuery).data?.id
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
@@ -87,11 +93,14 @@ export function BudgetPage({ tripId }: { tripId: string }) {
               {g.expenses.map((e) => {
                 const label = e.note ?? categoryLabel(e.category)
                 const foreign = e.currency !== currency
+                const payer = memberNameById(members, e.paid_by_user_id, meId)
+                const paidBy = payer === null ? null : e.paid_by_user_id === meId ? t('paidByYou') : t('paidByName', { name: payer })
                 return (
                   <li key={e.id} className="budget__card">
                     <span className="budget__chip">{categoryLabel(e.category)}</span>
                     <span className="budget__name">{e.note ?? categoryLabel(e.category)}</span>
                     <span className="budget__amount">{formatPrice(e.amount_minor, e.currency)}</span>
+                    {paidBy && <span className="budget__meta budget__paid-by">{paidBy}</span>}
                     <span className="budget__meta">
                       {foreign && e.amount_trip_minor !== null
                         ? t('approx', { amount: formatPrice(e.amount_trip_minor, currency) })

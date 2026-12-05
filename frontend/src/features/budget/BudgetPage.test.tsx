@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -74,6 +76,18 @@ describe('budget in the desktop panel', () => {
   })
 })
 
+describe('expense sheet on a phone', () => {
+  it('floats above the tab bar via the phone backdrop, and not on desktop', async () => {
+    await setup('owner')
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
+    await screen.findByRole('dialog', { name: 'Add expense' })
+    expect(document.querySelector('.budget-backdrop')).toHaveAttribute('data-bar', 'true')
+    const css = readFileSync(resolve(__dirname, 'budget.css'), 'utf8')
+    expect(css).toMatch(/\.budget-backdrop\[data-bar='true'\]\s*\{\s*padding-bottom: var\(--size-bar-clearance\)/)
+  })
+})
+
 describe('budget list', () => {
   it('shows spent vs the daily budget per trip day and lists expenses with their category', async () => {
     await setup('owner', [expense('e1'), expense('e2', { category: 'fuel', note: 'Diesel', amount_minor: 1000, amount_trip_minor: 1000 })])
@@ -83,6 +97,14 @@ describe('budget list', () => {
     expect(within(day).getByText('Dinner')).toBeInTheDocument()
     expect(within(day).getByText('Food')).toBeInTheDocument()
     expect(within(day).getByText('Fuel')).toBeInTheDocument()
+  })
+
+  it('shows who paid on each card, with you for the current user', async () => {
+    await setup('owner', [expense('e1'), expense('e2', { note: 'Fuel', paid_by_user_id: 'u2' })])
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day).findByText('Paid by you')).toBeInTheDocument()
+    expect(within(day).getByText('Paid by Bo')).toBeInTheDocument()
   })
 
   it('marks a day over budget', async () => {
@@ -323,18 +345,21 @@ describe('add expense sheet', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
-  it('refuses exact amounts that do not add up to the total', async () => {
+  it('shows what is left to assign for an exact split and blocks saving until it is zero', async () => {
     await setup('owner')
     const sheet = await open()
     await userEvent.type(within(sheet).getByLabelText('Amount'), '10')
     await userEvent.click(await within(sheet).findByLabelText('Exact amounts'))
     await userEvent.type(await within(sheet).findByLabelText('Amount for Ada'), '4')
-    await userEvent.type(within(sheet).getByLabelText('Amount for Bo'), '5')
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
-    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/add up/i)
+    expect(within(sheet).getByRole('status')).toHaveTextContent(/left to assign.*6/i)
+    await userEvent.type(within(sheet).getByLabelText('Amount for Bo'), '7')
+    expect(within(sheet).getByRole('status')).toHaveTextContent(/over-assigned by.*1/i)
+    expect(within(sheet).getByRole('button', { name: 'Save expense' })).toBeDisabled()
     expect(await db.outbox.count()).toBe(0)
     await userEvent.clear(within(sheet).getByLabelText('Amount for Bo'))
     await userEvent.type(within(sheet).getByLabelText('Amount for Bo'), '6')
+    expect(within(sheet).getByRole('status')).toHaveTextContent(/everything is assigned/i)
+    expect(within(sheet).getByRole('button', { name: 'Save expense' })).toBeEnabled()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
     await waitFor(async () => expect(await db.outbox.count()).toBe(1))
     const [entry] = await db.outbox.toArray()

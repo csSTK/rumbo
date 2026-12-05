@@ -3,12 +3,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
-import { parsePrice, priceInputValue } from '../bookings/api'
+import { formatPrice, parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
 import { displayName, memberName } from '../trips/members/memberName'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { useParticipants } from '../trips/day/DayParticipants'
+import { useDesktopLayout } from '../../shared/styles/layout'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import {
   CATEGORIES,
@@ -53,6 +54,7 @@ interface Props {
 export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }: Props) {
   const { t } = useTranslation('budget')
   const editing = expense !== undefined
+  const desktop = useDesktopLayout()
   const dialogRef = useRef<HTMLFormElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
   const trip = useTrip(tripId).data
@@ -207,11 +209,33 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
     }).then(onClose, () => setFailed(true))
   }
 
+  // Exact split: what is still to assign (positive), over-assigned (negative) or zero; null while the amounts do not parse.
+  const exactLeft = (() => {
+    if (method !== 'exact' || !members || members.length === 0) return null
+    const code = currency.trim().toUpperCase()
+    if (!/^[A-Z]{3}$/.test(code)) return null
+    const total = parsePrice(amount, code)
+    if (total === null || total <= 0) return null
+    let sum = 0
+    for (const m of members) {
+      const text = exact[m.user_id] ?? ''
+      if (!text.trim()) continue
+      const minor = parsePrice(text, code)
+      if (minor === null) return null
+      sum += minor
+    }
+    return { code, left: total - sum }
+  })()
+  // An exact split whose saved shares are still being computed may be saved untouched (all fields empty).
+  const exactUntouched =
+    !!expense && expense.split_method === 'exact' && sharesToInput(expense).length === 0 && Object.values(exact).every((v) => !v.trim())
+  const blockSave = exactLeft !== null && exactLeft.left !== 0 && !exactUntouched
+
   const message = problem ?? (failed ? t('sheet.saveFailed') : null)
 
   // Portal to body: the desktop trip panel is a fixed stacking context that would trap the backdrop.
   return createPortal(
-    <div className="budget-backdrop" onClick={onClose}>
+    <div className="budget-backdrop" data-bar={desktop ? undefined : 'true'} onClick={onClose}>
       <form
         className="budget-sheet"
         role="dialog"
@@ -349,6 +373,18 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                 ))}
               </ul>
             )}
+            {exactLeft !== null && (
+              <p
+                role="status"
+                className={exactLeft.left === 0 ? 'budget-sheet__left' : 'budget-sheet__left budget-sheet__left--off'}
+              >
+                {exactLeft.left === 0
+                  ? t('sheet.leftDone')
+                  : exactLeft.left > 0
+                    ? t('sheet.leftToAssign', { amount: formatPrice(exactLeft.left, exactLeft.code) })
+                    : t('sheet.overAssigned', { amount: formatPrice(-exactLeft.left, exactLeft.code) })}
+              </p>
+            )}
           </>
         ) : (
           <p className="budget-sheet__hint">{t('sheet.needsConnection')}</p>
@@ -362,7 +398,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
           <button type="button" className="budget-sheet__button budget-sheet__button--quiet" onClick={onClose}>
             {t('sheet.cancel')}
           </button>
-          <button type="submit" className="budget-sheet__button">
+          <button type="submit" className="budget-sheet__button" disabled={blockSave}>
             {t('sheet.save')}
           </button>
         </div>

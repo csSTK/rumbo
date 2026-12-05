@@ -113,8 +113,25 @@ test('rejects exact amounts that do not add up', async ({ page, api }) => {
   await sheet.getByLabel('Amount', { exact: true }).fill('10')
   await sheet.getByText('Exact amounts').click({ force: true })
   await sheet.getByLabel('Amount for Ada').fill('4')
-  await sheet.getByRole('button', { name: 'Save expense' }).click()
-  await expect(sheet.getByRole('alert')).toContainText('add up')
+  await expect(sheet.getByRole('status')).toContainText('Left to assign')
+  await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeDisabled()
+})
+
+test('the add sheet stays above the phone tab bar', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  await page.getByRole('button', { name: 'Add expense' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Add expense' })
+  await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeInViewport()
+  const bar = (await page.locator('.tab-bar').boundingBox())!
+  // Poll: the sheet is still sliding up when it first appears.
+  await expect
+    .poll(async () => {
+      const save = (await sheet.getByRole('button', { name: 'Save expense' }).boundingBox())!
+      return save.y + save.height
+    })
+    .toBeLessThanOrEqual(bar.y)
 })
 
 test('viewers see the expenses but cannot add, edit or delete', async ({ page, api }) => {
@@ -147,17 +164,17 @@ test('shows balances, settles a suggestion and undoes it', async ({ page, api })
   await expect(balances.getByText(/Bo/)).toBeVisible()
   await expect(balances.getByText(/owes/)).toBeVisible()
   const settle = page.getByRole('region', { name: 'Settle up' })
-  await expect(settle.getByText('Bo pays Ada')).toBeVisible()
+  await expect(settle.getByText('Bo pays you')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Mark as settled: Bo pays Ada' }).click()
+  await page.getByRole('button', { name: 'Mark as settled: Bo pays you' }).click()
   await expect(page.getByText('All settled.')).toBeVisible()
   const list = page.getByRole('region', { name: 'Settlements' })
-  await expect(list.getByText('Bo paid Ada')).toBeVisible()
+  await expect(list.getByText('Bo paid you')).toBeVisible()
   await expect.poll(() => server.settlements.find((s) => !s.deleted_at)?.amount_minor).toBe(1500)
 
-  await page.getByRole('button', { name: 'Undo settlement: Bo paid Ada' }).click()
+  await page.getByRole('button', { name: 'Undo settlement: Bo paid you' }).click()
   await expect(page.getByRole('region', { name: 'Settlements' })).toHaveCount(0)
-  await expect(settle.getByText('Bo pays Ada')).toBeVisible()
+  await expect(settle.getByText('Bo pays you')).toBeVisible()
   await expect.poll(() => server.settlements.some((s) => s.deleted_at)).toBe(true)
 })
 
@@ -166,7 +183,7 @@ test('viewers see balances but cannot settle', async ({ page, api }) => {
   const server = backend(api, 'viewer')
   splitExpense(server)
   await page.goto(`/trips/${TRIP_ID}/budget`)
-  await expect(page.getByRole('region', { name: 'Settle up' }).getByText('Bo pays Ada')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Settle up' }).getByText('Bo pays you')).toBeVisible()
   await expect(page.getByRole('button', { name: /Mark as settled/ })).toHaveCount(0)
 })
 
