@@ -8,12 +8,13 @@ import { PlusIcon } from "../day/icons";
 import type { LodgingPickerMode } from "../day/LodgingPicker";
 import { gapDefaults, type TransportDefaults } from "../day/transportDefaults";
 import type { useDayEdits } from "../day/useDayEdits";
-import { computeReadiness } from "../plan/readiness";
+import { computeReadiness, gapBounds, gapRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
 import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
 import { AddStay, DeleteStayDialog } from "./stayDialogs";
 import { StaySection } from "./StaySection";
+import { TransferBar, transferItems } from "./TransferBar";
 import "./itinerary.css";
 
 interface Props {
@@ -121,20 +122,18 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     else void edits.setNights(stay.id, stay.nights - 1);
   }
 
-  // Add transport for the gap before `next` (null: after the last stay), from the previous stay or the origin.
-  const addTransport = (next: Stay | null) => {
-    if (!canEdit || !onAddTransport) return null;
-    const d = gapDefaults(stays, next, origin, startDate);
+  // The transfer before `next` (null: after the last stay): booked transport, or a warning with Add for editors.
+  const transfer = (next: Stay | null) => {
+    const { from, to } = gapBounds(stays, next);
+    // Without an origin there is no transfer before the first stay or after the last one (as computeReadiness has no gap).
+    if (!origin && (from === null || to === null)) return null;
     return (
-      <button
-        type="button"
-        className="lodging-list__add stay__add-transport"
-        aria-label={d.from && d.to ? t("addTransport.entryBetween", { from: d.from.name, to: d.to.name }) : t("addTransport.entry")}
-        onClick={() => onAddTransport(d)}
-      >
-        <PlusIcon />
-        {t("addTransport.entry")}
-      </button>
+      <TransferBar
+        items={transferItems(gapRows(days, transport ?? new Map(), from, to), days, startDate)}
+        defaults={gapDefaults(stays, next, origin, startDate)}
+        canEdit={canEdit}
+        onAdd={onAddTransport}
+      />
     );
   };
 
@@ -142,7 +141,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     origin && (
       <section className="stay stay--origin" role="group" aria-label={t(`origin.${kind}`, { place: origin.name })}>
         <h3 className="stay__name">{t(`origin.${kind}`, { place: origin.name })}</h3>
-        {addTransport(kind === "start" ? (stays.find((s) => s.days.length > 0) ?? null) : null)}
+        {stays.some((s) => s.days.length > 0) && transfer(kind === "start" ? (stays.find((s) => s.days.length > 0) ?? null) : null)}
       </section>
     );
 
@@ -162,7 +161,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
       {originRow("start")}
       {stays.map((stay, i) => (
         <Fragment key={stay.id}>
-          {i > 0 && stay.days.length > 0 && addTransport(stay)}
+          {stay.days.length > 0 && gapBounds(stays, stay).from !== null && transfer(stay)}
           {travelSection(stay)}
           <StaySection
             stay={stay}

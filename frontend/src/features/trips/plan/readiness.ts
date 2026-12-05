@@ -40,6 +40,32 @@ export const isNightCovered = (d: Day, rows: TransportRow[]) =>
   d.lodging_id != null || d.overnight_stop_id != null || d.stops.some((s) => s.kind === 'sleep') || rows.some((r) => r.role === 'overnight')
 
 /**
+ * The day positions a transfer sits between: the last day of the stay before `next` (null: the trip origin
+ * side) and the first day of `next` (null: back to the origin, no later boundary). `next` is a stay of
+ * `stays` with days, or null for the way back after the last stay.
+ */
+export function gapBounds(stays: Stay[], next: Stay | null): { from: number | null; to: number | null } {
+  const placed = stays.filter((s) => s.days.length > 0).sort((a, b) => firstPos(a) - firstPos(b))
+  const i = next ? placed.findIndex((s) => s.id === next.id) : placed.length
+  const prev = i > 0 ? placed[i - 1] : undefined
+  return { from: prev ? lastPos(prev) : null, to: next ? firstPos(next) : null }
+}
+
+/**
+ * The transport rows that cover a gap, with their day, in trip order: a departure on the earlier boundary
+ * day, an arrival on the later, anything between. `days` are all days of the trip.
+ */
+export function gapRows(days: Day[], transport: ReadonlyMap<string, TransportRow[]>, from: number | null, to: number | null): { day: Day; row: TransportRow }[] {
+  const out: { day: Day; row: TransportRow }[] = []
+  for (const day of [...days].sort((a, b) => a.position - b.position)) {
+    if ((from !== null && day.position < from) || (to !== null && day.position > to)) continue
+    const allowed: TransportRole[] = day.position === from ? ['departs', 'overnight'] : day.position === to ? ['arrives', 'overnight'] : ['departs', 'arrives', 'overnight']
+    for (const row of transport.get(day.id) ?? []) if (allowed.includes(row.role)) out.push({ day, row })
+  }
+  return out
+}
+
+/**
  * How ready the itinerary is, from the local store only: nights with a place to sleep (lodging, overnight
  * stop, sleep stop or overnight transport, as the no_overnight warning counts) and transfers with a
  * transport booking. Days without stops do not count.
@@ -67,21 +93,13 @@ export function computeReadiness({ days, stays, transport, origin, startDate }: 
   }
 
   // A gap is covered when transport touches its days: a departure on the earlier boundary day, an arrival on the later.
-  const gapCovered = (from: number | null, to: number | null) =>
-    ordered.some((d) => {
-      if ((from !== null && d.position < from) || (to !== null && d.position > to)) return false
-      return rowsOf(d).some((r) => {
-        const allowed: TransportRole[] = d.position === from ? ['departs', 'overnight'] : d.position === to ? ['arrives', 'overnight'] : ['departs', 'arrives', 'overnight']
-        return allowed.includes(r.role)
-      })
-    })
-
   const gaps: { next: Stay | null; from: number | null; to: number | null }[] = []
   if (placed.length > 0) {
-    if (origin) gaps.push({ next: placed[0], from: null, to: firstPos(placed[0]) })
-    for (let i = 1; i < placed.length; i++) gaps.push({ next: placed[i], from: lastPos(placed[i - 1]), to: firstPos(placed[i]) })
-    if (origin) gaps.push({ next: null, from: lastPos(placed[placed.length - 1]), to: null })
+    if (origin) gaps.push({ next: placed[0], ...gapBounds(stays, placed[0]) })
+    for (let i = 1; i < placed.length; i++) gaps.push({ next: placed[i], ...gapBounds(stays, placed[i]) })
+    if (origin) gaps.push({ next: null, ...gapBounds(stays, null) })
   }
+  const gapCovered = (from: number | null, to: number | null) => gapRows(ordered, transport, from, to).length > 0
   const openGaps = gaps.filter((g) => !gapCovered(g.from, g.to))
   const firstGap = openGaps[0]
 

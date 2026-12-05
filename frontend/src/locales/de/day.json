@@ -385,5 +385,12 @@
     "label": "Ablauf von Tag {{n}}",
     "wakeUp": "Aufwachen in {{name}}",
     "noBed": "Für letzte Nacht ist kein Bett gebucht"
+  },
+  "transfer": {
+    "label": "Transfer von {{from}} nach {{to}}",
+    "labelUnknown": "Transfer",
+    "missing": "Kein Transport von {{from}} nach {{to}} gebucht",
+    "missingUnknown": "Für diesen Transfer ist kein Transport gebucht",
+    "warningPrefix": "Warnung: "
   }
 }

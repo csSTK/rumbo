@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Booking } from '../../bookings/api'
 import type { TransportRow } from '../../bookings/transport'
 import type { Day, PlaceBrief, Stay } from '../api'
-import { computeReadiness } from './readiness'
+import { computeReadiness, gapBounds, gapRows } from './readiness'
 
 const place = (id: string, name: string): PlaceBrief => ({ id, name, latitude: 0, longitude: 0, country_code: 'CN', timezone: null })
 const home = place('home', 'Berlin')
@@ -88,5 +88,22 @@ describe('computeReadiness', () => {
     const d = [day(0, { lodging_id: 'l' }), day(1), day(2), day(3, { lodging_id: 'm' }), day(4)]
     const r = computeReadiness({ days: d, stays: [stay('a', 'X', d)], transport: new Map(), origin: null, startDate: null })
     expect(r.firstUncoveredNight).toEqual({ first: 'd1', last: 'd2' })
+  })
+})
+
+describe('gapBounds and gapRows', () => {
+  const d = [0, 1, 2, 3].map((p) => day(p))
+  const stays = [stay('a', 'Beijing', [d[0], d[1]]), stay('b', 'Xian', [d[2], d[3]])]
+
+  it('bounds a gap by the last day before and the first day after it, open at the origin ends', () => {
+    expect(gapBounds(stays, stays[0])).toEqual({ from: null, to: 0 })
+    expect(gapBounds(stays, stays[1])).toEqual({ from: 1, to: 2 })
+    expect(gapBounds(stays, null)).toEqual({ from: 3, to: null })
+  })
+
+  it('returns the rows of the gap with their day, honouring the boundary roles', () => {
+    const transport = rowsOf({ d0: ['arrives'], d1: ['departs', 'arrives'], d2: ['arrives', 'departs'] })
+    const rows = gapRows(d, transport, 1, 2)
+    expect(rows.map((r) => `${r.day.id}:${r.row.role}`)).toEqual(['d1:departs', 'd2:arrives'])
   })
 })

@@ -191,3 +191,105 @@
 .day-timeline__sleep > .lodging-row {
   padding-bottom: 0;
 }
+
+.transfer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass-soft);
+}
+
+.transfer[data-open] {
+  background: var(--color-warning-bg);
+}
+
+.transfer__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transfer__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-ink);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  letter-spacing: var(--text-caption-tracking);
+  line-height: var(--text-caption-leading);
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer__mode {
+  font-weight: var(--text-label-weight);
+}
+
+.transfer__date,
+.transfer__times {
+  color: var(--color-ink-muted);
+}
+
+.transfer__text {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-leading);
+}
+
+.transfer__text--warning {
+  color: var(--color-warning-ink);
+}
+
+.transfer__text--warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.transfer__icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.transfer__sr {
+  position: absolute;
+  width: var(--space-1);
+  height: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.transfer__add {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-glass-soft);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.transfer__add:active {
+  transform: scale(var(--press-scale));
+}
+
+.transfer__add:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

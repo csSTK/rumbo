@@ -340,4 +340,51 @@ describe("trip origin in the itinerary", () => {
     expect(within(start).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Back to Hamburg" })).toBeInTheDocument();
   });
+
+  it("puts a transfer bar from the origin first, one between the stays and one back to the origin last", async () => {
+    await setup("owner", { origin: true });
+    const start = await screen.findByRole("group", { name: "Start: Hamburg" });
+    expect(within(start).getByRole("group", { name: "Transfer from Hamburg to Lisbon" })).toBeInTheDocument();
+    const bars = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label")).filter((l) => (l ?? "").startsWith("Transfer from"));
+    expect(bars).toEqual(["Transfer from Hamburg to Lisbon", "Transfer from Lisbon to Porto", "Transfer from Porto to Hamburg"]);
+    const back = screen.getByRole("group", { name: "Back to Hamburg" });
+    expect(within(back).getByRole("group", { name: "Transfer from Porto to Hamburg" })).toBeInTheDocument();
+  });
+
+  it("shows the bar between stays without an origin and gives a viewer no Add button", async () => {
+    await setup("viewer");
+    const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    expect(bar).toHaveTextContent("No transport booked");
+    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /Transfer from .* to Hamburg/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a booked flight on the gap with mode, date and times and no warning", async () => {
+    await setup("owner");
+    await db.places.bulkPut([
+      { ...place("p-lisbon", "Lisbon"), timezone: "Europe/Lisbon" },
+      { ...place("p-porto", "Porto"), timezone: "Europe/Lisbon" },
+    ] as never[]);
+    await db.bookings.put({
+      id: "b-fl", version: 1, trip_id: T, stop_id: null, type: "flight", provider: null, confirmation_code: null,
+      starts_at: "2026-12-02T20:00:00Z", ends_at: "2026-12-03T07:30:00Z", start_place_id: "p-lisbon", end_place_id: "p-porto",
+      price_minor: null, currency: null, details: { flight_number: "TP 1" }, has_attachment: false, source: "manual", deleted_at: null,
+    } as never);
+    const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    await within(bar).findByText(/Flight TP 1/);
+    expect(bar).toHaveTextContent("12/02/2026");
+    expect(bar).toHaveTextContent("Departs 20:00");
+    expect(bar).toHaveTextContent("Arrives 07:30 +1");
+    expect(bar).not.toHaveTextContent("No transport booked");
+    expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("shows no bar before the first stay with days when there is no origin, as readiness counts no gap there", async () => {
+    await setup("owner");
+    await db.stays.put(stayRow("Z", "p-faro", -1, 0) as never);
+    await db.places.put(place("p-faro", "Faro") as never);
+    await header("Lisbon");
+    expect(screen.queryByRole("group", { name: "Transfer" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("group", { name: /^Transfer/ }).map((g) => g.getAttribute("aria-label"))).toEqual(["Transfer from Lisbon to Porto"]);
+  });
 });

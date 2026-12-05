@@ -385,5 +385,12 @@
     "label": "Timeline of Day {{n}}",
     "wakeUp": "Wake up at {{name}}",
     "noBed": "No bed booked for last night"
+  },
+  "transfer": {
+    "label": "Transfer from {{from}} to {{to}}",
+    "labelUnknown": "Transfer",
+    "missing": "No transport booked from {{from}} to {{to}}",
+    "missingUnknown": "No transport booked for this transfer",
+    "warningPrefix": "Warning: "
   }
 }
