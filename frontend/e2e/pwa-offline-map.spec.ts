@@ -27,13 +27,14 @@ const TILE = Buffer.concat(Array.from({ length: 40 }, () => LAYER))
 
 /** Answers the tile host; `online` false makes it fail like a dead network. Returns request URLs. */
 async function fakeTileHost(context: BrowserContext) {
-  const state = { online: true, requests: [] as string[] }
+  const state = { online: true, tilejsonStatus: 200, requests: [] as string[] }
   await context.route(`${HOST}/**`, (route) => {
     const url = route.request().url()
     if (!state.online) return route.abort('internetdisconnected')
     state.requests.push(url)
     if (url.startsWith(`${HOST}/planet/old/`)) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } })
     if (url === `${HOST}/planet`) {
+      if (state.tilejsonStatus !== 200) return route.fulfill({ status: state.tilejsonStatus, headers: { 'access-control-allow-origin': '*' } })
       return route.fulfill({
         json: { tilejson: '3.0.0', tiles: [`${HOST}/planet/test/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 },
         headers: { 'access-control-allow-origin': '*' },
@@ -197,4 +198,28 @@ test('loading the map online does not create a TileJSON cache entry', async ({ p
   expect(host.requests).toContain(`${HOST}/planet`)
   expect(await tilejsonEntry(page)).toBeNull()
   expect(await cachedTiles(page)).toBe(0)
+})
+
+const TILEJSON_CACHED = { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/planet/cached/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }
+
+test('a 500 TileJSON answer is replaced by the cached copy and the map requests the cached tile path', async ({ page, context, api }) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  await page.evaluate(async ([url, json]) => {
+    await (await caches.open('rumbo-tiles')).put(url, new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json' } }))
+  }, [`${HOST}/planet`, TILEJSON_CACHED] as const)
+  host.tilejsonStatus = 500
+  host.requests.length = 0
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect.poll(() => host.requests.some((u) => u.startsWith(`${HOST}/planet/cached/`)), { timeout: 15_000 }).toBe(true)
+  expect(host.requests.some((u) => u.startsWith(`${HOST}/planet/test/`))).toBe(false)
+})
+
+test('a 500 TileJSON answer is passed through when no cached copy exists', async ({ page, context, api }) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  host.tilejsonStatus = 500
+  const status = await page.evaluate(async (url) => (await fetch(url)).status, `${HOST}/planet`)
+  expect(status).toBe(500)
 })
