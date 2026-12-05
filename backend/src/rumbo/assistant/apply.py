@@ -22,6 +22,7 @@ from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.tools.proposals import (
     AddChecklistItems,
     AddExpense,
+    AddStay,
     AddStop,
     MoveStop,
     Op,
@@ -34,6 +35,9 @@ from rumbo.assistant.tools.proposals import (
     expense_problem,
     live_titles,
     lodging_problem,
+    mixes_skeleton,
+    plan_stays,
+    stay_place_problem,
     touches,
 )
 from rumbo.auth.models import User
@@ -43,11 +47,13 @@ from rumbo.checklist import service as checklist_service
 from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
+from rumbo.trips import places as places_service
 from rumbo.trips.access import TripAccess, get_trip_access
 from rumbo.trips.itinerary_schemas import (
     DayUpdate,
     LodgingCreate,
     LodgingUpdate,
+    StayCreate,
     StayUpdate,
     StopCreate,
     StopUpdate,
@@ -98,12 +104,39 @@ def place_ids_in_tool_results(messages: Iterable[ChatMessage]) -> set[uuid.UUID]
     return found
 
 
+async def _validate_stays(
+    db: AsyncSession,
+    access: TripAccess,
+    ops: list[Any],
+    trip_places: set[uuid.UUID],
+    known_place_ids: set[uuid.UUID],
+    shown: list[Any],
+) -> None:
+    """add_stay ops: places usable now and the same days as when the card was shown."""
+    stay_places = {s.place_id for s in await stays_service.list_stays(db, access.trip.id)}
+    adds = [op for op in ops if isinstance(op, AddStay)]
+    for op in adds:
+        if stay_place_problem(op, trip_places | stay_places, known_place_ids):
+            raise StaleProposal
+        if not await places_service.usable_in_trip(db, access.trip.id, op.place_id):
+            raise StaleProposal
+    planned = [
+        {k: v for k, v in (d.get("params") or {}).items() if k in ("first", "last", "appended")}
+        for d in shown
+        if isinstance(d, dict) and d.get("code") == "add_stay"
+    ]
+    if planned != await plan_stays(db, access, adds):
+        raise StaleProposal
+
+
 async def _validate(
     db: AsyncSession,
     trip_id: uuid.UUID,
     ops: list[Any],
     known_place_ids: set[uuid.UUID],
     user_id: uuid.UUID,
+    access: TripAccess,
+    shown: list[Any] | None = None,
 ) -> None:
     days = {d.id: d for d in await itinerary_service.list_days(db, trip_id)}
     stops = {s.id: s for d in days.values() for s in d.stops}
@@ -116,6 +149,10 @@ async def _validate(
     if any(touches(op, days, stops) & doomed for op in ops):
         raise StaleProposal
     stay_touched: set[uuid.UUID] = set()
+    if mixes_skeleton(ops):
+        raise StaleProposal
+    if any(isinstance(op, AddStay) for op in ops):
+        await _validate_stays(db, access, ops, trip_places, known_place_ids, shown or [])
     if any(isinstance(op, SetLodging) for op in ops) and len(ops) != 1:
         raise StaleProposal  # the lodgings service commits itself: it only runs alone
     if any(isinstance(op, AddExpense) for op in ops) and len(ops) != 1:
@@ -131,6 +168,8 @@ async def _validate(
                 allowed |= {x.place_id for x in lodgings.values()} | known_place_ids
                 if lodging_problem(op, days, lodgings, allowed) is not None:
                     raise StaleProposal
+            case AddStay():
+                pass  # checked above (`_validate_stays`)
             case SetStayNights():
                 if op.stay_id not in stay_ids or op.stay_id in stay_touched:
                     raise StaleProposal
@@ -165,6 +204,15 @@ async def _validate(
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
     for op in ops:
         match op:
+            case AddStay():
+                await stays_service.create_stay(
+                    db,
+                    access,
+                    None,
+                    StayCreate(**op.model_dump(exclude={"op"}, exclude_none=True)),
+                    fill_stayless=True,
+                    commit=False,
+                )
             case SetStayNights():
                 await stays_service.update_stay(
                     db, access, None, op.stay_id, StayUpdate(nights=op.nights), commit=False
@@ -284,7 +332,9 @@ async def confirm(
             ]
         )
         known = place_ids_in_tool_results(await service.list_messages(db, session))
-        await _validate(db, trip_id, ops, known, user.id)
+        await _validate(
+            db, trip_id, ops, known, user.id, access, (message.proposal or {}).get("display")
+        )
     except StaleProposal, ValidationError:
         raise await _reject_stale(db, message) from None
 

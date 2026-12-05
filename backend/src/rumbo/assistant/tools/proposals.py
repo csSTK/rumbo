@@ -29,14 +29,17 @@ from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, automatic_context, main_place, normalize
 from rumbo.trips import itinerary_service, lodgings_service, stays_service
+from rumbo.trips import places as places_service
+from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import (
     DayTitle,
     LodgingDayIds,
     Minutes,
+    Nights,
     Position,
     StopKind,
 )
-from rumbo.trips.models import Day, Place, TripMember
+from rumbo.trips.models import Day, Place, Stay, TripMember
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
@@ -77,6 +80,18 @@ class SetStayNights(_Op):
     op: Literal["set_stay_nights"]
     stay_id: uuid.UUID
     nights: Annotated[int, Field(ge=1, le=MAX_STAY_NIGHTS, description="New number of nights.")]
+
+
+class AddStay(_Op):
+    """A new stay (a run of nights at one place). It takes the earliest stay-less days of a
+    dated trip first, then appends days. Skeleton ops are never mixed with day-level ops."""
+
+    op: Literal["add_stay"]
+    place_id: uuid.UUID = Field(description="A place_id from search_places (a city or area).")
+    nights: Nights = Field(description="Number of nights, 1 to 365.")
+    position: Position | None = Field(
+        default=None, description="0-based stay order; default: after the stays that have days."
+    )
 
 
 class AddChecklistItems(_Op):
@@ -127,7 +142,8 @@ class AddExpense(_Op):
 
 # What `propose_changes` accepts (itinerary edits only) and what may be stored and applied.
 ItineraryOp = Annotated[
-    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights, Field(discriminator="op")
+    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddStay,
+    Field(discriminator="op"),
 ]
 Op = Annotated[
     AddStop
@@ -135,11 +151,70 @@ Op = Annotated[
     | RemoveStop
     | RenameDay
     | SetStayNights
+    | AddStay
     | AddChecklistItems
     | SetLodging
     | AddExpense,
     Field(discriminator="op"),
 ]
+
+
+MIXED_SKELETON_MESSAGE = (
+    "Stays cannot be combined with day-level operations (add_stop, move_stop, remove_stop, "
+    "rename_day, set_stay_nights) in one proposal: the days do not exist yet. Propose the "
+    "stays alone, and send the day-level operations after the user confirmed."
+)
+
+
+def mixes_skeleton(ops: Iterable[Any]) -> bool:
+    """True when the ops hold add_stay next to anything else that is not add_stay."""
+    kinds = [isinstance(op, AddStay) for op in ops]
+    return any(kinds) and not all(kinds)
+
+
+async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> list[dict[str, int]]:
+    """Dry run of `stays_service.create_stay(fill_stayless=True)` for the ops in order, on
+    copies of the live days and stays (nothing is written): per op the 1-based numbers of the
+    first and last day it takes and how many days get appended."""
+    trip_id = access.trip.id
+    stays = await stays_service._live_stays(db, trip_id)
+    live = [
+        Day(id=d.id, position=d.position, stay_id=d.stay_id)
+        for d in await itinerary_service._live_days(db, trip_id)
+    ]
+    plan: list[dict[str, int]] = []
+    for op in ops:
+        new = Stay(id=uuid.uuid4())
+        fill = await stays_service._fill_run(db, access, live, op.nights)
+        position = op.position
+        if fill:
+            position = stays_service._fill_position(stays, live, live.index(fill[0]))
+        order = list(stays)
+        itinerary_service._insert_at(order, new, position)
+        extra = op.nights - len(fill)
+        for day in fill:
+            day.stay_id = new.id
+        if extra > 0:
+            block = [Day(id=uuid.uuid4(), stay_id=new.id) for _ in range(extra)]
+            if fill:
+                index = live.index(fill[-1]) + 1
+            else:
+                index = stays_service._block_index(order[order.index(new) + 1 :], live)
+            live[index:index] = block
+            for i, day in enumerate(live):
+                day.position = i
+        stays = order
+        own = [d.position + 1 for d in live if d.stay_id == new.id]
+        plan.append({"first": own[0], "last": own[-1], "appended": max(extra, 0)})
+    return plan
+
+
+def stay_place_problem(
+    op: AddStay, trip_places: set[uuid.UUID], known_place_ids: set[uuid.UUID]
+) -> str | None:
+    if op.place_id not in trip_places and op.place_id not in known_place_ids:
+        return "Place unknown: use a place_id from search_places."
+    return None
 
 
 def lodging_problem(
@@ -310,6 +385,7 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
     trip_places = {s.place_id for s in stops.values()}
     touched: set[uuid.UUID] = set()
     renamed: set[uuid.UUID] = set()
+    stay_places = {s.place_id for s in await stays_service.list_stays(ctx.db, ctx.trip.id)}
     ops: list[dict[str, Any]] = []
     display: list[dict[str, Any]] = []
 
@@ -328,6 +404,13 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
 
     stays = {s.id: s for s in await stays_service.list_stays(ctx.db, ctx.trip.id)}
     stay_changed: set[uuid.UUID] = set()
+    if mixes_skeleton(args.ops):
+        raise ToolError(MIXED_SKELETON_MESSAGE)
+    stay_plan = iter(
+        await plan_stays(ctx.db, ctx.access, [o for o in args.ops if isinstance(o, AddStay)])
+        if any(isinstance(o, AddStay) for o in args.ops)
+        else []
+    )
     for op in args.ops:
         item = op.model_dump(mode="json", exclude_none=True)
         match op:
@@ -352,6 +435,19 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                     old=current.nights,
                     new=op.nights,
                 )
+            case AddStay():
+                if stay_place_problem(op, trip_places | stay_places, ctx.known_place_ids):
+                    raise ToolError("Place unknown: use a place_id from search_places.")
+                place = await ctx.db.scalar(
+                    select(Place).where(Place.id == op.place_id, Place.deleted_at.is_(None))
+                )
+                if place is None or not await places_service.usable_in_trip(
+                    ctx.db, ctx.trip.id, op.place_id
+                ):
+                    raise ToolError("Place unknown: use a place_id from search_places.")
+                planned = next(stay_plan)
+                item["label"] = f"Add a stay in {place.name} for {op.nights} nights"
+                shown = describe("add_stay", name=place.name, nights=op.nights, **planned)
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
@@ -576,7 +672,10 @@ PROPOSAL_TOOLS = [
     ),
     Tool(
         "propose_changes",
-        "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day. This "
+        "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day, or "
+        "add_stay (place_id from search_places, nights 1-365: a run of nights at one place; "
+        "it takes the days without a stay first, then adds days). add_stay ops go in a "
+        "proposal of their own; send day-level ops after the user confirmed. This "
         "saves nothing; the user must confirm the proposal first. Use ids from get_trip / "
         "get_day, and place_ids from search_places.",
         ProposeChangesArgs,
