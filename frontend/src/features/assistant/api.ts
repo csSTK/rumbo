@@ -32,6 +32,22 @@ export interface ChatPlace {
 
 export type ProposalStatus = 'pending' | 'confirmed' | 'rejected'
 
+/** One sync-push change that reverts part of a confirm (same shape as the outbox entries). */
+export interface UndoChange {
+  table: string
+  id: string
+  base_version: number | null
+  deleted?: boolean
+  data: Record<string, unknown>
+}
+
+/** What a confirm applied: the ops, the undo plan (null = not undoable) and the touched days after it. */
+export interface ProposalApplied {
+  op_indexes: number[]
+  undo: UndoChange[] | null
+  days: { day_id: string; version: number; lodging_id: string | null; stops: { id: string; version: number }[] }[]
+}
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant' | 'tool'
@@ -45,6 +61,8 @@ export interface ChatMessage {
     display?: { code: string; params: ProposalOp['params'] }[]
   } | null
   proposal_status: ProposalStatus | null
+  /** Set once the proposal was confirmed. */
+  proposal_applied?: ProposalApplied | null
   /** Places the reply names (final assistant replies only). */
   places?: ChatPlace[]
   created_at: string
@@ -77,7 +95,7 @@ export const deleteSession = (sessionId: string) =>
 
 /** Confirms a proposal; `opIndexes` applies only those ops (omitted: all of them). */
 export const confirmProposal = (messageId: string, opIndexes?: number[]) =>
-  apiFetch<{ message: ChatMessage; applied: number }>(`/chat-messages/${messageId}/confirm`, {
+  apiFetch<{ message: ChatMessage; applied: number; proposal_applied?: ProposalApplied }>(`/chat-messages/${messageId}/confirm`, {
     method: 'POST',
     ...(opIndexes ? { body: JSON.stringify({ op_indexes: opIndexes }) } : {}),
   })

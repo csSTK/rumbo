@@ -94,6 +94,8 @@ async def test_undo_of_move_stop_moves_it_back(make_actor, db_session) -> None: 
     applied = await confirm(a, db_session, sid, [op])
     moved = await days_of(a, tid)
     assert [s["id"] for s in moved[1]["stops"]] == [s1["id"]]
+    moves = [c for c in applied["undo"] if c["id"] == s1["id"]]
+    assert len(moves) == 1 and set(moves[0]["data"]) == {"day_id", "position"}
     await undo(a, applied)
     after = await days_of(a, tid)
     assert [[s["id"] for s in d["stops"]] for d in after] == [

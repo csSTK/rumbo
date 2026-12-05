@@ -80,6 +80,7 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
             summaryParams: m.proposal.summary_params,
             ops: withDisplay(m.proposal),
             state: m.proposal_status,
+            applied: m.proposal_applied ?? null,
             error: null,
           }
         : undefined
@@ -485,10 +486,10 @@ export function ChatSheet({
     patchProposal(messageId, { error: null })
     try {
       if (kind === 'confirm') {
-        await confirmProposal(messageId, opIndexes)
+        const confirmed = await confirmProposal(messageId, opIndexes)
         setPlaceMarkers(null)
         setPreview(null)
-        patchProposal(messageId, { state: 'confirmed' })
+        patchProposal(messageId, { state: 'confirmed', applied: confirmed.proposal_applied ?? confirmed.message.proposal_applied ?? null })
         // The server changed the itinerary: pull it and refresh the warnings.
         await syncEngine.syncNow()
         void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })

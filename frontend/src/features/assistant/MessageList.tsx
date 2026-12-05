@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDays } from '../trips/hooks'
-import type { ChatPlace, ProposalOp } from './api'
+import type { ChatPlace, ProposalApplied, ProposalOp } from './api'
 import { Markdown } from './markdown'
 import { PlaceCards } from './PlaceCards'
 import { type CardState, ProposalCard } from './ProposalCard'
@@ -18,6 +18,8 @@ export interface ChatItem {
     summaryParams?: Record<string, string | number | boolean> | null
     ops: ProposalOp[]
     state: CardState
+    /** What the confirm applied (op subset, undo plan). */
+    applied?: ProposalApplied | null
     error: string | null
   }
   /** Id of the stored reply the places belong to (what 'Add to day' is sent for). */
@@ -151,6 +153,7 @@ export function MessageList({
               ops={item.proposal.ops}
               tripId={tripId}
               state={item.proposal.state}
+              applied={item.proposal.applied}
               canConfirm={canConfirm}
               busy={busyId === item.proposal.messageId}
               error={item.proposal.error}

@@ -72,7 +72,15 @@
     "summary": {
       "add_places_one": "Add {{count}} place to a day",
       "add_places_other": "Add {{count}} places to a day"
-    }
+    },
+    "undo": "Undo",
+    "undone": "Undone",
+    "undoneOffline": "Undone. Syncs when you are back online.",
+    "undoneSyncing": "Undone. Syncing…",
+    "undoing": "Undoing…",
+    "undoCant": "This can't be undone any more.",
+    "undoFailed": "Could not undo this.",
+    "notApplied": "Not applied"
   },
   "preview": {
     "added": "{{name}} (suggested)",

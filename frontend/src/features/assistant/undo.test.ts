@@ -1,0 +1,151 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { RumboDb, type SyncedRow } from '../../shared/offline/db'
+import type { ProposalApplied } from './api'
+import { readUndoState, runUndo, undoMetaKey } from './undo'
+
+let db: RumboDb
+beforeEach(async () => {
+  db = new RumboDb(`undo-${crypto.randomUUID()}`)
+  await db.trips.put({ id: 't1', version: 4, end_date: '2026-06-05', deleted_at: null } as SyncedRow)
+  await db.days.put({ id: 'd1', trip_id: 't1', version: 3, lodging_id: null, title: 'Renamed', position: 0, deleted_at: null } as SyncedRow)
+  await db.stops.bulkPut([
+    { id: 's1', day_id: 'd1', version: 2, position: 0, place_id: 'p1', deleted_at: null },
+    { id: 's2', day_id: 'd1', version: 5, position: 1, place_id: 'p2', deleted_at: null },
+  ] as SyncedRow[])
+})
+afterEach(async () => {
+  await db.delete()
+})
+
+const applied = (undo: ProposalApplied['undo']): ProposalApplied => ({
+  op_indexes: [0],
+  undo,
+  days: [{ day_id: 'd1', version: 3, lodging_id: null, stops: [{ id: 's1', version: 2 }, { id: 's2', version: 5 }] }],
+})
+const deleteS2: ProposalApplied['undo'] = [{ table: 'stops', id: 's2', base_version: 5, deleted: true, data: {} }]
+
+describe('readUndoState', () => {
+  it('is available right after confirm and pull', async () => {
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('available')
+  })
+
+  it('is hidden when the proposal has no undo plan', async () => {
+    expect(await readUndoState(db, 'm1', applied(null))).toBe('hidden')
+  })
+
+  it('is hidden when the proposal was not applied (no record)', async () => {
+    expect(await readUndoState(db, 'm1', null)).toBe('hidden')
+  })
+
+  it('is hidden after the day got another version', async () => {
+    await db.days.update('d1', { version: 4 })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden after a stop was added to a touched day', async () => {
+    await db.stops.put({ id: 's3', day_id: 'd1', version: 1, position: 2, deleted_at: null } as SyncedRow)
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden after a stop of a touched day was removed', async () => {
+    await db.stops.update('s1', { deleted_at: '2026-01-01T00:00:00Z' })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden after the day got another lodging', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden when an undo row has another version locally', async () => {
+    await db.stops.update('s2', { version: 6 })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden while a local edit of an affected row is queued', async () => {
+    await db.outbox.put({ key: 'stops:s1', table: 'stops', id: 's1', base_version: 2, deleted: false, data: { notes: 'x' }, rev: 1 })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('checks only the first of two changes on one row (the second base is first + 1)', async () => {
+    const undo: ProposalApplied['undo'] = [
+      { table: 'stops', id: 's2', base_version: 5, data: { day_id: 'd0' } },
+      { table: 'stops', id: 's2', base_version: 6, data: { position: 1 } },
+    ]
+    expect(await readUndoState(db, 'm1', applied(undo))).toBe('available')
+  })
+
+  it('checks a trips change against the local trip version', async () => {
+    const undo: ProposalApplied['undo'] = [{ table: 'trips', id: 't1', base_version: 3, data: { end_date: null } }]
+    expect(await readUndoState(db, 'm1', applied(undo))).toBe('hidden')
+    await db.trips.update('t1', { version: 3 })
+    expect(await readUndoState(db, 'm1', applied(undo))).toBe('available')
+  })
+
+  it('is undone after runUndo', async () => {
+    await runUndo(db, 'm1', applied(deleteS2))
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('undone')
+    expect(await db.getMeta(undoMetaKey('m1'))).toBe(true)
+  })
+})
+
+describe('runUndo', () => {
+  it('queues a delete for a created stop and closes the gap, offline', async () => {
+    expect(await runUndo(db, 'm1', applied(deleteS2))).toBe(true)
+    const entry = await db.outbox.get('stops:s2')
+    expect(entry).toMatchObject({ base_version: 5, deleted: true })
+    expect((await db.stops.get('s2'))?.deleted_at).toBeTruthy()
+  })
+
+  it('queues a recreated stop with base_version null and renumbers neighbours', async () => {
+    const data = { day_id: 'd1', place_id: 'p9', kind: 'other', position: 0, duration_minutes: null, notes: null, planned_arrival: null, planned_departure: null }
+    await runUndo(db, 'm1', applied([{ table: 'stops', id: 's9', base_version: null, data }]))
+    expect(await db.outbox.get('stops:s9')).toMatchObject({ base_version: null, deleted: false, data })
+    expect(await db.stops.get('s9')).toMatchObject({ day_id: 'd1', position: 0 })
+    expect((await db.stops.get('s1'))?.position).toBe(1)
+    expect((await db.stops.get('s2'))?.position).toBe(2)
+  })
+
+  it('queues a day rename and a trips end-date change with their base versions', async () => {
+    await runUndo(
+      db,
+      'm1',
+      applied([
+        { table: 'days', id: 'd1', base_version: 3, data: { title: null } },
+        { table: 'trips', id: 't1', base_version: 4, data: { end_date: '2026-06-03' } },
+      ]),
+    )
+    expect(await db.outbox.get('days:d1')).toMatchObject({ base_version: 3, data: { title: null } })
+    expect(await db.outbox.get('trips:t1')).toMatchObject({ base_version: 4, data: { end_date: '2026-06-03' } })
+    expect((await db.trips.get('t1'))?.end_date).toBe('2026-06-03')
+  })
+
+  it('queues a stop move as one change with day and position, offline', async () => {
+    await db.stops.put({ id: 's3', day_id: 'd2', version: 1, position: 0, deleted_at: null } as SyncedRow)
+    const undo: ProposalApplied['undo'] = [{ table: 'stops', id: 's3', base_version: 1, data: { day_id: 'd1', position: 0 } }]
+    const a: ProposalApplied = { ...applied(undo), days: [...applied(undo).days, { day_id: 'd2', version: 1, lodging_id: null, stops: [{ id: 's3', version: 1 }] }] }
+    await db.days.put({ id: 'd2', trip_id: 't1', version: 1, lodging_id: null, position: 1, deleted_at: null } as SyncedRow)
+    expect(await runUndo(db, 'm1', a)).toBe(true)
+    expect(await db.outbox.count()).toBe(1)
+    expect(await db.outbox.get('stops:s3')).toMatchObject({ base_version: 1, data: { day_id: 'd1', position: 0 } })
+  })
+
+  it('merges two lodging changes on one row into one entry', async () => {
+    await runUndo(
+      db,
+      'm1',
+      applied([
+        { table: 'stops', id: 's2', base_version: 5, data: { day_id: 'd0' } },
+        { table: 'stops', id: 's2', base_version: 6, data: { position: 1 } },
+      ]),
+    )
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 5, data: { day_id: 'd0', position: 1 } })
+  })
+
+  it('does nothing when it is no longer available', async () => {
+    await db.days.update('d1', { version: 9 })
+    expect(await runUndo(db, 'm1', applied(deleteS2))).toBe(false)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})

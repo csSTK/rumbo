@@ -72,7 +72,15 @@
     "summary": {
       "add_places_one": "{{count}} Ort zu einem Tag hinzufügen",
       "add_places_other": "{{count}} Orte zu einem Tag hinzufügen"
-    }
+    },
+    "undo": "Rückgängig",
+    "undone": "Rückgängig gemacht",
+    "undoneOffline": "Rückgängig gemacht. Wird synchronisiert, sobald du wieder online bist.",
+    "undoneSyncing": "Rückgängig gemacht. Wird synchronisiert …",
+    "undoing": "Wird rückgängig gemacht …",
+    "undoCant": "Das lässt sich nicht mehr rückgängig machen.",
+    "undoFailed": "Das ließ sich nicht rückgängig machen.",
+    "notApplied": "Nicht angewendet"
   },
   "preview": {
     "added": "{{name}} (Vorschlag)",

@@ -35,3 +35,28 @@ async def test_push_stop_with_foreign_referenced_private_place_is_rejected(
     statuses = [x["status"] for x in r.json()["results"]]
     assert statuses[0] == "applied" and statuses[2] != "applied", r.text
     assert s not in {x["id"] for x in (await pull(b))["stops"]}
+
+
+async def test_push_stop_day_move_keeps_position_equal_to_current(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t, d1, d2, p = _id(), _id(), _id(), _id()
+    ids = [_id() for _ in range(3)]
+    r = await push(
+        a,
+        trip_change(t),
+        change("days", d1, {"trip_id": t, "position": 0}),
+        change("days", d2, {"trip_id": t, "position": 1}),
+        place_change(p),
+        *[
+            change("stops", s, {"day_id": d1, "place_id": p, "position": i})
+            for i, s in enumerate(ids)
+        ],
+    )
+    assert all(x["status"] == "applied" for x in r.json()["results"]), r.text
+    # move the first stop to day 2, then push it back with the position it already has there
+    moved = await push(a, change("stops", ids[0], {"day_id": d2, "position": 0}, 1))
+    version = moved.json()["results"][0]["row"]["version"]
+    back = await push(a, change("stops", ids[0], {"day_id": d1, "position": 0}, version))
+    assert back.json()["results"][0]["status"] == "applied", back.text
+    rows = {s["id"]: s for s in (await pull(a))["stops"]}
+    assert [(rows[s]["day_id"], rows[s]["position"]) for s in ids] == [(d1, 0), (d1, 1), (d1, 2)]

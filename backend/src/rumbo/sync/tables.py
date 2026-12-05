@@ -9,7 +9,7 @@ that operation. A new synced table is one entry here, its row schema and its nam
 
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -142,6 +142,10 @@ class SyncTable:
     # Pull only: the row as this user receives it (default: `to_row`). Checklist items send other
     # members' private rows as blank tombstones, so a shared item turned private disappears.
     render: Callable[[Any, uuid.UUID], AnyRow] | None = None
+    # Keys sent along with another key that stay in an update although they equal the row's value:
+    # {"position": "day_id"} keeps a stop's position when it also changes day (the move would
+    # otherwise append it at the end of the target day).
+    keep_with: Mapping[str, str] = field(default_factory=dict)
 
 
 # A pull reads rows changed since `cursor - PULL_OVERLAP` (jitter margin).
@@ -1015,6 +1019,7 @@ TABLES: dict[str, SyncTable] = {
             _stop_visible,
             _stop_changed,
             ignored=frozenset({"source"}),
+            keep_with={"position": "day_id"},
             trip_id_of=_trip_id_of_stop,
             create=_create_stop,
             update=_update_stop,

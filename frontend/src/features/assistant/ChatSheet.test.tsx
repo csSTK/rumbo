@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedItinerary } from '../trips/testSeed'
+import { db, type SyncedRow } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { ChatSheet, RECOVERY } from './ChatSheet'
 import { liveStream, sse, stubApi } from './testUtil'
@@ -139,6 +140,31 @@ describe('ChatSheet', () => {
     expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
     expect(calls.some((c) => c.key === 'POST /api/chat-messages/a1/confirm')).toBe(true)
     expect(syncNow).toHaveBeenCalled()
+  })
+
+  it('offers Undo after Confirm and after a reload, from the stored undo plan', async () => {
+    await seedItinerary({ id: TRIP, title: 'T', start_date: null }, 'editor', [
+      { id: 'd1', trip_id: TRIP, position: 0, title: null, notes: null, overnight_stop_id: null, version: 3, stops: [] },
+    ])
+    await db.stops.put({ id: 's9', day_id: 'd1', version: 7, position: 0, deleted_at: null } as SyncedRow)
+    vi.spyOn(syncEngine, 'syncNow').mockResolvedValue(undefined as never)
+    const proposal_applied = {
+      op_indexes: [0],
+      undo: [{ table: 'stops', id: 's9', base_version: 7, deleted: true, data: {} }],
+      days: [{ day_id: 'd1', version: 3, lodging_id: null, stops: [{ id: 's9', version: 7 }] }],
+    }
+    const confirmed = msg({ id: 'a1', proposal, proposal_status: 'confirmed', proposal_applied })
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'a1', proposal, proposal_status: 'pending' })]),
+      'POST /api/chat-messages/a1/confirm': () => json({ message: confirmed, applied: 1, proposal_applied }),
+    })
+    renderSheet()
+    const card = await screen.findByRole('group', { name: 'Proposed changes' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await within(card).findByRole('button', { name: 'Undo' }))
+    expect(await within(card).findByText(/^Undone/)).toBeInTheDocument()
+    expect((await db.outbox.get('stops:s9'))?.deleted).toBe(true)
   })
 
   it('Reject marks the proposal as rejected', async () => {

@@ -276,18 +276,8 @@ async def build(
                 case MoveStop():
                     row = before.stops[op.stop_id]
                     base = versions["Stop"][op.stop_id]
-                    now = after.stops[op.stop_id]
-                    if now["day_id"] != row["day_id"] and now["position"] == row["position"]:
-                        # sync drops data keys equal to the row's current value (`_apply` in
-                        # sync/service.py: `differing`), so the position would be lost: move
-                        # first (to the end of the old day), then set the position
-                        changes.append(
-                            _change("stops", op.stop_id, base, {"day_id": str(row["day_id"])})
-                        )
-                        base += 1
-                        data = {"position": row["position"]}
-                    else:
-                        data = {"day_id": str(row["day_id"]), "position": row["position"]}
+                    # sync keeps `position` when `day_id` changes too (`SyncTable.keep_with`)
+                    data = {"day_id": str(row["day_id"]), "position": row["position"]}
                     changes.append(_change("stops", op.stop_id, base, data))
                 case RenameDay():
                     title = before.days[op.day_id]["title"]

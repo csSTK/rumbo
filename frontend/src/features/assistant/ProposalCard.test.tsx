@@ -1,10 +1,13 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { seedItinerary } from '../trips/testSeed'
 import { getSnapshot, setPreview } from './mapChannel'
 import { ProposalCard } from './ProposalCard'
+import { db, type SyncedRow } from '../../shared/offline/db'
+import { syncEngine } from '../../shared/offline/instance'
+import type { ProposalApplied } from './api'
 import { stubApi } from './testUtil'
 
 const card = (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
@@ -524,5 +527,110 @@ describe('ProposalCard per-op selection and preview', () => {
     await new Promise((r) => setTimeout(r, 350))
     expect(observe).toHaveBeenCalled()
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('ProposalCard applied ops and Undo', () => {
+  const TRIP_ID = 'tu'
+  const ops = [
+    { op: 'add_stop', label: 'Add Porto' },
+    { op: 'add_stop', label: 'Add Braga' },
+  ]
+  const applied = (undo: ProposalApplied['undo'] = [{ table: 'stops', id: 's2', base_version: 5, deleted: true, data: {} }]): ProposalApplied => ({
+    op_indexes: [0],
+    undo,
+    days: [{ day_id: 'd1', version: 3, lodging_id: null, stops: [{ id: 's2', version: 5 }] }],
+  })
+  const seed = async () => {
+    await db.clearAll()
+    await db.trips.put({ id: TRIP_ID, version: 1, deleted_at: null } as SyncedRow)
+    await db.days.put({ id: 'd1', trip_id: TRIP_ID, version: 3, lodging_id: null, position: 0, deleted_at: null } as SyncedRow)
+    await db.stops.put({ id: 's2', day_id: 'd1', version: 5, position: 0, deleted_at: null } as SyncedRow)
+  }
+  const view = (a: ProposalApplied | null | undefined, language: 'en' | 'de' = 'en') =>
+    renderWithI18n(
+      <ProposalCard messageId="m1" summary="x" ops={ops} tripId={TRIP_ID} state="confirmed" applied={a} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      { language },
+    )
+  // Undo calls syncNow when online: a real sync would run on after the test and touch the shared store.
+  beforeEach(() => {
+    vi.spyOn(syncEngine, 'syncNow').mockResolvedValue(undefined as never)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('marks the ops that were not applied', async () => {
+    await seed()
+    view(applied())
+    expect(await screen.findByText('Not applied')).toBeInTheDocument()
+    expect(screen.getAllByText('Not applied')).toHaveLength(1)
+    expect(screen.getByText('Add Braga').closest('li')).toContainElement(screen.getByText('Not applied'))
+  })
+
+  it('shows Undo while the touched rows still match', async () => {
+    await seed()
+    view(applied())
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
+  it('shows no Undo without an undo plan', async () => {
+    await seed()
+    view(applied(null))
+    await screen.findByText('Applied')
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('hides Undo once a touched day changed', async () => {
+    await seed()
+    await db.days.update('d1', { version: 4 })
+    view(applied())
+    await screen.findByText('Applied')
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('undoes through the outbox and shows the undone state', async () => {
+    await seed()
+    view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText(/^Undone/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 5, deleted: true })
+  })
+
+  it('says the undo waits for a connection when offline', async () => {
+    await seed()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Undone. Syncs when you are back online.')).toBeInTheDocument()
+  })
+
+  it('keeps a mounted empty status region and moves focus to its text after Undo', async () => {
+    await seed()
+    view(applied())
+    const button = await screen.findByRole('button', { name: 'Undo' })
+    const status = screen.getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+    await userEvent.click(button)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Undone/))
+    expect(screen.getByRole('status')).toBe(status)
+    await waitFor(() => expect(status).toHaveFocus())
+  })
+
+  it('shows an Undoing state while the undo runs', async () => {
+    await seed()
+    let release: () => void = () => undefined
+    vi.spyOn(db.outbox, 'put').mockImplementation(() => new Promise((r) => (release = () => r('k' as never))) as never)
+    view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Undoing…')
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-busy', 'true')
+    release()
+  })
+
+  it('words Undo in German', async () => {
+    await seed()
+    view(applied(), 'de')
+    expect(await screen.findByRole('button', { name: 'Rückgängig' })).toBeInTheDocument()
   })
 })

@@ -4,8 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { useIssueText } from '../trips/day/issueText'
 import { formatDuration } from '../trips/day/stats'
+import { db } from '../../shared/offline/db'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { syncEngine } from '../../shared/offline/instance'
 import { useDays, useTrip } from '../trips/hooks'
-import type { PreviewWarning, ProposalOp, ProposalPreview, ProposalStatus } from './api'
+import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
+import { runUndo, useUndoState } from './undo'
 import { useProposalPreview } from './useProposalPreview'
 
 /** ISO date `days` after `iso` (UTC arithmetic, so no DST drift). */
@@ -34,6 +38,7 @@ export function ProposalCard({
   ops,
   tripId,
   state,
+  applied,
   canConfirm,
   busy,
   error,
@@ -50,6 +55,8 @@ export function ProposalCard({
   /** The trip, to name the new end date when stays append days (local store). */
   tripId?: string
   state: CardState
+  /** What the confirm applied (which ops, the undo plan); set once the proposal is confirmed. */
+  applied?: ProposalApplied | null
   canConfirm: boolean
   busy: boolean
   error: string | null
@@ -68,6 +75,46 @@ export function ProposalCard({
   const editable = state === 'pending' && canConfirm
   const selected = ops.map((_, i) => i).filter((i) => !off.has(i))
   const hintId = useId()
+  const online = useOnlineStatus()
+  const undo = useUndoState(state === 'confirmed' ? messageId : undefined, applied)
+  const [undoBusy, setUndoBusy] = useState(false)
+  const [undoNote, setUndoNote] = useState<'cant' | 'failed' | null>(null)
+  const undoStatus = useRef<HTMLParagraphElement>(null)
+  const focusStatus = useRef(false)
+  const notApplied = (i: number) => state === 'confirmed' && !!applied && applied.op_indexes.length < ops.length && !applied.op_indexes.includes(i)
+  const undoNow = async () => {
+    if (!messageId) return
+    setUndoBusy(true)
+    setUndoNote(null)
+    focusStatus.current = true
+    try {
+      if (await runUndo(db, messageId, applied)) {
+        if (online) await syncEngine.syncNow().catch(() => undefined)
+      } else setUndoNote('cant')
+    } catch {
+      setUndoNote('failed')
+    } finally {
+      setUndoBusy(false)
+    }
+  }
+  // The clicked Undo button unmounts: its result text takes the focus.
+  useEffect(() => {
+    if (!focusStatus.current || undoBusy || (undo.state !== 'undone' && !undoNote)) return
+    undoStatus.current?.focus()
+    // The pressed button may take the focus back while it unmounts: once more after that settled.
+    const timer = setTimeout(() => {
+      focusStatus.current = false
+      undoStatus.current?.focus()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [undo.state, undoNote, undoBusy])
+  const undoText = undoBusy
+    ? t('proposal.undoing')
+    : undoNote
+      ? t(undoNote === 'cant' ? 'proposal.undoCant' : 'proposal.undoFailed')
+      : undo.state === 'undone'
+        ? t(undo.pending ? (online ? 'proposal.undoneSyncing' : 'proposal.undoneOffline') : 'proposal.undone')
+        : ''
   const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible)
   // The preview belongs to the card in view: one that scrolled out of the list gives the map back.
   useEffect(() => {
@@ -175,6 +222,12 @@ export function ProposalCard({
               text(op)
             )}
             {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
+            {notApplied(i) && (
+              <>
+                {' '}
+                <span className="proposal__badge">{t('proposal.notApplied')}</span>
+              </>
+            )}
             {estimated(op) && (
               <>
                 {' '}
@@ -214,7 +267,21 @@ export function ProposalCard({
           </div>
         )
       ) : (
-        <p className="proposal__state">{t(`proposal.${state}`)}</p>
+        <>
+          <p className="proposal__state">{t(`proposal.${state}`)}</p>
+          {undo.state === 'available' && (
+            <div className="proposal__actions">
+              <button type="button" className="chat__button" disabled={undoBusy} aria-busy={undoBusy} onClick={() => void undoNow()}>
+                {t('proposal.undo')}
+              </button>
+            </div>
+          )}
+          {state === 'confirmed' && (
+            <p ref={undoStatus} role="status" tabIndex={-1} className="proposal__state">
+              {undoText}
+            </p>
+          )}
+        </>
       )}
     </div>
   )

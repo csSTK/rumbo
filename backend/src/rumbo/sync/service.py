@@ -376,6 +376,9 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     if row.deleted_at is not None:
         return _result(table, row, "conflict")
     differing = {k: v for k, v in data.items() if current.get(k, _MISSING) != v}
+    for key, trigger in table.keep_with.items():
+        if key in data and trigger in differing:
+            differing[key] = data[key]
     if not differing:
         # Nothing to write, so no version bump. This holds for a stale base_version too: the row
         # already is what the client asks for, typically because the server shifted its position
