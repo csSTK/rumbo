@@ -71,8 +71,8 @@ describe('budget in German', () => {
     expect(await screen.findByRole('heading', { name: 'Salden' })).toBeInTheDocument()
     expect(screen.getByText('bekommt 21,00', { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Ausgleichen' })).toBeInTheDocument()
-    expect(screen.getByText('Bo zahlt Ada')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Als ausgeglichen markieren: Bo zahlt Ada' })).toBeInTheDocument()
+    expect(screen.getByText('Bo zahlt dir')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Als ausgeglichen markieren: Bo zahlt dir' })).toBeInTheDocument()
   })
 
   it('shows the empty state in German', async () => {

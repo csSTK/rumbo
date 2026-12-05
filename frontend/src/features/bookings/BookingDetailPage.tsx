@@ -6,7 +6,8 @@ import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { useDays, useLodgings, useTrip } from '../trips/hooks'
-import { useTripMembers } from '../trips/members/storedMembers'
+import { memberName } from '../trips/members/memberName'
+import { useMeId, useTripMembers } from '../trips/members/storedMembers'
 import {
   deleteAttachment,
   fetchBooking,
@@ -34,11 +35,11 @@ function errorText(error: unknown): string {
 }
 
 /** Names of the booking's travellers ('' = everyone); null while names are unknown (members not loaded). */
-function travellerNames(booking: Booking, members: { user_id: string; display_name: string; email: string }[] | undefined): string | null {
+function travellerNames(booking: Booking, members: { user_id: string; display_name: string; email: string }[] | undefined, meId: string | undefined): string | null {
   const ids = booking.traveller_ids ?? []
   if (ids.length === 0) return ''
   if (!members) return null
-  return ids.map((id) => members.find((m) => m.user_id === id)).filter((m) => m !== undefined).map((m) => m.display_name || m.email).join(', ')
+  return ids.map((id) => members.find((m) => m.user_id === id)).filter((m) => m !== undefined).map((m) => memberName(m, meId)).join(', ')
 }
 
 /** One booking: details, ticket, and (for editors) edit, delete and ticket upload. */
@@ -52,6 +53,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const days = useDays(tripId)
   const lodgings = useLodgings(tripId)
   const members = useTripMembers(tripId)
+  const meId = useMeId()
   const pending = useBookingPending(bookingId)
   const status = useTransportStatus(bookingId)
   const placeZones = usePlaceZones(booking ? [booking] : undefined)
@@ -91,7 +93,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
     </>
   ) : null
   // null = not shown (members not loaded yet); a booking with travellers never reads as Everyone.
-  const names = travellerNames(booking, members)
+  const names = travellerNames(booking, members, meId)
   const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))
 
   async function save(input: BookingInput) {

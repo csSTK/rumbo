@@ -7,6 +7,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { meQuery } from '../auth/api'
 import { useMyId } from '../bookings/mine'
 import { useTripMembers } from '../trips/members/storedMembers'
+import { memberNameById } from '../trips/members/memberName'
 import { JOURNAL_TEXT_MAX } from './api'
 import { useDayPhotos, useDayTrack, useJournalEntries } from './hooks'
 import { writeSaveMyEntry } from './local'
@@ -89,7 +90,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
   }
 
   const nameOf = (userIdOf: string | null) =>
-    members?.find((m) => m.user_id === userIdOf)?.display_name || t('note.authorUnknown')
+    memberNameById(members, userIdOf, myId) ?? t('note.authorUnknown')
 
   const photoList = photos.data ?? []
   const canManage = (photo: { uploader_user_id: string | null }) =>

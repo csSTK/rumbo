@@ -3,6 +3,7 @@
   "roleLower": { "owner": "owner", "editor": "editor", "viewer": "viewer" },
   "somethingWrong": "Something went wrong.",
   "back": "Back to trip",
+  "you": "You",
   "title": "Members",
   "onlineOnly": "Members can only be managed online.",
   "loadFailed": "Could not load the members of this trip.",

@@ -84,10 +84,14 @@
     "settleUp": "Settle up",
     "allSettled": "All settled.",
     "pays": "{{from}} pays {{to}}",
+    "paysFromYou": "You pay {{to}}",
+    "paysToYou": "you",
     "markSettled": "Mark as settled",
     "markSettledLabel": "Mark as settled: {{label}}",
     "settlements": "Settlements",
     "paid": "{{from}} paid {{to}}",
+    "paidFromYou": "You paid {{to}}",
+    "paidToYou": "you",
     "undo": "Undo",
     "undoLabel": "Undo settlement: {{label}}"
   }

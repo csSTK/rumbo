@@ -76,6 +76,24 @@ describe('BookingForm traveller picker offline', () => {
     expect(screen.getByLabelText('Ada')).toBeInTheDocument()
   })
 
+  it('labels me You in the picker, from the stored user id', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await db.setMeta('userId', 'u1')
+    await db.setMeta(`members:${TRIP}`, [
+      { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
+      { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },
+    ])
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <BookingForm tripId={TRIP} hideStop onSubmit={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByLabelText('You')).toBeInTheDocument()
+    expect(screen.getByLabelText('Bo')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ada')).toBeNull()
+  })
+
   const STORED: Member[] = [
     { user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' },
     { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' },

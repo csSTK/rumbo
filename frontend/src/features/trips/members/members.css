@@ -74,6 +74,16 @@
   color: var(--color-ink);
 }
 
+.members__you {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-tint);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  color: var(--color-ink);
+}
+
 .members__email {
   overflow: hidden;
   text-overflow: ellipsis;

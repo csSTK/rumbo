@@ -47,7 +47,7 @@ describe('DayParticipants', () => {
   it('renders from the stored member list when the members query has no data (offline start)', async () => {
     await setup('owner', null, ['u2'], MEMBERS)
     expect(await screen.findByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('stores the member list when the query succeeds', async () => {
@@ -57,7 +57,7 @@ describe('DayParticipants', () => {
 
   it('shows every member as joining by default', async () => {
     await setup()
-    expect(await screen.findByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -65,25 +65,25 @@ describe('DayParticipants', () => {
     await setup('owner', [MEMBERS[0]])
     await waitFor(() => expect(db.memberships.count()).resolves.toBe(1))
     expect(screen.queryByRole('group', { name: 'Who joins this day' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Ada' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'You' })).not.toBeInTheDocument()
   })
 
   it('marks an absent member as not joining', async () => {
     await setup('owner', MEMBERS, ['u2'])
     expect(await screen.findByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('toggles my own participation instantly and queues the write', async () => {
     await setup('editor')
-    await userEvent.click(await screen.findByRole('button', { name: 'Ada' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'false'))
+    await userEvent.click(await screen.findByRole('button', { name: 'You' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'false'))
     const queued = await db.outbox.toArray()
     expect(queued).toHaveLength(1)
     expect(queued[0]).toMatchObject({ table: 'day_absences', data: { trip_id: TRIP, day_id: DAY, user_id: 'u1' } })
     // Back to joining: the unsynced create is forgotten.
-    await userEvent.click(screen.getByRole('button', { name: 'Ada' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(screen.getByRole('button', { name: 'You' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'true'))
     expect(await db.outbox.count()).toBe(0)
   })
 
@@ -96,7 +96,7 @@ describe('DayParticipants', () => {
   it('shows viewers who joins but offers no controls', async () => {
     await setup('viewer', MEMBERS, ['u2'])
     expect(await screen.findByRole('listitem', { name: 'Bo, not joining' })).toBeInTheDocument()
-    expect(screen.getByRole('listitem', { name: 'Ada, joining' })).toBeInTheDocument()
+    expect(screen.getByRole('listitem', { name: 'You, joining' })).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })

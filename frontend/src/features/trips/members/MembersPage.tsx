@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { meQuery } from "../../auth/api";
+import { displayName, memberName } from "./memberName";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -136,12 +137,15 @@ export function MembersPage({ tripId }: { tripId: string }) {
   }
 
   function row(member: Member) {
-    const name = member.display_name || member.email;
+    const name = displayName(member);
     const self = member.user_id === me.data?.id;
     return (
       <li key={member.user_id} className="members__row" aria-label={name}>
         <div className="members__who">
-          <span className="members__name">{name}</span>
+          <span className="members__name">
+            {name}
+            {self && <span className="members__you">{memberName(member, me.data?.id)}</span>}
+          </span>
           <span className="members__email">{member.email}</span>
         </div>
         {isOwner ? (
@@ -274,7 +278,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
             confirming.user_id === me.data?.id
               ? t("confirmLeaveTitle")
               : t("confirmRemoveTitle", {
-                  name: confirming.display_name || confirming.email,
+                  name: displayName(confirming),
                 })
           }
           message={

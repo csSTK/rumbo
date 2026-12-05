@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { formatPrice } from '../bookings/api'
+import { meQuery } from '../auth/api'
 import { membersQuery } from '../trips/members/api'
+import { memberName } from '../trips/members/memberName'
 import type { Expense } from './api'
 import { computeBalances, flowsFromExpenses, suggestTransfers } from './balances'
 import { useSettlements } from './hooks'
@@ -33,8 +35,14 @@ export function BalancesSection({
   const members = useQuery(membersQuery(tripId)).data
   const settlements = useSettlements(tripId, currency)
 
-  const names = useMemo(() => new Map((members ?? []).map((m) => [m.user_id, m.display_name || m.email])), [members])
-  const name = (id: string) => names.get(id) ?? t('balances.someone')
+  const meId = useQuery(meQuery).data?.id
+  const names = useMemo(() => new Map((members ?? []).map((m) => [m.user_id, memberName(m, meId)])), [members, meId])
+  const name = (id: string) => names.get(id) ?? (id === meId ? memberName({ user_id: id, email: '' }, meId) : t('balances.someone'))
+  /** "Bob pays you" / "You pay Bob" / "Ada pays Bob": the verb and the object follow the current user. */
+  const sentence = (kind: 'pays' | 'paid', from: string, to: string) =>
+    from === meId
+      ? t(`balances.${kind}FromYou`, { to: name(to) })
+      : t(`balances.${kind}`, { from: name(from), to: to === meId ? t(`balances.${kind}ToYou`) : name(to) })
 
   const { flows, pending } = useMemo(() => flowsFromExpenses(expenses), [expenses])
   const recorded = settlements ?? []
@@ -92,7 +100,7 @@ export function BalancesSection({
         ) : (
           <ul className="budget__list">
             {suggestions.map((tr) => {
-              const label = t('balances.pays', { from: name(tr.from), to: name(tr.to) })
+              const label = sentence('pays', tr.from, tr.to)
               return (
                 <li key={`${tr.from}-${tr.to}`} className="budget__row">
                   <span className="budget__name">{label}</span>
@@ -128,7 +136,7 @@ export function BalancesSection({
           </h2>
           <ul className="budget__list">
             {recorded.map((s) => {
-              const label = t('balances.paid', { from: name(s.from_user_id), to: name(s.to_user_id) })
+              const label = sentence('paid', s.from_user_id, s.to_user_id)
               return (
                 <li key={s.id} className="budget__row">
                   <span className="budget__name">{label}</span>

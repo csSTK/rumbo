@@ -153,6 +153,14 @@ describe("members screen as owner", () => {
     expect(within(bob).getByLabelText("Role for Bob")).toHaveValue("editor");
   });
 
+  it("marks my own row with You and nobody else's", async () => {
+    await stubApi("owner");
+    renderMembers();
+    const ada = await screen.findByRole("listitem", { name: /Ada/ });
+    expect(within(ada).getByText("You")).toBeInTheDocument();
+    expect(within(await screen.findByRole("listitem", { name: /Bob/ })).queryByText("You")).toBeNull();
+  });
+
   it("invites by email with a role", async () => {
     const { calls } = await stubApi("owner");
     const user = userEvent.setup();

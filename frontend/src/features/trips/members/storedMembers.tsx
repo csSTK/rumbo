@@ -3,6 +3,8 @@ import { useEffect } from 'react'
 import { db } from '../../../shared/offline/db'
 import { useLive } from '../../../shared/offline/useLive'
 import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
+import { meQuery } from '../../auth/api'
+import { useMyId } from '../../bookings/mine'
 import { type Member, membersQuery } from './api'
 
 export const membersKey = (tripId: string) => `members:${tripId}`
@@ -46,6 +48,13 @@ export function useTripMembersSource(tripId: string, enabled = true): { members:
   const fetched = useQuery({ ...membersQuery(tripId), enabled: online && enabled }).data
   const stored = useStoredMembers(tripId)
   return { members: fetched ?? stored, fromStore: !online || fetched === undefined }
+}
+
+/** The signed-in user's id: from the session cache, else the id kept on the device (offline cold start). */
+export function useMeId(): string | undefined {
+  const fetched = useQuery(meQuery).data?.id
+  const stored = useMyId()
+  return fetched ?? stored
 }
 
 /** Renders nothing; only runs `useStoreMembers`. */

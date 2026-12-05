@@ -209,7 +209,7 @@ describe('checklist page', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Tent' }))
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked())
-    expect(await screen.findByText('Checked by Ada')).toBeInTheDocument()
+    expect(await screen.findByText('Checked by You')).toBeInTheDocument()
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.checked_at).toBeTruthy())
   })
 

@@ -184,6 +184,12 @@ describe('everyone / mine', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
   })
 
+  it('shows me as You among the travellers of a booking', async () => {
+    await setup('viewer', [booking('b-both', { provider: 'Both Ferry', traveller_ids: ['u1', 'u2'] })])
+    renderAt(`/trips/${TRIP}/bookings/b-both`)
+    expect(await screen.findByText('You, Bo')).toBeInTheDocument()
+  })
+
   it('works offline from local data', async () => {
     await setup('editor', rows())
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)

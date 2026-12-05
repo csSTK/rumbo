@@ -13,7 +13,8 @@ import '../trips/create-trip-sheet.css'
 import { meQuery } from '../auth/api'
 import { TabBar } from '../trips/TabBar'
 import { aiSettingsQuery } from '../settings/ai/api'
-import { membersQuery } from '../trips/members/api'
+import { memberNameById } from '../trips/members/memberName'
+import { useTripMembers } from '../trips/members/storedMembers'
 import { useTrip } from '../trips/hooks'
 import { CATEGORY_MAX, groupByCategory, QUANTITY_MAX, TITLE_MAX, type ChecklistItem, type SuggestedItem } from './api'
 import { categoryLabel, compareCategories, isPreset, normalizeCategory, PRESET_CATEGORIES } from './categories'
@@ -42,7 +43,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId)
   const items = useChecklist(tripId)
   const me = useQuery(meQuery).data
-  const members = useQuery(membersQuery(tripId)).data
+  const members = useTripMembers(tripId)
   const [title, setTitle] = useState('')
   // '' = no category; a preset key or custom text otherwise. Kept after an add: the last used one is preselected.
   const [category, setCategory] = useState('')
@@ -70,9 +71,12 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
-  const names = new Map((members ?? []).map((m) => [m.user_id, m.display_name || m.email]))
-  if (me && !names.has(me.id)) names.set(me.id, me.display_name || me.email)
-  const nameOf = (id: string | null) => (id ? (names.get(id) ?? null) : null)
+  // Who an item can be assigned to: the members, plus me while the list has not loaded (offline start).
+  const assignable = [
+    ...(members ?? []).map((m) => [m.user_id, memberNameById(members, m.user_id, me?.id) ?? ''] as const),
+    ...(me && !(members ?? []).some((m) => m.user_id === me.id) ? [[me.id, memberNameById(members, me.id, me.id) ?? ''] as const] : []),
+  ]
+  const nameOf = (id: string | null) => memberNameById(members, id, me?.id)
 
   const all = items ?? []
   const shown = mine && me ? all.filter((i) => i.assignee_user_id === me.id) : all
@@ -441,7 +445,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                         onChange={(e) => void writeAssignItem(db, item.id, e.target.value || null)}
                       >
                         <option value="">{t('unassigned')}</option>
-                        {[...names].map(([id, name]) => (
+                        {assignable.map(([id, name]) => (
                           <option key={id} value={id}>
                             {name}
                           </option>

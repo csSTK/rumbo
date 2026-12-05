@@ -2,11 +2,15 @@ import { useTranslation } from "react-i18next";
 import { db } from "../../../shared/offline/db";
 import { useAbsences } from "../hooks";
 import { writeSetAbsent } from "../local";
-import { useStoredMembers, useStoreMembers } from "../members/storedMembers";
+import { displayName, memberName } from "../members/memberName";
+import { useMeId, useStoredMembers, useStoreMembers } from "../members/storedMembers";
 
 export interface Participant {
   userId: string;
+  /** 'You' for the current user. */
   name: string;
+  /** Letter for the avatar: from the real name, not 'You'. */
+  initial: string;
   joining: boolean;
 }
 
@@ -21,9 +25,10 @@ export function useParticipants(tripId: string, dayId: string): Participant[] | 
   const stored = useStoredMembers(tripId);
   const members = fetched ?? stored;
   const absences = useAbsences(tripId);
+  const meId = useMeId();
   if (!members || members.length < 2 || !absences) return null;
   const absent = new Set(absences.filter((a) => a.day_id === dayId).map((a) => a.user_id));
-  return members.map((m) => ({ userId: m.user_id, name: m.display_name || m.email, joining: !absent.has(m.user_id) }));
+  return members.map((m) => ({ userId: m.user_id, name: memberName(m, meId), initial: displayName(m), joining: !absent.has(m.user_id) }));
 }
 
 interface Props {
@@ -48,7 +53,7 @@ export function DayParticipants({ tripId, dayId, role }: Props) {
         {participants.map((p) => {
           const avatar = (
             <span className="participants__avatar" aria-hidden="true">
-              {Array.from(p.name)[0]?.toUpperCase()}
+              {Array.from(p.initial)[0]?.toUpperCase()}
             </span>
           );
           return (

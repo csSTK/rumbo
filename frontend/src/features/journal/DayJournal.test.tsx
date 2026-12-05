@@ -168,6 +168,24 @@ describe('note autosave', () => {
     expect(await screen.findByText('Bo')).toBeInTheDocument()
   })
 
+  it('names an author without a display name by the email local part, through the helper', async () => {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.setMeta(`members:${TRIP}`, [...MEMBERS, { user_id: 'u3', email: 'cy@example.com', display_name: '', role: 'editor' }])
+    await db.journal_entries.put({ id: 'e3', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u3', text: 'From Cy', created_at: '2026-11-10T11:00:00Z' } as never)
+    stubApi({})
+    setOnline(false)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role="editor" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('From Cy')).toBeInTheDocument()
+    expect(await screen.findByText('cy')).toBeInTheDocument()
+  })
+
   it('viewers get no editor, upload or GPX import, only the notes', async () => {
     await db.clearAll()
     await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)

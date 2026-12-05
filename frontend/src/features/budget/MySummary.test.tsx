@@ -79,7 +79,7 @@ describe('my summary on the budget page', () => {
     expect(within(mine).getByText(formatPrice(2000, 'EUR'))).toBeInTheDocument()
     expect(within(mine).getByText(formatPrice(1000, 'EUR'))).toBeInTheDocument()
     const balances = await screen.findByRole('region', { name: 'Balances' }, { timeout: LOCAL_WRITE_TIMEOUT })
-    const adaRow = (await within(balances).findByText('Ada', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).closest('li')
+    const adaRow = (await within(balances).findByText('You', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).closest('li')
     expect(adaRow).toHaveTextContent(`gets back ${formatPrice(1000, 'EUR')}`)
   })
 

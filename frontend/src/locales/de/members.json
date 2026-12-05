@@ -3,6 +3,7 @@
   "roleLower": { "owner": "Eigentümer", "editor": "Bearbeiter", "viewer": "Betrachter" },
   "somethingWrong": "Etwas ist schiefgelaufen.",
   "back": "Zurück zur Reise",
+  "you": "Du",
   "title": "Mitglieder",
   "onlineOnly": "Mitglieder lassen sich nur online verwalten.",
   "loadFailed": "Die Mitglieder dieser Reise konnten nicht geladen werden.",

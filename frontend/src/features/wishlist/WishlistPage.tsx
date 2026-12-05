@@ -9,7 +9,8 @@ import { Sheet } from '../../shared/ui/Sheet'
 import { meQuery } from '../auth/api'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
-import { membersQuery } from '../trips/members/api'
+import { memberNameById } from '../trips/members/memberName'
+import { useTripMembers } from '../trips/members/storedMembers'
 import { AddStop } from '../trips/day/AddStop'
 import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PlaceResult } from '../trips/api'
@@ -33,7 +34,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const days = useDays(tripId)
   const items = useWishlist(tripId)
   const me = useQuery(meQuery).data
-  const members = useQuery(membersQuery(tripId)).data
+  const members = useTripMembers(tripId)
   const [editing, setEditing] = useState<{ item: WishlistItem; note: string; category: string } | null>(null)
   const [removing, setRemoving] = useState<WishlistItem | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
@@ -41,8 +42,6 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const [already, setAlready] = useState<string | null>(null)
 
   const canEdit = trip.data !== undefined && trip.data.role !== 'viewer'
-  const names = new Map((members ?? []).map((m) => [m.user_id, m.display_name || m.email]))
-  if (me && !names.has(me.id)) names.set(me.id, me.display_name || me.email)
 
   const all = items ?? []
   const dayNumbers = wishlistDayNumbers(all, days ?? [])
@@ -140,7 +139,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
         <ul className="wishlist__list">
           {all.map((item) => {
             const name = placeName(item)
-            const adder = item.added_by_user_id ? names.get(item.added_by_user_id) : undefined
+            const adder = memberNameById(members, item.added_by_user_id, me?.id) ?? undefined
             return (
               <li
                 key={item.id}

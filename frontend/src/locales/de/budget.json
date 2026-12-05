@@ -84,10 +84,14 @@
     "settleUp": "Ausgleichen",
     "allSettled": "Alles ausgeglichen.",
     "pays": "{{from}} zahlt {{to}}",
+    "paysFromYou": "Du zahlst {{to}}",
+    "paysToYou": "dir",
     "markSettled": "Als ausgeglichen markieren",
     "markSettledLabel": "Als ausgeglichen markieren: {{label}}",
     "settlements": "Ausgleichszahlungen",
     "paid": "{{from}} hat {{to}} bezahlt",
+    "paidFromYou": "Du hast {{to}} bezahlt",
+    "paidToYou": "dich",
     "undo": "Rückgängig",
     "undoLabel": "Ausgleichszahlung rückgängig: {{label}}"
   }

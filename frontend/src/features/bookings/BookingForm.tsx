@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { useDays } from '../trips/hooks'
-import { useTripMembersSource } from '../trips/members/storedMembers'
+import { memberName } from '../trips/members/memberName'
+import { useMeId, useTripMembersSource } from '../trips/members/storedMembers'
 import {
   BOOKING_TYPES,
   DETAIL_FIELDS,
@@ -67,6 +68,7 @@ export function BookingForm({
     Object.fromEntries(Object.entries(initial?.details ?? {}).map(([k, v]) => [k, String(v ?? '')])),
   )
   const { members, fromStore } = useTripMembersSource(tripId, !hideTravellers)
+  const meId = useMeId()
   const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
   const [error, setError] = useState<string | null>(null)
 
@@ -234,7 +236,7 @@ export function BookingForm({
                 checked={travellers.includes(m.user_id)}
                 onChange={(e) => setTravellers(e.target.checked ? [...travellers, m.user_id] : travellers.filter((id) => id !== m.user_id))}
               />
-              <span>{m.display_name || m.email}</span>
+              <span>{memberName(m, meId)}</span>
             </label>
           ))}
           <p className="bookings__hint">{t('form.travellersHint')}</p>

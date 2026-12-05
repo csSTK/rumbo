@@ -133,6 +133,12 @@ describe('wishlist page', () => {
     expect(screen.queryByRole('button', { name: /to a day/ })).toBeNull()
   })
 
+  it('says You for items I added', async () => {
+    await setup('owner', [{ id: 'Mine', position: 0, over: { added_by_user_id: 'u1' } }])
+    renderPage()
+    expect(await screen.findByText('Added by You')).toBeInTheDocument()
+  })
+
   it('renders the items in order with category, note and who added them', async () => {
     await setup('owner', [
       { id: 'Cafe', position: 1, over: { category: 'food', note: 'Try the pasteis' } },

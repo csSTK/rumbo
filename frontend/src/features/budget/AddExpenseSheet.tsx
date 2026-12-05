@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
+import { displayName, memberName } from '../trips/members/memberName'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { useParticipants } from '../trips/day/DayParticipants'
@@ -36,7 +37,7 @@ function splitChanged(expense: Expense, method: SplitMethod, shares: ShareInput[
   return key(shares) !== key(sharesToInput(expense))
 }
 
-const name = (m: Member) => m.display_name || m.email
+const name = (m: Member) => displayName(m)
 
 interface Props {
   tripId: string
@@ -273,7 +274,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
               >
                 {members.map((m) => (
                   <option key={m.user_id} value={m.user_id}>
-                    {name(m)}
+                    {memberName(m, me?.id)}
                   </option>
                 ))}
               </select>
@@ -313,7 +314,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
                             })
                           }
                         />
-                        <span>{name(m)}</span>
+                        <span>{memberName(m, me?.id)}</span>
                       </label>
                     )}
                     {method === 'shares' && (

@@ -315,7 +315,7 @@ describe('TodayPage', () => {
     await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP_ID, day_id: 'd1', user_id: 'u2' })
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
     renderToday(MEMBERS)
-    expect(await screen.findByText('Joining today: Ada')).toBeInTheDocument()
+    expect(await screen.findByText('Joining today: You')).toBeInTheDocument()
     expect(screen.queryByText("You're not joining today.")).not.toBeInTheDocument()
   })
 

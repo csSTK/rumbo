@@ -135,7 +135,7 @@ describe('default split from day participants', () => {
   it('leaves out a member who is absent on the expense date', async () => {
     await setupSplit({ date: '2026-11-10' })
     await waitFor(() => expect(checked('Bo')).toBe(false))
-    expect(checked('Ada')).toBe(true)
+    expect(checked('You')).toBe(true)
     expect(checked('Cy')).toBe(true)
   })
 
@@ -146,7 +146,7 @@ describe('default split from day participants', () => {
       { id: 'a3', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u3' },
     ] as never)
     await userEvent.click(screen.getByRole('radio', { name: 'Equally' }))
-    await waitFor(() => expect(checked('Ada')).toBe(true))
+    await waitFor(() => expect(checked('You')).toBe(true))
     expect(checked('Bo')).toBe(true)
     expect(checked('Cy')).toBe(true)
   })
@@ -184,7 +184,7 @@ describe('default split from day participants', () => {
     } as unknown as Expense
     await setupSplit({ expense })
     expect(checked('Bo')).toBe(true)
-    expect(checked('Ada')).toBe(true)
+    expect(checked('You')).toBe(true)
   })
 })
 
