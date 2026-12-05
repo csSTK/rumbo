@@ -21,19 +21,14 @@ export interface PreviewAdded {
   name: string
 }
 
-export interface PreviewMoved {
-  from: { lat: number; lon: number }
-  to: { lat: number; lon: number }
-}
-
 /** A proposal drawn over the map before the user confirms it. */
 export interface MapPreview {
   /** Stops that would be added (ghost markers). */
   added: PreviewAdded[]
   /** Ids of stops that would be removed (their markers fade). */
   removed: string[]
-  /** Stops that would move (an arrow from the old to the new place). */
-  moved: PreviewMoved[]
+  /** Ids of stops that would move (their markers are highlighted; a move has no new place). */
+  movedIds: string[]
   /** Routes that would change, as GeoJSON LineString features or geometries. */
   routes: { type: 'LineString'; coordinates: [number, number][] }[]
 }

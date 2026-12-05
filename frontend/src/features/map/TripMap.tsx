@@ -68,24 +68,11 @@ function transportData(lines: TransportLine[]) {
   }
 }
 
-/** Changed routes and move arrows of a proposal preview as GeoJSON lines. */
+/** Changed routes of a proposal preview as GeoJSON lines. */
 function previewData(preview: MapPreview) {
   return {
     type: 'FeatureCollection' as const,
-    features: [
-      ...preview.routes.map((geometry) => ({ type: 'Feature' as const, properties: { kind: 'route' }, geometry })),
-      ...preview.moved.map((m) => ({
-        type: 'Feature' as const,
-        properties: { kind: 'move' },
-        geometry: {
-          type: 'LineString' as const,
-          coordinates: [
-            [m.from.lon, m.from.lat],
-            [m.to.lon, m.to.lat],
-          ],
-        },
-      })),
-    ],
+    features: preview.routes.map((geometry) => ({ type: 'Feature' as const, properties: { kind: 'route' }, geometry })),
   }
 }
 
@@ -321,6 +308,18 @@ export default function TripMap({
     faded.forEach((m) => m.setAttribute('data-preview-removed', ''))
     return () => faded.forEach((m) => m.removeAttribute('data-preview-removed'))
   }, [removed, markers])
+
+  // A stop a proposal would move is highlighted until the preview is cleared.
+  const movedIds = channel.preview?.movedIds
+  useEffect(() => {
+    const el = container.current
+    if (!el || !movedIds || movedIds.length === 0) return
+    const hit = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
+      movedIds.includes(m.getAttribute('data-marker-id') ?? ''),
+    )
+    hit.forEach((m) => m.setAttribute('data-preview-moved', ''))
+    return () => hit.forEach((m) => m.removeAttribute('data-preview-moved'))
+  }, [movedIds, markers])
 
   // Fit only to itinerary stops (not POI search results), and only when the
   // set of stops changes, so adding search results never moves the view.

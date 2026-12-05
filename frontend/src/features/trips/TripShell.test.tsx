@@ -137,7 +137,7 @@ describe('TripShell', () => {
     stubDesktop(false)
     renderAt('/trips/t1/bookings')
     await screen.findByText('Bookings screen')
-    setPreview({ added: [], removed: ['s'], moved: [], routes: [] })
+    setPreview({ added: [], removed: ['s'], movedIds: [], routes: [] })
     expect(getSnapshot().preview).not.toBeNull()
     cleanup()
     expect(getSnapshot().preview).toBeNull()

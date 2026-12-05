@@ -12,8 +12,8 @@ export function toMapPreview(p: ProposalPreview): MapPreview {
   return {
     added: p.added_stops.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name ?? '' })),
     removed: p.removed_stops.flatMap((s) => (s.stop_id ? [s.stop_id] : [])),
-    // A moved stop keeps its place, so there is no arrow to draw; the route lines show the change.
-    moved: [],
+    // A moved stop keeps its place, so its marker is highlighted; the route lines show the change.
+    movedIds: p.moved_stops.flatMap((s) => (s.stop_id ? [s.stop_id] : [])),
     routes: p.days.flatMap((d) => d.route.map((r) => ({ type: 'LineString' as const, coordinates: r.geometry }))),
   }
 }

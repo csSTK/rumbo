@@ -4,7 +4,7 @@ import { flyTo, getSnapshot, resetMapChannel, setPlaceMarkers, setPreview, subsc
 const preview: MapPreview = {
   added: [{ lat: 1, lon: 2, name: 'Cafe' }],
   removed: ['s1'],
-  moved: [{ from: { lat: 1, lon: 1 }, to: { lat: 2, lon: 2 } }],
+  movedIds: ['s2'],
   routes: [{ type: 'LineString', coordinates: [[1, 1], [2, 2]] }],
 }
 

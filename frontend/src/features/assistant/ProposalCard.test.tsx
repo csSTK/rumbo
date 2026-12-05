@@ -348,7 +348,7 @@ describe('ProposalCard per-op selection and preview', () => {
     ],
     added_stops: [{ op_index: 0, stop_id: null, day_id: 'd1', name: 'Porto', lat: 41, lon: -8 }],
     removed_stops: [{ op_index: 2, stop_id: 's9', day_id: 'd1', name: 'Cascais', lat: 38, lon: -9 }],
-    moved_stops: [],
+    moved_stops: [{ op_index: 1, stop_id: 's5', day_id: 'd1', name: 'Sintra', lat: 38.8, lon: -9.4, from_day_id: 'd1', from_position: 0, to_position: 1 }],
   }
   const open = (props: { canConfirm?: boolean; onConfirm?: (i?: number[]) => void; language?: 'en' | 'de' } = {}) =>
     renderWithI18n(
@@ -408,6 +408,7 @@ describe('ProposalCard per-op selection and preview', () => {
     expect(getSnapshot().preview).toMatchObject({
       added: [{ lat: 41, lon: -8, name: 'Porto' }],
       removed: ['s9'],
+      movedIds: ['s5'],
       routes: [{ type: 'LineString', coordinates: [[-9, 38], [-8, 41]] }],
     })
   })

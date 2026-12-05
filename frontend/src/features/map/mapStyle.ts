@@ -172,9 +172,9 @@ export function transportLayers(colors: MapColors): LayerSpecification[] {
 }
 
 export const PREVIEW_SOURCE = 'preview'
-export const PREVIEW_LAYER_IDS = ['preview-route', 'preview-move', 'preview-move-arrow']
+export const PREVIEW_LAYER_IDS = ['preview-route']
 
-/** The assistant's proposal over the map: changed routes dashed in the accent, moves as a muted line with an arrow. */
+/** The assistant's proposal over the map: changed routes dashed in the accent. */
 export function previewLayers(colors: MapColors): LayerSpecification[] {
   const layout = { 'line-cap': 'round', 'line-join': 'round' } as const
   return [
@@ -185,30 +185,6 @@ export function previewLayers(colors: MapColors): LayerSpecification[] {
       filter: ['==', ['get', 'kind'], 'route'],
       layout,
       paint: { 'line-color': colors.route, 'line-width': 3, 'line-dasharray': [2, 2] },
-    },
-    {
-      id: 'preview-move',
-      type: 'line',
-      source: PREVIEW_SOURCE,
-      filter: ['==', ['get', 'kind'], 'move'],
-      layout,
-      paint: { 'line-color': colors.routeEstimate, 'line-width': 2 },
-    },
-    {
-      id: 'preview-move-arrow',
-      type: 'symbol',
-      source: PREVIEW_SOURCE,
-      filter: ['==', ['get', 'kind'], 'move'],
-      layout: {
-        'symbol-placement': 'line-center',
-        'text-field': '\u203A',
-        'text-font': FONT_BOLD,
-        'text-size': 22,
-        'text-rotation-alignment': 'map',
-        'text-keep-upright': false,
-        'text-allow-overlap': true,
-      },
-      paint: { 'text-color': colors.routeEstimate, 'text-halo-color': colors.labelHalo, 'text-halo-width': 1.5 },
     },
   ]
 }

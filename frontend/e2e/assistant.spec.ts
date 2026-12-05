@@ -354,3 +354,49 @@ test('assistant: Undo after a confirm pushes the undo changes', async ({ page, a
     .poll(() => server.pushes.flat().some((c) => c.table === 'stops' && c.id === 's2' && c.deleted === true && c.base_version === 1))
     .toBe(true)
 })
+
+test('assistant: Undo offline says it syncs later and pushes the undo changes once back online', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  const proposal = { summary: 'Add Porto to day 1', ops: [{ op: 'add_stop', label: 'Add Porto' }] }
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [{ id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Here you go' }], proposal, proposal_status: 'pending', created_at: NOW }],
+  })
+  api.mock('GET', '/api/chat-messages/m1/preview', { body: emptyPreview([0]) })
+  api.mock('POST', '/api/chat-messages/m1/confirm', {
+    respond: () => {
+      server.addStop('s2', 'd1', 1, 'p-porto')
+      const proposal_applied = {
+        op_indexes: [0],
+        undo: [{ table: 'stops', id: 's2', base_version: 1, deleted: true, data: {} }],
+        days: [{ day_id: 'd1', version: 1, lodging_id: null, stops: [{ id: 's1', version: 1 }, { id: 's2', version: 1 }] }],
+      }
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', proposal_applied, created_at: NOW }, applied: 1, proposal_applied }
+    },
+  })
+  // Playwright answers routed requests even when the context is offline; a real network would fail them.
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await expect(card.getByRole('button', { name: 'Undo' })).toBeEnabled()
+  // The confirm's own sync must be done before the undo is judged by what is pushed afterwards.
+  const pushesBefore = server.pushes.length
+
+  offline = true
+  await context.setOffline(true)
+  await card.getByRole('button', { name: 'Undo' }).click()
+  await expect(card.getByText('Undone. Syncs when you are back online.')).toBeVisible()
+  expect(server.pushes.slice(pushesBefore).flat().some((c) => c.id === 's2' && c.deleted === true)).toBe(false)
+
+  offline = false
+  await context.setOffline(false)
+  await expect
+    .poll(() => server.pushes.flat().some((c) => c.table === 'stops' && c.id === 's2' && c.deleted === true && c.base_version === 1))
+    .toBe(true)
+})

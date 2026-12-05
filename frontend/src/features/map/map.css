@@ -111,3 +111,9 @@
 .trip-map__marker[data-preview-removed] {
   opacity: var(--opacity-faded);
 }
+
+/* A stop a proposal would move keeps its place; a ring in the pop colour marks it. */
+.trip-map__marker[data-preview-moved] {
+  outline: var(--space-1) solid var(--color-pop);
+  outline-offset: var(--space-1);
+}

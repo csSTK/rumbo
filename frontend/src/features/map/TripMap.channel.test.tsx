@@ -7,10 +7,11 @@ import TripMap, { type MapMarker } from './TripMap'
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 
 const lisbon: MapMarker = { id: 'a', name: 'Lisbon', lngLat: [-9.14, 38.72], destination: false }
+const porto: MapMarker = { id: 'b', name: 'Porto', lngLat: [-8.61, 41.15], destination: false }
 const preview: MapPreview = {
   added: [{ lat: 37, lon: -8, name: 'Faro' }],
   removed: ['a'],
-  moved: [{ from: { lat: 38, lon: -9 }, to: { lat: 39, lon: -8 } }],
+  movedIds: ['b'],
   routes: [{ type: 'LineString', coordinates: [[-9, 38], [-8, 39]] }],
 }
 
@@ -33,11 +34,13 @@ afterEach(() => {
 
 describe('TripMap assistant channel', () => {
   it('adds preview layers, ghost markers and a fading marker, and removes them on null', () => {
-    render(<TripMap markers={[lisbon]} />)
+    render(<TripMap markers={[lisbon, porto]} />)
     const map = MockMap.instances[0]
     act(() => setPreview(preview))
-    expect(map.sources.preview.data.features.length).toBe(2)
-    expect(map.layers.map((l) => l.id)).toEqual(expect.arrayContaining(['preview-route', 'preview-move', 'preview-move-arrow']))
+    expect(map.sources.preview.data.features.length).toBe(1)
+    expect(map.layers.map((l) => l.id)).toContain('preview-route')
+    expect(screen.getByRole('img', { name: 'Porto' })).toHaveAttribute('data-preview-moved')
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-moved')
     expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
     expect(screen.getByRole('img', { name: 'Lisbon' })).toHaveAttribute('data-preview-removed')
 
@@ -46,6 +49,7 @@ describe('TripMap assistant channel', () => {
     expect(map.layers.map((l) => l.id)).not.toContain('preview-route')
     expect(screen.queryByRole('img', { name: /Faro/ })).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-removed')
+    expect(screen.getByRole('img', { name: 'Porto' })).not.toHaveAttribute('data-preview-moved')
   })
 
   it('redraws the preview layers after a restyle', () => {
