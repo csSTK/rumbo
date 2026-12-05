@@ -100,6 +100,8 @@ for (const [name, viewport] of [
     const dialog = page.getByRole('dialog', { name: 'Where to?' })
     const search = dialog.getByRole('searchbox', { name: 'Where to?' })
     await expect(search).toBeVisible()
+    // Let the sheet's slide-in finish: mid-animation the panel is partly off screen.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
     expect(await reachable(search)).toBe(true)
     expect(await reachable(panel)).toBe(true)
     expect(await reachable(keepTheirs)).toBe(true)

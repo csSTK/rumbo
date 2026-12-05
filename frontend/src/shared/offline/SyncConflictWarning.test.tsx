@@ -242,6 +242,13 @@ describe('SyncConflictWarning unlabelled columns', () => {
   })
 })
 
+describe('new-trip overlay', () => {
+  it('keeps its map below the sync panel offset', () => {
+    const css = readFileSync('src/features/trips/new-trip-sheet.css', 'utf8')
+    expect(css).toMatch(/\.new-trip \.trip-map\s*\{[^}]*inset:\s*var\(--sync-warning-offset\)/)
+  })
+})
+
 describe('SyncConflictWarning auto-resolve', () => {
   const base = { base_version: 1, deleted: false, rev: 1 }
   const put = (db: RumboDb, data: Record<string, unknown>, server: Record<string, unknown>, rev = 1) =>

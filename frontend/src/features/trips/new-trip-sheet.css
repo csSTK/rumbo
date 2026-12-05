@@ -10,6 +10,11 @@
   background: var(--color-bg);
 }
 
+/* The map fills the overlay, not the viewport, so it never covers the sync conflict panel. */
+.new-trip .trip-map {
+  inset: var(--sync-warning-offset) 0 0;
+}
+
 .new-trip__panel {
   position: relative;
   display: flex;
