@@ -3,9 +3,6 @@ import { expect as baseExpect, test } from './fixtures/api'
 import { appRendered, blockTiles, boxSettled, line, scrollIdle, touch, type Point } from './fixtures/phone'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
-
-// Expected failures (test.fail) use a short timeout so they fail fast instead of waiting 5 s per assertion.
-const quick = baseExpect.configure({ timeout: 2000 })
 const expect = baseExpect
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -71,7 +68,7 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
 const swipeUp = (page: Page, from: Point, distance = 300) => touch(page, [line(from, { x: from.x, y: from.y - distance }, 15)])
 
 test.describe('phone screens (city trip)', () => {
-  /** Readiness shared by the expected-failure tests and their sentinel: nothing here may be what fails them. */
+  /** Opens the trip and waits until the compact header and the half sheet are rendered. */
   async function planReady(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
     await setup(page, api)
     const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -81,34 +78,30 @@ test.describe('phone screens (city trip)', () => {
     return sheet
   }
 
-  // The test.fail tests below pass on any failure, so this sentinel runs the same readiness steps
-  // and goes red if the page does not render, instead of that hiding behind the expected failure.
-  test('Plan tab renders: header, half sheet and handle (readiness of the expected failures)', async ({ page, api }) => {
+  test('Plan tab renders: header, half sheet and handle', async ({ page, api }) => {
     const sheet = await planReady(page, api)
     await boxSettled(sheet)
     expect((await page.locator('.trip-page__header').boundingBox())!.height).toBeGreaterThan(0)
   })
 
   test('Plan tab: the trip header leaves the map and the half sheet uncovered', async ({ page, api }) => {
-    test.fail(true, 'rumbo-11y.198: the Plan tab header collapses the sheet snap points; remove when fixed')
     const sheet = await planReady(page, api)
     const sheetBox = await boxSettled(sheet)
     const header = (await page.locator('.trip-page__header').boundingBox())!
     // Nothing of the header may sit behind the sheet, and a map band must stay visible above it.
-    quick(header.y + header.height, 'header bottom vs sheet top').toBeLessThanOrEqual(sheetBox.y)
+    expect(header.y + header.height, 'header bottom vs sheet top').toBeLessThanOrEqual(sheetBox.y)
   })
 
   test('sheet handle: touch drag moves peek, half and full', async ({ page, api }) => {
-    test.fail(true, 'rumbo-11y.198: the Plan tab header collapses the sheet snap points; remove when fixed')
     const sheet = await planReady(page, api)
     const handle = await boxSettled(sheet.getByRole('button', { name: 'Resize' }))
     const grip: Point = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }
     await touch(page, [line(grip, { x: grip.x, y: grip.y - 220 })])
-    await quick(sheet).toHaveAttribute('data-snap', 'full')
+    await expect(sheet).toHaveAttribute('data-snap', 'full')
     const now = await boxSettled(sheet.getByRole('button', { name: 'Resize' }))
     const g2: Point = { x: now.x + now.width / 2, y: now.y + now.height / 2 }
     await touch(page, [line(g2, { x: g2.x, y: g2.y + 400 })])
-    await quick(sheet).toHaveAttribute('data-snap', 'peek')
+    await expect(sheet).toHaveAttribute('data-snap', 'peek')
   })
 
   test('Map tab: touch drag on the handle lifts the sheet from its peek and back', async ({ page, api }) => {
@@ -129,17 +122,16 @@ test.describe('phone screens (city trip)', () => {
   })
 
   test('day list scrolls by touch inside the full sheet', async ({ page, api }) => {
-    test.fail(true, 'rumbo-11y.198: the Plan tab header collapses the sheet snap points; remove when fixed')
     const sheet = await planReady(page, api)
-    await sheet.getByRole('button', { name: 'Day 1' }).click()
+    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await expect(sheet.getByRole('list').first()).toBeVisible()
     const handle = await boxSettled(sheet.getByRole('button', { name: 'Resize' }))
     await touch(page, [line({ x: handle.x + handle.width / 2, y: handle.y + 10 }, { x: handle.x + handle.width / 2, y: 40 })])
-    await quick(sheet).toHaveAttribute('data-snap', 'full')
+    await expect(sheet).toHaveAttribute('data-snap', 'full')
     const body = sheet.locator('.glass-sheet__body')
     const box = await boxSettled(body)
     await swipeUp(page, { x: 195, y: box.y + box.height - 60 }, 300)
-    await quick.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
   })
 
   for (const screen of ['checklist', 'bookings', 'budget', 'wishlist']) {

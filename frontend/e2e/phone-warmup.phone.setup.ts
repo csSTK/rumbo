@@ -66,7 +66,7 @@ test('warm up the dev server', async ({ page, api }) => {
     // Lazy sheets: day view with transit/explore, the assistant and the notification sheet.
     await page.goto(`/trips/${T}?overview=true`)
     const sheet = page.getByRole('region', { name: 'Day plan' })
-    await sheet.getByRole('button', { name: 'Day 1' }).click({ timeout: 60_000 })
+    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click({ timeout: 60_000 })
     await page.getByRole('button', { name: 'Ask the assistant' }).click({ timeout: 60_000 })
     await page.waitForTimeout(700)
     await page.goto('/')

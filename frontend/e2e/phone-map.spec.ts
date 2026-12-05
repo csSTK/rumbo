@@ -68,7 +68,7 @@ for (const style of ['city_trip', 'road_trip', 'backpacking'] as const) {
 
     test('day view: drag and pinch', async ({ page, api }) => {
       await setup(page, api, style)
-      await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1' }).click()
+      await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1', exact: true }).click()
       await gestures(page)
     })
   })
