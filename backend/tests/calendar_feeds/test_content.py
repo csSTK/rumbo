@@ -207,3 +207,42 @@ async def test_hides_names_of_soft_deleted_places(db_session: AsyncSession) -> N
     ics = build_ics(content)
     assert "Ghost Place" not in ics
     assert "Kept Place" in ics
+
+
+async def test_day_updated_at_does_not_decrease_when_a_stop_is_deleted(
+    db_session: AsyncSession,
+) -> None:
+    user, trip = await _setup(db_session)
+    lisbon = await _place(db_session, "Lisbon")
+    day = Day(trip_id=trip.id, position=0, updated_at=datetime(2026, 1, 1, tzinfo=UTC))
+    db_session.add(day)
+    await db_session.flush()
+    kept = Stop(
+        day_id=day.id,
+        position=0,
+        place_id=lisbon.id,
+        updated_at=datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    other = Stop(
+        day_id=day.id,
+        position=1,
+        place_id=lisbon.id,
+        updated_at=datetime(2026, 3, 1, tzinfo=UTC),
+    )
+    db_session.add_all([kept, other])
+    await db_session.flush()
+    before = await load_calendar_content(db_session, trip.id, user.id)
+    assert before is not None
+
+    await db_session.execute(
+        update(Stop)
+        .where(Stop.id == other.id)
+        .values(
+            deleted_at=datetime(2026, 4, 1, tzinfo=UTC), updated_at=datetime(2026, 3, 1, tzinfo=UTC)
+        )
+    )
+    after = await load_calendar_content(db_session, trip.id, user.id)
+    assert after is not None
+    assert after.days[0].updated_at >= before.days[0].updated_at
+    assert after.days[0].updated_at == datetime(2026, 4, 1, tzinfo=UTC)
+    assert after.days[0].stop_names == ["Lisbon"]

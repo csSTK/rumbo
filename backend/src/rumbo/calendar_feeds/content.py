@@ -6,7 +6,7 @@ import uuid
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -64,6 +64,17 @@ async def load_calendar_content(
     ):
         stops[day_id].append((name, updated))
 
+    # A deleted stop still counts towards the day's change time, so the event's DTSTAMP and
+    # LAST-MODIFIED never move backwards when a stop is removed.
+    deleted_stop_change: dict[uuid.UUID, datetime] = {}
+    for day_id, changed in await db.execute(
+        select(Stop.day_id, func.max(func.greatest(Stop.updated_at, Stop.deleted_at)))
+        .join(Day, Day.id == Stop.day_id)
+        .where(Day.trip_id == trip_id, Stop.deleted_at.is_not(None))
+        .group_by(Stop.day_id)
+    ):
+        deleted_stop_change[day_id] = changed
+
     day_rows = (
         await db.execute(
             select(
@@ -88,7 +99,14 @@ async def load_calendar_content(
             title=r[2],
             stay_place_name=r[5],
             stop_names=[n for n, _ in stops[r[0]]],
-            updated_at=max([r[4], *([r[6]] if r[6] else []), *(u for _, u in stops[r[0]])]),
+            updated_at=max(
+                [
+                    r[4],
+                    *([r[6]] if r[6] else []),
+                    *(u for _, u in stops[r[0]]),
+                    *([deleted_stop_change[r[0]]] if r[0] in deleted_stop_change else []),
+                ]
+            ),
         )
         for r in day_rows
     ]
