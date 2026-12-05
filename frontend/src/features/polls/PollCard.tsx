@@ -91,21 +91,33 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
         {!open && <span className="poll-card__state">{t('card.closed')}</span>}
       </div>
       <div className="poll-card__options" role="group" aria-label={poll.question}>
-        {poll.options.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            className="poll-option"
-            aria-pressed={poll.my_vote_option_id === o.id}
-            disabled={!open || !online || vote.isPending}
-            onClick={() => vote.mutate(o.id)}
-          >
-            <span className="poll-option__name">{o.place.name}</span>
-            <span className="poll-option__count" aria-label={t('card.votes', { count: o.votes })}>
-              {o.votes}
-            </span>
-          </button>
-        ))}
+        {poll.options.map((o) =>
+          o.unavailable ? (
+            <div key={o.id} className="poll-option poll-option--unavailable">
+              <span className="poll-option__name">
+                {o.place.name}
+                <span className="poll-option__note">{t('card.unavailable')}</span>
+              </span>
+              <span className="poll-option__count" aria-label={t('card.votes', { count: o.votes })}>
+                {o.votes}
+              </span>
+            </div>
+          ) : (
+            <button
+              key={o.id}
+              type="button"
+              className="poll-option"
+              aria-pressed={poll.my_vote_option_id === o.id}
+              disabled={!open || !online || vote.isPending}
+              onClick={() => vote.mutate(o.id)}
+            >
+              <span className="poll-option__name">{o.place.name}</span>
+              <span className="poll-option__count" aria-label={t('card.votes', { count: o.votes })}>
+                {o.votes}
+              </span>
+            </button>
+          ),
+        )}
       </div>
       {vote.isError && (
         <p role="alert" className="day-sheet__notice">
@@ -127,7 +139,7 @@ export function PollCard({ tripId, poll, dayId, dayLabel, canEdit, online }: Pro
               <span>{t('card.addWinner', { day: dayLabel })}</span>
             </label>
           )}
-          {addWinner && !tie && poll.total_votes > 0 && (
+          {addWinner && !tie && top.length > 0 && poll.total_votes > 0 && (
             <p className="day-sheet__hint">{t('card.wins', { name: top[0].place.name, count: top[0].votes })}</p>
           )}
           {addWinner && tie && (

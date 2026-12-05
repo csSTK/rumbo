@@ -41,6 +41,8 @@ class PollOptionOut(BaseModel):
     id: uuid.UUID
     place: PlaceBrief
     votes: int
+    # The place was deleted from the trip after the poll was made: votes stay, no new ones.
+    unavailable: bool = False
 
 
 class PollOut(BaseModel):

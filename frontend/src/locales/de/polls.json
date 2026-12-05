@@ -14,6 +14,7 @@
   },
   "card": {
     "genericError": "Etwas ist schiefgelaufen. Versuch es nochmal.",
+    "unavailable": "Nicht mehr in der Reise",
     "closed": "Beendet",
     "votes_one": "{{count}} Stimme",
     "votes_other": "{{count}} Stimmen",

@@ -6,6 +6,8 @@ export interface PollOption {
   id: string
   place: { id: string; name: string; longitude: number; latitude: number; country_code: string }
   votes: number
+  /** The place left the trip: the count stays, voting is refused. */
+  unavailable?: boolean
 }
 
 export interface Poll {
@@ -86,8 +88,9 @@ export const closePoll = (
   body: { add_winner_to_day: boolean; day_id?: string; option_id?: string },
 ) => apiFetch<Poll>(`/trips/${tripId}/polls/${pollId}/close`, { method: 'POST', body: JSON.stringify(body) })
 
-/** Options with the most votes (all of them on a tie or with no votes). */
+/** Available options with the most votes (all of them on a tie or with no votes); a deleted place never leads. */
 export function leaders(poll: Poll): PollOption[] {
-  const top = Math.max(0, ...poll.options.map((o) => o.votes))
-  return poll.options.filter((o) => o.votes === top)
+  const live = poll.options.filter((o) => !o.unavailable)
+  const top = Math.max(0, ...live.map((o) => o.votes))
+  return live.filter((o) => o.votes === top)
 }

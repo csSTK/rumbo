@@ -1,5 +1,6 @@
 {
   "codes": {
+    "poll_option_unavailable": "Der Ort dieser Option ist nicht mehr in der Reise.",
     "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
     "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",
     "AI_KEY_INVALID": "Dein KI-Anbieter hat deinen Schlüssel abgelehnt. Prüfe ihn in den KI-Einstellungen.",

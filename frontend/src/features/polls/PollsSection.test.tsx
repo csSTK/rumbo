@@ -114,6 +114,36 @@ describe('PollsSection create', () => {
 })
 
 describe('PollsSection voting', () => {
+  it('never offers a deleted place as the tied winner', async () => {
+    const [alfa, beta] = poll().options
+    const gone = { ...alfa, unavailable: true, votes: 1 }
+    setup({ [POLLS]: () => Response.json([poll({ options: [gone, { ...beta, votes: 1 }], total_votes: 2 })]) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Close vote' }))
+    expect(screen.queryByRole('radio', { name: 'Camping Alfa' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close and add to Day 1' })).toBeEnabled()
+  })
+
+  it('shows the translated text when a vote hits an option that just became unavailable', async () => {
+    setup({
+      [POLLS]: () => Response.json([poll()]),
+      [`POST /api/trips/${TRIP}/polls/poll1/vote`]: () =>
+        Response.json({ code: 'poll_option_unavailable', message: 'gone' }, { status: 409 }),
+    })
+    const group = await screen.findByRole('group', { name: 'Where do we sleep?' })
+    await userEvent.click(within(group).getByRole('button', { name: /Camping Beta/ }))
+    expect(await screen.findByText("This option's place is no longer in the trip.")).toBeInTheDocument()
+  })
+
+  it('shows an option whose place left the trip as unavailable, without a vote button', async () => {
+    const base = poll()
+    setup({ [POLLS]: () => Response.json([poll({ options: [{ ...base.options[0], unavailable: true }, base.options[1]] })]) })
+    const group = await screen.findByRole('group', { name: 'Where do we sleep?' })
+    expect(within(group).queryByRole('button', { name: /Camping Alfa/ })).not.toBeInTheDocument()
+    expect(within(group).getByText('Camping Alfa')).toBeInTheDocument()
+    expect(within(group).getByText('No longer in the trip')).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: /Camping Beta/ })).toBeEnabled()
+  })
+
   it('shows counts and my vote, and casts and withdraws a vote', async () => {
     let current = poll()
     const calls = setup({

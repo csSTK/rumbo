@@ -1,5 +1,6 @@
 {
   "codes": {
+    "poll_option_unavailable": "This option's place is no longer in the trip.",
     "AI_KEY_REQUIRED": "Add your API key in the AI settings to use this feature.",
     "AI_DAILY_LIMIT": "Daily limit for this AI feature reached. Try again tomorrow.",
     "AI_KEY_INVALID": "The provider rejected your API key. Update it in the AI settings.",

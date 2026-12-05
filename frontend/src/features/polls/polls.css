@@ -86,12 +86,22 @@
   cursor: default;
 }
 
+.poll-option--unavailable {
+  color: var(--color-ink-muted);
+  cursor: default;
+}
+
+.poll-option__note {
+  display: block;
+  font-size: var(--text-caption-size);
+}
+
 .poll-option__count {
   font-weight: var(--text-label-weight);
   font-variant-numeric: tabular-nums;
 }
 
-.poll-option:active:not(:disabled),
+.poll-option:not(.poll-option--unavailable):active:not(:disabled),
 .vote-tray__remove:active {
   transform: scale(var(--press-scale));
 }

@@ -17,6 +17,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
 from rumbo.notifications.service import create_notification
 from rumbo.polls.models import Poll, PollOption, PollVote
@@ -44,6 +45,14 @@ def _invalid(message: str) -> HTTPException:
 
 def _conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
+
+
+def _unavailable() -> CodedHTTPException:
+    return CodedHTTPException(
+        status.HTTP_409_CONFLICT,
+        "poll_option_unavailable",
+        "This option's place is no longer in the trip",
+    )
 
 
 async def _live_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID) -> Day | None:
@@ -120,7 +129,14 @@ async def _outs(db: AsyncSession, access: TripAccess, polls: list[Poll]) -> list
                 latitude=lat,
                 country_code=place.country_code,
             )
-            opts.append(PollOptionOut(id=o.id, place=brief, votes=counts.get(o.id, 0)))
+            opts.append(
+                PollOptionOut(
+                    id=o.id,
+                    place=brief,
+                    votes=counts.get(o.id, 0),
+                    unavailable=place.deleted_at is not None,
+                )
+            )
         outs.append(
             PollOut(
                 id=poll.id,
@@ -209,6 +225,11 @@ async def vote(
     if option is None:
         await db.rollback()
         raise _invalid("option_id is not an option of this poll")
+    # The place left the trip after the poll was made: its votes stay, new ones are refused.
+    place = await db.get(Place, option.place_id)
+    if place is not None and place.deleted_at is not None:
+        await db.rollback()
+        raise _unavailable()
     existing = await db.scalar(
         select(PollVote)
         .where(PollVote.poll_id == poll.id, PollVote.user_id == access.user.id)
@@ -237,12 +258,25 @@ async def unvote(db: AsyncSession, access: TripAccess, poll_id: uuid.UUID) -> Po
 
 
 async def _winner(db: AsyncSession, poll: Poll, option_id: uuid.UUID | None) -> PollOption:
-    options = list(await db.scalars(select(PollOption).where(PollOption.poll_id == poll.id)))
+    all_options = list(await db.scalars(select(PollOption).where(PollOption.poll_id == poll.id)))
+    gone = set(
+        await db.scalars(
+            select(Place.id).where(
+                Place.id.in_({o.place_id for o in all_options}), Place.deleted_at.is_not(None)
+            )
+        )
+    )
     if option_id is not None:
-        chosen = next((o for o in options if o.id == option_id), None)
+        chosen = next((o for o in all_options if o.id == option_id), None)
         if chosen is None:
             raise _invalid("option_id is not an option of this poll")
+        if chosen.place_id in gone:
+            raise _unavailable()
         return chosen
+    # A deleted place cannot become a stop: it never leads.
+    options = [o for o in all_options if o.place_id not in gone]
+    if not options:
+        raise _unavailable()
     rows = await db.execute(
         select(PollVote.option_id, func.count())
         .where(PollVote.poll_id == poll.id)
