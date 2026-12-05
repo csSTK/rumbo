@@ -316,3 +316,21 @@ describe('editing an exact split without the member list', () => {
     await waitFor(async () => expect((await db.outbox.get('expenses:e1'))?.data).toEqual({ note: 'x' }))
   })
 })
+
+describe('add expense sheet layering', () => {
+  it('renders into document.body so a fixed panel ancestor cannot trap it', async () => {
+    await db.clearAll()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <div data-testid="panel" style={{ position: 'fixed', zIndex: 2 }}>
+          <AddExpenseSheet tripId="t1" tripCurrency="EUR" onClose={() => undefined} />
+        </div>
+      </QueryClientProvider>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(screen.getByTestId('panel').contains(dialog)).toBe(false)
+    expect(dialog.parentElement?.parentElement).toBe(document.body)
+  })
+})

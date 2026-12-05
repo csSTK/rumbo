@@ -1,4 +1,5 @@
 import { type ReactNode, type PointerEvent, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { rubberBand } from '../../features/trips/day/rubberBand'
 import { animateSpring, project } from '../../features/trips/day/sheetSnap'
 import { useDialogFocus } from './useDialogFocus'
@@ -82,7 +83,9 @@ export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
     )
   }
 
-  return (
+  // Portal to body: a fixed ancestor (the desktop trip panel) forms a stacking context that would
+  // keep the backdrop below rail, map controls and toasts.
+  return createPortal(
     <div className="sheet-backdrop" onClick={onClose}>
       <div
         ref={panel}
@@ -103,6 +106,7 @@ export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
         />
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

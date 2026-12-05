@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { parsePrice, priceInputValue } from '../bookings/api'
@@ -207,7 +208,8 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
 
   const message = problem ?? (failed ? t('sheet.saveFailed') : null)
 
-  return (
+  // Portal to body: the desktop trip panel is a fixed stacking context that would trap the backdrop.
+  return createPortal(
     <div className="budget-backdrop" onClick={onClose}>
       <form
         className="budget-sheet"
@@ -364,6 +366,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, onClose }
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }

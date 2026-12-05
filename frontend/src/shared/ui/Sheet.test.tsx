@@ -107,3 +107,17 @@ describe('Sheet', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })
+
+describe('Sheet layering', () => {
+  it('renders into document.body so an ancestor stacking context cannot trap it', async () => {
+    render(
+      <div data-testid="panel" style={{ position: 'fixed', zIndex: 2 }}>
+        <Host />
+      </div>,
+    )
+    await userEvent.click(screen.getByText('Open'))
+    const dialog = screen.getByRole('dialog')
+    expect(screen.getByTestId('panel').contains(dialog)).toBe(false)
+    expect(dialog.closest('.sheet-backdrop')?.parentElement).toBe(document.body)
+  })
+})
