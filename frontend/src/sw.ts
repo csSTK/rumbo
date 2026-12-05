@@ -6,6 +6,7 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst } from 'workbox-strategies'
 import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH, createPhotoThumbGuard, handlePhotoThumbPurge } from './shared/offline/photoThumbs'
+import { tileJsonPlugins } from './sw-tilejson'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | { url: string; revision: string | null }> }
@@ -33,24 +34,7 @@ registerRoute(
     cacheName: 'rumbo-tiles',
     networkTimeoutSeconds: TILEJSON_NETWORK_TIMEOUT_SECONDS,
     matchOptions: { ignoreVary: true },
-    plugins: [
-      {
-        // NetworkFirst falls back to the cache only when the fetch throws: turn a non-OK answer into a
-        // failure while a cached copy exists, so an upstream 4xx/5xx does not blank the basemap
-        // (without a copy the answer is passed through).
-        fetchDidSucceed: async ({ request, response }) => {
-          if (response.ok) return response
-          const cache = await caches.open('rumbo-tiles')
-          if (await cache.match(request, { ignoreVary: true })) throw new Error(`TileJSON answered ${response.status}`)
-          return response
-        },
-        cacheWillUpdate: async ({ request, response }) => {
-          if (response.status !== 200) return null
-          const cache = await caches.open('rumbo-tiles')
-          return (await cache.match(request, { ignoreVary: true })) ? response : null
-        },
-      },
-    ],
+    plugins: tileJsonPlugins(() => caches.open('rumbo-tiles')),
   }),
 )
 

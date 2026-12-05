@@ -5,6 +5,6 @@
     "lib": ["ES2022", "WebWorker"],
     "types": []
   },
-  "include": ["src/sw.ts", "src/sw-push.ts"],
+  "include": ["src/sw.ts", "src/sw-push.ts", "src/sw-tilejson.ts"],
   "exclude": []
 }
