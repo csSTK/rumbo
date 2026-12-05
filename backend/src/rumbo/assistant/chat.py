@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.assistant import service
+from rumbo.assistant import places, service
 from rumbo.assistant.apply import place_ids_in_tool_results
 from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.prompts import (
@@ -331,7 +331,14 @@ async def run_turn(
                 yield "text", {"delta": LIMIT_NOTICE}
             message = await service.append_message(db, session, "assistant", blocks)
             await db.commit()
-            yield "done", {"message_id": str(message.id), "limit_reached": bool(calls)}
+            yield (
+                "done",
+                {
+                    "message_id": str(message.id),
+                    "limit_reached": bool(calls),
+                    "places": await places.places_for_event(db, session, message.id),
+                },
+            )
             return
 
         results: list[ToolResultPart] = []

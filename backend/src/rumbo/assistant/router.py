@@ -11,9 +11,10 @@ from starlette.background import BackgroundTask
 from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess, require_ai
 from rumbo.ai_settings.metered import metered_client
-from rumbo.assistant import apply, chat, service
+from rumbo.assistant import apply, chat, places, service
 from rumbo.assistant.models import ChatSession
 from rumbo.assistant.schemas import (
+    AddPlaceIn,
     ChatMessageIn,
     ChatMessageOut,
     ChatSessionCreate,
@@ -74,7 +75,7 @@ async def delete_session(session_id: uuid.UUID, user: CurrentUser, db: Db) -> Re
 @router.get("/chat-sessions/{session_id}/messages")
 async def list_messages(session_id: uuid.UUID, user: CurrentUser, db: Db) -> list[ChatMessageOut]:
     session = await service.get_own_session(db, user, session_id)
-    return [ChatMessageOut.model_validate(m) for m in await service.list_messages(db, session)]
+    return await places.message_outs(db, await service.list_messages(db, session))
 
 
 @router.post("/chat-sessions/{session_id}/messages")
@@ -171,6 +172,15 @@ async def confirm_proposal(
     """Applies the proposal to the trip (all or nothing). 409 when it no longer fits."""
     message, applied = await apply.confirm(db, user, message_id, routing)
     return ConfirmOut(message=ChatMessageOut.model_validate(message), applied=applied)
+
+
+@router.post("/chat-messages/{message_id}/add-place")
+async def add_place(
+    message_id: uuid.UUID, body: AddPlaceIn, user: CurrentUser, db: Db
+) -> ChatMessageOut:
+    """'Add to day' on a reply's place cards: a new pending proposal with one add_stop per place
+    (in order), confirmed or rejected like any proposal. Writes nothing to the itinerary."""
+    return await places.add_place_proposal(db, user, message_id, body)
 
 
 @router.post("/chat-messages/{message_id}/reject")

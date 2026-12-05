@@ -21,6 +21,17 @@ class ChatSessionOut(BaseModel):
     turn_running: bool = False
 
 
+class ChatPlaceOut(BaseModel):
+    """A place the assistant mentioned in its reply (from this turn's tool results)."""
+
+    place_id: uuid.UUID
+    name: str
+    category: str | None
+    lat: float
+    lon: float
+    opening_hours: str | None
+
+
 class ChatMessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,6 +41,15 @@ class ChatMessageOut(BaseModel):
     proposal: dict[str, Any] | None
     proposal_status: Literal["pending", "confirmed", "rejected"] | None
     created_at: datetime
+    # Computed from the stored messages (see `places.message_outs`), not stored.
+    places: list[ChatPlaceOut] = []
+
+
+class AddPlaceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    place_ids: list[uuid.UUID] = Field(min_length=1, max_length=10)
+    day_id: uuid.UUID
 
 
 class ViewContext(BaseModel):
