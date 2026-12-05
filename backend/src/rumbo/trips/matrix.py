@@ -24,7 +24,7 @@ from rumbo.integrations.routing import (
     RoutingQuotaError,
 )
 from rumbo.trips.access import TripAccess
-from rumbo.trips.legs import _profile
+from rumbo.trips.legs import routing_profile
 from rumbo.trips.models import Day, Lodging, Place, Stay, Stop
 from rumbo.trips.schemas import TravelMatrixIn, TravelMatrixOut
 
@@ -106,7 +106,7 @@ async def travel_matrix(
     point_count = len(body.stop_ids) + (1 if body.start_place_id else 0)
     if point_count > MAX_MATRIX_POINTS:
         raise _unprocessable("matrix_too_many_points", "Too many stops for one matrix")
-    profile = _profile(trip)
+    profile = routing_profile(trip.travel_style, trip.vehicle_profile)
     if profile is None:
         raise CodedHTTPException(
             status.HTTP_409_CONFLICT,
