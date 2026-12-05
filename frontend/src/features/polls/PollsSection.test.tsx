@@ -16,7 +16,6 @@ import { useVoteTray } from './useVoteTray'
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  act(() => void window.dispatchEvent(new Event('online')))
 })
 
 const POLLS = `GET /api/trips/${TRIP}/polls`
