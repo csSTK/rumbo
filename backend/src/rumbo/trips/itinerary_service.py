@@ -35,8 +35,7 @@ from rumbo.trips.itinerary_schemas import (
 )
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Place, Stay, Stop
-
-PARK = 1_000_000
+from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 
 
 async def _finish(
@@ -60,14 +59,6 @@ async def _finish(
     if routing is None:
         raise ValueError("routing is required unless commit=False")
     await legs.compute(db, access.trip, routing, pairs)
-
-
-def _conflict(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, message)
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
 # Reads and the parking UPDATE run without autoflush so edits already made to a row are
@@ -128,10 +119,6 @@ async def _resequence(
         setattr(row, parent_attr, parent)
         row.position = pos
     await db.flush()
-
-
-def _insert_at(items: list[Any], item: Any, position: int | None) -> None:
-    items.insert(len(items) if position is None else min(position, len(items)), item)
 
 
 async def _stop_outs(db: AsyncSession, stops: list[Stop]) -> list[StopOut]:
@@ -205,10 +192,10 @@ async def list_days(db: AsyncSession, trip_id: uuid.UUID) -> list[DayOut]:
 async def _require_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) -> None:
     stay = await db.get(Stay, stay_id)
     if stay is None or stay.trip_id != trip_id or stay.deleted_at is not None:
-        raise _invalid("stay_id must be a stay of this trip")
+        raise invalid("stay_id must be a stay of this trip")
 
 
-async def _flush_new(db: AsyncSession, row: Day | Stop, *, commit: bool, conflict: str) -> None:
+async def _flush_new(db: AsyncSession, row: Day | Stop, *, commit: bool, message: str) -> None:
     """Insert a new row; on an id collision raise a conflict.
 
     With ``commit=False`` the caller owns the transaction, so only a savepoint
@@ -220,14 +207,14 @@ async def _flush_new(db: AsyncSession, row: Day | Stop, *, commit: bool, conflic
             await db.flush()
         except IntegrityError:
             await db.rollback()
-            raise _conflict(conflict) from None
+            raise conflict(message) from None
         return
     try:
         async with db.begin_nested():
             db.add(row)
             await db.flush()
     except IntegrityError:
-        raise _conflict(conflict) from None
+        raise conflict(message) from None
 
 
 async def create_day(
@@ -255,14 +242,14 @@ async def create_day(
     if body.stay_id is not None:
         await _require_stay(db, trip_id, body.stay_id)
     if body.id is not None and await db.get(Day, body.id) is not None:
-        raise _conflict("A day with this id already exists")
+        raise conflict("A day with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
     day = Day(trip_id=trip_id, position=0, lodging_id=lodging_id, **values)
     order = list(days)
-    _insert_at(order, day, body.position)
+    insert_at(order, day, body.position)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
     day.position = order.index(day)
-    await _flush_new(db, day, commit=commit, conflict="A day with this id already exists")
+    await _flush_new(db, day, commit=commit, message="A day with this id already exists")
     if lodging_id is not None:
         await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
     await _finish(db, access, routing, before, commit=commit)
@@ -288,7 +275,7 @@ async def update_day(
     if "overnight_stop_id" in changes and changes["overnight_stop_id"] is not None:
         stop = await db.get(Stop, changes["overnight_stop_id"])
         if stop is None or stop.deleted_at is not None or stop.day_id != day.id:
-            raise _invalid("overnight_stop_id must be a stop of this day")
+            raise invalid("overnight_stop_id must be a stop of this day")
     old_lodging = day.lodging_id
     check_lodgings = "lodging_id" in changes or position is not None
     broken_before = (
@@ -306,7 +293,7 @@ async def update_day(
         setattr(day, field, value)
     if position is not None:
         order = [d for d in await _live_days(db, trip_id) if d.id != day.id]
-        _insert_at(order, day, position)
+        insert_at(order, day, position)
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
@@ -397,7 +384,7 @@ async def _shrink_stay(
 
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
     if not await place_rules.stop_place_allowed(db, trip_id, place_id):
-        raise _invalid("place_id does not exist")
+        raise invalid("place_id does not exist")
 
 
 async def create_stop(
@@ -416,14 +403,14 @@ async def create_stop(
     await _require_place(db, trip_id, body.place_id)
     stops = await _live_stops(db, day.id)
     if body.id is not None and await db.get(Stop, body.id) is not None:
-        raise _conflict("A stop with this id already exists")
+        raise conflict("A stop with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stop = Stop(day_id=day.id, position=0, **values)
     order = list(stops)
-    _insert_at(order, stop, body.position)
+    insert_at(order, stop, body.position)
     await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
     stop.position = order.index(stop)
-    await _flush_new(db, stop, commit=commit, conflict="A stop with this id already exists")
+    await _flush_new(db, stop, commit=commit, message="A stop with this id already exists")
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
@@ -460,7 +447,7 @@ async def update_stop(
             source = [s for s in await _live_stops(db, old_day.id) if s.id != stop.id]
             placements += [(s, old_day.id, i) for i, s in enumerate(source)]
         order = [s for s in await _live_stops(db, target_day.id) if s.id != stop.id]
-        _insert_at(order, stop, position)
+        insert_at(order, stop, position)
         placements += [(s, target_day.id, i) for i, s in enumerate(order)]
         # One call, so the moved stop is parked before its old neighbours shift into its slot.
         await _resequence(db, Stop, placements)

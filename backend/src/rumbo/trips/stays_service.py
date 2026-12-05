@@ -24,11 +24,7 @@ from rumbo.trips import absences, legs, lodgings_service, places
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate, StayOut, StayUpdate
 from rumbo.trips.itinerary_service import (
-    PARK,
-    _conflict,
     _finish,
-    _insert_at,
-    _invalid,
     _live_days,
     _live_stops,
     _resequence,
@@ -36,6 +32,7 @@ from rumbo.trips.itinerary_service import (
 )
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stay
+from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 
 
 async def _live_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[Stay]:
@@ -57,7 +54,7 @@ async def _get_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) ->
 
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
     if not await places.usable_in_trip(db, trip_id, place_id):
-        raise _invalid("place_id does not exist")
+        raise invalid("place_id does not exist")
 
 
 async def _resequence_stays(db: AsyncSession, order: list[Stay], new: Stay | None = None) -> None:
@@ -167,7 +164,7 @@ async def create_stay(
     before = await legs.snapshot(db, trip_id)
     await _require_place(db, trip_id, body.place_id)
     if body.id is not None and await db.get(Stay, body.id) is not None:
-        raise _conflict("A stay with this id already exists")
+        raise conflict("A stay with this id already exists")
     stays = await _live_stays(db, trip_id)
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stay = Stay(trip_id=trip_id, position=0, **values)
@@ -177,7 +174,7 @@ async def create_stay(
     if fill:
         position = _fill_position(stays, live, live.index(fill[0]))
     order = list(stays)
-    _insert_at(order, stay, position)
+    insert_at(order, stay, position)
     await _resequence_stays(db, order, new=stay)
     stay.position = order.index(stay)
     db.add(stay)
@@ -185,7 +182,7 @@ async def create_stay(
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        raise _conflict("A stay with this id already exists") from None
+        raise conflict("A stay with this id already exists") from None
     if days:
         extra = body.nights - len(fill)
         for day in fill:
@@ -242,7 +239,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
 async def _move(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, position: int) -> None:
     others = [s for s in await _live_stays(db, trip_id) if s.id != stay.id]
     order = list(others)
-    _insert_at(order, stay, position)
+    insert_at(order, stay, position)
     days = await _live_days(db, trip_id)
     block = [d for d in days if d.stay_id == stay.id]
     rest = [d for d in days if d.stay_id != stay.id]
@@ -283,7 +280,7 @@ async def update_stay(
         await _sync_end_date(db, access)
     elif position is not None:
         order = [s for s in await _live_stays(db, trip_id) if s.id != stay.id]
-        _insert_at(order, stay, position)
+        insert_at(order, stay, position)
         await _resequence_stays(db, order)
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)

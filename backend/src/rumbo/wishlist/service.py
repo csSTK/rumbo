@@ -15,9 +15,9 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.itinerary_schemas import PlaceBrief
-from rumbo.trips.itinerary_service import PARK, _conflict, _insert_at, _invalid
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Place
+from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 from rumbo.trips.places import usable_in_trip
 from rumbo.wishlist.models import WishlistItem
 from rumbo.wishlist.schemas import WishlistItemCreate, WishlistItemOut, WishlistItemUpdate
@@ -72,9 +72,9 @@ async def create_item(
     _require_editor(access)
     await lock_trip(db, trip_id)
     if not await usable_in_trip(db, trip_id, body.place_id):
-        raise _invalid("place_id does not exist")
+        raise invalid("place_id does not exist")
     if body.id is not None and await db.get(WishlistItem, body.id) is not None:
-        raise _conflict("A wishlist item with this id already exists")
+        raise conflict("A wishlist item with this id already exists")
     item = WishlistItem(
         trip_id=trip_id,
         place_id=body.place_id,
@@ -86,7 +86,7 @@ async def create_item(
     if body.id is not None:
         item.id = body.id
     order = await live_items(db, trip_id)
-    _insert_at(order, item, body.position)
+    insert_at(order, item, body.position)
     await _resequence(db, order, new=item)
     item.position = order.index(item)
     db.add(item)
@@ -118,7 +118,7 @@ async def update_item(
     await db.flush()
     if position is not None:
         order = [i for i in await live_items(db, trip_id) if i.id != item.id]
-        _insert_at(order, item, position)
+        insert_at(order, item, position)
         await _resequence(db, order)
     if commit:
         await db.commit()

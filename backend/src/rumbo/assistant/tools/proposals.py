@@ -44,6 +44,7 @@ from rumbo.trips.itinerary_schemas import (
     StopKind,
 )
 from rumbo.trips.models import Day, Place, Stay, Trip, TripMember
+from rumbo.trips.ordering import insert_at
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
@@ -345,7 +346,7 @@ async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> lis
         if fill:
             position = stays_service._fill_position(stays, live, live.index(fill[0]))
         order = list(stays)
-        itinerary_service._insert_at(order, new, position)
+        insert_at(order, new, position)
         extra = op.nights - len(fill)
         for day in fill:
             day.stay_id = new.id

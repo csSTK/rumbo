@@ -16,9 +16,9 @@ from sqlalchemy.orm.attributes import set_committed_value
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.schemas import ChecklistItemCreate, ChecklistItemUpdate
 from rumbo.trips.access import ROLE_RANK, TripAccess
-from rumbo.trips.itinerary_service import PARK, _conflict, _insert_at, _invalid
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import TripMember
+from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 
 
 async def _live_items(
@@ -62,7 +62,7 @@ async def _resequence(
 
 async def _require_member(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
     if await db.get(TripMember, (trip_id, user_id)) is None:
-        raise _invalid("assignee_user_id must be a trip member")
+        raise invalid("assignee_user_id must be a trip member")
 
 
 def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
@@ -87,7 +87,7 @@ def _require_role(access: TripAccess, private: bool) -> None:
 
 def _owner_assignee(assignee: uuid.UUID | None, owner: uuid.UUID) -> None:
     if assignee is not None and assignee != owner:
-        raise _invalid("A private item stays assigned to its owner")
+        raise invalid("A private item stays assigned to its owner")
 
 
 async def _get_item(
@@ -122,7 +122,7 @@ async def create_item(
     elif assignee is not None:
         await _require_member(db, trip_id, assignee)
     if body.id is not None and await db.get(ChecklistItem, body.id) is not None:
-        raise _conflict("A checklist item with this id already exists")
+        raise conflict("A checklist item with this id already exists")
     item = ChecklistItem(
         trip_id=trip_id,
         title=body.title,
@@ -138,7 +138,7 @@ async def create_item(
     if body.checked_at is not None:
         _set_checked(item, True, access.user.id)
     order = await _live_items(db, trip_id, item.private_user_id)
-    _insert_at(order, item, body.position)
+    insert_at(order, item, body.position)
     await _resequence(db, order, new=item)
     item.position = order.index(item)
     db.add(item)
@@ -169,7 +169,7 @@ async def update_item(
         if "assignee_user_id" in changes:
             _owner_assignee(changes["assignee_user_id"], access.user.id)
             if changes["assignee_user_id"] is None:
-                raise _invalid("A private item stays assigned to its owner")
+                raise invalid("A private item stays assigned to its owner")
         changes["assignee_user_id"] = access.user.id
         if not was_private:
             item.private_user_id = access.user.id
@@ -194,7 +194,7 @@ async def update_item(
         )
     if moved_space or position is not None:
         order = [i for i in await _live_items(db, trip_id, new_owner) if i.id != item.id]
-        _insert_at(order, item, position)
+        insert_at(order, item, position)
         await _resequence(db, order)
     await db.commit()
     await db.refresh(item)
