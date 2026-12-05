@@ -240,7 +240,8 @@ describe("DaySheet add-stop kind", () => {
       await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip");
       await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }), "mus");
       await userEvent.click(await screen.findByRole("button", { name: "Add Museu Gulbenkian" }));
-      await vi.waitFor(async () => expect((await db.stops.toArray()).map((s) => [s.place_id, s.kind])).toEqual([["p-mus", "sight"]]));
+      // Dexie write behind the click; the default 1 s window is too short when the whole suite runs in parallel.
+      await vi.waitFor(async () => expect((await db.stops.toArray()).map((s) => [s.place_id, s.kind])).toEqual([["p-mus", "sight"]]), { timeout: 5000 });
     } finally {
       searchResults = [];
     }
