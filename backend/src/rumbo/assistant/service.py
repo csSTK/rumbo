@@ -30,7 +30,8 @@ class ProposalNotPending(Exception):
 
 
 class AppendOnlyViolation(Exception):
-    """Something other than `proposal_status` was changed on a stored message."""
+    """Something other than `proposal_status` (and `proposal_applied` with it) was changed on a
+    stored message."""
 
 
 # A turn spans a whole stream (several commits), so a row lock cannot cover it; a second
@@ -207,6 +208,26 @@ async def append_message(
     return message
 
 
+async def record_applied(db: AsyncSession, message: ChatMessage, applied: dict[str, Any]) -> None:
+    """Store what a confirm applied, once: only on a confirmed message that has none yet. Written
+    with a Core update (like `resolve_proposal`) in the confirm's transaction; after the commit of
+    a set_lodging or add_expense service, which commits itself."""
+    result = await db.execute(
+        update(ChatMessage)
+        .where(
+            ChatMessage.id == message.id,
+            ChatMessage.proposal_status == "confirmed",
+            ChatMessage.proposal_applied.is_(None),
+        )
+        .values(proposal_applied=applied)
+        .returning(ChatMessage.id)
+        .execution_options(synchronize_session=False)
+    )
+    if result.scalar_one_or_none() is None:
+        raise InvalidMessage("proposal_applied is set once, on a confirmed proposal")
+    await db.refresh(message, ["proposal_applied"])
+
+
 async def resolve_proposal(db: AsyncSession, message: ChatMessage, new_status: str) -> None:
     """pending -> confirmed | rejected, exactly once."""
     if new_status not in _RESOLVED:
@@ -229,12 +250,21 @@ async def resolve_proposal(db: AsyncSession, message: ChatMessage, new_status: s
 @event.listens_for(ChatMessage, "before_update")
 def _guard_append_only(mapper: Mapper[Any], connection: Connection, target: ChatMessage) -> None:
     state = attributes.instance_state(target)
+    status_history = state.attrs["proposal_status"].history
+    confirming = status_history.deleted == ["pending"] and status_history.added == ["confirmed"]
     for column in mapper.column_attrs:
         if column.key == "proposal_status":
-            history = state.attrs[column.key].history
-            if history.has_changes() and not (
-                history.deleted == ["pending"] and history.added and history.added[0] in _RESOLVED
+            if status_history.has_changes() and not (
+                status_history.deleted == ["pending"]
+                and status_history.added
+                and status_history.added[0] in _RESOLVED
             ):
+                raise AppendOnlyViolation(column.key)
+            continue
+        if column.key == "proposal_applied":
+            # Only set together with pending -> confirmed, and only from NULL.
+            history = state.attrs[column.key].history
+            if history.has_changes() and not (confirming and not any(history.deleted or [])):
                 raise AppendOnlyViolation(column.key)
             continue
         if state.attrs[column.key].history.has_changes():

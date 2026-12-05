@@ -19,6 +19,7 @@ from rumbo.assistant.schemas import (
     ChatMessageOut,
     ChatSessionCreate,
     ChatSessionOut,
+    ConfirmIn,
     ConfirmOut,
 )
 from rumbo.assistant.tools.base import LodgingSearch
@@ -168,10 +169,18 @@ async def confirm_proposal(
     user: CurrentUser,
     db: Db,
     routing: Annotated[Router, Depends(get_router)],
+    body: ConfirmIn | None = None,
 ) -> ConfirmOut:
-    """Applies the proposal to the trip (all or nothing). 409 when it no longer fits."""
-    message, applied = await apply.confirm(db, user, message_id, routing)
-    return ConfirmOut(message=ChatMessageOut.model_validate(message), applied=applied)
+    """Applies the proposal's ops to the trip, all of them or only `body.op_indexes` (all or
+    nothing). 409 when they no longer fit. Returns what was applied, with the undo plan."""
+    message, applied = await apply.confirm(
+        db, user, message_id, routing, body.op_indexes if body else None
+    )
+    return ConfirmOut(
+        message=ChatMessageOut.model_validate(message),
+        applied=len(applied.op_indexes),
+        proposal_applied=applied,
+    )
 
 
 @router.post("/chat-messages/{message_id}/add-place")

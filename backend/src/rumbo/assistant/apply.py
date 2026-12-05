@@ -17,8 +17,9 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.assistant import service
+from rumbo.assistant import service, undo
 from rumbo.assistant.models import ChatMessage, ChatSession
+from rumbo.assistant.schemas import ProposalApplied
 from rumbo.assistant.tools.proposals import (
     AddChecklistItems,
     AddExpense,
@@ -240,7 +241,10 @@ async def _validate(
                 pass  # duplicates are skipped when applied
 
 
-async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
+async def _apply_ops(
+    db: AsyncSession, access: TripAccess, ops: list[Any], created: undo.Created | None = None
+) -> None:
+    created = created or undo.Created()
     for index, op in enumerate(ops):
         match op:
             case AddStay():
@@ -279,9 +283,10 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                 fields = op.model_dump(
                     exclude_none=True, include={"place_id", "kind", "position", "duration_minutes"}
                 )
-                await itinerary_service.create_stop(
+                stop = await itinerary_service.create_stop(
                     db, access, None, op.day_id, StopCreate(**fields), commit=False
                 )
+                created.add(index, stop.id)
             case MoveStop():
                 fields = op.model_dump(exclude_none=True, include={"day_id", "position"})
                 await itinerary_service.update_stop(
@@ -308,24 +313,26 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                         ),
                     )
                 else:
-                    await lodgings_service.create_lodging(
+                    lodging = await lodgings_service.create_lodging(
                         db,
                         access,
                         LodgingCreate.model_validate(
                             op.model_dump(include={"place_id", "day_ids"})
                         ),
                     )
+                    created.add(index, lodging.id)
             case AddExpense():
                 # Commits by itself (see `_validate`: always the only op of its proposal).
-                await budget_service.create_expense(
+                expense = await budget_service.create_expense(
                     db, access, ExpenseCreate.model_validate(op.model_dump(exclude={"op"}))
                 )
+                created.add(index, expense.id)
             case AddChecklistItems():
                 fresh = dedupe_items(
                     op.items, await live_titles(db, access.trip.id, access.user.id)
                 )
                 for item in fresh:
-                    await checklist_service.create_item(
+                    row = await checklist_service.create_item(
                         db,
                         access,
                         ChecklistItemCreate(
@@ -333,6 +340,7 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                         ),
                         commit=False,
                     )
+                    created.add(index, row.id)
 
 
 async def _load_pending(
@@ -371,38 +379,65 @@ async def reject(db: AsyncSession, user: User, message_id: uuid.UUID) -> ChatMes
     return message
 
 
+def _select_ops(stored_ops: Any, op_indexes: list[int] | None) -> list[int]:
+    """The proposal's op indexes to apply, ascending: all, or the requested subset (422 when an
+    index is out of range)."""
+    count = len(stored_ops) if isinstance(stored_ops, list) else 0
+    if op_indexes is None:
+        return list(range(count))
+    if any(i >= count for i in op_indexes):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "op_indexes out of range")
+    return sorted(op_indexes)
+
+
 async def confirm(
-    db: AsyncSession, user: User, message_id: uuid.UUID, routing: Router
-) -> tuple[ChatMessage, int]:
+    db: AsyncSession,
+    user: User,
+    message_id: uuid.UUID,
+    routing: Router,
+    op_indexes: list[int] | None = None,
+) -> tuple[ChatMessage, ProposalApplied]:
+    """Applies the proposal's ops (all, or only `op_indexes`) all or nothing and stores what was
+    applied, with the undo plan, on the message. That happens in the confirm's transaction, except
+    for set_lodging and add_expense proposals: their services commit themselves, so the store
+    follows right after that commit."""
     message, session = await _load_pending(db, user, message_id)
     access = await get_trip_access(db, user, session.trip_id, "editor")  # re-checked now
     trip_id = access.trip.id
+    proposal = message.proposal or {}
+    indexes = _select_ops(proposal.get("ops"), op_indexes)
     try:
-        stored_ops = (message.proposal or {}).get("ops")
+        stored_ops = proposal.get("ops")
         if not isinstance(stored_ops, list):
             raise StaleProposal
         # `label` is display text added by the tool; the ops themselves are strict.
         ops = _OPS.validate_python(
             [
-                {k: v for k, v in o.items() if k != "label"}
-                for o in stored_ops
-                if isinstance(o, dict)
+                {k: v for k, v in stored_ops[i].items() if k != "label"}
+                for i in indexes
+                if isinstance(stored_ops[i], dict)
             ]
         )
-        known = place_ids_in_tool_results(await service.list_messages(db, session))
-        await _validate(
-            db, trip_id, ops, known, user.id, access, (message.proposal or {}).get("display")
+        display = proposal.get("display")
+        shown = (
+            [display[i] for i in indexes if i < len(display)] if isinstance(display, list) else []
         )
+        known = place_ids_in_tool_results(await service.list_messages(db, session))
+        await _validate(db, trip_id, ops, known, user.id, access, shown)
     except StaleProposal, ValidationError:
         raise await _reject_stale(db, message) from None
 
     message_pk = message.id
     before = await legs.snapshot(db, trip_id)
+    state = await undo.snapshot(db, trip_id)
+    created = undo.Created()
     try:
         await service.resolve_proposal(db, message, "confirmed")  # pending -> confirmed, once
-        await _apply_ops(db, access, ops)
+        await _apply_ops(db, access, ops, created)
         # Only the pairs this confirm created; stale legs were cleaned up in the transaction.
         new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
+        applied = await _applied(db, trip_id, ops, indexes, state, created)
+        await service.record_applied(db, message, applied.model_dump(mode="json"))
         await db.commit()
     except service.ProposalNotPending:
         await db.rollback()
@@ -420,4 +455,21 @@ async def confirm(
         await legs.compute(db, access.trip, routing, new_pairs)  # routing runs after the commit
     except Exception as exc:  # derived data; the itinerary change is already saved
         logger.warning("Leg routing after chat confirm failed: %s", type(exc).__name__)
-    return message, len(ops)
+    return message, applied
+
+
+async def _applied(
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    ops: list[Any],
+    indexes: list[int],
+    state: undo.Snapshot,
+    created: undo.Created,
+) -> ProposalApplied:
+    try:
+        async with db.begin_nested():  # a DB error rolls back to here, the transaction stays usable
+            plan, days = await undo.build(db, trip_id, ops, state, created)
+    except Exception as exc:  # derived data: never fail a confirm that already applied its ops
+        logger.warning("Building the undo plan of a chat confirm failed: %s", type(exc).__name__)
+        plan, days = None, []
+    return ProposalApplied(op_indexes=indexes, undo=plan, days=days)

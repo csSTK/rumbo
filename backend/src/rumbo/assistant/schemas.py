@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
 class ChatSessionCreate(BaseModel):
@@ -32,6 +32,39 @@ class ChatPlaceOut(BaseModel):
     opening_hours: str | None
 
 
+class UndoChange(BaseModel):
+    """One sync-push change (`POST /sync`, see `SyncChange`) that reverts part of a confirm."""
+
+    table: str
+    id: uuid.UUID
+    base_version: int | None
+    deleted: bool = False
+    data: dict[str, Any] = {}
+
+
+class AppliedStop(BaseModel):
+    id: uuid.UUID
+    version: int
+
+
+class AppliedDay(BaseModel):
+    """A day an applied op touched, as it stood right after the confirm."""
+
+    day_id: uuid.UUID
+    version: int
+    lodging_id: uuid.UUID | None
+    stops: list[AppliedStop]
+
+
+class ProposalApplied(BaseModel):
+    """What a confirm applied: which ops, the undo plan (null = not undoable) and the touched
+    days' post-apply state, so a client can tell whether a day changed since."""
+
+    op_indexes: list[int]
+    undo: list[UndoChange] | None
+    days: list[AppliedDay]
+
+
 class ChatMessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -40,6 +73,7 @@ class ChatMessageOut(BaseModel):
     content: list[dict[str, Any]]
     proposal: dict[str, Any] | None
     proposal_status: Literal["pending", "confirmed", "rejected"] | None
+    proposal_applied: ProposalApplied | None = None
     created_at: datetime
     # Computed from the stored messages (see `places.message_outs`), not stored.
     places: list[ChatPlaceOut] = []
@@ -68,6 +102,24 @@ class ChatMessageIn(BaseModel):
     view: ViewContext | None = None
 
 
+class ConfirmIn(BaseModel):
+    """Optional body of a confirm: the ops to apply (default: all)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    op_indexes: list[Annotated[int, Field(ge=0)]] | None = Field(
+        default=None, min_length=1, max_length=200
+    )
+
+    @field_validator("op_indexes")
+    @classmethod
+    def _unique(cls, value: list[int] | None) -> list[int] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("op_indexes must be unique")
+        return value
+
+
 class ConfirmOut(BaseModel):
     message: ChatMessageOut
     applied: int
+    proposal_applied: ProposalApplied
