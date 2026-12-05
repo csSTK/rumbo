@@ -692,3 +692,77 @@ async def test_context_without_absences_has_no_absent_lines(make_actor, db_sessi
     llm.script = [reply("ok")]
     await send_message(a, sid, "hi")
     assert "Absent" not in llm.requests[0].messages[-1].content[0].text  # type: ignore[union-attr,index]
+
+
+async def test_skeleton_proposal_then_day_proposal_apply_in_order(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    """Scripted model: stays and transport as one proposal, and only after the user confirmed
+    a second proposal with a stop (whether a real model does this is not tested)."""
+    from rumbo.integrations.geocoding import GeocodedPlace, get_geocoder
+
+    def city(name: str, ref: str) -> GeocodedPlace:
+        return GeocodedPlace(
+            name=name,
+            longitude=116.4,
+            latitude=39.9,
+            address=name,
+            country_code="CN",
+            timezone="Asia/Shanghai",
+            category="city",
+            external_ref=ref,
+        )
+
+    class CityGeocoder:
+        async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+            return [city("Beijing", "osm:relation/1"), city("Pingyao", "osm:relation/2")]
+
+    a = await make_actor("a@example.com")
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    a.client._transport.app.dependency_overrides[get_geocoder] = lambda: CityGeocoder()
+    body = {"title": "China", "travel_style": "backpacking", "start_date": "2027-05-01"}
+    tid = (await a.post("/api/trips", {**body, "end_date": "2027-05-07"})).json()["id"]
+    for _ in range(7):
+        assert (await a.post(f"/api/trips/{tid}/days", {})).status_code == 201
+    sid = (await a.post(f"/api/trips/{tid}/chat-sessions", {})).json()["id"]
+    llm.script = [reply(tool("search_places", "s1", query="cities")), reply("Found.")]
+    await send_message(a, sid, "find the cities")
+    result = llm.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr,index]
+    data = json.loads(result.removeprefix("<tool_data>").removesuffix("</tool_data>"))
+    ids = {p["name"]: p["place_id"] for p in data["places"]}
+
+    skeleton = [
+        {"op": "add_stay", "place_id": ids["Beijing"], "nights": 5},
+        {"op": "add_stay", "place_id": ids["Pingyao"], "nights": 2},
+        {
+            "op": "add_transport",
+            "mode": "train",
+            "from_ref": "op:0",
+            "to_ref": "op:1",
+            "departs_at": "2027-05-05T22:00",
+            "arrives_at": "2027-05-06T07:30",
+            "estimated": True,
+        },
+    ]
+    mid, events = await _propose_turn(a, llm, sid, skeleton, "Skeleton")
+    card = next(d for n, d in events if n == "proposal")
+    assert [o["op"] for o in card["ops"]] == ["add_stay", "add_stay", "add_transport"]
+    assert (await a.get(f"/api/trips/{tid}/stays")).json() == []
+    assert (await a.get(f"/api/trips/{tid}/bookings")).json() == []
+    r = await a.post(f"/api/chat-messages/{mid}/confirm")
+    assert r.status_code == 200, r.text
+    assert [s["nights"] for s in (await a.get(f"/api/trips/{tid}/stays")).json()] == [5, 2]
+    bookings = (await a.get(f"/api/trips/{tid}/bookings")).json()
+    assert [b["type"] for b in bookings] == ["train"]
+    assert bookings[0]["start_place_id"] == ids["Beijing"]
+    assert bookings[0]["end_place_id"] == ids["Pingyao"]
+
+    day1 = (await _days(a, tid))[0]["id"]
+    stop = {"op": "add_stop", "day_id": day1, "place_id": ids["Beijing"]}
+    mid2, _ = await _propose_turn(a, llm, sid, [stop], "First stop")
+    assert (await a.post(f"/api/chat-messages/{mid2}/confirm")).status_code == 200
+    days = await _days(a, tid)
+    assert len(days[0]["stops"]) == 1 and days[0]["stay_id"] is not None
