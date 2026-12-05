@@ -7,6 +7,8 @@ export class MockMap {
   setStyle = vi.fn()
   fitBounds = vi.fn()
   remove = vi.fn()
+  flyTo = vi.fn()
+  jumpTo = vi.fn()
   addControl = vi.fn()
   sources: Record<string, { data: any }> = {}
   layers: { id: string; paint: Record<string, unknown>; [key: string]: unknown }[] = []
@@ -25,6 +27,12 @@ export class MockMap {
   )
   addLayer = vi.fn((layer: { id: string; paint: Record<string, unknown> }) => {
     this.layers.push(layer)
+  })
+  removeLayer = vi.fn((id: string) => {
+    this.layers = this.layers.filter((l) => l.id !== id)
+  })
+  removeSource = vi.fn((id: string) => {
+    delete this.sources[id]
   })
   getLayer = vi.fn((id: string) => this.layers.find((l) => l.id === id))
 

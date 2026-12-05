@@ -1,8 +1,10 @@
 import { type GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useMapChannel, type MapPreview } from '../assistant/mapChannel'
 import './workerUrl'
-import { buildMapStyle, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
+import { buildMapStyle, PREVIEW_LAYER_IDS, PREVIEW_SOURCE, previewLayers, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
 import { lngLatBounds } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
 import type { Bbox } from '../trips/api'
@@ -65,6 +67,30 @@ function transportData(lines: TransportLine[]) {
     ]),
   }
 }
+
+/** Changed routes and move arrows of a proposal preview as GeoJSON lines. */
+function previewData(preview: MapPreview) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: [
+      ...preview.routes.map((geometry) => ({ type: 'Feature' as const, properties: { kind: 'route' }, geometry })),
+      ...preview.moved.map((m) => ({
+        type: 'Feature' as const,
+        properties: { kind: 'move' },
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: [
+            [m.from.lon, m.from.lat],
+            [m.to.lon, m.to.lat],
+          ],
+        },
+      })),
+    ],
+  }
+}
+
+/** Zoom a fly-to lands on when the request names none. */
+const FLY_ZOOM = 15
 
 const NO_ROUTES: RouteLine[] = []
 const NO_TRANSPORT: TransportLine[] = []
@@ -134,6 +160,12 @@ export default function TripMap({
   const transportRef = useRef(transport)
   transportRef.current = transport
   const drawRoutes = useRef<() => void>(() => {})
+  const drawPreview = useRef<() => void>(() => {})
+  const { t } = useTranslation('assistant')
+  const channel = useMapChannel()
+  const previewRef = useRef(channel.preview)
+  previewRef.current = channel.preview
+  const handledFly = useRef(channel.fly?.seq ?? 0)
 
   useEffect(() => {
     const el = container.current
@@ -163,8 +195,28 @@ export default function TripMap({
       map.addSource(TRANSPORT_SOURCE, { type: 'geojson', data: lines })
       transportLayers(colors).forEach((layer) => map.addLayer(layer))
     }
+    drawPreview.current = () => {
+      if (!map.isStyleLoaded()) return
+      const preview = previewRef.current
+      if (!preview) {
+        PREVIEW_LAYER_IDS.forEach((id) => map.getLayer(id) && map.removeLayer(id))
+        if (map.getSource(PREVIEW_SOURCE)) map.removeSource(PREVIEW_SOURCE)
+        return
+      }
+      const data = previewData(preview)
+      const source = map.getSource(PREVIEW_SOURCE) as GeoJSONSource | undefined
+      if (source) {
+        source.setData(data)
+        return
+      }
+      map.addSource(PREVIEW_SOURCE, { type: 'geojson', data })
+      previewLayers(readMapColors()).forEach((layer) => map.addLayer(layer))
+    }
     // A new style (initial load, theme change) has no route source yet.
-    map.on('style.load', () => drawRoutes.current())
+    map.on('style.load', () => {
+      drawRoutes.current()
+      drawPreview.current()
+    })
 
     const restyle = () => map.setStyle(buildMapStyle(readMapColors()))
     const observer = new MutationObserver(restyle)
@@ -183,6 +235,41 @@ export default function TripMap({
   }, [])
 
   useEffect(() => {
+    drawPreview.current()
+  }, [channel.preview])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const fly = channel.fly
+    if (!map || !fly || fly.seq === handledFly.current) return
+    handledFly.current = fly.seq
+    const target = { center: [fly.point.lon, fly.point.lat] as [number, number], zoom: fly.point.zoom ?? FLY_ZOOM }
+    if (prefersReducedMotion()) map.jumpTo(target)
+    else map.flyTo(target)
+  }, [channel.fly])
+
+  // Ghost markers of a preview and the places the assistant mentions; the map's own stops stay as they are.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const make = (name: string, attr: string, lngLat: [number, number]) => {
+      const element = document.createElement('div')
+      element.className = 'trip-map__marker'
+      element.setAttribute('role', 'img')
+      element.setAttribute('aria-label', name)
+      element.setAttribute(attr, '')
+      return new Marker({ element }).setLngLat(lngLat).addTo(map)
+    }
+    const placed = [
+      ...(channel.preview?.added ?? []).map((a) =>
+        make(t('preview.added', { name: a.name }), 'data-preview-added', [a.lon, a.lat]),
+      ),
+      ...(channel.places ?? []).map((p) => make(p.name, 'data-place', [p.lon, p.lat])),
+    ]
+    return () => placed.forEach((m) => m.remove())
+  }, [channel.preview, channel.places, t])
+
+  useEffect(() => {
     drawRoutes.current()
   }, [routes, transport])
 
@@ -193,6 +280,7 @@ export default function TripMap({
       const element = document.createElement('div')
       element.className = 'trip-map__marker'
       element.setAttribute('aria-label', m.name)
+      element.setAttribute('data-marker-id', m.id)
       const select = m.onSelect
       if (select) {
         element.setAttribute('role', 'button')
@@ -221,6 +309,18 @@ export default function TripMap({
     })
     return () => placed.forEach((m) => m.remove())
   }, [markers])
+
+  // A stop a proposal would remove fades out until the preview is cleared.
+  const removed = channel.preview?.removed
+  useEffect(() => {
+    const el = container.current
+    if (!el || !removed || removed.length === 0) return
+    const faded = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
+      removed.includes(m.getAttribute('data-marker-id') ?? ''),
+    )
+    faded.forEach((m) => m.setAttribute('data-preview-removed', ''))
+    return () => faded.forEach((m) => m.removeAttribute('data-preview-removed'))
+  }, [removed, markers])
 
   // Fit only to itinerary stops (not POI search results), and only when the
   // set of stops changes, so adding search results never moves the view.

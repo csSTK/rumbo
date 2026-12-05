@@ -87,3 +87,27 @@
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+/* A place the assistant mentions: a pop-ringed glass pin, apart from planned stops and saved places. */
+.trip-map__marker[data-place] {
+  width: var(--space-8);
+  height: var(--space-8);
+  border: var(--space-1) solid var(--color-pop);
+  background: var(--color-surface-glass);
+}
+
+/* A stop a proposal would add: hollow with a dashed ring, like a drafted stop, and softer than a real one. */
+.trip-map__marker[data-preview-added] {
+  border: thin dashed var(--color-accent);
+  background: var(--color-surface-glass);
+  opacity: var(--opacity-ghost);
+}
+
+/* A stop a proposal would remove fades. */
+.trip-map__marker {
+  transition: opacity var(--duration-base);
+}
+
+.trip-map__marker[data-preview-removed] {
+  opacity: var(--opacity-faded);
+}

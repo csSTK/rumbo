@@ -45,5 +45,8 @@
       "add_expense": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}",
       "add_expense_split": "Add expense: {{amount}} {{currency}} ($t(budget:category.{{category}})) on {{date}}, paid by {{payer}}; split: $t(budget:split.{{split}})"
     }
+  },
+  "preview": {
+    "added": "{{name}} (suggested)"
   }
 }

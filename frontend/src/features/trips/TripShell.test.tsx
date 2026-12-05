@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { DayParticipants } from './day/DayParticipants'
 import type { Member } from './members/api'
+import { getSnapshot, setPreview } from '../assistant/mapChannel'
 import { TripShell } from './TripShell'
 import { useTripMapOwner, type TripMapData } from './TripMapContext'
 
@@ -132,6 +133,16 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('TripShell', () => {
+  it('clears the assistant map channel when the trip layout unmounts', async () => {
+    stubDesktop(false)
+    renderAt('/trips/t1/bookings')
+    await screen.findByText('Bookings screen')
+    setPreview({ added: [], removed: ['s'], moved: [], routes: [] })
+    expect(getSnapshot().preview).not.toBeNull()
+    cleanup()
+    expect(getSnapshot().preview).toBeNull()
+  })
+
   it('links Plan in the rail with overview so the Today auto-open does not bounce back', async () => {
     stubDesktop(true)
     renderAt('/trips/t1/budget')

@@ -1,5 +1,6 @@
 import { Outlet, useRouterState } from '@tanstack/react-router'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { resetMapChannel } from '../assistant/mapChannel'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import LazyTripMap from '../map/LazyTripMap'
 import { StoredMembersSync } from './members/storedMembers'
@@ -17,6 +18,8 @@ import './trip-shell.css'
  */
 export function TripShell({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
+  // Leaving the trip: no assistant place markers or proposal preview may outlive it.
+  useEffect(() => resetMapChannel, [])
   return (
     <>
       <StoredMembersSync tripId={tripId} />

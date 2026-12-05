@@ -1,0 +1,101 @@
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MockMap } from '../../test/maplibre-mock'
+import { flyTo, getSnapshot, resetMapChannel, setPlaceMarkers, setPreview, type MapPreview } from '../assistant/mapChannel'
+import TripMap, { type MapMarker } from './TripMap'
+
+vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
+
+const lisbon: MapMarker = { id: 'a', name: 'Lisbon', lngLat: [-9.14, 38.72], destination: false }
+const preview: MapPreview = {
+  added: [{ lat: 37, lon: -8, name: 'Faro' }],
+  removed: ['a'],
+  moved: [{ from: { lat: 38, lon: -9 }, to: { lat: 39, lon: -8 } }],
+  routes: [{ type: 'LineString', coordinates: [[-9, 38], [-8, 39]] }],
+}
+
+function reduced(on: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: on && q.includes('reduce'),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+}
+
+beforeEach(() => {
+  MockMap.instances.length = 0
+  reduced(false)
+})
+afterEach(() => {
+  act(() => resetMapChannel())
+  vi.unstubAllGlobals()
+})
+
+describe('TripMap assistant channel', () => {
+  it('adds preview layers, ghost markers and a fading marker, and removes them on null', () => {
+    render(<TripMap markers={[lisbon]} />)
+    const map = MockMap.instances[0]
+    act(() => setPreview(preview))
+    expect(map.sources.preview.data.features.length).toBe(2)
+    expect(map.layers.map((l) => l.id)).toEqual(expect.arrayContaining(['preview-route', 'preview-move', 'preview-move-arrow']))
+    expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
+    expect(screen.getByRole('img', { name: 'Lisbon' })).toHaveAttribute('data-preview-removed')
+
+    act(() => setPreview(null))
+    expect(map.sources.preview).toBeUndefined()
+    expect(map.layers.map((l) => l.id)).not.toContain('preview-route')
+    expect(screen.queryByRole('img', { name: /Faro/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-removed')
+  })
+
+  it('redraws the preview layers after a restyle', () => {
+    render(<TripMap markers={[lisbon]} />)
+    const map = MockMap.instances[0]
+    act(() => setPreview(preview))
+    map.resetStyle()
+    map.emit('style.load')
+    expect(map.layers.map((l) => l.id)).toContain('preview-route')
+  })
+
+  it('draws place markers and clears them', () => {
+    render(<TripMap markers={[lisbon]} />)
+    act(() => setPlaceMarkers([{ id: 'p', name: 'Cafe Sol', lat: 38, lon: -9 }]))
+    expect(screen.getByRole('img', { name: 'Cafe Sol' })).toHaveAttribute('data-place')
+    act(() => setPlaceMarkers(null))
+    expect(screen.queryByRole('img', { name: 'Cafe Sol' })).not.toBeInTheDocument()
+  })
+
+  it('flies to the point, and jumps under reduced motion', () => {
+    render(<TripMap markers={[lisbon]} />)
+    const map = MockMap.instances[0]
+    act(() => flyTo({ lat: 38, lon: -9 }))
+    expect(map.flyTo).toHaveBeenCalledTimes(1)
+    expect(map.flyTo.mock.calls[0][0].center).toEqual([-9, 38])
+    expect(map.jumpTo).not.toHaveBeenCalled()
+    reduced(true)
+    act(() => flyTo({ lat: 40, lon: -8 }))
+    expect(map.jumpTo.mock.calls[0][0].center).toEqual([-8, 40])
+    expect(map.flyTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a fly-to that was requested before the map mounted', () => {
+    flyTo({ lat: 1, lon: 1 })
+    render(<TripMap markers={[lisbon]} />)
+    expect(MockMap.instances[0].flyTo).not.toHaveBeenCalled()
+  })
+
+  it('redraws the current place markers and preview when the map remounts', () => {
+    const first = render(<TripMap markers={[lisbon]} />)
+    act(() => {
+      setPlaceMarkers([{ id: 'p', name: 'Cafe Sol', lat: 38, lon: -9 }])
+      setPreview(preview)
+    })
+    first.unmount()
+    expect(getSnapshot().preview).toBe(preview)
+    render(<TripMap markers={[lisbon]} />)
+    const map = MockMap.instances[1]
+    expect(screen.getByRole('img', { name: 'Cafe Sol' })).toHaveAttribute('data-place')
+    expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
+    expect(map.layers.map((l) => l.id)).toContain('preview-route')
+  })
+})
