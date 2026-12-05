@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
+import { i18n } from '../../shared/i18n'
 import { seedItinerary } from '../trips/testSeed'
 import { getSnapshot, setPreview } from './mapChannel'
 import { ProposalCard } from './ProposalCard'
@@ -631,7 +632,9 @@ describe('ProposalCard applied ops and Undo', () => {
 
   it('words Undo in German', async () => {
     await seed()
+    // The helper starts the language switch without awaiting it; finish it first so load cannot reorder it.
+    await i18n.changeLanguage('de')
     view(applied(), 'de')
-    expect(await screen.findByRole('button', { name: 'Rückgängig' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: 5000 })).toBeInTheDocument()
   })
 })

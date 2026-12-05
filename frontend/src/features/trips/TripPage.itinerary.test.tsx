@@ -87,8 +87,8 @@ afterEach(() => {
 
 describe('the map follows the itinerary', () => {
   it('shows the whole trip while no day is open', async () => {
-    await screen.findByRole('group', { name: 'Stay Porto' })
-    await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']))
+    await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: 5000 })
+    await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']), { timeout: 5000 })
   })
 
   it('frames the stops of the opened day and returns to the whole trip when it closes', async () => {

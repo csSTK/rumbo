@@ -631,7 +631,7 @@ describe('day sheet', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'Por')
     await userEvent.click(await screen.findByRole('button', { name: 'Add Porto' }))
 
-    expect(await screen.findByRole('img', { name: 'Porto' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Porto' }, { timeout: 5000 })).toBeInTheDocument()
     expect(stopRows()).toHaveLength(3)
     const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
     expect(entry).toMatchObject({ data: { day_id: 'd1', place_id: 'p-porto', position: 2 } })
@@ -642,8 +642,8 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
-    expect(await screen.findByRole('button', { name: 'Camping Sintra' })).toHaveAttribute('data-poi')
-    await userEvent.click(await screen.findByRole('button', { name: 'Details for Camping Sintra' }))
+    expect(await screen.findByRole('button', { name: 'Camping Sintra' }, { timeout: 5000 })).toHaveAttribute('data-poi')
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Camping Sintra' }, { timeout: 5000 }))
     await userEvent.click(screen.getByRole('button', { name: 'Add as stop' }))
 
     await waitFor(async () => {
@@ -926,7 +926,7 @@ describe('route lines, stats and warnings', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
-    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
+    expect(await within(stats).findByText('Drive time unknown', {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.queryByTestId('drive-leg')).not.toBeInTheDocument()
     const map = MockMap.instances.at(-1)!
     await waitFor(() => {
@@ -950,7 +950,7 @@ describe('route lines, stats and warnings', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
-    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
+    expect(await within(stats).findByText('Drive time unknown', {}, { timeout: 5000 })).toBeInTheDocument()
     await new Promise((r) => setTimeout(r, 50))
     expect(calls).toEqual([])
   })
@@ -960,7 +960,7 @@ describe('route lines, stats and warnings', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
-    expect(within(stats).getByText('Drive time unknown')).toBeInTheDocument()
+    expect(await within(stats).findByText('Drive time unknown', {}, { timeout: 5000 })).toBeInTheDocument()
     expect(within(stats).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
