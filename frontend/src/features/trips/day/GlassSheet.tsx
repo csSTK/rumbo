@@ -59,8 +59,8 @@ export function GlassSheet({
     const clearance = aboveBar && rect.height > 0 ? Math.max(0, window.innerHeight - rect.bottom) : 0
     const header = el.parentElement?.querySelector('.trip-page__header')?.getBoundingClientRect().bottom ?? 0
     // A sheet already at full height still reports its own bottom; the offset is stable (fixed bottom).
-    // The reserve is bounded: a tall header (wrapped links, offline controls) must not collapse
-    // peek, half and full into one height; 'full' may then overlap the lower part of the header.
+    // The reserve is bounded so a tall header (desktop-style wrapping) cannot collapse peek, half
+    // and full into one height; the phone header is a compact fixed-height bar, so 'full' sits just below it.
     const reserved = Math.min(Math.max(0, header), window.innerHeight * MAX_HEADER_RESERVE)
     return snapHeights(window.innerHeight, reserved + clearance)
   }, [desktop, aboveBar])

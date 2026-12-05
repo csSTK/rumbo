@@ -4,10 +4,10 @@ export const SNAPS: Snap[] = ['peek', 'half', 'full']
 
 /**
  * Visible sheet heights in px for a viewport of `viewport` px. `reserved` is the space the sheet must
- * leave free (trip header above, tab bar clearance below): 'full' never exceeds viewport - reserved.
+ * leave free (trip header above, tab bar clearance below): 'full' is exactly viewport - reserved: just below the compact header and above the tab bar.
  */
 export function snapHeights(viewport: number, reserved = 0): Record<Snap, number> {
-  const full = Math.max(0, Math.min(viewport * 0.8, viewport - reserved))
+  const full = Math.max(0, viewport - reserved)
   return {
     peek: Math.min(176, viewport * 0.3, full),
     half: Math.min(viewport * 0.5, full),

@@ -132,18 +132,16 @@ describe('GlassSheet height', () => {
 })
 
 describe('GlassSheet trip header', () => {
-  it('re-applies the full snap when the header height changes', () => {
+  it('full sits just below the compact header and no header observer is used', () => {
     stubReducedMotion(true)
-    let observed: (() => void) | undefined
+    const observe = vi.fn()
     vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { observed = cb }
-      observe() {}
+      observe = observe
       disconnect() {}
     })
-    let bottom = 180
     const real = HTMLElement.prototype.getBoundingClientRect
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('trip-page__header') ? ({ bottom } as DOMRect) : real.call(this)
+      return this.classList.contains('trip-page__header') ? ({ bottom: 64 } as DOMRect) : real.call(this)
     })
     render(
       <div>
@@ -153,12 +151,9 @@ describe('GlassSheet trip header', () => {
         </GlassSheet>
       </div>,
     )
-    const tall = sheetHeight()
-    expect(tall).toBeCloseTo(snapHeights(window.innerHeight, 180).full)
-    bottom = 100
-    act(() => observed?.())
-    expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
-    expect(sheetHeight()).toBeGreaterThan(tall)
+    expect(sheetHeight()).toBeCloseTo(window.innerHeight - 64)
+    expect(sheetHeight()).toBeGreaterThan(window.innerHeight * 0.8)
+    expect(observe).not.toHaveBeenCalled()
   })
 
   it('bounds the reserved header height so peek, half and full stay distinct under a tall header', () => {
