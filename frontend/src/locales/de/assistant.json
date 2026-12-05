@@ -21,6 +21,8 @@
     "search_accommodation": "Unterkünfte werden gesucht…",
     "get_route_leg": "Fahrzeiten werden geprüft…",
     "run_feasibility": "Plan wird geprüft…",
+    "get_weather": "Wetter wird geprüft…",
+    "get_bookings": "Buchungen werden gelesen…",
     "get_budget_summary": "Budget wird geprüft…",
     "propose_changes": "Änderungen werden entworfen…",
     "propose_expense": "Ausgabe wird entworfen…",

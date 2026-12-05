@@ -38,6 +38,7 @@ from rumbo.integrations.geocoding import (
 from rumbo.integrations.pois import get_poi_source
 from rumbo.integrations.pois.overpass import OverpassClient
 from rumbo.integrations.routing import Router, get_router
+from rumbo.integrations.weather import WeatherSource, get_weather_source
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.trips.access import get_trip_access
 
@@ -92,6 +93,7 @@ async def send_message(
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
     overpass: Annotated[OverpassClient, Depends(get_poi_source)],
     photon: Annotated[PhotonAccommodationSearch | None, Depends(get_accommodation_search)],
+    weather: Annotated[WeatherSource, Depends(get_weather_source)],
     request: Request,
 ) -> StreamingResponse:
     """Streams server-sent events: `text`, `tool`, `proposal`, then `done` or `error`, with a
@@ -141,6 +143,7 @@ async def send_message(
                         client=client,
                         geocoder=geocoder,
                         lodging_search=lodging_search,
+                        weather=weather,
                         user_text=body.text,
                         context=context,
                         locale=user.locale,

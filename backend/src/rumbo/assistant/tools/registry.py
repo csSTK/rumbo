@@ -5,12 +5,20 @@ from typing import Any
 from pydantic import ValidationError
 
 from rumbo.assistant.tools.base import Tool, ToolContext, ToolError, ToolResult, compact
+from rumbo.assistant.tools.bookings import BOOKINGS_TOOLS
 from rumbo.assistant.tools.budget import BUDGET_TOOLS
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import READ_TOOLS
+from rumbo.assistant.tools.weather import WEATHER_TOOLS
 from rumbo.integrations.llm.types import ToolSpec
 
-ALL_TOOLS: tuple[Tool, ...] = (*READ_TOOLS, *BUDGET_TOOLS, *PROPOSAL_TOOLS)
+ALL_TOOLS: tuple[Tool, ...] = (
+    *READ_TOOLS,
+    *WEATHER_TOOLS,
+    *BOOKINGS_TOOLS,
+    *BUDGET_TOOLS,
+    *PROPOSAL_TOOLS,
+)
 _BY_NAME = {t.name: t for t in ALL_TOOLS}
 
 

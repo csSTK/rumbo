@@ -61,6 +61,8 @@ jobs:
               - 'backend/src/rumbo/assistant/chat.py'
               - 'backend/src/rumbo/assistant/tools/read.py'
               - 'backend/src/rumbo/assistant/tools/budget.py'
+              - 'backend/src/rumbo/assistant/tools/weather.py'
+              - 'backend/src/rumbo/assistant/tools/bookings.py'
               - 'backend/src/rumbo/assistant/tools/proposals.py'
               - 'backend/src/rumbo/checklist/categories.py'
               - 'backend/tests/planner/sun_reference.json'

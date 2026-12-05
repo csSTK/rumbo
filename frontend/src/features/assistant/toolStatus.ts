@@ -7,6 +7,8 @@ export const STATUS_TOOLS = [
   'get_route_leg',
   'run_feasibility',
   'get_budget_summary',
+  'get_weather',
+  'get_bookings',
   'propose_changes',
   'propose_expense',
   'propose_checklist_items',

@@ -129,6 +129,18 @@ async def _load(
     return days, [(s, p) for s, p in rows]
 
 
+async def weather_place(
+    db: AsyncSession, trip: Trip, day_id: uuid.UUID
+) -> tuple[Day | None, Place | None]:
+    """(the live day of the trip, the place its weather is for: overnight stop, else last
+    stop). Same choice as the weather check and `trip_weather`."""
+    days, rows = await _load(db, trip)
+    day = next((d for d in days if d.id == day_id), None)
+    if day is None:
+        return None, None
+    return day, _day_places(days, rows).get(day_id)
+
+
 async def trip_weather(
     db: AsyncSession, trip: Trip, source: WeatherSource | None
 ) -> list[DayWeatherOut]:

@@ -11,6 +11,8 @@ import { toolStatusKey } from './toolStatus'
 const FILES = [
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/read.py'),
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/budget.py'),
+  join(process.cwd(), '../backend/src/rumbo/assistant/tools/weather.py'),
+  join(process.cwd(), '../backend/src/rumbo/assistant/tools/bookings.py'),
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/proposals.py'),
 ]
 

@@ -22,6 +22,8 @@
     "get_route_leg": "Checking drive times…",
     "run_feasibility": "Checking the plan…",
     "get_budget_summary": "Checking the budget…",
+    "get_weather": "Checking the weather…",
+    "get_bookings": "Reading the bookings…",
     "propose_changes": "Drafting changes…",
     "propose_expense": "Drafting an expense…",
     "propose_checklist_items": "Drafting packing items…",

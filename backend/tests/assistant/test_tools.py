@@ -19,6 +19,8 @@ READ = {
     "run_feasibility",
     "search_accommodation",
     "get_budget_summary",
+    "get_weather",
+    "get_bookings",
 }
 WRITE = {
     "propose_changes",
