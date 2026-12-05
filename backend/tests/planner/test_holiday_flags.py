@@ -90,4 +90,4 @@ async def test_day_without_country_uses_the_destination_country(db_session: Asyn
         )
     )
     await db_session.flush()
-    assert await service.holiday_flags(db_session, trip, [day]) == {day.id: True}
+    assert await service.holiday_flags(db_session, trip, [day]) == {day.id: "Feiertag"}
