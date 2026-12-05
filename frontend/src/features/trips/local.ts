@@ -1,6 +1,9 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
+import { transportForDay, type TransportPlace } from "../bookings/transport";
+import { readBookings } from "../bookings/local";
+import { planStayFill } from "./stayFill";
 import type { Bbox, Day, Leg, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
@@ -841,13 +844,32 @@ async function insertStayDays(db: RumboDb, tripId: string, stay: SyncedRow, coun
   }
 }
 
-/** Creates a stay at `position` (default: last) with `nights` new days; returns its id. The place is cached like a destination. */
+/** Ids of the trip's days that carry transport (flight, train, bus, ferry) in the local store: travel days are not filled by a new stay. */
+async function transportDayIds(db: RumboDb, tripId: string, days: SyncedRow[]): Promise<Set<string>> {
+  const trip = await db.trips.get(tripId);
+  const start = (trip?.start_date as string | null | undefined) ?? null;
+  if (!start) return new Set();
+  const bookings = await readBookings(db, tripId);
+  if (bookings.length === 0) return new Set();
+  const places = new Map<string, TransportPlace>(
+    (await db.places.toArray()).map((p) => [p.id, { name: String(p.name ?? ""), timezone: (p.timezone as string | null | undefined) ?? null }] as const),
+  );
+  return new Set(days.filter((d) => transportForDay(bookings, places, { start_date: start }, { position: d.position as number }).length > 0).map((d) => d.id));
+}
+
+/**
+ * Creates a stay with `nights` nights; returns its id. The place is cached like a destination. By default
+ * (`fillStayless`) a dated trip's earliest run of days without a stay is taken first (`planStayFill`, the
+ * backend rule) and only the nights beyond it add days; then `position` is ignored. Otherwise the stay goes
+ * at `position` (default: last) with all-new days.
+ */
 export async function writeCreateStay(
   db: RumboDb,
   tripId: string,
   place: PlaceResult,
   nights: number,
   position?: number,
+  fillStayless = true,
 ): Promise<string> {
   await requireRole(db, tripId);
   if (!isValidStayNights(nights)) throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
@@ -855,11 +877,24 @@ export async function writeCreateStay(
   await db.transaction("rw", [...db.tables], async () => {
     await cachePlace(db, place);
     const stays = await liveStays(db, tripId);
-    const at = Math.max(0, Math.min(position ?? stays.length, stays.length));
+    const days = await orderedDays(db, tripId);
+    const trip = await db.trips.get(tripId);
+    const plan = fillStayless
+      ? planStayFill({
+          days: days.map((d) => ({ id: d.id, stay_id: (d.stay_id as string | null | undefined) ?? null })),
+          stays: stays.map((s) => s.id),
+          nights,
+          dated: !!trip?.start_date,
+          travel: await transportDayIds(db, tripId, days),
+        })
+      : { fill: [], position: null };
+    const at = Math.max(0, Math.min(plan.position ?? position ?? stays.length, stays.length));
     const placeholder: SyncedRow = { id, version: 0, position: -1 };
     await numberStays(db, [...stays.slice(0, at), placeholder, ...stays.slice(at)], id);
     await enqueueChange(db, "stays", id, { trip_id: tripId, place_id: place.id, position: at, nights, notes: null });
-    await insertStayDays(db, tripId, (await db.stays.get(id))!, nights);
+    // Taken days keep their position and stops; the stay is pushed before them (stays go before days).
+    for (const dayId of plan.fill) await enqueueChange(db, "days", dayId, { stay_id: id });
+    await insertStayDays(db, tripId, (await db.stays.get(id))!, nights - plan.fill.length);
     await syncEndDate(db, tripId);
   });
   return id;

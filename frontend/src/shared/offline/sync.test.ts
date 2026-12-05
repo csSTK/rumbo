@@ -491,6 +491,27 @@ describe('pull', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
+  it('adding a stay offline fills the stay-less days and syncs without conflict', async () => {
+    const server = await seedTwoStays()
+    const place = { id: 'p2', name: 'Y', longitude: 1, latitude: 1, address: null, country_code: 'PT', timezone: null, category: null }
+    for (const [i, id] of ['c1', 'c2'].entries()) {
+      await db.days.put({ id, version: 1, trip_id: T1, position: 4 + i, stay_id: null, title: null, notes: null, overnight_stop_id: null, deleted_at: null } as never)
+      server.days.push({ id, stay: null, version: 1 })
+    }
+    await db.trips.update(T1, { end_date: '2026-12-06' })
+    const created = await writeCreateStay(db, T1, place, 3)
+    expect((await readDays(db, T1)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', 'B', created, created, created])
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => server.post(body),
+    })
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(server.stays.map((s) => s.id)).toEqual(['A', 'B', created])
+    expect(server.days.map((d) => d.stay)).toEqual(['A', 'A', 'B', 'B', created, created, created])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
   it('offline stay edits round trip: pushes stays before days, deletes first, days ascending; server order equals local order', async () => {
     const server = await seedTwoStays()
     const place = { id: 'p2', name: 'Y', longitude: 1, latitude: 1, address: null, country_code: 'PT', timezone: null, category: null }
