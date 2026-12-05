@@ -37,9 +37,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import (
@@ -113,6 +114,58 @@ def is_transfer(
 ) -> bool:
     """City trips only: different stays, or more than CITY_TRANSFER_KM apart in a straight line."""
     return city and (a_stay != b_stay or _haversine_m(a, b) / 1000 > CITY_TRANSFER_KM)
+
+
+def is_transfer_leg_clause() -> ColumnElement[bool]:
+    """SQL: this RouteLeg row joins the endpoints of a city-trip transfer (different stays, or
+    over CITY_TRANSFER_KM apart), which is never routed. Such a live row is a leftover from before
+    the stays change; readers (sync pull, feasibility, schedule) skip it via `live_leg_clause`.
+    The distance is spheroidal here, the pair rule above is spherical: they differ by < 0.5%.
+    """
+    from_stop, to_stop = aliased(Stop), aliased(Stop)
+    from_day, to_day = aliased(Day), aliased(Day)
+    from_place, to_place = aliased(Place), aliased(Place)
+    return exists(
+        select(1)
+        .select_from(Trip)
+        .where(
+            Trip.id == RouteLeg.trip_id,
+            Trip.travel_style == "city_trip",
+            from_stop.id == RouteLeg.from_stop_id,
+            to_stop.id == RouteLeg.to_stop_id,
+            from_day.id == from_stop.day_id,
+            to_day.id == to_stop.day_id,
+            from_place.id == from_stop.place_id,
+            to_place.id == to_stop.place_id,
+            or_(
+                from_day.stay_id.is_distinct_from(to_day.stay_id),
+                func.ST_Distance(from_place.location, to_place.location) > CITY_TRANSFER_KM * 1000,
+            ),
+        )
+        .correlate(RouteLeg)
+    )
+
+
+def live_leg_clause() -> ColumnElement[bool]:
+    """SQL: a live RouteLeg row that is not a leftover of a transfer pair."""
+    return and_(RouteLeg.deleted_at.is_(None), not_(is_transfer_leg_clause()))
+
+
+async def retire_transfer_legs(db: AsyncSession, trip_id: uuid.UUID) -> bool:
+    """Soft-delete live legs of transfer pairs (leftovers from before the stays change).
+    Returns whether any was retired; the caller commits."""
+    transfers = {p.key for p in await consecutive_pairs(db, trip_id) if p.transfer}
+    if not transfers:
+        return False
+    now = datetime.now(UTC)
+    changed = False
+    for key, leg in (await _live_legs(db, trip_id)).items():
+        if leg.origin_end is None and key in transfers:
+            leg.deleted_at = now
+            changed = True
+    if changed:
+        await db.flush()
+    return changed
 
 
 @dataclass(frozen=True)
@@ -452,6 +505,8 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     At most `MAX_RECOMPUTE_PER_CALL` pairs are routed per call and pairs in the unroutable
     cooldown are skipped; whatever is left shows as `uncomputed` in the response.
     """
+    if await retire_transfer_legs(db, trip.id):
+        await db.commit()
     pairs = await consecutive_pairs(db, trip.id)
     existing = await _live_legs(db, trip.id)
     pairs += await origin_pairs(db, trip)

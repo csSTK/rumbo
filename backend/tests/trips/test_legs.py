@@ -507,6 +507,21 @@ async def test_list_reports_transfer_as_not_applicable_even_with_leftover_leg_ro
     assert transfer["distance_m"] is None and transfer["geometry"] is None
 
 
+async def test_recompute_retires_a_leftover_live_leg_of_a_transfer_pair(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, stops, router = await _two_stays(make_actor, db_session, travel_style="city_trip")
+    db_session.add(_leg(t, stops[1], stops[2], 300))
+    await db_session.commit()
+    r = await a.post(f"/api/trips/{t}/legs/recompute", {})
+    assert r.status_code == 200
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    assert {(x.from_stop_id, x.to_stop_id) for x in live} == {
+        (uuid.UUID(stops[0]["id"]), uuid.UUID(stops[1]["id"])),
+        (uuid.UUID(stops[2]["id"]), uuid.UUID(stops[3]["id"])),
+    }
+
+
 async def test_city_trip_pair_across_stay_and_no_stay_is_a_transfer(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:

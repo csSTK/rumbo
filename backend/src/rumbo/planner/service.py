@@ -26,6 +26,7 @@ from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
 from rumbo.planner import transport as tr
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
+from rumbo.trips.legs import live_leg_clause
 from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stop, Trip
 
 logger = logging.getLogger(__name__)
@@ -200,9 +201,7 @@ async def check_trip(
     feasibility endpoints do; assistant tools, schedule and drafts do not)."""
     days, rows = await _load(db, trip)
     legs = (
-        await db.scalars(
-            select(RouteLeg).where(RouteLeg.trip_id == trip.id, RouteLeg.deleted_at.is_(None))
-        )
+        await db.scalars(select(RouteLeg).where(RouteLeg.trip_id == trip.id, live_leg_clause()))
     ).all()
     lodging_ids = set(
         await db.scalars(
@@ -436,7 +435,7 @@ async def day_schedule(db: AsyncSession, trip: Trip, day_id: uuid.UUID) -> DaySc
         await db.scalars(
             select(RouteLeg).where(
                 RouteLeg.trip_id == trip.id,
-                RouteLeg.deleted_at.is_(None),
+                live_leg_clause(),
                 RouteLeg.to_stop_id.in_(stop_ids),
             )
         )

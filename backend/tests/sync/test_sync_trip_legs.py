@@ -125,3 +125,17 @@ async def test_pushed_out_of_range_dimension_is_not_applied(make_actor) -> None:
     assert r.json()["results"][0]["status"] != "applied"
     trip = next(t for t in (await pull(a))["trips"] if t["id"] == s["trip"])
     assert trip["vehicle_height_m"] == 3.0
+
+
+async def test_pull_skips_a_leftover_live_leg_of_a_transfer_pair(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.helpers.trips import _leg
+    from tests.trips.test_legs import _two_stays
+
+    a, t, stops, _ = await _two_stays(make_actor, db_session, travel_style="city_trip")
+    db_session.add(_leg(t, stops[1], stops[2], 300))
+    await db_session.commit()
+    pulled = [leg for leg in (await pull(a))["route_legs"] if leg["deleted_at"] is None]
+    assert {(x["from_stop_id"], x["to_stop_id"]) for x in pulled} == {
+        (stops[0]["id"], stops[1]["id"]),
+        (stops[2]["id"], stops[3]["id"]),
+    }

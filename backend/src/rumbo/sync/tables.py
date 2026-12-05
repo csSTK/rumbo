@@ -77,6 +77,7 @@ from rumbo.trips.itinerary_schemas import (
     StopCreate,
     StopUpdate,
 )
+from rumbo.trips.legs import live_leg_clause
 from rumbo.trips.models import (
     Day,
     DayAbsence,
@@ -1139,6 +1140,8 @@ TABLES: dict[str, SyncTable] = {
             lambda uid, lo, full: and_(
                 RouteLeg.trip_id.in_(_member_trips(uid)),
                 _fresh(RouteLeg, lo, RouteLeg.trip_id.in_(full)),
+                # A leftover live leg of a transfer pair is never sent (tombstones are).
+                or_(RouteLeg.deleted_at.is_not(None), live_leg_clause()),
             ),
         ),
         # Written by the server's status poll; clients only read them (a push is `read_only`).

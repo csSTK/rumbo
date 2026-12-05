@@ -74,3 +74,38 @@ async def test_schedule_changes_after_a_stop_move(make_actor, db_session) -> Non
     assert after[0]["arrival"] == "08:00:00"
     assert after[1]["arrival"] == "08:40:00"
     assert after != before
+
+
+async def test_leftover_transfer_leg_is_ignored_by_schedule_and_feasibility(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.planner import service as planner_service
+    from rumbo.planner.service import check_trip, day_schedule
+    from rumbo.trips.models import Place, Trip
+
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-01", travel_style="city_trip")
+    near = await _place(db_session)
+    far = Place(name="Faro", location=(-7.9, 37.0), country_code="PT", timezone="Europe/Lisbon")
+    db_session.add(far)
+    await db_session.commit()
+    d = await _day(a, t)
+    s0 = await _stop(a, t, d["id"], near)
+    s1 = await _stop(a, t, d["id"], str(far.id))
+    # ~250 km apart on one day: a transfer. A leftover live leg row for it (stored earlier).
+    db_session.add(_leg(t, s0, s1, 250, minutes=45))
+    await db_session.commit()
+    trip = await db_session.get(Trip, t)
+    assert trip is not None
+    out = await day_schedule(db_session, trip, d["id"])
+    assert out is not None and out.stops[1].unknown is True
+    seen: list[list] = []  # type: ignore[type-arg]
+    real = planner_service.f.run_checks
+
+    def spy(trip_data, days, stops, legs, **kw):  # type: ignore[no-untyped-def]
+        seen.append(list(legs))
+        return real(trip_data, days, stops, legs, **kw)
+
+    monkeypatch.setattr(planner_service.f, "run_checks", spy)
+    await check_trip(db_session, trip)
+    assert seen == [[]]
