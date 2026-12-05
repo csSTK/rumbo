@@ -226,6 +226,7 @@ function renderPage(props: { onOpenToday?: () => void; overview?: boolean; view?
       <TripPage tripId={TRIP_ID} {...props} />
     </QueryClientProvider>,
   )
+  return client
 }
 
 const queued = (key: string) => db.outbox.get(key)
@@ -1171,6 +1172,23 @@ describe('assistant chat when the connection drops', () => {
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
+  })
+})
+
+describe('assistant chat when the AI config turns invalid', () => {
+  it('brings the day sheet back instead of leaving the chat state stuck open', async () => {
+    const ai = structuredClone(VALID_AI) as { providers: { status: string }[] }
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai })
+    const client = renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    expect(screen.queryByRole('region', { name: 'Day plan' })).not.toBeInTheDocument()
+    ai.providers[0].status = 'invalid'
+    await act(async () => {
+      await client.invalidateQueries()
+    })
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
   })
 })
 

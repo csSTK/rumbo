@@ -39,9 +39,18 @@ export function AssistantLauncher({
     if (wasOpen.current && !open) sparkle.current?.focus()
     wasOpen.current = open
   }, [open])
+  // A config that turns invalid while the sheet is open closes it and tells the page, so the day sheet comes back.
+  const configInvalid = online && active?.status !== 'valid'
+  const closeOnInvalid = open && configInvalid
+  useEffect(() => {
+    if (closeOnInvalid) {
+      setOpenState(false)
+      onOpenChange?.(false)
+    }
+  }, [closeOnInvalid, onOpenChange])
   // An open sheet stays when the connection drops (the draft, history and offline saves keep working).
   if (!open && (!online || active?.status !== 'valid')) return null
-  if (open && online && active?.status !== 'valid') return null
+  if (closeOnInvalid) return null
   return (
     <>
       {!open && <SparkleButton buttonRef={sparkle} onClick={() => setOpen(true)} />}

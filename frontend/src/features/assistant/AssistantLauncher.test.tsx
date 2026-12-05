@@ -88,4 +88,28 @@ describe('AssistantLauncher', () => {
     const post = await vi.waitFor(() => calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')!)
     expect(JSON.parse(post.init!.body as string).view).toEqual({ day_id: 'd1', stop_id: 's1' })
   })
+
+  it('closes the open sheet and reports onOpenChange(false) when the AI config turns invalid', async () => {
+    let status = 'valid'
+    stubApi({
+      'GET /api/ai-settings': () => Response.json({ active_provider: 'anthropic', providers: [provider(status)] }),
+      'GET /api/trips/t1/chat-sessions': () => Response.json([session]),
+      'GET /api/chat-sessions/s1/messages': () => Response.json([]),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onOpenChange = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <AssistantLauncher tripId="t1" role="owner" selectedDayId={null} onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    expect(onOpenChange).toHaveBeenLastCalledWith(true)
+    status = 'invalid'
+    await act(async () => {
+      await client.invalidateQueries()
+    })
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+  })
 })
