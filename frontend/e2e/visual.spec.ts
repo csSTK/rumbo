@@ -268,6 +268,17 @@ test.describe('trip', () => {
     const session = { id: 'sess-1', trip_id: TRIP_ID, title: null, created_at: NOW, last_message_at: NOW }
     api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
     api.mock('POST', `/api/trips/${TRIP_ID}/chat-sessions`, { status: 201, body: session })
+    api.mock('GET', '/api/chat-messages/m1/preview', {
+      body: {
+        mode: 'drive',
+        op_indexes: [0],
+        unsimulated_op_indexes: [],
+        days: [],
+        added_stops: [],
+        removed_stops: [],
+        moved_stops: [],
+      },
+    })
     const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
     await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
       route.fulfill({
