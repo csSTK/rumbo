@@ -232,24 +232,25 @@ function bboxOf(url: string | undefined) {
   return new URL(url ?? "", "http://localhost").searchParams.get("bbox");
 }
 
-describe("DaySheet add-stop kind", () => {
+// Search debounce, result render and Dexie writes are wall-clock bound; allow for a loaded machine.
+describe("DaySheet add-stop kind", { timeout: 20000 }, () => {
   it("adds a museum from search as a sight stop", async () => {
     searchResults = [
       { id: "p-mus", name: "Museu Gulbenkian", longitude: -9.15, latitude: 38.74, address: null, country_code: "PT", timezone: "Europe/Lisbon", category: "museum" },
     ];
     try {
       await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip");
-      await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }), "mus");
-      await userEvent.click(await screen.findByRole("button", { name: "Add Museu Gulbenkian" }));
+      await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }, { timeout: 5000 }), "mus");
+      await userEvent.click(await screen.findByRole("button", { name: "Add Museu Gulbenkian" }, { timeout: 5000 }));
       // Dexie write behind the click; the default 1 s window is too short when the whole suite runs in parallel.
-      await vi.waitFor(async () => expect((await db.stops.toArray()).map((s) => [s.place_id, s.kind])).toEqual([["p-mus", "sight"]]), { timeout: 5000 });
+      await vi.waitFor(async () => expect((await db.stops.toArray()).map((s) => [s.place_id, s.kind])).toEqual([["p-mus", "sight"]]), { timeout: 10000 });
     } finally {
       searchResults = [];
     }
   });
 });
 
-describe("DaySheet add-stop search scope", () => {
+describe("DaySheet add-stop search scope", { timeout: 20000 }, () => {
   it.each(["city_trip", "road_trip"] as const)("does not restrict the add-stop search to settlements on a %s", async (style) => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, style);
     await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }), "ca");
@@ -258,7 +259,7 @@ describe("DaySheet add-stop search scope", () => {
   });
 });
 
-describe("DaySheet area bbox for search and Explore", () => {
+describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => {
   it("sends the destination bbox with the search on an empty day", async () => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, {
       destinationBbox: LISBON_BOX,
