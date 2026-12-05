@@ -18,7 +18,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -30,7 +30,8 @@ from rumbo.ai_settings.metered import MeteredClient, metered_client
 from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import Settings
-from rumbo.holidays.service import prompt_holidays
+from rumbo.holidays.service import prompt_holidays, stored_holidays
+from rumbo.integrations.country import UNKNOWN_COUNTRY
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
     Completed,
@@ -694,6 +695,7 @@ def _assess(
     stay_places: list[Resolved | None] | None = None,
     stay_lodgings: list[list[DraftLodging]] | None = None,
     lodging_notes: list[str] | None = None,
+    holidays: dict[int, bool] | None = None,
 ) -> tuple[DraftProposal, bool]:
     """Feasibility on the in-memory draft. Returns the proposal and whether it has blocking
     issues."""
@@ -758,6 +760,7 @@ def _assess(
         days,
         stops,
         leg_data,
+        holidays={day_ids[i]: True for i, hit in (holidays or {}).items() if hit},
     )
     day_index = {d: i for i, d in enumerate(day_ids)}
     stop_index = {s: j for row in stop_ids for j, s in enumerate(row)}
@@ -920,6 +923,43 @@ async def _route(
     )
 
 
+async def _draft_holiday_flags(
+    db: AsyncSession,
+    job: DraftJob,
+    draft: LlmDraft,
+    resolved: list[list[Resolved | None]],
+    stay_places: list[Resolved | None],
+) -> dict[int, bool]:
+    """Draft day index -> True when a stored public holiday (DB only, never fetched) falls on
+    that day's date in its country: the stay's place, else the last resolved stop, else the trip
+    destination. Empty for an undated trip."""
+    start = job.trip.start_date
+    if start is None:
+        return {}
+    stay_of_day: list[Resolved | None] = []
+    for stay, place in zip(getattr(draft, "stays", []), stay_places, strict=False):
+        stay_of_day.extend([place] * stay.nights)
+    dest = job.trip.destination
+    dest_country = (dest or {}).get("country_code")
+    dated: dict[int, tuple[date, str]] = {}
+    for i in range(len(draft.days)):
+        stay = stay_of_day[i] if i < len(stay_of_day) else None
+        last = next((r for r in reversed(resolved[i]) if r is not None), None)
+        country = (stay.country_code if stay else None) or (last.country_code if last else None)
+        country = (country or dest_country or "").strip().upper()
+        if len(country) == 2 and country != UNKNOWN_COUNTRY:
+            dated[i] = (start + timedelta(days=job.day_position + i), country)
+    if not dated:
+        return {}
+    stored = await stored_holidays(
+        db,
+        {c for _, c in dated.values()},
+        min(d for d, _ in dated.values()),
+        max(d for d, _ in dated.values()),
+    )
+    return {i: True for i, (when, country) in dated.items() if (country, when) in stored}
+
+
 async def _assess_draft(
     db: AsyncSession, job: DraftJob, budget: Budget, draft: LlmDraft
 ) -> tuple[DraftProposal, bool]:
@@ -927,7 +967,10 @@ async def _assess_draft(
     stay_lodgings, lodging_notes = await _resolve_lodgings(db, job, budget, draft, stay_places)
     resolved = await _resolve(db, job, budget, draft)
     legs, extra = await _legs(job, budget, draft, resolved)
-    return _assess(job, draft, resolved, legs, extra, stay_places, stay_lodgings, lodging_notes)
+    holidays = await _draft_holiday_flags(db, job, draft, resolved, stay_places)
+    return _assess(
+        job, draft, resolved, legs, extra, stay_places, stay_lodgings, lodging_notes, holidays
+    )
 
 
 # --- pipeline --------------------------------------------------------------------------------

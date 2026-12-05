@@ -879,3 +879,33 @@ async def test_draft_prompt_has_no_holidays_section_without_stored_holidays(  # 
     await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
     user = llm.requests[0].messages[0].content
     assert isinstance(user, str) and "holidays" not in user
+
+
+class _PhGeocoder(FakeGeocoder):
+    """Every hit is open daily 09:00-18:00 except on public holidays."""
+
+    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+        found = await super().search(query, near)
+        return [dataclasses.replace(p, opening_hours="Mo-Su 09:00-18:00; PH off") for p in found]
+
+
+async def test_draft_flags_a_stop_closed_on_a_stored_public_holiday(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    db_session.add(_holiday("PT", "2027-05-01", "Dia do Trabalho"))
+    await db_session.commit()
+    a, job, rid = await _start(make_actor, db_session, llm, extra=DATES)
+    same = reply(draft_json(days=2, arrival_time="11:00"))
+    llm.script = [same, same]  # the closed error triggers the repair round
+    run = await _run(db_session, job, _PhGeocoder(), FakeRouter(), rid)
+    closed = [i for i in _proposal(run).issues if i.code == "closed"]
+    assert closed and {i.day_index for i in closed} == {0}  # only the holiday's day
+
+
+async def test_draft_without_the_stored_holiday_has_no_closed_issue(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm, extra=DATES)
+    llm.script = [reply(draft_json(days=2, arrival_time="11:00"))]
+    run = await _run(db_session, job, _PhGeocoder(), FakeRouter(), rid)
+    assert not [i for i in _proposal(run).issues if i.code == "closed"]
