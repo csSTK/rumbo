@@ -5,6 +5,7 @@ import { currentFormatters } from '../../shared/i18n'
 import { Sheet } from '../../shared/ui/Sheet'
 import type { Day, PlaceResult, Stay } from '../trips/api'
 import { writeAddStop } from '../trips/local'
+import { stopKindFromPlace } from '../trips/day/stopKindFromPlace'
 import '../trips/create-trip-sheet.css'
 import type { WishlistItem } from './api'
 import './wishlist.css'
@@ -39,9 +40,12 @@ export function AddToDaySheet({
 
   async function pick(day: Day) {
     if (!item.place) return
-    const place: PlaceResult = { ...item.place, address: null, category: null }
     try {
-      await writeAddStop(db, day.id, place)
+      // item.category is the import's label (e.g. Takeout list); only a fallback, unknown labels map to 'other'.
+      const cached = (await db.places.get(item.place_id))?.category
+      const category = typeof cached === 'string' ? cached : item.category
+      const place: PlaceResult = { ...item.place, address: null, category }
+      await writeAddStop(db, day.id, place, stopKindFromPlace(place))
       onClose()
     } catch {
       setFailed(true)

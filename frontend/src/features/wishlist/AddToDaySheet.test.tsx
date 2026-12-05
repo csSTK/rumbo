@@ -69,6 +69,28 @@ describe('AddToDaySheet', () => {
     expect(wishlistDayNumbers([item], after).get('w1')).toBe(2)
   })
 
+  it('gives the stop a kind from the saved place category', async () => {
+    const { days, stays } = await setup()
+    renderWithI18n(<AddToDaySheet item={{ ...item, category: 'museum' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
+    await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('sight'))
+  })
+
+  it('prefers the cached place category over the item label', async () => {
+    const { days, stays } = await setup()
+    await db.places.put({ id: 'p-wish', version: 1, deleted_at: null, name: 'Pasteis de Belem', longitude: -9.2, latitude: 38.69, country_code: 'PT', category: 'museum' } as never)
+    renderWithI18n(<AddToDaySheet item={{ ...item, category: null }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
+    await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('sight'))
+  })
+
+  it('gives a free-text label the other kind', async () => {
+    const { days, stays } = await setup()
+    renderWithI18n(<AddToDaySheet item={{ ...item, category: 'Must see' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
+    await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('other'))
+  })
+
   it('does nothing for a viewer', async () => {
     const { days, stays } = await setup('viewer')
     const onClose = vi.fn()

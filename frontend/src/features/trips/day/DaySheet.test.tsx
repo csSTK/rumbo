@@ -65,6 +65,7 @@ function day(id: string, position: number, stops: SeedStop[]): SeedDay {
 
 let nearby: string[] = [];
 let nearbyResults: unknown[] = [];
+let searchResults: unknown[] = [];
 
 /** A stay at Porto (nights 3) that holds the given day ids. */
 const PORTO = { lng: -8.61, lat: 41.15 };
@@ -124,7 +125,7 @@ async function setup(
     vi.fn((url: string) => {
       if (url.startsWith("/api/places/search")) {
         searches.push(url);
-        return Promise.resolve(Response.json([]));
+        return Promise.resolve(Response.json(searchResults));
       }
       if (url.startsWith("/api/places/nearby")) {
         nearby.push(url);
@@ -229,6 +230,22 @@ const PORTO_BOX: [number, number, number, number] = [-8.7, 41.1, -8.55, 41.19];
 function bboxOf(url: string | undefined) {
   return new URL(url ?? "", "http://localhost").searchParams.get("bbox");
 }
+
+describe("DaySheet add-stop kind", () => {
+  it("adds a museum from search as a sight stop", async () => {
+    searchResults = [
+      { id: "p-mus", name: "Museu Gulbenkian", longitude: -9.15, latitude: 38.74, address: null, country_code: "PT", timezone: "Europe/Lisbon", category: "museum" },
+    ];
+    try {
+      await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip");
+      await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }), "mus");
+      await userEvent.click(await screen.findByRole("button", { name: "Add Museu Gulbenkian" }));
+      await vi.waitFor(async () => expect((await db.stops.toArray()).map((s) => [s.place_id, s.kind])).toEqual([["p-mus", "sight"]]));
+    } finally {
+      searchResults = [];
+    }
+  });
+});
 
 describe("DaySheet add-stop search scope", () => {
   it.each(["city_trip", "road_trip"] as const)("does not restrict the add-stop search to settlements on a %s", async (style) => {

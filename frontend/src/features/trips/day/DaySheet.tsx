@@ -28,6 +28,7 @@ import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint } from "./optimiseOrder";
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
+import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayHeaderSection, DayParticipantsSection, DayTransportSection, PlaceToSleepSection, DayActionsSection, DayWarningsSection, OverviewHint, OverviewStaysSection, PrivateNoteSection, DayStopsSection, AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection } from "./sections";
 
 interface Props {
@@ -403,7 +404,7 @@ export function DaySheet({
             <AddStopSection
               near={near}
               bbox={bbox}
-              onPick={(place) => void edits.add(selected.id, place)}
+              onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
               onAddToVote={tray.add}
               onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
             />
