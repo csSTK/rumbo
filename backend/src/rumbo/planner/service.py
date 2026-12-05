@@ -12,6 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
+from rumbo.bookings.transport_days import day_transport as day_transport  # re-export
+from rumbo.bookings.transport_days import load_days_and_stops, transport_by_day
 from rumbo.budget import fx
 from rumbo.budget.models import Expense
 from rumbo.holidays.service import (
@@ -114,33 +116,12 @@ async def _weather_for_days(
     return out
 
 
-async def _load(
-    db: AsyncSession, trip: Trip
-) -> tuple[Sequence[Day], list[tuple[Stop, Place | None]]]:
-    days = (
-        await db.scalars(
-            select(Day)
-            .where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
-            .order_by(Day.position)
-        )
-    ).all()
-    rows = (
-        await db.execute(
-            select(Stop, Place)
-            .outerjoin(Place, (Place.id == Stop.place_id) & Place.deleted_at.is_(None))
-            .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
-            .order_by(Stop.day_id, Stop.position)
-        )
-    ).all()
-    return days, [(s, p) for s, p in rows]
-
-
 async def weather_place(
     db: AsyncSession, trip: Trip, day_id: uuid.UUID
 ) -> tuple[Day | None, Place | None]:
     """(the live day of the trip, the place its weather is for: overnight stop, else last
     stop). Same choice as the weather check and `trip_weather`."""
-    days, rows = await _load(db, trip)
+    days, rows = await load_days_and_stops(db, trip)
     day = next((d for d in days if d.id == day_id), None)
     if day is None:
         return None, None
@@ -150,7 +131,7 @@ async def weather_place(
 async def trip_weather(
     db: AsyncSession, trip: Trip, source: WeatherSource | None
 ) -> list[DayWeatherOut]:
-    days, rows = await _load(db, trip)
+    days, rows = await load_days_and_stops(db, trip)
     found = await _weather_for_days(trip, days, rows, source)
     return [
         DayWeatherOut(day_id=d.id, location_name=w.location_name, **vars(w.forecast))
@@ -207,7 +188,7 @@ async def check_trip(
 ) -> list[IssueOut]:
     """Feasibility issues. Weather is only checked when a `weather` source is passed (the
     feasibility endpoints do; assistant tools, schedule and drafts do not)."""
-    days, rows = await _load(db, trip)
+    days, rows = await load_days_and_stops(db, trip)
     legs = (
         await db.scalars(select(RouteLeg).where(RouteLeg.trip_id == trip.id, live_leg_clause()))
     ).all()
@@ -314,71 +295,6 @@ async def planned_costs_by_day(
         except fx.FxError:
             logger.warning("budget check: no usable %s to %s rate, cost skipped", currency, target)
     return dict(out)
-
-
-async def transport_by_day(
-    db: AsyncSession,
-    trip: Trip,
-    days: Sequence[Day],
-    rows: Sequence[tuple[Stop, Place | None]],
-) -> dict[int, list[tr.DayTransport]]:
-    """Transport windows by day position from the trip's live flight/train/bus/ferry bookings."""
-    if trip.start_date is None:
-        return {}
-    found = (
-        (
-            await db.execute(
-                select(Booking).where(
-                    Booking.trip_id == trip.id,
-                    Booking.deleted_at.is_(None),
-                    Booking.type.in_(tr.TRANSPORT_TYPES),
-                    Booking.starts_at.is_not(None),
-                    Booking.ends_at.is_not(None),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not found:
-        return {}
-    place_ids = {p for b in found for p in (b.start_place_id, b.end_place_id) if p}
-    places = (
-        {p.id: p for p in (await db.scalars(select(Place).where(Place.id.in_(place_ids)))).all()}
-        if place_ids
-        else {}
-    )
-    position = {d.id: d.position for d in days}
-    day_zones: dict[int, str] = {}
-    for stop, place in rows:  # rows are ordered by day, stop position: first stop wins
-        if place is not None and stop.day_id in position:
-            day_zones.setdefault(position[stop.day_id], place.timezone)
-    bookings = []
-    for b in found:
-        start = places.get(b.start_place_id) if b.start_place_id else None
-        end = places.get(b.end_place_id) if b.end_place_id else None
-        details = b.details or {}
-        number = details.get("flight_number") or details.get("train_number") or details.get("line")
-        bookings.append(
-            tr.TransportBooking(
-                id=str(b.id),
-                kind=b.type,
-                starts_at=b.starts_at,
-                ends_at=b.ends_at,
-                number=str(number) if number else None,
-                from_name=start.name if start else None,
-                to_name=end.name if end else None,
-                from_zone=start.timezone if start else None,
-                to_zone=end.timezone if end else None,
-            )
-        )
-    return tr.transport_windows(bookings, trip.start_date, day_zones)
-
-
-async def day_transport(db: AsyncSession, trip: Trip) -> dict[int, list[tr.DayTransport]]:
-    """Transport windows by day position for a trip (loads its days and stops itself)."""
-    days, rows = await _load(db, trip)
-    return await transport_by_day(db, trip, days, rows)
 
 
 async def _day_data(

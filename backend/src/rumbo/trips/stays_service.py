@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.bookings.transport_days import day_transport
 from rumbo.integrations.routing import Router
 from rumbo.journal import entries as journal_entries
 from rumbo.journal import media as journal_media
@@ -100,8 +101,6 @@ async def _fill_run(
     trip = access.trip
     if trip.start_date is None or all(d.stay_id is not None for d in live):
         return []
-    from rumbo.planner.service import day_transport  # planner imports trips: no top-level cycle
-
     travel = set(await day_transport(db, trip))
     run: list[Day] = []
     for day in live:
