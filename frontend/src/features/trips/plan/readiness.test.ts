@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+import type { Booking } from '../../bookings/api'
+import type { TransportRow } from '../../bookings/transport'
+import type { Day, PlaceBrief, Stay } from '../api'
+import { computeReadiness } from './readiness'
+
+const place = (id: string, name: string): PlaceBrief => ({ id, name, latitude: 0, longitude: 0, country_code: 'CN', timezone: null })
+const home = place('home', 'Berlin')
+
+function day(position: number, extra: Partial<Day> = {}): Day {
+  return { id: `d${position}`, trip_id: 't', position, title: null, notes: null, overnight_stop_id: null, stay_id: null, lodging_id: null, version: 1, stops: [], ...extra }
+}
+function stay(id: string, name: string, days: Day[]): Stay {
+  return { id, trip_id: 't', place_id: id, place: place(id, name), position: 0, nights: days.length, notes: null, version: 1, days }
+}
+const row = (role: TransportRow['role']): TransportRow => ({ booking: { id: `b-${role}` } as Booking, role, localTime: '10:00', zone: null, dayOffset: 0, number: null, fromName: null, toName: null })
+const rowsOf = (entries: Record<string, TransportRow['role'][]>) => new Map(Object.entries(entries).map(([id, roles]) => [id, roles.map(row)]))
+
+describe('computeReadiness', () => {
+  it('is 100% for a complete trip', () => {
+    // Beijing d0,d1 (lodging), flight on d2 (departs from Beijing stay's last... d2 is Xian), last day d3
+    const d = [day(0, { lodging_id: 'l1', stay_id: 'a' }), day(1, { lodging_id: 'l1', stay_id: 'a' }), day(2, { lodging_id: 'l2', stay_id: 'b' }), day(3, { stay_id: 'b' })]
+    const stays = [stay('a', 'Beijing', [d[0], d[1]]), stay('b', 'Xian', [d[2], d[3]])]
+    const r = computeReadiness({ days: d, stays, transport: rowsOf({ d1: ['departs'], d2: ['arrives'] }), origin: null, startDate: null })
+    expect(r.percent).toBe(100)
+    expect(r.nights).toBe(3)
+    expect(r.nightsCovered).toBe(3)
+    expect(r.transfers).toBe(1)
+    expect(r.transfersCovered).toBe(1)
+    expect(r.firstUncoveredNight).toBeNull()
+    expect(r.firstOpenGap).toBeNull()
+  })
+
+  it('has no percentage for a trip without stays', () => {
+    const r = computeReadiness({ days: [day(0), day(1)], stays: [], transport: new Map(), origin: home, startDate: null })
+    expect(r.hasStays).toBe(false)
+    expect(r.percent).toBeNull()
+  })
+
+  it('computes the exact percentage for a China-like trip with open lodging and transfers', () => {
+    // d0-d1 Beijing (d1 lodged), d2-d3 Xian, d4-d5 Shanghai, d6 last. Origin Berlin. Flight Berlin->Beijing booked only.
+    const d = [0, 1, 2, 3, 4, 5, 6].map((p) => day(p))
+    d[1] = day(1, { lodging_id: 'l' })
+    d[5] = day(5, { overnight_stop_id: 's' })
+    const stays = [stay('a', 'Beijing', [d[0], d[1]]), stay('b', 'Xian', [d[2], d[3]]), stay('c', 'Shanghai', [d[4], d[5], d[6]])]
+    const r = computeReadiness({ days: d, stays, transport: rowsOf({ d0: ['arrives'] }), origin: home, startDate: '2027-04-01' })
+    // nights d0..d5 = 6, covered d1 and d5 = 2; transfers: origin->a, a->b, b->c, c->origin = 4, covered 1
+    expect(r.nights).toBe(6)
+    expect(r.nightsCovered).toBe(2)
+    expect(r.transfers).toBe(4)
+    expect(r.transfersCovered).toBe(1)
+    expect(r.nightsOpen).toBe(4)
+    expect(r.transfersOpen).toBe(3)
+    expect(r.percent).toBe(30) // 3 / 10
+    expect(r.firstUncoveredNight).toEqual({ first: 'd0', last: 'd0' })
+    expect(r.firstOpenGap?.defaults.from?.name).toBe('Beijing')
+    expect(r.firstOpenGap?.defaults.to?.name).toBe('Xian')
+    expect(r.firstOpenGap?.defaults.date).toBe('2027-04-03')
+  })
+
+  it('counts a night covered by overnight transport', () => {
+    const d = [day(0), day(1), day(2)]
+    const stays = [stay('a', 'Beijing', d)]
+    const r = computeReadiness({ days: d, stays, transport: rowsOf({ d0: ['departs', 'overnight'] }), origin: null, startDate: null })
+    expect(r.nights).toBe(2)
+    expect(r.nightsCovered).toBe(1)
+  })
+
+  it('does not count the last day or a sleep stop day wrongly, matching no_overnight', () => {
+    const sleep = { kind: 'sleep' } as Day['stops'][number]
+    const d = [day(0, { stops: [sleep] }), day(1), day(2)]
+    const r = computeReadiness({ days: d, stays: [stay('a', 'X', d)], transport: new Map(), origin: null, startDate: null })
+    // no_overnight warns on d1 only (d0 sleeps, d2 is last)
+    expect(r.nights).toBe(2)
+    expect(r.nightsOpen).toBe(1)
+    expect(r.firstUncoveredNight).toEqual({ first: 'd1', last: 'd1' })
+  })
+
+  it('does not count days without stops against the percentage but reports them', () => {
+    const stop = { kind: 'sight' } as Day['stops'][number]
+    const d = [day(0, { stops: [stop], lodging_id: 'l' }), day(1, { lodging_id: 'l' }), day(2)]
+    const r = computeReadiness({ days: d, stays: [stay('a', 'X', d)], transport: new Map(), origin: null, startDate: null })
+    expect(r.emptyDays).toBe(2)
+    expect(r.percent).toBe(100)
+  })
+
+  it('extends the lodging default over consecutive uncovered nights of the same stay', () => {
+    const d = [day(0, { lodging_id: 'l' }), day(1), day(2), day(3, { lodging_id: 'm' }), day(4)]
+    const r = computeReadiness({ days: d, stays: [stay('a', 'X', d)], transport: new Map(), origin: null, startDate: null })
+    expect(r.firstUncoveredNight).toEqual({ first: 'd1', last: 'd2' })
+  })
+})
