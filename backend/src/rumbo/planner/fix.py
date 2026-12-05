@@ -119,12 +119,13 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
             .execution_options(populate_existing=True)
         )
     ).all()
+    position = {s.id: s.position for s, _ in rows}
     stops = sorted(
         (
             _StopRow(s.id, s.version, name or "Stop", s.kind, s.duration_minutes, index[s.day_id])
             for s, name in rows
         ),
-        key=lambda r: (r.day_index, next(s.position for s, _ in rows if s.id == r.id)),
+        key=lambda r: (r.day_index, position[r.id]),
     )
     absent = await absent_names_by_day(db, trip_id, list(index))
     day_rows = [
