@@ -21,6 +21,8 @@ import {
 } from './api'
 import { BookingPlaceField } from './BookingPlaceField'
 import { LODGING_BOOKING_TYPES } from './lodging'
+import { TransportPlaces, type PlaceValue } from './TransportPlaces'
+import { isTransport } from './transport'
 import { allZones, deviceZone, isoToZonedLocal, knownZone, zonedLocalToIso } from './dates'
 
 interface Props {
@@ -87,14 +89,28 @@ export function BookingForm({
     [initial?.start_place_id],
   )
   const placeName = pickedPlace !== undefined ? (pickedPlace?.name ?? null) : ((storedPlace?.name as string | undefined) ?? null)
-  const startPlaceZone =
-    pickedPlace !== undefined
-      ? knownZone(pickedPlace?.timezone)
-      : knownZone(storedPlace?.timezone as string | null | undefined)
-  const endPlaceZone = useLive(
-    async () => (initial?.end_place_id ? knownZone((await db.places.get(initial.end_place_id))?.timezone as string | null | undefined) : null),
+  // transport: From and To (undefined = untouched, null = removed)
+  const hasTransportPlaces = isTransport({ type })
+  const [pickedFrom, setPickedFrom] = useState<PlaceValue | null | undefined>(undefined)
+  const [pickedTo, setPickedTo] = useState<PlaceValue | null | undefined>(undefined)
+  const storedEnd = useLive(
+    async () => (initial?.end_place_id ? ((await db.places.get(initial.end_place_id)) ?? null) : null),
     [initial?.end_place_id],
   )
+  const stored = (p: typeof storedPlace): PlaceValue | null =>
+    p ? { id: p.id, name: String(p.name ?? ''), timezone: (p.timezone as string | null | undefined) ?? null, result: null } : null
+  const fromValue = hasTransportPlaces && pickedFrom !== undefined ? pickedFrom : stored(storedPlace)
+  const toValue = hasTransportPlaces && pickedTo !== undefined ? pickedTo : stored(storedEnd)
+  const startPlaceZone = hasTransportPlaces
+    ? knownZone(fromValue?.timezone)
+    : pickedPlace !== undefined
+      ? knownZone(pickedPlace?.timezone)
+      : knownZone(storedPlace?.timezone as string | null | undefined)
+  const endPlaceZone = knownZone(toValue?.timezone)
+  // a searched place exists on the server already; cache it so its zone and offline reading work
+  const cachePicked = (v: PlaceValue | null) => {
+    if (v?.result) void guardedTransaction(db, tripId, 'editor', (tx) => tx.cachePlace(v.result!)).catch(() => undefined)
+  }
   const stopPlace = (days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place
   const stopZone = knownZone((days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place.timezone)
   // a linked place decides the zone (like the list, .ics and day view), otherwise the user picks
@@ -172,6 +188,8 @@ export function BookingForm({
       timezone: startZone,
       // only a changed place is sent, and only for the types that have the field (transport keeps its places)
       ...(hasPlaceField && pickedPlace !== undefined ? { start_place_id: pickedPlace?.id ?? null } : {}),
+      ...(hasTransportPlaces && pickedFrom !== undefined ? { start_place_id: pickedFrom?.id ?? null } : {}),
+      ...(hasTransportPlaces && pickedTo !== undefined ? { end_place_id: pickedTo?.id ?? null } : {}),
       // only sent when the picker was shown, so an offline edit keeps what the server has
       ...(members && !hideTravellers ? { traveller_ids: travellerIds(members.map((m) => m.user_id)) } : {}),
     })
@@ -247,6 +265,21 @@ export function BookingForm({
             void guardedTransaction(db, tripId, 'editor', (tx) => tx.cachePlace(p)).catch(() => undefined)
           }}
           onClear={() => setPickedPlace(null)}
+        />
+      )}
+      {hasTransportPlaces && (
+        <TransportPlaces
+          variant="form"
+          from={fromValue}
+          to={toValue}
+          onFrom={(v) => {
+            setPickedFrom(v)
+            cachePicked(v)
+          }}
+          onTo={(v) => {
+            setPickedTo(v)
+            cachePicked(v)
+          }}
         />
       )}
       {!hideStop && (

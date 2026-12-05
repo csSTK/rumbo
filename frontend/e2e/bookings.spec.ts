@@ -107,6 +107,28 @@ test('picks a hotel for an accommodation booking, which then offers Use as lodgi
   await expect(page.getByRole('button', { name: 'Use as lodging' })).toBeVisible()
 })
 
+test('creates a train booking with From and To and titles it with the route', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('GET', '/api/places/search', {
+    body: [{ id: 'p-lis', name: 'Lisboa', longitude: -9.14, latitude: 38.72, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city' }],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings/new`)
+  await page.getByLabel('Type').selectOption('train')
+  await page.getByLabel('Train number').fill('IC 521')
+  await page.getByLabel('From', { exact: true }).fill('Lisboa')
+  await page.getByRole('button', { name: /Lisboa/ }).click()
+  await page.getByLabel('To', { exact: true }).fill('Lisboa')
+  await page.getByRole('button', { name: /Lisboa/ }).click()
+  await page.getByLabel('Starts').fill('2026-11-11T09:00')
+  await page.getByLabel('Ends').fill('2026-11-11T12:00')
+  await page.getByRole('button', { name: 'Save booking' }).click()
+
+  await expect.poll(() => server.bookings.find((b) => b.type === 'train' && b.start_place_id === 'p-lis')?.end_place_id).toBe('p-lis')
+  await expect(page.getByText('IC 521 · Lisboa → Lisboa')).toBeVisible()
+})
+
 test('picks travellers and filters the list to Mine, remembered per trip', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)

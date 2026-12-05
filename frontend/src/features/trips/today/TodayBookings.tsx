@@ -9,13 +9,14 @@ import { useBookings } from "../../bookings/hooks";
 import { isMine, useMineFilter, useMyId } from "../../bookings/mine";
 import { ScopeToggle } from "../../bookings/ScopeToggle";
 import { TicketView } from "../../bookings/TicketView";
+import { bookingTitle, type TransportPlace } from "../../bookings/transport";
 import { useTransportStatuses, type TransportStatus } from "../../bookings/transportStatus";
 import { TransportStatusBadge } from "../../bookings/TransportStatusBadge";
 import { useTransportPlaces } from "../day/useTransport";
 import { todaysBookings, type TodayBooking } from "./bookingEvents";
 import type { TodaySectionProps } from "./TodaySections";
 
-function Entry({ tripId, entry, stored, status }: { tripId: string; entry: TodayBooking; stored: boolean; status?: TransportStatus }) {
+function Entry({ tripId, entry, stored, status, places }: { tripId: string; entry: TodayBooking; stored: boolean; status?: TransportStatus; places?: ReadonlyMap<string, TransportPlace> }) {
   const { t } = useTranslation("today");
   const { booking } = entry;
   const online = useOnlineStatus();
@@ -23,7 +24,7 @@ function Entry({ tripId, entry, stored, status }: { tripId: string; entry: Today
   return (
     <li className="today__booking">
       <Link to="/trips/$tripId/bookings/$bookingId" params={{ tripId, bookingId: booking.id }} className="today__booking-link">
-        <span className="today__booking-name">{booking.provider ?? typeLabel(booking.type)}</span>
+        <span className="today__booking-name">{bookingTitle(booking, places)}</span>
         <span className="today__booking-meta">{typeLabel(booking.type)}</span>
         <span className="today__booking-event">{entry.label}</span>
       </Link>
@@ -63,7 +64,7 @@ export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
       ) : (
         <ul className="today__booking-list" aria-label={t("bookings.title")}>
           {entries.map((e) => (
-            <Entry key={e.booking.id} tripId={tripId} entry={e} stored={stored?.has(e.booking.id) ?? false} status={statuses?.get(e.booking.id)} />
+            <Entry key={e.booking.id} tripId={tripId} entry={e} stored={stored?.has(e.booking.id) ?? false} status={statuses?.get(e.booking.id)} places={places} />
           ))}
         </ul>
       )}

@@ -1,6 +1,6 @@
 import { currentFormatters } from '../../shared/i18n'
 import type { Day, Trip } from '../trips/api'
-import type { Booking } from './api'
+import { typeLabel, type Booking } from './api'
 
 /** Booking types that move travellers between places. */
 export const TRANSPORT_TYPES = ['flight', 'train', 'bus', 'ferry']
@@ -126,3 +126,17 @@ export const coversNight = (rows: TransportRow[]) => rows.some((r) => r.role ===
 
 /** A day outside any stay that has transport: a travel day. */
 export const isTravelDay = (day: Pick<Day, 'stay_id'>, rows: TransportRow[]) => !day.stay_id && rows.length > 0
+
+/**
+ * The title of a booking in lists, the detail page and Today. Transport with both places reads
+ * 'IC 521 · Lisboa → Porto' (without a number 'Lisboa → Porto'); anything else the provider, else the type.
+ */
+export function bookingTitle(b: Booking, places?: ReadonlyMap<string, Pick<TransportPlace, 'name'>>): string {
+  const from = b.start_place_id ? places?.get(b.start_place_id)?.name : undefined
+  const to = b.end_place_id ? places?.get(b.end_place_id)?.name : undefined
+  if (isTransport(b) && from && to) {
+    const number = numberOf(b)
+    return `${number ? `${number} · ` : ''}${from} → ${to}`
+  }
+  return b.provider ?? typeLabel(b.type)
+}

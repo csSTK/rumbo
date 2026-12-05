@@ -379,12 +379,13 @@ describe('BookingForm place for accommodation', () => {
     expect(screen.queryByLabelText('Place')).toBeNull()
   })
 
-  it('does not send a place for a transport booking, so its places stay', async () => {
+  it('does not send a place for an untouched transport booking, so its places stay', async () => {
     await seedTrip()
     const onSubmit = vi.fn()
     renderForm(onSubmit, { type: 'train', details: {}, start_place_id: 'p-a', end_place_id: 'p-b' })
     await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('start_place_id')
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('end_place_id')
   })
 
   it('shows the stored place offline and keeps it unless it is removed', async () => {
@@ -432,5 +433,56 @@ describe('BookingForm place search anchor', () => {
     await userEvent.type(input, 'Alfama')
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('accommodation'))).toBe(true))
     expect(String(fetchMock.mock.calls.find(([u]) => String(u).includes('accommodation'))?.[0])).toContain('near=2%2C40')
+  })
+})
+
+describe('BookingForm From and To for transport', () => {
+  const LIS = { id: 'p-lis', name: 'Lisboa Santa Apolonia', longitude: -9.12, latitude: 38.71, address: 'Lisboa', country_code: 'PT', timezone: 'Europe/Lisbon', category: 'station' }
+  const POR = { id: 'p-por', name: 'Porto Campanha', longitude: -8.58, latitude: 41.15, address: 'Porto', country_code: 'PT', timezone: 'Europe/Lisbon', category: 'station' }
+
+  it('stores the picked From and To of a train and caches both places', async () => {
+    await db.setMeta('cursor', 'c0')
+    await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(Response.json(String(url).includes('Lis') ? [LIS] : [POR]))))
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'train', details: { train_number: 'IC 521' } })
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('From'), 'Lis')
+    await user.click(await screen.findByRole('button', { name: /Lisboa Santa Apolonia/ }))
+    await user.type(screen.getByLabelText('To'), 'Por')
+    await user.click(await screen.findByRole('button', { name: /Porto Campanha/ }))
+    await user.click(screen.getByRole('button', { name: 'Save booking' }))
+
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ start_place_id: 'p-lis', end_place_id: 'p-por', timezone: 'Europe/Lisbon' })
+    await waitFor(async () => expect((await db.places.get('p-por'))?.name).toBe('Porto Campanha'))
+  })
+
+  it('shows the stored From and To and clears one when changed', async () => {
+    await db.places.bulkPut([
+      { id: 'p-a', version: 1, name: 'Lisboa', longitude: 0, latitude: 0, country_code: 'PT', timezone: 'Europe/Lisbon', deleted_at: null },
+      { id: 'p-b', version: 1, name: 'Porto', longitude: 0, latitude: 0, country_code: 'PT', timezone: 'Europe/Lisbon', deleted_at: null },
+    ])
+    const onSubmit = vi.fn()
+    renderForm(onSubmit, { type: 'train', details: {}, start_place_id: 'p-a', end_place_id: 'p-b' })
+    expect(await screen.findByText('Lisboa')).toBeInTheDocument()
+    expect(screen.getByText('Porto')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Change To' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ end_place_id: null })
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('start_place_id')
+  })
+
+  it('styles From and To with the booking form classes, not the sheet ones', async () => {
+    renderForm(vi.fn(), { type: 'train', details: {} })
+    const input = screen.getByLabelText('From')
+    expect(input).toHaveClass('booking-form__place-input')
+    expect(input.className).not.toContain('sheet__')
+    expect(input.parentElement).toHaveClass('booking-form__place')
+  })
+
+  it('shows no From and To for an accommodation', async () => {
+    renderForm(vi.fn(), { type: 'accommodation', details: {} })
+    expect(screen.queryByLabelText('From')).toBeNull()
   })
 })

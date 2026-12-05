@@ -9,6 +9,7 @@ import { useDesktopLayout } from '../../shared/styles/layout'
 import { bookingExpenseInput, readBookingExpense, writeCreateExpenseFromBooking } from '../budget/local'
 import { dayIdForDate } from '../budget/summary'
 import { useParticipants } from '../trips/day/DayParticipants'
+import { useTransportPlaces } from '../trips/day/useTransport'
 import { canEditTrip, useDays, useLodgings, useTrip } from '../trips/hooks'
 import { memberName } from '../trips/members/memberName'
 import { useMeId, useTripMembers } from '../trips/members/storedMembers'
@@ -25,6 +26,7 @@ import {
 } from './api'
 import { knownZone, localDate } from './dates'
 import { BookingForm } from './BookingForm'
+import { bookingTitle } from './transport'
 import { useBooking, useBookingPending } from './hooks'
 import { writeDeleteBooking, writePatchBooking } from './local'
 import { TicketView } from './TicketView'
@@ -65,6 +67,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const trip = useTrip(tripId)
   const booking = useBooking(bookingId)
   const days = useDays(tripId)
+  const transportPlaces = useTransportPlaces()
   const lodgings = useLodgings(tripId)
   const members = useTripMembers(tripId)
   const meId = useMeId()
@@ -168,7 +171,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   return (
     <section className="bookings" data-layout={layout}>
       {back}
-      <h1 className="bookings__title">{booking.provider ?? typeLabel(booking.type)}</h1>
+      <h1 className="bookings__title">{bookingTitle(booking, transportPlaces)}</h1>
 
       {editing ? (
         <BookingForm

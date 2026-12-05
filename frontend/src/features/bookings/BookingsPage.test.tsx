@@ -126,6 +126,19 @@ describe('bookings list', () => {
     expect(within(screen.getByRole('region', { name: 'Undated' })).getByText('Kayak tour')).toBeInTheDocument()
   })
 
+  it('titles a train booking with its number and From and To', async () => {
+    await setup('owner', [
+      booking('b1', { type: 'train', provider: 'CP', start_place_id: 'p-lis', end_place_id: 'p-por', details: { train_number: 'IC 521' } }),
+    ])
+    await db.places.bulkPut([
+      { id: 'p-lis', version: 1, deleted_at: null, name: 'Lisboa', longitude: 0, latitude: 0, country_code: 'PT' },
+      { id: 'p-por', version: 1, deleted_at: null, name: 'Porto', longitude: 0, latitude: 0, country_code: 'PT' },
+    ] as never)
+    renderAt(`/trips/${TRIP}/bookings`)
+    expect(await screen.findByText('IC 521 · Lisboa → Porto', {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(screen.queryByText('CP')).toBeNull()
+  })
+
   it('goes back to the trip overview, not to Today, during the trip dates', async () => {
     await setup('owner')
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -435,7 +448,7 @@ describe('bookings across time zones', () => {
     const withText = (re: RegExp) => (_: string, el: Element | null) => !!el && el.children.length > 0 && el.matches('.bookings__meta, dd') && re.test(el.textContent ?? '')
     expect(await screen.findByText(withText(/07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByText('next day')).toHaveClass('bookings__sr')
-    await userEvent.click(screen.getByRole('link', { name: /Lusitania/ }))
+    await userEvent.click(screen.getByRole('link', { name: /Lisbon → Madrid/ }))
     expect(await screen.findByText(withText(/10:10 PM – 07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   }, 20_000)
 

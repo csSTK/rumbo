@@ -8,6 +8,8 @@ import { importErrorKey } from './import/errors'
 import { useBookings } from './hooks'
 import { canEditTrip, useDays, useTrip } from '../trips/hooks'
 import { formatPrice, typeLabel, type Booking } from './api'
+import { bookingTitle } from './transport'
+import { useTransportPlaces } from '../trips/day/useTransport'
 import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { TimeRange } from './TimeRange'
@@ -32,6 +34,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   const days = useDays(tripId)
   const statuses = useTransportStatuses(tripId)
   const placeZones = usePlaceZones(bookings)
+  const places = useTransportPlaces()
   const me = useMyId()
   const [mine, setMine] = useMineFilter(tripId)
   // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
@@ -78,7 +81,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
                   className="bookings__card"
                 >
                   <span className="bookings__chip">{typeLabel(b.type)}</span>
-                  <span className="bookings__name">{b.provider ?? typeLabel(b.type)}</span>
+                  <span className="bookings__name">{bookingTitle(b, places)}</span>
                   <span className="bookings__meta">
                     {[
                       b.starts_at ? <TimeRange key="t" booking={b} placeZones={placeZones} /> : null,

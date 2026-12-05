@@ -1,12 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { db } from "../../../shared/offline/db";
-import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { Sheet } from "../../../shared/ui/Sheet";
 import type { BookingType } from "../../bookings/api";
 import { writeCreateBooking } from "../../bookings/local";
-import { placeSearchQuery, type PlaceBrief, type PlaceResult } from "../api";
+import { fromBrief, TransportPlaces, type PlaceValue } from "../../bookings/TransportPlaces";
 import { guardedTransaction } from "../local";
 import { isValidZone, zonedToUtc } from "./localTime";
 import type { TransportDefaults } from "./transportDefaults";
@@ -18,81 +16,6 @@ type TransportType = (typeof TYPES)[number];
 /** The `details` key of each type's number. */
 const NUMBER_KEY: Record<TransportType, string> = { flight: "flight_number", train: "train_number", bus: "line", ferry: "route_number" };
 const NUMBER_MAX: Record<TransportType, number> = { flight: 20, train: 100, bus: 100, ferry: 100 };
-
-interface PlaceValue {
-  id: string;
-  name: string;
-  timezone: string | null;
-  /** The searched result (cached locally on save); null for a place already on this device. */
-  result: PlaceResult | null;
-}
-
-const fromBrief = (p: PlaceBrief | null): PlaceValue | null => (p ? { id: p.id, name: p.name, timezone: p.timezone, result: null } : null);
-
-/** One end: the chosen place with a Change button, or a search box with results (needs a connection). */
-function PlaceField({ label, value, onChange }: { label: string; value: PlaceValue | null; onChange: (v: PlaceValue | null) => void }) {
-  const { t } = useTranslation("day");
-  const online = useOnlineStatus();
-  const id = useId();
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(text.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [text]);
-  const searching = online && !value && q.length >= 2;
-  const results = useQuery({ ...placeSearchQuery(q, null), enabled: searching });
-
-  if (value) {
-    return (
-      <div className="sheet__field">
-        <span className="sheet__label">{label}</span>
-        <div className="sheet__destination" role="group" aria-label={label}>
-          <span className="sheet__text transport-add__place">{value.name}</span>
-          <button type="button" className="sheet__button sheet__button--quiet" aria-label={t("addTransport.change", { field: label })} onClick={() => onChange(null)}>
-            {t("addTransport.changeAction")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="sheet__field">
-      <label className="sheet__label" htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        type="search"
-        className="sheet__input"
-        placeholder={t("addTransport.placePlaceholder")}
-        autoComplete="off"
-        disabled={!online}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      {!online && <p className="sheet__text">{t("addTransport.needsConnection")}</p>}
-      {searching && results.isError && (
-        <p role="alert" className="sheet__notice">
-          {t("addTransport.searchFailed")}
-        </p>
-      )}
-      {searching && results.data?.length === 0 && <p className="sheet__text">{t("addTransport.noPlaces")}</p>}
-      {searching && results.data && results.data.length > 0 && (
-        <ul className="sheet__results">
-          {results.data.map((p) => (
-            <li key={p.id}>
-              <button type="button" className="sheet__result" onClick={() => onChange({ id: p.id, name: p.name, timezone: p.timezone, result: p })}>
-                <span className="sheet__result-name">{p.name}</span>
-                <span className="sheet__result-meta">{p.address ?? p.country_code}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 type FormError = "places" | "number" | "times" | "order" | "save" | null;
 
@@ -183,8 +106,7 @@ export function AddTransportSheet({ tripId, defaults, onClose }: { tripId: strin
           </div>
         </div>
 
-        <PlaceField label={t("addTransport.from")} value={from} onChange={setFrom} />
-        <PlaceField label={t("addTransport.to")} value={to} onChange={setTo} />
+        <TransportPlaces from={from} to={to} onFrom={setFrom} onTo={setTo} />
 
         <div className="sheet__row">
           <div className="sheet__field">

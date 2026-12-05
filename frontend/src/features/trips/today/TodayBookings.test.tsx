@@ -113,6 +113,17 @@ describe("TodayBookings transport zones", () => {
 });
 
 describe("TodayBookings", () => {
+  it("titles transport with its number and From and To", async () => {
+    await db.places.bulkPut([
+      { id: "p-lis", version: 1, deleted_at: null, name: "Lisboa", timezone: "Europe/Lisbon" },
+      { id: "p-por", version: 1, deleted_at: null, name: "Porto", timezone: "Europe/Lisbon" },
+    ] as never);
+    await put(row("tr", "train", "2027-06-02T08:00:00Z", "2027-06-02T10:00:00Z", { start_place_id: "p-lis", end_place_id: "p-por", details: { train_number: "IC 521" } }));
+    renderIt();
+    expect(await screen.findByText("IC 521 · Lisboa → Porto")).toBeInTheDocument();
+    expect(screen.queryByText("P-tr")).not.toBeInTheDocument();
+  });
+
   it("lists today's bookings in time order with event labels, each opening the booking", async () => {
     await put(
       row("hotel", "accommodation", "2027-06-02T14:00:00Z", "2027-06-04T10:00:00Z"),

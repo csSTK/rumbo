@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking } from './api'
-import { coversNight, isTransport, isTravelDay, transportForDay, type TransportPlace } from './transport'
+import { bookingTitle, coversNight, isTransport, isTravelDay, transportForDay, type TransportPlace } from './transport'
 
 const places = new Map<string, TransportPlace>([
   ['ham', { name: 'Hamburg', timezone: 'Europe/Berlin' }],
@@ -110,5 +110,28 @@ describe('isTransport / isTravelDay / coversNight', () => {
     expect(isTravelDay({ stay_id: 's1' }, r)).toBe(false)
     expect(isTravelDay({ stay_id: null }, [])).toBe(false)
     expect(coversNight(r)).toBe(true)
+  })
+})
+
+describe('bookingTitle', () => {
+  const lisPor = new Map<string, TransportPlace>([['lis', { name: 'Lisboa' }], ['por', { name: 'Porto' }]])
+  const train = booking({ type: 'train', provider: 'CP', start_place_id: 'lis', end_place_id: 'por', details: { train_number: 'IC 521' } })
+
+  it('shows number and route for a transport booking', () => {
+    expect(bookingTitle(train, lisPor)).toBe('IC 521 · Lisboa → Porto')
+  })
+
+  it('shows the route alone without a number', () => {
+    expect(bookingTitle({ ...train, details: {} }, lisPor)).toBe('Lisboa → Porto')
+  })
+
+  it('falls back to the provider, then the type, without both places', () => {
+    expect(bookingTitle(train, new Map())).toBe('CP')
+    expect(bookingTitle({ ...train, provider: null }, undefined)).toBe('Train')
+    expect(bookingTitle({ ...train, end_place_id: null }, lisPor)).toBe('CP')
+  })
+
+  it('keeps the provider for bookings that are not transport', () => {
+    expect(bookingTitle({ ...train, type: 'accommodation', provider: 'Hotel X' }, lisPor)).toBe('Hotel X')
   })
 })
