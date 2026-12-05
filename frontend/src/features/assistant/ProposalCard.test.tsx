@@ -534,6 +534,8 @@ describe('ProposalCard per-op selection and preview', () => {
 
 describe('ProposalCard applied ops and Undo', () => {
   const TRIP_ID = 'tu'
+  // A fresh message id per render: the 'undone' meta of an earlier test's late write cannot mark a later card.
+  let messageSeq = 0
   const ops = [
     { op: 'add_stop', label: 'Add Porto' },
     { op: 'add_stop', label: 'Add Braga' },
@@ -551,7 +553,7 @@ describe('ProposalCard applied ops and Undo', () => {
   }
   const view = (a: ProposalApplied | null | undefined, language: 'en' | 'de' = 'en') =>
     renderWithI18n(
-      <ProposalCard messageId="m1" summary="x" ops={ops} tripId={TRIP_ID} state="confirmed" applied={a} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      <ProposalCard messageId={`m${++messageSeq}`} summary="x" ops={ops} tripId={TRIP_ID} state="confirmed" applied={a} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
       { language },
     )
   // Undo calls syncNow when online: a real sync would run on after the test and touch the shared store.
@@ -621,13 +623,17 @@ describe('ProposalCard applied ops and Undo', () => {
   it('shows an Undoing state while the undo runs', async () => {
     await seed()
     let release: () => void = () => undefined
-    vi.spyOn(db.outbox, 'put').mockImplementation(() => new Promise((r) => (release = () => r('k' as never))) as never)
+    const put = vi.spyOn(db.outbox, 'put').mockImplementation(() => new Promise((r) => (release = () => r('k' as never))) as never)
     view(applied())
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     expect(screen.getByRole('status')).toHaveTextContent('Undoing…')
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-busy', 'true')
+    // release is only wired once put ran; under load it can still be the no-op, which would hang the undo.
+    await waitFor(() => expect(put).toHaveBeenCalled())
     release()
+    // runUndo goes on after release (it may end undone or failed, the mocked put runs inside a Dexie transaction): let it settle so it cannot write into the next test's seeded store.
+    await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Undoing…'))
   })
 
   it('words Undo in German', async () => {
