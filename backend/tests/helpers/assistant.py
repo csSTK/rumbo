@@ -35,3 +35,38 @@ async def send_message(actor, sid, text="hi", **extra):  # type: ignore[no-untyp
         json={"text": text, **extra},
         headers=actor._headers(),
     )
+
+
+async def store_proposal(db, sid, ops, display=None) -> str:  # type: ignore[no-untyped-def]
+    """A pending proposal message of the session, as the assistant would have stored it."""
+    import uuid
+
+    from rumbo.assistant import service
+    from rumbo.assistant.models import ChatSession
+
+    session = await db.get(ChatSession, uuid.UUID(sid))
+    proposal = {"summary": "Do it", "ops": ops, "display": display or []}
+    message = await service.append_message(
+        db, session, "assistant", [{"type": "text", "text": "Please confirm."}], proposal
+    )
+    await db.commit()
+    return str(message.id)
+
+
+async def know_places(db, sid, *places) -> None:  # type: ignore[no-untyped-def]
+    """A tool result that mentions `places`, so ops may use them (as after search_places)."""
+    import json
+    import uuid
+
+    from rumbo.assistant import service
+    from rumbo.assistant.models import ChatSession
+
+    session = await db.get(ChatSession, uuid.UUID(sid))
+    body = json.dumps({"places": [{"place_id": str(p.id)} for p in places]})
+    await service.append_message(
+        db,
+        session,
+        "tool",
+        [{"type": "tool_result", "tool_use_id": "t1", "content": f"<tool_data>{body}</tool_data>"}],
+    )
+    await db.commit()

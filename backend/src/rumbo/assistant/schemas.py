@@ -123,3 +123,63 @@ class ConfirmOut(BaseModel):
     message: ChatMessageOut
     applied: int
     proposal_applied: ProposalApplied
+
+
+class PreviewWarning(BaseModel):
+    """A feasibility warning that a simulated proposal adds or clears (`code` + `params` are what
+    clients localize; `message` is the English fallback)."""
+
+    code: str
+    severity: str
+    message: str
+    params: dict[str, Any] = {}
+
+
+class PreviewLine(BaseModel):
+    """One stretch of the proposed route: leg geometry, or a straight segment when `estimated`."""
+
+    mode: Literal["drive", "walk", "transfer"] | None
+    estimated: bool
+    geometry: list[tuple[float, float]]  # (lon, lat)
+
+
+class PreviewDay(BaseModel):
+    day_id: uuid.UUID
+    day_number: int
+    stops_before: int
+    stops_after: int
+    # Travel minutes of the legs that end in this day; null when the trip has no routing profile.
+    minutes_before: int | None
+    minutes_after: int | None
+    warnings_added: list[PreviewWarning]
+    warnings_cleared: list[PreviewWarning]
+    route: list[PreviewLine]
+
+
+class PreviewStop(BaseModel):
+    """A stop on the map: the stop's place, plus where it sits (day) in the preview."""
+
+    op_index: int | None = None
+    stop_id: uuid.UUID | None = None  # null for a stop that only exists in the simulation
+    day_id: uuid.UUID
+    name: str | None
+    lat: float
+    lon: float
+
+
+class PreviewMoved(PreviewStop):
+    from_day_id: uuid.UUID
+    from_position: int
+    to_position: int
+
+
+class PreviewOut(BaseModel):
+    """What a pending proposal would change, simulated and rolled back (nothing is saved)."""
+
+    mode: Literal["drive", "walk"] | None  # how travel minutes are measured
+    op_indexes: list[int]  # the ops asked for (all by default)
+    unsimulated_op_indexes: list[int]  # ops that give no day entries (skeleton, lodging, ...)
+    days: list[PreviewDay]
+    added_stops: list[PreviewStop]
+    removed_stops: list[PreviewStop]
+    moved_stops: list[PreviewMoved]

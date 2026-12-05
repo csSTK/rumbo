@@ -3,15 +3,16 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 import anyio
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess, require_ai
 from rumbo.ai_settings.metered import metered_client
-from rumbo.assistant import apply, chat, places, service
+from rumbo.assistant import apply, chat, places, preview, service
 from rumbo.assistant.models import ChatSession
 from rumbo.assistant.schemas import (
     AddPlaceIn,
@@ -21,6 +22,7 @@ from rumbo.assistant.schemas import (
     ChatSessionOut,
     ConfirmIn,
     ConfirmOut,
+    PreviewOut,
 )
 from rumbo.assistant.tools.base import LodgingSearch
 from rumbo.auth.models import User
@@ -181,6 +183,31 @@ async def confirm_proposal(
         applied=len(applied.op_indexes),
         proposal_applied=applied,
     )
+
+
+@router.get("/chat-messages/{message_id}/preview")
+async def preview_proposal(
+    message_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    routing: Annotated[Router, Depends(get_router)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    ops: Annotated[str | None, Query(description="Comma-separated op indexes, default all")] = None,
+) -> PreviewOut:
+    """What the pending proposal's ops (all, or `ops=0,2`) would change: per affected day the stop
+    count, travel minutes and warnings before and after, plus map geometry. Simulated and rolled
+    back, nothing is saved. Only the chat session's owner, while still a trip member (viewers
+    included), may read it; 409 when stale or already answered."""
+    try:
+        indexes = None if ops is None else [int(i) for i in ops.split(",")]
+        if indexes is not None:
+            ConfirmIn.model_validate({"op_indexes": indexes})
+    except ValueError, ValidationError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "ops must be unique comma-separated indexes"
+        ) from None
+    return await preview.preview(db, user, message_id, routing, request, settings, indexes)
 
 
 @router.post("/chat-messages/{message_id}/add-place")

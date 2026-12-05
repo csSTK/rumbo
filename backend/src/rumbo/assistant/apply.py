@@ -390,6 +390,35 @@ def _select_ops(stored_ops: Any, op_indexes: list[int] | None) -> list[int]:
     return sorted(op_indexes)
 
 
+async def load_ops(
+    db: AsyncSession,
+    session: ChatSession,
+    access: TripAccess,
+    user: User,
+    message: ChatMessage,
+    indexes: list[int],
+) -> list[Any]:
+    """The stored ops at `indexes`, parsed and validated against the CURRENT trip. Raises
+    StaleProposal or ValidationError when they no longer fit. Shared by confirm and preview."""
+    proposal = message.proposal or {}
+    stored_ops = proposal.get("ops")
+    if not isinstance(stored_ops, list):
+        raise StaleProposal
+    # `label` is display text added by the tool; the ops themselves are strict.
+    ops = _OPS.validate_python(
+        [
+            {k: v for k, v in stored_ops[i].items() if k != "label"}
+            for i in indexes
+            if isinstance(stored_ops[i], dict)
+        ]
+    )
+    display = proposal.get("display")
+    shown = [display[i] for i in indexes if i < len(display)] if isinstance(display, list) else []
+    known = place_ids_in_tool_results(await service.list_messages(db, session))
+    await _validate(db, access.trip.id, ops, known, user.id, access, shown)
+    return ops
+
+
 async def confirm(
     db: AsyncSession,
     user: User,
@@ -407,23 +436,7 @@ async def confirm(
     proposal = message.proposal or {}
     indexes = _select_ops(proposal.get("ops"), op_indexes)
     try:
-        stored_ops = proposal.get("ops")
-        if not isinstance(stored_ops, list):
-            raise StaleProposal
-        # `label` is display text added by the tool; the ops themselves are strict.
-        ops = _OPS.validate_python(
-            [
-                {k: v for k, v in stored_ops[i].items() if k != "label"}
-                for i in indexes
-                if isinstance(stored_ops[i], dict)
-            ]
-        )
-        display = proposal.get("display")
-        shown = (
-            [display[i] for i in indexes if i < len(display)] if isinstance(display, list) else []
-        )
-        known = place_ids_in_tool_results(await service.list_messages(db, session))
-        await _validate(db, trip_id, ops, known, user.id, access, shown)
+        ops = await load_ops(db, session, access, user, message, indexes)
     except StaleProposal, ValidationError:
         raise await _reject_stale(db, message) from None
 
