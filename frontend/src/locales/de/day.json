@@ -233,6 +233,7 @@
     "removeOf": "{{name}} entfernen",
     "listLabel": "Übernachtungen in {{place}}",
     "night": "Nacht {{n}}",
+    "nightDated": "Nacht {{n}} · {{date}}",
     "nightRange": "Nacht {{first}}–{{last}}",
     "searchLabel": "Nach Namen suchen",
     "placeholder": "Hotel, Hostel, Campingplatz oder Adresse",

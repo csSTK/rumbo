@@ -220,16 +220,27 @@ describe("lodging picker flow", () => {
     expect(screen.queryByRole("dialog", { name: "Place to sleep" })).not.toBeInTheDocument();
   });
 
-  it("defaults the nights to the opened day from the day view", async () => {
+  it("preselects all nights of the stay when opened from a day, with their dates", async () => {
     await setup({ selectedId: "d2" });
     const row = await screen.findByRole("group", { name: "Place to sleep" });
     await userEvent.click(within(row).getByRole("button", { name: "Add hotel" }));
     const dialog = await search();
     await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
-    expect(within(dialog).getByRole("combobox", { name: "First night" })).toHaveValue("d2");
-    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d2");
+    expect(within(dialog).getByRole("combobox", { name: "First night" })).toHaveValue("d1");
+    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d3");
+    expect(within(dialog).getAllByRole("option", { name: /Night 1 · .*Dec 1/ }).length).toBeGreaterThan(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await vi.waitFor(async () => expect(await lodgingOf()).toEqual([false, true, false, false]));
+    await vi.waitFor(async () => expect(await lodgingOf()).toEqual([true, true, true, false]));
+  });
+
+  it("does not preselect nights that already have another lodging", async () => {
+    await setup({ lodged: true });
+    await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
+    const dialog = await search();
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Hotel Alfama/ }));
+    expect(within(dialog).getByRole("combobox", { name: "First night" })).toHaveValue("d3");
+    expect(within(dialog).getByRole("combobox", { name: "Last night" })).toHaveValue("d3");
+    expect(within(dialog).queryByText(/sleeps at/)).not.toBeInTheDocument();
   });
 
   it("changes the place from the day view row", async () => {
@@ -403,5 +414,18 @@ describe("lodging picker loading and retry", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Search failed.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
     expect(await within(dialog).findByRole("button", { name: /Hotel Alfama/ })).toBeInTheDocument();
+  });
+});
+
+describe("lodging picker night labels", () => {
+  it("labels nights as Night n without trip dates", async () => {
+    const days = ["d1", "d2"].map((id, i) => day(id, i, "A")) as never[];
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient()}>
+        <LodgingPicker mode="nights" days={days} lodgings={[]} lodging={{ id: "L1", trip_id: T, place_id: "p", booking_id: null, notes: null, version: 1, place: { id: "p", name: "Old Hotel" }, days: [{ id: "d1" }] } as never} defaults={{ first: "d1", last: "d1" }} near={null} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const first = await screen.findByRole("combobox", { name: "First night" });
+    expect(within(first).getAllByRole("option").map((o) => o.textContent)).toEqual(["Night 1", "Night 2"]);
   });
 });

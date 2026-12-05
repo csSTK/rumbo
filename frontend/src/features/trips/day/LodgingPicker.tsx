@@ -12,6 +12,8 @@ import { isLodgingBooking } from "../../bookings/lodging";
 import type { Booking } from "../../bookings/api";
 import { weekdayDate } from "../../bookings/dates";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { useTrip } from "../hooks";
+import { dateOfPosition } from "./transportDefaults";
 import type { LodgingEdit } from "../local";
 import "../create-trip-sheet.css";
 import "./day.css";
@@ -39,14 +41,37 @@ interface Props {
   onClose: () => void;
 }
 
+/** The nights to preselect when adding: the free nights of the stay the opened day belongs to (the run holding that day, else the first run); one day outside any stay. */
+function defaultNights(days: Day[], opened: string): { first: string; last: string } {
+  const day = days.find((d) => d.id === opened);
+  if (!day?.stay_id) return { first: opened, last: opened };
+  const stayDays = days.filter((d) => d.stay_id === day.stay_id);
+  const runs: Day[][] = [];
+  for (const d of stayDays) {
+    if (d.lodging_id) continue;
+    const run = runs[runs.length - 1];
+    if (run && days.indexOf(run[run.length - 1]) === days.indexOf(d) - 1) run.push(d);
+    else runs.push([d]);
+  }
+  const run = runs.find((r) => r.some((d) => d.id === opened)) ?? runs[0];
+  return run ? { first: run[0].id, last: run[run.length - 1].id } : { first: stayDays[0].id, last: stayDays[stayDays.length - 1].id };
+}
+
 const KINDS = ["hotel", "hostel", "guest_house", "camp_site", "caravan_site", "motel", "apartment", "chalet", "address"];
 
 /** The two-step picker: find the place by name, then choose the consecutive nights it covers. */
 export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, bookings, onAdd, onUpdate, onClose }: Props) {
   const { t } = useTranslation("day");
   const [picked, setPicked] = useState<AccommodationResult | null>(null);
-  const [first, setFirst] = useState(lodging && mode === "nights" ? lodging.days[0].id : defaults.first);
-  const [last, setLast] = useState(lodging && mode === "nights" ? lodging.days[lodging.days.length - 1].id : defaults.last);
+  const startDate = useTrip(days[0]?.trip_id ?? lodging?.trip_id ?? "").data?.start_date ?? null;
+  const initial = mode === "add" ? defaultNights(days, defaults.first) : defaults;
+  const [first, setFirst] = useState(lodging && mode === "nights" ? lodging.days[0].id : initial.first);
+  const [last, setLast] = useState(lodging && mode === "nights" ? lodging.days[lodging.days.length - 1].id : initial.last);
+  const nightLabel = (d: Day) => {
+    const date = dateOfPosition(startDate, d.position);
+    const n = index(d.id) + 1;
+    return date ? t("lodging.nightDated", { n, date: weekdayDate(new Date(`${date}T00:00:00`)) }) : t("lodging.night", { n });
+  };
   const [asking, setAsking] = useState(false);
   const loaded = bookings !== undefined;
   const lodgingBookings = (bookings ?? []).filter(isLodgingBooking);
@@ -101,9 +126,9 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
                     if (index(e.target.value) > index(last)) setLast(e.target.value);
                   }}
                 >
-                  {days.map((d, i) => (
+                  {days.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {t("sheet.day", { n: i + 1 })}
+                      {nightLabel(d)}
                     </option>
                   ))}
                 </select>
@@ -114,7 +139,7 @@ export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, b
                   {days.map((d, i) =>
                     i >= index(first) ? (
                       <option key={d.id} value={d.id}>
-                        {t("sheet.day", { n: i + 1 })}
+                        {nightLabel(d)}
                       </option>
                     ) : null,
                   )}
