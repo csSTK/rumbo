@@ -365,6 +365,29 @@ describe('ChatSheet', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
     })
 
+    it('shows the question once after an interrupted answer is sent again', async () => {
+      const live = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? live.response : liveStream().response
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      live.fail()
+      await screen.findByRole('alert')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Plan day 1'))
+      expect(screen.queryByText('Plan day 1')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      expect(await screen.findAllByText('Plan day 1')).toHaveLength(1)
+    })
+
     it('drops the question and the half-written reply after a capped wait', async () => {
       const live = liveStream()
       stubApi({

@@ -134,6 +134,7 @@ export function ChatSheet({
   const refocus = useRef(false)
   const clearButton = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef(false)
+  const dangling = useRef(new Set<string>()) // stored user messages whose text went back to the input
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   itemsRef.current = items
@@ -204,7 +205,7 @@ export function ChatSheet({
       setStreaming(true)
       const result = await recover(controller.signal)
       if (controller.signal.aborted) return
-      if (result.messages) setItems(toItems(result.messages))
+      if (result.messages) setItems(toItems(result.messages).filter((i) => !dangling.current.has(i.key)))
       else setError(result.unreachable ? t('unreachable') : t('turnBusy'))
       refocus.current = true
       setWaiting(false)
@@ -344,7 +345,7 @@ export function ChatSheet({
           if (controller.signal.aborted) return
           refocus.current = true
           if (stored) {
-            const next = toItems(stored)
+            const next = toItems(stored).filter((i) => !dangling.current.has(i.key))
             setItems(next)
             // Stored when the chat now holds more user messages than before this send (never on 409).
             const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
@@ -363,6 +364,12 @@ export function ChatSheet({
               setText(message)
               setRestored(true)
               setError(t('interrupted'))
+              // The stored question stays on the server, but the resend shows it once: hide this one.
+              const last = next[lastUser]
+              if (last) {
+                dangling.current.add(last.key)
+                setItems(next.filter((i) => i.key !== last.key))
+              }
             }
           } else {
             // Nothing to show: drop the question and the half-written reply, give the text back.
