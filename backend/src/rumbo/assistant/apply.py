@@ -24,12 +24,14 @@ from rumbo.assistant.tools.proposals import (
     AddExpense,
     AddStay,
     AddStop,
+    AddTransport,
     MoveStop,
     Op,
     RemoveStop,
     RenameDay,
     SetLodging,
     SetStayNights,
+    TransportProblem,
     dedupe_items,
     doomed_days,
     expense_problem,
@@ -37,10 +39,14 @@ from rumbo.assistant.tools.proposals import (
     lodging_problem,
     mixes_skeleton,
     plan_stays,
+    plan_transport,
     stay_place_problem,
     touches,
+    transport_display,
 )
 from rumbo.auth.models import User
+from rumbo.bookings import service as bookings_service
+from rumbo.bookings.schemas import BookingCreate
 from rumbo.budget import service as budget_service
 from rumbo.budget.schemas import ExpenseCreate
 from rumbo.checklist import service as checklist_service
@@ -63,6 +69,7 @@ from rumbo.trips.models import Place
 logger = logging.getLogger(__name__)
 
 _OPS = TypeAdapter(list[Op])
+_TRANSPORT_COMPARED = ("from_place_id", "to_place_id", "starts_at", "ends_at")
 STALE_MESSAGE = "The trip changed since this proposal was made, so it was not applied."
 
 
@@ -111,8 +118,9 @@ async def _validate_stays(
     trip_places: set[uuid.UUID],
     known_place_ids: set[uuid.UUID],
     shown: list[Any],
-) -> None:
-    """add_stay ops: places usable now and the same days as when the card was shown."""
+) -> int:
+    """add_stay ops: places usable now and the same days as when the card was shown. Returns how
+    many days they append (the trip's end date moves, which add_transport dates may use)."""
     stay_places = {s.place_id for s in await stays_service.list_stays(db, access.trip.id)}
     adds = [op for op in ops if isinstance(op, AddStay)]
     for op in adds:
@@ -125,7 +133,35 @@ async def _validate_stays(
         for d in shown
         if isinstance(d, dict) and d.get("code") == "add_stay"
     ]
-    if planned != await plan_stays(db, access, adds):
+    plans = await plan_stays(db, access, adds)
+    if planned != plans:
+        raise StaleProposal
+    return sum(p["appended"] for p in plans)
+
+
+async def _validate_transport(
+    db: AsyncSession, access: TripAccess, ops: list[Any], appended: int, shown: list[Any]
+) -> None:
+    """add_transport ops: endpoints, times and trip dates still fit, and they resolve to the
+    same places and instants as when the card was shown."""
+    stored = [
+        {k: (d.get("params") or {}).get(k) for k in _TRANSPORT_COMPARED}
+        for d in shown
+        if isinstance(d, dict) and d.get("code") == "add_transport"
+    ]
+    fresh = []
+    for index, op in enumerate(ops):
+        if not isinstance(op, AddTransport):
+            continue
+        if (op.note is not None) != op.estimated:
+            raise StaleProposal
+        try:
+            plan = await plan_transport(db, access, ops, index, appended)
+        except TransportProblem:
+            raise StaleProposal from None
+        params = transport_display(op, plan)["params"]
+        fresh.append({k: params.get(k) for k in _TRANSPORT_COMPARED})
+    if stored != fresh:
         raise StaleProposal
 
 
@@ -151,8 +187,11 @@ async def _validate(
     stay_touched: set[uuid.UUID] = set()
     if mixes_skeleton(ops):
         raise StaleProposal
+    appended = 0
     if any(isinstance(op, AddStay) for op in ops):
-        await _validate_stays(db, access, ops, trip_places, known_place_ids, shown or [])
+        appended = await _validate_stays(db, access, ops, trip_places, known_place_ids, shown or [])
+    if any(isinstance(op, AddTransport) for op in ops):
+        await _validate_transport(db, access, ops, appended, shown or [])
     if any(isinstance(op, SetLodging) for op in ops) and len(ops) != 1:
         raise StaleProposal  # the lodgings service commits itself: it only runs alone
     if any(isinstance(op, AddExpense) for op in ops) and len(ops) != 1:
@@ -168,8 +207,8 @@ async def _validate(
                 allowed |= {x.place_id for x in lodgings.values()} | known_place_ids
                 if lodging_problem(op, days, lodgings, allowed) is not None:
                     raise StaleProposal
-            case AddStay():
-                pass  # checked above (`_validate_stays`)
+            case AddStay() | AddTransport():
+                pass  # checked above (`_validate_stays`, `_validate_transport`)
             case SetStayNights():
                 if op.stay_id not in stay_ids or op.stay_id in stay_touched:
                     raise StaleProposal
@@ -202,7 +241,7 @@ async def _validate(
 
 
 async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> None:
-    for op in ops:
+    for index, op in enumerate(ops):
         match op:
             case AddStay():
                 await stays_service.create_stay(
@@ -212,6 +251,25 @@ async def _apply_ops(db: AsyncSession, access: TripAccess, ops: list[Any]) -> No
                     StayCreate(**op.model_dump(exclude={"op"}, exclude_none=True)),
                     fill_stayless=True,
                     commit=False,
+                )
+            case AddTransport():
+                try:  # the stays above already moved the trip's end date
+                    plan = await plan_transport(db, access, ops, index, 0)
+                except TransportProblem:
+                    raise HTTPException(status.HTTP_409_CONFLICT, STALE_MESSAGE) from None
+                await bookings_service.add_booking(
+                    db,
+                    access,
+                    BookingCreate(
+                        type=op.mode,
+                        provider=op.carrier,
+                        starts_at=plan.starts_at,
+                        ends_at=plan.ends_at,
+                        start_place_id=plan.from_place.id,
+                        end_place_id=plan.to_place.id,
+                        details={"note": op.note} if op.note else {},
+                    ),
+                    assistant=True,
                 )
             case SetStayNights():
                 await stays_service.update_stay(

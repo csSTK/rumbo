@@ -57,9 +57,11 @@ def _clean_details(details: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in details.items() if not (isinstance(v, str) and not v.strip())}
 
 
-def _validated_details(booking_type: str, details: dict[str, Any]) -> dict[str, Any]:
+def _validated_details(
+    booking_type: str, details: dict[str, Any], *, assistant: bool = False
+) -> dict[str, Any]:
     try:
-        return validate_details(booking_type, _clean_details(details))
+        return validate_details(booking_type, _clean_details(details), assistant=assistant)
     except ValidationError as error:
         first = error.errors()[0]
         loc = ".".join(str(p) for p in first["loc"])
@@ -191,10 +193,13 @@ async def add_booking(
     source: str = "manual",
     inbound_email_id: uuid.UUID | None = None,
     default_travellers: list[uuid.UUID] | None = None,
+    assistant: bool = False,
 ) -> Booking:
     """Validate and add the booking to the session (flushed, not committed), so a caller can
     commit it together with its own changes. `source` and the email link are server-owned.
-    `default_travellers` applies when the body does not send `traveller_ids` (email import)."""
+    `default_travellers` applies when the body does not send `traveller_ids` (email import).
+    `assistant` validates a transport booking's details with the assistant models (a `note`,
+    a flight without number); REST, sync and imports keep the strict ones."""
     trip_id = access.trip.id
     # Trip row first (as remove_member does): a concurrent removal commits before the
     # membership check below, or waits for this write.
@@ -209,7 +214,7 @@ async def add_booking(
         values["timezone"] = await _place_timezone(
             db, body.start_place_id, body.stop_id, body.end_place_id
         )
-    details = _validated_details(body.type, body.details)
+    details = _validated_details(body.type, body.details, assistant=assistant)
     if body.id is not None:
         existing = await db.get(Booking, body.id)
         if existing is not None:
@@ -248,8 +253,14 @@ async def update_booking(
     traveller_ids = changes.pop("traveller_ids", None)
     new_type = changes.get("type", booking.type)
     # Validate everything before touching the row, so a rejected PATCH leaves it unchanged.
+    # A flight an assistant proposal created has no number: unchanged details stay valid.
+    numberless = (
+        booking.type == "flight"
+        and new_type == "flight"
+        and not (booking.details or {}).get("flight_number")
+    )
     if "details" in body.model_fields_set:
-        changes["details"] = _validated_details(new_type, details or {})
+        changes["details"] = _validated_details(new_type, details or {}, assistant=numberless)
     elif new_type != booking.type:
         # The stored details belong to the old type: a type change without details starts from {}.
         changes["details"] = _validated_details(new_type, {})

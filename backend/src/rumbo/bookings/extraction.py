@@ -257,10 +257,15 @@ def prefilter_reason(mail: ParsedMail) -> str | None:
 # --- prompt -------------------------------------------------------------------------------
 
 
+def _extractable(booking_type: str, key: str) -> bool:
+    """`note` on a transport booking is the assistant's estimate marker, never extracted."""
+    return key != "note" or booking_type == "other"
+
+
 def _details_help() -> str:
     lines = []
     for booking_type, model in DETAILS_MODELS.items():
-        keys = ", ".join(model.model_fields)
+        keys = ", ".join(k for k in model.model_fields if _extractable(booking_type, k))
         lines.append(f"  - {booking_type}: {keys}")
     return "\n".join(lines)
 
@@ -385,7 +390,12 @@ def _clean_details(booking_type: str, items: list[Any]) -> dict[str, Any]:
     details: dict[str, Any] = {}
     for item in items:
         key = item.key.strip()
-        if key not in model.model_fields or key in details or item.value is None:
+        if (
+            key not in model.model_fields
+            or not _extractable(booking_type, key)
+            or key in details
+            or item.value is None
+        ):
             continue
         value: Any = item.value
         if key in _INT_DETAILS and isinstance(value, str) and value.strip().isdigit():

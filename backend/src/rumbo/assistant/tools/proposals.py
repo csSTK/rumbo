@@ -6,10 +6,13 @@ user taps Confirm (see the confirm endpoint), re-validated against the then-curr
 
 import uuid
 from collections.abc import Iterable
-from datetime import date
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -23,6 +26,7 @@ from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.budget import member_names
 from rumbo.assistant.tools.read import Args
 from rumbo.auth.schemas import CurrencyCode
+from rumbo.bookings.schemas import Provider
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
@@ -39,7 +43,7 @@ from rumbo.trips.itinerary_schemas import (
     Position,
     StopKind,
 )
-from rumbo.trips.models import Day, Place, Stay, TripMember
+from rumbo.trips.models import Day, Place, Stay, Trip, TripMember
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
@@ -94,6 +98,62 @@ class AddStay(_Op):
     )
 
 
+ESTIMATED_NOTES = {
+    "en": "Estimated times, replace them with your booking.",
+    "de": "Geschätzte Zeiten, ersetze sie durch deine Buchung.",
+}
+EstimatedNote = Literal[
+    "Estimated times, replace them with your booking.",
+    "Geschätzte Zeiten, ersetze sie durch deine Buchung.",
+]
+LOCAL_FORMAT = "%Y-%m-%dT%H:%M"
+
+
+def _local_time(value: str) -> str:
+    try:
+        datetime.strptime(value, LOCAL_FORMAT)
+    except ValueError:
+        raise ValueError("must be a real local date and time like 2027-05-05T22:00") from None
+    return value
+
+
+LocalDateTime = Annotated[
+    str,
+    StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$"),
+    AfterValidator(_local_time),
+]
+Endpoint = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class AddTransport(_Op):
+    """A flight, train, bus or ferry between two stays (or the trip origin) as a booking. Times
+    are local in each place's zone. Never a train or flight number. Skeleton op: it may be
+    batched with add_stay ops (then `op:N` names the add_stay at index N) and never with
+    day-level ops."""
+
+    op: Literal["add_transport"]
+    mode: Literal["flight", "train", "bus", "ferry"]
+    from_ref: Endpoint = Field(
+        description="Where it starts: a stay id from get_trip, 'origin' (the trip origin) or "
+        "'op:N' (the add_stay at 0-based index N earlier in this proposal)."
+    )
+    to_ref: Endpoint = Field(description="Where it ends: same kinds as from_ref.")
+    departs_at: LocalDateTime = Field(
+        description="Local departure time at the start place, YYYY-MM-DDTHH:MM."
+    )
+    arrives_at: LocalDateTime = Field(
+        description="Local arrival time at the end place, YYYY-MM-DDTHH:MM."
+    )
+    carrier: Provider = Field(default=None, description="Optional carrier name, never a number.")
+    estimated: bool = Field(
+        default=False,
+        description="True when the user gave no times and you chose typical ones.",
+    )
+    note: EstimatedNote | None = Field(
+        default=None, description="Leave unset: the server sets it when estimated is true."
+    )
+
+
 class AddChecklistItems(_Op):
     op: Literal["add_checklist_items"]
     items: list[SuggestionItem] = Field(min_length=1, max_length=MAX_SUGGESTIONS)
@@ -142,7 +202,7 @@ class AddExpense(_Op):
 
 # What `propose_changes` accepts (itinerary edits only) and what may be stored and applied.
 ItineraryOp = Annotated[
-    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddStay,
+    AddStop | MoveStop | RemoveStop | RenameDay | SetStayNights | AddStay | AddTransport,
     Field(discriminator="op"),
 ]
 Op = Annotated[
@@ -152,6 +212,7 @@ Op = Annotated[
     | RenameDay
     | SetStayNights
     | AddStay
+    | AddTransport
     | AddChecklistItems
     | SetLodging
     | AddExpense,
@@ -160,16 +221,110 @@ Op = Annotated[
 
 
 MIXED_SKELETON_MESSAGE = (
-    "Stays cannot be combined with day-level operations (add_stop, move_stop, remove_stop, "
-    "rename_day, set_stay_nights) in one proposal: the days do not exist yet. Propose the "
-    "stays alone, and send the day-level operations after the user confirmed."
+    "Stays and transport (add_stay, add_transport) cannot be combined with day-level "
+    "operations (add_stop, move_stop, remove_stop, rename_day, set_stay_nights) in one "
+    "proposal: the days do not exist yet. Propose the stays and transport alone, and send the "
+    "day-level operations after the user confirmed."
 )
 
 
 def mixes_skeleton(ops: Iterable[Any]) -> bool:
-    """True when the ops hold add_stay next to anything else that is not add_stay."""
-    kinds = [isinstance(op, AddStay) for op in ops]
+    """True when the ops hold a skeleton op (add_stay, add_transport) next to anything else."""
+    kinds = [isinstance(op, AddStay | AddTransport) for op in ops]
     return any(kinds) and not all(kinds)
+
+
+class TransportProblem(Exception):
+    """Why an add_transport op cannot apply; the message is safe to show to the model."""
+
+
+@dataclass(frozen=True)
+class TransportPlan:
+    from_place: Place
+    to_place: Place
+    starts_at: datetime
+    ends_at: datetime
+
+
+async def _endpoint(db: Any, trip: Trip, ops: list[Any], index: int, ref: str) -> Place:
+    """The place of one add_transport end: the trip origin, the place of an earlier add_stay of
+    the same proposal (`op:N`) or of a live stay of this trip."""
+    place_id: uuid.UUID | None
+    if ref == "origin":
+        place_id = trip.origin_place_id
+        if place_id is None:
+            raise TransportProblem("This trip has no origin: use a stay id or 'op:N'.")
+    elif ref.startswith("op:"):
+        n = ref[3:]
+        earlier = ops[int(n)] if n.isdigit() and int(n) < index else None
+        if not isinstance(earlier, AddStay):
+            raise TransportProblem(
+                f"{ref} must name an earlier add_stay operation of this proposal (0-based index)."
+            )
+        place_id = earlier.place_id
+    else:
+        place_id = None
+        try:
+            stay_id = uuid.UUID(ref)
+        except ValueError:
+            stay_id = None
+        for stay in await stays_service.list_stays(db, trip.id) if stay_id else []:
+            if stay.id == stay_id:
+                place_id = stay.place_id
+        if place_id is None:
+            raise TransportProblem(
+                f"{ref} is not a stay of this trip: use a stay id from get_trip, 'origin' or "
+                "'op:N'."
+            )
+    place: Place | None = await db.scalar(
+        select(Place).where(Place.id == place_id, Place.deleted_at.is_(None))
+    )
+    if place is None:
+        raise TransportProblem(f"{ref}: the place no longer exists.")
+    if place.timezone is None:
+        raise TransportProblem(f"{place.name} has no known time zone, so no times can be set.")
+    return place
+
+
+def _local_instant(value: str, place: Place) -> datetime:
+    """A local date-time in the place's zone; a bad zone or a time that does not exist there
+    (DST gap) is a TransportProblem."""
+    try:
+        zone = ZoneInfo(place.timezone or "UTC")
+    except ZoneInfoNotFoundError, ValueError, OSError:
+        raise TransportProblem(f"{place.name} has an unusable time zone.") from None
+    naive = datetime.strptime(value, LOCAL_FORMAT)
+    local = naive.replace(tzinfo=zone)
+    if local.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != naive:
+        raise TransportProblem(f"{value} does not exist in {place.name} (clock change).")
+    return local
+
+
+async def plan_transport(
+    db: Any, access: TripAccess, ops: list[Any], index: int, appended: int
+) -> TransportPlan:
+    """Validate the add_transport op at `ops[index]` against the current trip (plus the days
+    the proposal's add_stay ops would append) and return the places and UTC instants."""
+    op = ops[index]
+    trip = access.trip
+    start = await _endpoint(db, trip, ops, index, op.from_ref)
+    end = await _endpoint(db, trip, ops, index, op.to_ref)
+    if start.id == end.id:
+        raise TransportProblem("from_ref and to_ref must differ.")
+    departs = _local_instant(op.departs_at, start)
+    arrives = _local_instant(op.arrives_at, end)
+    starts_at, ends_at = departs.astimezone(UTC), arrives.astimezone(UTC)
+    if ends_at <= starts_at:
+        raise TransportProblem("The arrival must be after the departure (local times).")
+    if trip.start_date is not None and trip.end_date is not None:
+        first = trip.start_date - timedelta(days=1)
+        last = trip.end_date + timedelta(days=appended + 1)
+        if not first <= departs.date() <= last:
+            raise TransportProblem(
+                f"The departure date is outside the trip ({trip.start_date} to "
+                f"{trip.end_date + timedelta(days=appended)}, one day more on either side)."
+            )
+    return TransportPlan(start, end, starts_at, ends_at)
 
 
 async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> list[dict[str, int]]:
@@ -207,6 +362,25 @@ async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> lis
         own = [d.position + 1 for d in live if d.stay_id == new.id]
         plan.append({"first": own[0], "last": own[-1], "appended": max(extra, 0)})
     return plan
+
+
+def transport_display(op: AddTransport, plan: TransportPlan) -> dict[str, Any]:
+    """The card text params of an add_transport: confirm compares the ids and instants."""
+    return describe(
+        "add_transport",
+        mode=op.mode,
+        **{"from": plan.from_place.name, "to": plan.to_place.name},
+        from_place_id=str(plan.from_place.id),
+        to_place_id=str(plan.to_place.id),
+        departs=op.departs_at,
+        arrives=op.arrives_at,
+        from_zone=plan.from_place.timezone,
+        to_zone=plan.to_place.timezone,
+        starts_at=plan.starts_at.isoformat(),
+        ends_at=plan.ends_at.isoformat(),
+        estimated=op.estimated,
+        carrier=op.carrier,
+    )
 
 
 def stay_place_problem(
@@ -406,12 +580,14 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
     stay_changed: set[uuid.UUID] = set()
     if mixes_skeleton(args.ops):
         raise ToolError(MIXED_SKELETON_MESSAGE)
-    stay_plan = iter(
+    plans = (
         await plan_stays(ctx.db, ctx.access, [o for o in args.ops if isinstance(o, AddStay)])
         if any(isinstance(o, AddStay) for o in args.ops)
         else []
     )
-    for op in args.ops:
+    appended = sum(p["appended"] for p in plans)
+    stay_plan = iter(plans)
+    for index, op in enumerate(args.ops):
         item = op.model_dump(mode="json", exclude_none=True)
         match op:
             case SetStayNights():
@@ -448,6 +624,21 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 planned = next(stay_plan)
                 item["label"] = f"Add a stay in {place.name} for {op.nights} nights"
                 shown = describe("add_stay", name=place.name, nights=op.nights, **planned)
+            case AddTransport():
+                try:
+                    plan = await plan_transport(ctx.db, ctx.access, list(args.ops), index, appended)
+                except TransportProblem as problem:
+                    raise ToolError(str(problem)) from None
+                item.pop("note", None)
+                if op.estimated:
+                    item["note"] = ESTIMATED_NOTES.get(ctx.locale, ESTIMATED_NOTES["en"])
+                zone = plan.from_place.timezone
+                item["label"] = (
+                    f"{op.mode.capitalize()} {plan.from_place.name} to {plan.to_place.name}, "
+                    f"{op.departs_at.replace('T', ' ')} - {op.arrives_at.replace('T', ' ')} "
+                    f"(local times, {zone})" + (", estimated times" if op.estimated else "")
+                )
+                shown = transport_display(op, plan)
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
@@ -674,8 +865,13 @@ PROPOSAL_TOOLS = [
         "propose_changes",
         "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day, or "
         "add_stay (place_id from search_places, nights 1-365: a run of nights at one place; "
-        "it takes the days without a stay first, then adds days). add_stay ops go in a "
-        "proposal of their own; send day-level ops after the user confirmed. This "
+        "it takes the days without a stay first, then adds days), or add_transport (mode "
+        "flight/train/bus/ferry between two stays or the trip origin: from_ref/to_ref are stay "
+        "ids from get_trip, 'origin' or 'op:N' for an add_stay earlier in the same proposal; "
+        "departs_at and arrives_at are local YYYY-MM-DDTHH:MM in each place's zone; optional "
+        "carrier; never a train or flight number; estimated=true when you chose typical times "
+        "because the user gave none). add_stay and add_transport ops go in a proposal of "
+        "their own; send day-level ops after the user confirmed. This "
         "saves nothing; the user must confirm the proposal first. Use ids from get_trip / "
         "get_day, and place_ids from search_places.",
         ProposeChangesArgs,

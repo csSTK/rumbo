@@ -103,17 +103,20 @@ async def stays_overview(
 ) -> list[dict[str, Any]]:
     """The trip's live stays in order: id, place name, nights and the numbers of its days."""
     stays = await stays_service.list_stays(db, trip_id)
-    names = dict(
-        (
-            await db.execute(
-                select(Place.id, Place.name).where(Place.id.in_([s.place_id for s in stays]))
+    rows = (
+        await db.execute(
+            select(Place.id, Place.name, Place.timezone).where(
+                Place.id.in_([s.place_id for s in stays])
             )
-        ).all()
-    )
+        )
+    ).all()
+    names = {r[0]: r[1] for r in rows}
+    zones = {r[0]: r[2] for r in rows}
     return [
         {
             "id": s.id,
             "place": names.get(s.place_id),
+            "timezone": zones.get(s.place_id),
             "nights": s.nights,
             "day_numbers": [d.position + 1 for d in days if d.stay_id == s.id],
         }
@@ -158,17 +161,24 @@ async def _day_transport(ctx: ToolContext, position: int) -> list[dict[str, Any]
     return [_transport_json(t) for t in windows.get(position, [])]
 
 
-async def _origin_name(ctx: ToolContext) -> str | None:
+async def _origin(ctx: ToolContext) -> tuple[str | None, str | None]:
+    """Name and time zone of the trip origin (transport endpoint 'origin')."""
     if ctx.trip.origin_place_id is None:
-        return None
-    return await ctx.db.scalar(
-        select(Place.name).where(Place.id == ctx.trip.origin_place_id, Place.deleted_at.is_(None))
-    )
+        return None, None
+    row = (
+        await ctx.db.execute(
+            select(Place.name, Place.timezone).where(
+                Place.id == ctx.trip.origin_place_id, Place.deleted_at.is_(None)
+            )
+        )
+    ).first()
+    return (row[0], row[1]) if row else (None, None)
 
 
 async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
+    origin_name, origin_zone = await _origin(ctx)
     return Output(
         {
             "title": trip.title,
@@ -182,7 +192,8 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "daily_budget_per_person_minor": trip.daily_budget_minor,
             "daily_budget_per_person_currency": trip.daily_budget_currency,
             "your_role": ctx.role,
-            "origin": await _origin_name(ctx),
+            "origin": origin_name,
+            "origin_timezone": origin_zone,
             "stays": await stays_overview(ctx.db, trip.id, days),
             "lodgings": await lodgings_overview(ctx.db, trip.id, days),
             "days": [

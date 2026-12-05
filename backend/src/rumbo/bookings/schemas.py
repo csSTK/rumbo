@@ -62,6 +62,7 @@ class FlightDetails(_Details):
     seat: str | None = Short
     terminal: str | None = Short
     gate: str | None = Short
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class TrainDetails(_Details):
@@ -69,12 +70,14 @@ class TrainDetails(_Details):
     carriage: str | None = Short
     seat: str | None = Short
     platform: str | None = Short
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class BusDetails(_Details):
     line: str | None = Short
     seat: str | None = Short
     platform: str | None = Short
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class FerryDetails(_Details):
@@ -82,6 +85,7 @@ class FerryDetails(_Details):
     route_number: str | None = Short
     cabin: str | None = Short
     vehicle_plate: str | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class CarRentalDetails(_Details):
@@ -112,12 +116,23 @@ DETAILS_MODELS: dict[str, type[_Details]] = {
 }
 
 
-def validate_details(booking_type: str, details: dict[str, Any]) -> dict[str, Any]:
+class AssistantFlightDetails(FlightDetails):
+    """A flight an assistant proposal creates with estimated times: no number is known. Used
+    only by `add_booking(assistant=True)`; REST, sync and imports keep the strict model."""
+
+    flight_number: str | None = Field(default=None, min_length=1, max_length=20)  # type: ignore[assignment]
+
+
+def validate_details(
+    booking_type: str, details: dict[str, Any], *, assistant: bool = False
+) -> dict[str, Any]:
     """Validate `details` against the model for `booking_type`; return the JSON-safe dict to store.
 
     Raises `pydantic.ValidationError` for invalid details and `ValueError` for an unknown type.
     """
     model = DETAILS_MODELS.get(booking_type)
+    if assistant and booking_type == "flight":
+        model = AssistantFlightDetails
     if model is None:
         raise ValueError(f"unknown booking type: {booking_type!r}")
     return model.model_validate(details).model_dump(mode="json", exclude_unset=True)
