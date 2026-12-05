@@ -10,7 +10,9 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { readBookings } from '../bookings/local'
 import { localIsoDate } from '../home/nextUp'
 import { feasibilityQuery } from '../trips/api'
-import { readDays, readTrip } from '../trips/local'
+import { readStoredHolidays } from '../holidays/api'
+import { readDays, readStays, readTrip } from '../trips/local'
+import { useTransportByDay } from '../trips/day/useTransport'
 import { todaysBookings } from '../trips/today/bookingEvents'
 import { GlassSheet } from '../trips/day/GlassSheet'
 import {
@@ -33,9 +35,12 @@ import { setPlaceMarkers } from './mapChannel'
 import { markdownToPlain } from './plainText'
 import { proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
+import { TripStatusCard } from './TripStatusCard'
 import { pickStarters } from './starters'
 import { toolStatusKey } from './toolStatus'
 import './chat.css'
+
+const EMPTY_DAYS: never[] = []
 
 /** Waits between checks while a reply is still being written elsewhere (about 45 s in all). */
 export const RECOVERY = { delays: [2000, 4000, 8000, 8000, 8000, 8000, 8000] }
@@ -125,6 +130,9 @@ export function ChatSheet({
   const trip = useLive(() => readTrip(db, tripId), [tripId])?.trip
   const days = useLive(() => readDays(db, tripId), [tripId])
   const bookings = useLive(() => readBookings(db, tripId), [tripId])
+  const stays = useLive(() => readStays(db, tripId), [tripId])
+  const holidays = useLive(() => readStoredHolidays(tripId), [tripId])
+  const transport = useTransportByDay(tripId, trip ?? undefined, days ?? EMPTY_DAYS)
   // Cached warnings only: the sheet never fetches them itself.
   const issues = useQuery({ ...feasibilityQuery(tripId), enabled: false }).data
   const sessionId = useRef<string | null>(null)
@@ -576,6 +584,23 @@ export function ChatSheet({
           >
             {t('continue')}
           </button>
+        )}
+        {items.length === 0 && ready && trip && days && stays && (
+          <TripStatusCard
+            days={days}
+            stays={stays}
+            transport={transport}
+            origin={trip.origin}
+            startDate={trip.start_date}
+            holidays={holidays ?? EMPTY_DAYS}
+            canEdit={canConfirm}
+            disabled={streaming || recovering || !online}
+            onOpenDay={onOpenDay}
+            onSend={(message) => {
+              input.current?.focus()
+              void send(message)
+            }}
+          />
         )}
         {items.length === 0 && ready && trip && (
           <Starters

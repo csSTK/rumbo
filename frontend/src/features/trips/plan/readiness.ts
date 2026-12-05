@@ -35,6 +35,10 @@ export interface Readiness {
 const firstPos = (s: Stay) => Math.min(...s.days.map((d) => d.position))
 const lastPos = (s: Stay) => Math.max(...s.days.map((d) => d.position))
 
+/** Whether the night after a day has a place to sleep (lodging, overnight stop, sleep stop or overnight transport). */
+export const isNightCovered = (d: Day, rows: TransportRow[]) =>
+  d.lodging_id != null || d.overnight_stop_id != null || d.stops.some((s) => s.kind === 'sleep') || rows.some((r) => r.role === 'overnight')
+
 /**
  * How ready the itinerary is, from the local store only: nights with a place to sleep (lodging, overnight
  * stop, sleep stop or overnight transport, as the no_overnight warning counts) and transfers with a
@@ -46,8 +50,7 @@ export function computeReadiness({ days, stays, transport, origin, startDate }: 
   const lastPosition = ordered.length > 0 ? ordered[ordered.length - 1].position : -1
   const rowsOf = (d: Day) => transport.get(d.id) ?? []
 
-  const covered = (d: Day) =>
-    d.lodging_id != null || d.overnight_stop_id != null || d.stops.some((s) => s.kind === 'sleep') || rowsOf(d).some((r) => r.role === 'overnight')
+  const covered = (d: Day) => isNightCovered(d, rowsOf(d))
   const nightDays = ordered.filter((d) => d.position !== lastPosition)
   const open = nightDays.filter((d) => !covered(d))
 

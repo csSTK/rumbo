@@ -120,5 +120,24 @@
     "confirm": "Delete conversation",
     "cancel": "Cancel",
     "failed": "Could not delete the conversation."
+  },
+  "status": {
+    "label": "What is still missing",
+    "complete": "Nothing missing, the plan is complete.",
+    "noRoute": "No route yet",
+    "routeStay_one": "{{name}} {{count}} night",
+    "routeStay_other": "{{name}} {{count}} nights",
+    "nightsOpen_one": "{{name}}: {{count}} night without a place to sleep",
+    "nightsOpen_other": "{{name}}: {{count}} nights without a place to sleep",
+    "transfersOpen_one": "{{count}} transfer without transport",
+    "transfersOpen_other": "{{count}} transfers without transport",
+    "emptyDays_one": "{{count}} day without stops",
+    "emptyDays_other": "{{count}} days without stops",
+    "holiday": "Day {{day}}: {{names}}",
+    "prompt": {
+      "route": "Help me plan the route for this trip.",
+      "transfers": "Which transfers between my stays still need transport?"
+    },
+    "asksAssistant": "Sends a question to the assistant"
   }
 }

@@ -120,5 +120,24 @@
     "confirm": "Gespräch löschen",
     "cancel": "Abbrechen",
     "failed": "Das Gespräch konnte nicht gelöscht werden."
+  },
+  "status": {
+    "label": "Was noch fehlt",
+    "complete": "Nichts fehlt, der Plan ist vollständig.",
+    "noRoute": "Noch keine Route",
+    "routeStay_one": "{{name}} {{count}} Nacht",
+    "routeStay_other": "{{name}} {{count}} Nächte",
+    "nightsOpen_one": "{{name}}: {{count}} Nacht ohne Schlafplatz",
+    "nightsOpen_other": "{{name}}: {{count}} Nächte ohne Schlafplatz",
+    "transfersOpen_one": "{{count}} Transfer ohne Transport",
+    "transfersOpen_other": "{{count}} Transfers ohne Transport",
+    "emptyDays_one": "{{count}} Tag ohne Stopps",
+    "emptyDays_other": "{{count}} Tage ohne Stopps",
+    "holiday": "Tag {{day}}: {{names}}",
+    "prompt": {
+      "route": "Hilf mir, die Route für diese Reise zu planen.",
+      "transfers": "Für welche Transfers zwischen meinen Stationen fehlt noch ein Transport?"
+    },
+    "asksAssistant": "Schickt eine Frage an den Assistenten"
   }
 }

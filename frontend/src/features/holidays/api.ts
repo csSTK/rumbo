@@ -145,3 +145,9 @@ export function useDayHolidays(tripId: string, dayId: string | null): HolidayNam
   const rows = useTripHolidays(tripId).data?.rows;
   return pickDayHolidays(rows, dayId);
 }
+
+/** The holiday rows kept on this device for a trip (no request); empty when none were ever fetched. */
+export async function readStoredHolidays(tripId: string): Promise<DayHolidays[]> {
+  const stored = await db.getMeta<unknown>(metaKey(tripId)).catch(() => undefined);
+  return isStoredHolidays(stored) ? stored.rows : [];
+}

@@ -853,3 +853,25 @@ describe('ChatSheet', () => {
     })
   })
 })
+
+describe('ChatSheet status card', () => {
+  const empty = { [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([]) }
+
+  it('shows the status card only while the conversation is empty', async () => {
+    stubApi({ ...empty, [`POST /api/trips/${TRIP}/chat-sessions`]: () => json(session), 'POST /api/chat-sessions/s1/messages': () => liveStream().response })
+    renderSheet()
+    expect(await screen.findByRole('region', { name: 'What is still missing' })).toBeInTheDocument()
+    await send('hello')
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'What is still missing' })).not.toBeInTheDocument())
+  })
+
+  it('hides the status card for an existing conversation', async () => {
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })]),
+    })
+    renderSheet()
+    await screen.findByText('Plan day 1')
+    expect(screen.queryByRole('region', { name: 'What is still missing' })).not.toBeInTheDocument()
+  })
+})
