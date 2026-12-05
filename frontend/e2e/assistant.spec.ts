@@ -72,7 +72,8 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
   await chat.getByRole('textbox', { name: 'Message' }).fill('Add Porto')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.locator('.chat__bubble', { hasText: 'Porto is a great stop.' })).toBeVisible()
-  await expect(chat.getByRole('status')).toHaveText('Porto is a great stop.')
+  // The reply announcer is the polite live region (.chat__sr); the proposal card's "What changes" preview is also role=status.
+  await expect(chat.locator('.chat__sr[role="status"]')).toHaveText('Porto is a great stop.')
 
   const card = chat.getByRole('group', { name: 'Proposed changes' })
   await expect(card.getByText('Add Porto', { exact: true })).toBeVisible()
