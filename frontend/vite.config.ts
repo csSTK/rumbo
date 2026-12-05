@@ -38,6 +38,8 @@ export default defineConfig({
   // The PWA e2e project runs the production build under the same headers as the web image.
   preview: { headers: securityHeaders(fileURLToPath(new URL('.', import.meta.url))) },
   server: {
+    // Set by the e2e web server (playwright.config.ts): no reloads while the suite runs.
+    ...(process.env.E2E_NO_WATCH ? { watch: null } : {}),
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: true },
     },

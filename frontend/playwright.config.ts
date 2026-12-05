@@ -1,5 +1,6 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test'
 import { readdirSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { e2ePort } from './e2e-config/port'
 import { needsPreview } from './e2e-config/servers'
 
@@ -36,6 +37,9 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // The Vite dev server is one process: too many workers stall page loads on its lazy modules.
+  workers: process.env.CI ? 2 : Math.min(4, Math.max(1, Math.floor(cpus().length / 2))),
+  globalSetup: './e2e-config/warmup.setup.ts',
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL, trace: 'on-first-retry' },
@@ -80,6 +84,9 @@ export default defineConfig({
   webServer: [
     {
       command: `pnpm exec vite --port ${port} --strictPort`,
+      // No file watcher: an edit while the suite runs (another agent, an editor) would invalidate
+      // modules or reload pages mid-test; specs always run against the code present at start-up.
+      env: { E2E_NO_WATCH: '1' },
       url: baseURL,
       reuseExistingServer: !process.env.CI,
     },
