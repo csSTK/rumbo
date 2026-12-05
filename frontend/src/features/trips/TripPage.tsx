@@ -94,6 +94,8 @@ export function TripPage({
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
   const [chatOpen, setChatOpen] = useState(false);
+  // The stop detail open in the day sheet (the sheet unmounts while the chat is open, so the page keeps it for the chat view).
+  const [openStopId, setOpenStopId] = useState<string | null>(null);
   const [stopRequest, setStopRequest] = useState<{ stopId: string; nonce: number } | null>(null);
   const clearStopRequest = useCallback(() => setStopRequest(null), []);
   const [plannerOpen, setPlannerOpen] = useState(false);
@@ -358,6 +360,7 @@ export function TripPage({
           tripId={tripId}
           role={data.role}
           selectedDayId={selectedId}
+          selectedStopId={openStopId}
           onOpenChange={setChatOpen}
           onOpenDay={(dayId, stopId) => {
             setSelectedId(dayId);
@@ -413,6 +416,7 @@ export function TripPage({
           onSnapChange={setSheetSnap}
           openStopRequest={stopRequest}
           onOpenStopHandled={clearStopRequest}
+          onOpenStopChange={setOpenStopId}
           aboveBar
         />
       )}

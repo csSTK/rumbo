@@ -1138,6 +1138,26 @@ describe('day and stop links in assistant replies', () => {
   })
 })
 
+describe('assistant context chip with an open stop', () => {
+  it('shows the open stop in the chip and drops it after the detail was closed', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Details for Sintra' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    const chat = await screen.findByRole('region', { name: 'Assistant' })
+    expect(await within(chat).findByRole('button', { name: 'Remove Sintra from the question' })).toBeInTheDocument()
+    await userEvent.click(within(chat).getByRole('button', { name: 'Close assistant' }))
+
+    // The day sheet is back with the detail closed; the next chat gets the day only.
+    await screen.findByRole('region', { name: 'Day plan' })
+    expect(screen.queryByRole('region', { name: 'Stop details' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    const again = await screen.findByRole('region', { name: 'Assistant' })
+    expect(await within(again).findByRole('button', { name: 'Remove Day 1 from the question' })).toBeInTheDocument()
+  })
+})
+
 describe('assistant chat when the connection drops', () => {
   it('keeps the chat open offline and brings the day sheet back after closing it', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })

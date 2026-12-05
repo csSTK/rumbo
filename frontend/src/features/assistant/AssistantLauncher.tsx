@@ -10,12 +10,15 @@ export function AssistantLauncher({
   tripId,
   role,
   selectedDayId,
+  selectedStopId,
   onOpenChange,
   onOpenDay,
 }: {
   tripId: string
   role: 'owner' | 'editor' | 'viewer'
   selectedDayId: string | null
+  /** The stop whose detail is open in the day view; sent with the day as the chat view. */
+  selectedStopId?: string | null
   /** Lets the page hide the day sheet while the chat sheet covers it. */
   onOpenChange?: (open: boolean) => void
   /** A day or stop named in a reply was clicked; the chat sheet closes (the conversation is kept on the server). */
@@ -46,7 +49,7 @@ export function AssistantLauncher({
         <ChatSheet
           tripId={tripId}
           canConfirm={role !== 'viewer'}
-          view={selectedDayId ? { day_id: selectedDayId } : undefined}
+          view={selectedDayId ? { day_id: selectedDayId, ...(selectedStopId ? { stop_id: selectedStopId } : {}) } : undefined}
           onOpenDay={
             onOpenDay &&
             ((dayId, stopId) => {

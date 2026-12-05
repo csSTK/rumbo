@@ -17,8 +17,8 @@ const settings = (active: string | null, status: string) => () =>
 const proposal = { summary: 'Add Sintra', ops: [{ op: 'add_stop', label: 'Add Sintra' }] }
 const session = { id: 's1', trip_id: 't1', title: null, created_at: 'x', last_message_at: 'x' }
 
-function setup(ai: () => Response, role: 'owner' | 'editor' | 'viewer' = 'owner') {
-  stubApi({
+function setup(ai: () => Response, role: 'owner' | 'editor' | 'viewer' = 'owner', stopId: string | null = null) {
+  const calls = stubApi({
     'GET /api/ai-settings': ai,
     'GET /api/trips/t1/chat-sessions': () => Response.json([session]),
     'GET /api/chat-sessions/s1/messages': () =>
@@ -29,9 +29,10 @@ function setup(ai: () => Response, role: 'owner' | 'editor' | 'viewer' = 'owner'
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <AssistantLauncher tripId="t1" role={role} selectedDayId={null} />
+      <AssistantLauncher tripId="t1" role={role} selectedDayId={stopId ? 'd1' : null} selectedStopId={stopId} />
     </QueryClientProvider>,
   )
+  return calls
 }
 
 describe('AssistantLauncher', () => {
@@ -76,5 +77,15 @@ describe('AssistantLauncher', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Close assistant' }))
     expect(screen.getByRole('button', { name: 'Ask the assistant' })).toHaveFocus()
+  })
+
+  it('sends the open stop with the day as the chat view', async () => {
+    document.cookie = 'rumbo_csrf=tok'
+    const calls = setup(settings('anthropic', 'valid'), 'owner', 's1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const post = await vi.waitFor(() => calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')!)
+    expect(JSON.parse(post.init!.body as string).view).toEqual({ day_id: 'd1', stop_id: 's1' })
   })
 })

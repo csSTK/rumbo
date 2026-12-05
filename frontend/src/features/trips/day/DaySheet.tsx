@@ -64,6 +64,8 @@ interface Props {
   openStopRequest?: { stopId: string; nonce: number } | null;
   /** Called once the request was applied, so a remount does not apply it again. */
   onOpenStopHandled?: () => void;
+  /** The open stop detail changed (null when closed or its day is no longer selected). */
+  onOpenStopChange?: (stopId: string | null) => void;
 }
 
 interface Anchor {
@@ -129,6 +131,7 @@ export function DaySheet({
   aboveBar,
   openStopRequest,
   onOpenStopHandled,
+  onOpenStopChange,
 }: Props) {
   const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
@@ -148,6 +151,8 @@ export function DaySheet({
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
+  const openStopKey = openStop?.id ?? null;
+  useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
