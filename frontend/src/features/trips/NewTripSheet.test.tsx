@@ -373,5 +373,67 @@ describe("NewTripSheet", () => {
       expect(screen.queryByRole("button", { name: "More nights in Porto" })).not.toBeInTheDocument();
       expect(screen.getByLabelText("To")).toBeInTheDocument();
     });
+
+    it("offers several places with nights for backpacking, not for road trips", async () => {
+      const { user } = setup();
+      await pickFirstCity(user);
+      expect(screen.queryByRole("button", { name: "Add another place" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("radio", { name: "Backpacking" }));
+      expect(screen.getByRole("button", { name: "Add another place" })).toBeInTheDocument();
+      await user.click(screen.getByRole("radio", { name: "Road trip" }));
+      expect(screen.queryByRole("button", { name: "Add another place" })).not.toBeInTheDocument();
+    });
+
+    it("creates a backpacking trip with two stays, 5 days and the first place as Day 1 stop, offline through the outbox", async () => {
+      const { user, onCreated } = setup();
+      await pickFirstCity(user);
+      await user.click(screen.getByRole("radio", { name: "Backpacking" }));
+      await user.click(screen.getByRole("button", { name: "Add another place" }));
+      await user.type(screen.getByRole("searchbox", { name: "Add another place" }), "Por");
+      await user.click(await screen.findByRole("button", { name: /Porto/ }));
+      for (let i = 0; i < 2; i++) await user.click(screen.getByRole("button", { name: "More nights in Lisbon" }));
+      await user.click(screen.getByRole("button", { name: "More nights in Porto" }));
+      await user.click(screen.getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalled());
+      const outbox = await db.outbox.toArray();
+      expect(outbox.find((e) => e.table === "trips")!.data).toMatchObject({
+        title: "Lisbon & Porto",
+        travel_style: "backpacking",
+        destination_place_id: "p-lis",
+      });
+      expect(outbox.filter((e) => e.table === "stays").map((s) => s.data.nights).sort()).toEqual([2, 3]);
+      expect(outbox.filter((e) => e.table === "days")).toHaveLength(5);
+      const stopRows = outbox.filter((e) => e.table === "stops");
+      expect(stopRows).toHaveLength(1);
+      expect(stopRows[0].data.place_id).toBe("p-lis");
+      const firstDay = outbox.filter((e) => e.table === "days").find((d) => d.data.position === 0)!;
+      expect(stopRows[0].data.day_id).toBe(firstDay.id);
+    });
+
+    function searchUrls() {
+      return (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls
+        .map((c) => String(c[0]))
+        .filter((u) => u.startsWith("/api/places/search"));
+    }
+
+    it("limits both place searches to settlements for backpacking", async () => {
+      const { user } = setup();
+      await user.click(screen.getByRole("radio", { name: "Backpacking" }));
+      await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Lis");
+      await user.click(await screen.findByRole("button", { name: /Lisbon/ }));
+      await user.click(screen.getByRole("button", { name: "Add another place" }));
+      await user.type(screen.getByRole("searchbox", { name: "Add another place" }), "Por");
+      await screen.findByRole("button", { name: /Porto/ });
+      const urls = searchUrls();
+      expect(urls.length).toBeGreaterThanOrEqual(2);
+      expect(urls.every((u) => new URL(u, "http://x").searchParams.get("scope") === "settlement")).toBe(true);
+    });
+
+    it("sends no search scope for a road trip", async () => {
+      const { user } = setup();
+      await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Lis");
+      await screen.findByRole("button", { name: /Lisbon/ });
+      expect(searchUrls().every((u) => !new URL(u, "http://x").searchParams.has("scope"))).toBe(true);
+    });
   });
 });

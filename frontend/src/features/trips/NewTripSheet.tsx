@@ -87,7 +87,9 @@ export function NewTripSheet({
     return () => clearTimeout(t);
   }, [addText]);
 
-  const multi = style === "city_trip" && !!place && extra.length > 0;
+  const scope = style === "backpacking" ? "settlement" : null;
+  const several = style === "city_trip" || style === "backpacking";
+  const multi = several && !!place && extra.length > 0;
   const cities: NewCity[] = useMemo(
     () => (multi && place ? [{ place, nights: firstNights }, ...extra] : []),
     [multi, place, firstNights, extra],
@@ -96,7 +98,7 @@ export function NewTripSheet({
   const atCap = totalNights >= MAX_GENERATED_DAYS;
   const home = useQuery(meQuery).data?.home_currency;
   const addEnabled = online && adding && addQ.length >= 2;
-  const addResults = useQuery({ ...placeSearchQuery(addQ, null), enabled: addEnabled });
+  const addResults = useQuery({ ...placeSearchQuery(addQ, null, null, scope), enabled: addEnabled });
 
   function setNights(index: number, nights: number) {
     if (index === 0) setFirstNights(nights);
@@ -123,7 +125,7 @@ export function NewTripSheet({
   }
 
   const enabled = online && !place && q.length >= 2;
-  const results = useQuery({ ...placeSearchQuery(q, null), enabled });
+  const results = useQuery({ ...placeSearchQuery(q, null, null, scope), enabled });
 
   const markers = useMemo<MapMarker[]>(() => {
     const home: MapMarker[] = origin.place
@@ -250,7 +252,7 @@ export function NewTripSheet({
                 checked={style === s}
                 onChange={() => {
                   setStyle(s);
-                  if (s !== "city_trip") resetCities();
+                  if (s !== "city_trip" && s !== "backpacking") resetCities();
                 }}
               />
               <span className="sheet__segment-label">{STYLE_LABEL[s]}</span>
@@ -258,10 +260,10 @@ export function NewTripSheet({
           ))}
         </fieldset>
 
-        {style === "city_trip" && place && (
+        {several && place && (
           <div className="new-trip__cities">
             {multi && (
-              <ol className="new-trip__city-list" aria-label={t("new.cities")}>
+              <ol className="new-trip__city-list" aria-label={t(style === "city_trip" ? "new.cities" : "new.places")}>
                 {cities.map((c, i) => (
                   <li key={c.place.id} className="new-trip__city">
                     <span className="new-trip__city-name">{c.place.name}</span>
@@ -305,7 +307,7 @@ export function NewTripSheet({
                 <input
                   type="search"
                   className="sheet__input"
-                  aria-label={t("new.addCity")}
+                  aria-label={t(style === "city_trip" ? "new.addCity" : "new.addPlace")}
                   placeholder={t("form.searchPlaceholder")}
                   autoComplete="off"
                   autoFocus
@@ -330,7 +332,7 @@ export function NewTripSheet({
                 disabled={!online || (multi && atCap)}
                 onClick={() => setAdding(true)}
               >
-                {t("new.addCity")}
+                {t(style === "city_trip" ? "new.addCity" : "new.addPlace")}
               </button>
             )}
             {multi && <p className="sheet__text">{t("new.totalNights", { count: totalNights })}</p>}

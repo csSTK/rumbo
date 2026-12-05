@@ -171,6 +171,28 @@ test('city trip with several cities: stays in order with nights, matching days, 
   })
 })
 
+test('backpacking with several places: stays with nights, days and Day 1 stop at the first place', async ({ page, api }) => {
+  const server = await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('radio', { name: 'Backpacking' }).check({ force: true })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Lis')
+  await dialog.getByRole('button', { name: /Lisbon/ }).click()
+  await dialog.getByRole('button', { name: 'Add another place' }).click()
+  await dialog.getByRole('searchbox', { name: 'Add another place' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await dialog.getByLabel('From').fill('2027-06-01')
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Lisbon & Porto' })).toBeVisible()
+  await expect.poll(() => server.pushes.flat().filter((c) => c.table === 'days').length).toBe(2)
+  const pushed = server.pushes.flat()
+  expect(pushed.filter((c) => c.table === 'stays')).toHaveLength(2)
+  expect(pushed.filter((c) => c.table === 'stops').map((c) => c.data.place_id)).toEqual(['p-lis'])
+  expect(pushed.find((c) => c.table === 'trips')?.data).toMatchObject({ travel_style: 'backpacking', end_date: '2027-06-02' })
+})
+
 test('Start and end: picked at creation, pinned as home and pushed with the trip', async ({ page, api }) => {
   const server = await setup(page, api)
   await page.goto('/')

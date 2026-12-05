@@ -664,7 +664,7 @@ export function capNights(cities: NewCity[]): NewCity[] {
 }
 
 /**
- * Creates a multi-city city trip: destination = first city, one stay per city in order (explicit
+ * Creates a multi-place city or backpacking trip (`body.travel_style`, city trip by default): destination = first city, one stay per city in order (explicit
  * positions) with its nights, and one day per night in total (explicit positions, each owned by
  * its stay). With a start date the end date is start + days - 1. Queued as trip, stays, days; the
  * engine pushes stays before the days that reference them.
@@ -685,9 +685,11 @@ export async function writeCreateTripWithStays(
   await db.transaction("rw", [...db.tables], async () => {
     for (const c of plan) await cachePlace(db, c.place);
     if (origin) await cachePlace(db, origin);
+    // Backpacking trips keep their first place as Day 1's first stop; city trips do not (the city is the destination).
+    const backpacking = body.travel_style === "backpacking";
     await writeCreateTrip(db, {
       ...body,
-      travel_style: "city_trip",
+      travel_style: backpacking ? "backpacking" : "city_trip",
       end_date: end,
       destination_place_id: plan[0].place.id,
       ...(origin ? { origin_place_id: origin.id } : {}),
@@ -702,7 +704,10 @@ export async function writeCreateTripWithStays(
         nights: c.nights,
         notes: null,
       });
-      for (let n = 0; n < c.nights; n++) await addDay(db, body.id, stayId, day++);
+      for (let n = 0; n < c.nights; n++) {
+        const dayId = await addDay(db, body.id, stayId, day++);
+        if (backpacking && position === 0 && n === 0) await addStop(db, dayId, c.place, "other");
+      }
     }
   });
 }

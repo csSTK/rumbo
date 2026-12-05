@@ -282,6 +282,20 @@ describe('writing', () => {
     expect(outbox.filter((e) => e.table === 'days').map((e) => e.data.position).sort((a, b) => Number(a) - Number(b))).toEqual([0, 1, 2, 3, 4, 5])
   })
 
+  it('multi-place backpacking trip: stays and days like a city trip, plus the first place as Day 1 first stop', async () => {
+    await writeCreateTripWithStays(db, { id: 'bp', title: 'Lisbon & Porto', travel_style: 'backpacking', start_date: '2026-12-01' }, [
+      { place: lisbon, nights: 3 },
+      { place: porto, nights: 2 },
+    ])
+    expect((await readStays(db, 'bp')).map((s) => [s.place.name, s.nights])).toEqual([['Lisbon', 3], ['Porto', 2]])
+    const days = await readDays(db, 'bp')
+    expect(days).toHaveLength(5)
+    expect(days.map((d) => d.stops.length)).toEqual([1, 0, 0, 0, 0])
+    expect(days[0].stops[0].place.name).toBe('Lisbon')
+    const { trip } = await readTrip(db, 'bp')
+    expect(trip).toMatchObject({ travel_style: 'backpacking', end_date: '2026-12-05' })
+  })
+
   it('multi-city trip without a start date keeps days undated and the cap of 60 days, later cities give way', async () => {
     await writeCreateTripWithStays(db, { id: 'cap', title: 'x', travel_style: 'city_trip' }, [
       { place: lisbon, nights: 50 },

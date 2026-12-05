@@ -65,6 +65,8 @@
     "moreCities_one": "{{count}} more",
     "moreCities_other": "{{count}} more",
     "addCity": "Add another city",
+    "places": "Places",
+    "addPlace": "Add another place",
     "nights_one": "{{count}} night",
     "nights_other": "{{count}} nights",
     "nightsIn": "Nights in {{place}}",
