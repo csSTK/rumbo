@@ -1009,14 +1009,14 @@ describe('conflicts', () => {
       expect(await dayChanges()).toEqual([])
     })
 
-    it('queues the nights when the server nights differ from the surviving days', async () => {
+    it('does not queue a smaller nights value when the server has more nights than local days (days not pulled yet)', async () => {
       await seed()
       await writeSetStayNights(db, 'A', 4)
       await hold('A', stayRow('A', 0, 3, { version: 2 }))
       await engine.resolveConflict('stays:A', 'theirs')
       expect((await readDays(db, T1)).filter((d) => d.stay_id === 'A')).toHaveLength(2)
-      const queued = await db.outbox.get('stays:A')
-      expect(queued).toMatchObject({ base_version: 2, data: { nights: 2 } })
+      expect(await db.stays.get('A')).toMatchObject({ nights: 3, version: 2 })
+      expect(await db.outbox.get('stays:A')).toBeUndefined()
     })
 
     it('keeps other queued edits of the stay days', async () => {

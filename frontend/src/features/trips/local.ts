@@ -980,8 +980,8 @@ export async function writeDeleteStay(db: RumboDb, stayId: string, deleteDays = 
  * After 'Keep theirs' on a stay conflict: the server stores the stay row only, so the client's own day
  * creates, deletes and moves for it no longer apply. Drops the queued day writes of the stay (unsynced
  * creates are forgotten, synced days get their stored row back), then re-derives the rest from the server's
- * stay: a deleted stay leaves no day pointing at it, a live stay's nights equal its day count (queued when
- * they differ), and day positions and the trip end date follow. Runs inside the caller's transaction.
+ * stay: a deleted stay leaves no day pointing at it, a live stay keeps the server's nights (never queued smaller, the
+ * pull brings the matching days), and day positions and the trip end date follow. Runs inside the caller's transaction.
  */
 export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Promise<void> {
   const stay = await db.stays.get(stayId);
@@ -1009,9 +1009,9 @@ export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Pro
   if (!live(stay)) {
     // The server detached the days and the pull brings their new version; show them detached meanwhile.
     for (const d of own) await db.days.update(d.id, { stay_id: null });
-  } else if (stay.nights !== own.length && own.length > 0) {
-    await enqueueChange(db, "stays", stayId, { nights: own.length });
   }
+  // A live stay keeps the server's nights: when they exceed the local day count the other user's days are
+  // not pulled yet, and queuing nights = own.length would shrink the stay on the server.
   await numberDays(db, days);
   await syncEndDate(db, tripId);
 }
