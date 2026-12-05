@@ -21,6 +21,7 @@ const GROUP: Record<string, string> = {
   bus: "transport",
   ferry: "transport",
 };
+const DAY_MS = 86_400_000;
 type Labels = { start: string; end: string; ongoing: string };
 function labelsFor(type: string): Labels {
   const group = GROUP[type] ?? "generic";
@@ -40,6 +41,7 @@ function clock(now: Date, zone: string | null): string {
  * The bookings relevant on `date` (YYYY-MM-DD in `timeZone`, device zone when null), in time order.
  * A booking shows when its start (check-in, departure, start) or its end (check-out, arrival, end) falls on
  * that date, or when it spans the date (a stay, a rental) without either; those carry no time and come first.
+ * A transport booking without an end time spans the 24 h after its start.
  * Instants are converted in the booking's own zone, else the Today zone; transport between two known places uses each end's place zone.
  */
 export function todaysBookings(
@@ -64,13 +66,15 @@ export function todaysBookings(
     const endZone = own ? (to.timezone ?? ownZone) : ownZone;
     const startDate = localDate(start, startZone);
     const endDate = end ? localDate(end, endZone) : startDate;
+    // A transport booking without an arrival time counts as in progress for 24 h after departure (rumbo-11y.150).
+    const spanEnd = end ? endDate : isTransport(booking) ? localDate(new Date(start.getTime() + DAY_MS - 1), startZone) : startDate;
     const shift = own && endDate > startDate ? ` ${i18n.t("today:nextDay", { count: Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) })}` : "";
     const parts: { label: string; minutes: number }[] = [];
     if (startDate === date) parts.push({ label: `${labels.start} ${clock(start, startZone)}`, minutes: localClock(start, startZone) });
     if (end && endDate === date) parts.push({ label: `${labels.end} ${clock(end, endZone)}${shift}`, minutes: localClock(end, endZone) });
     if (parts.length > 0) {
       out.push({ booking, label: parts.map((p) => p.label).join(" · "), sortKey: parts[0].minutes });
-    } else if (startDate < date && date < endDate) {
+    } else if (startDate < date && (end ? date < spanEnd : date <= spanEnd)) {
       out.push({ booking, label: labels.ongoing, sortKey: -1 });
     }
   }

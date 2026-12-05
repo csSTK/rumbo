@@ -46,7 +46,11 @@ describe("todaysBookings", () => {
       booking("early", "flight", "2027-06-01T23:30:00Z"), // Lisbon 00:30 on 2 June
       booking("next", "flight", "2027-06-02T23:30:00Z"), // Lisbon 00:30 on 3 June
     ];
-    expect(rows(bs, "2027-06-02")).toEqual([["early", "Departs 00:30"]]);
+    // Without arrival times "late" counts as in progress for 24 h after departure (rumbo-11y.150).
+    expect(rows(bs, "2027-06-02")).toEqual([
+      ["late", "In progress"],
+      ["early", "Departs 00:30"],
+    ]);
     expect(rows(bs, "2027-06-01")).toEqual([["late", "Departs 23:30"]]);
   });
 
@@ -76,6 +80,30 @@ describe("todaysBookings", () => {
       ["night-ends-later", "In progress"], // no start time: listed first, like stays
       ["night-ends-today", "Arrives 06:00"],
     ]);
+  });
+
+  it("lists a departure without arrival time as in progress for 24 h after departure", () => {
+    const bs = [booking("no-arrival", "train", "2027-06-01T21:00:00Z", null)]; // Lisbon 22:00 on 1 June, window ends 22:00 on 2 June
+    expect(rows(bs, "2027-06-01")).toEqual([["no-arrival", "Departs 22:00"]]);
+    expect(rows(bs, "2027-06-02")).toEqual([["no-arrival", "In progress"]]);
+    expect(rows(bs, "2027-06-03")).toEqual([]);
+  });
+
+  it("does not extend a non-transport booking without end time past its start day", () => {
+    const tour = booking("tour-night", "activity", "2027-06-01T21:00:00Z", null); // Lisbon 22:00 on 1 June
+    expect(rows([tour], "2027-06-01")).toEqual([["tour-night", "Starts 22:00"]]);
+    expect(rows([tour], "2027-06-02")).toEqual([]);
+  });
+
+  it("does not list a departure without arrival time from two days before", () => {
+    const bs = [booking("old", "train", "2027-05-31T21:00:00Z", null)];
+    expect(rows(bs, "2027-06-02")).toEqual([]);
+  });
+
+  it("ends the 24 h window at midnight when the departure is exactly at midnight in the Today zone", () => {
+    const bs = [booking("mid", "bus", "2027-05-31T23:00:00Z", null)]; // Lisbon 00:00 on 1 June, window ends at midnight 2 June
+    expect(rows(bs, "2027-06-02")).toEqual([]);
+    expect(rows(bs, "2027-06-01")).toEqual([["mid", "Departs 00:00"]]);
   });
 
   it("falls back to the device zone when the day has none", () => {
