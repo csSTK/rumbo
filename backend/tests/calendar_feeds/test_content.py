@@ -176,3 +176,34 @@ async def test_returns_none_for_missing_or_deleted_trip(db_session: AsyncSession
         update(Trip).where(Trip.id == trip.id).values(deleted_at=datetime(2026, 1, 1, tzinfo=UTC))
     )
     assert await load_calendar_content(db_session, trip.id) is None
+
+
+async def test_hides_names_of_soft_deleted_places(db_session: AsyncSession) -> None:
+    user, trip = await _setup(db_session)
+    kept = await _place(db_session, "Kept Place")
+    gone = await _place(db_session, "Ghost Place")
+    await db_session.execute(
+        update(Place).where(Place.id == gone.id).values(deleted_at=datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    stay = Stay(trip_id=trip.id, place_id=gone.id, position=0, nights=1)
+    db_session.add(stay)
+    await db_session.flush()
+    lodging = Lodging(trip_id=trip.id, place_id=gone.id)
+    db_session.add(lodging)
+    await db_session.flush()
+    day = Day(trip_id=trip.id, position=0, stay_id=stay.id, lodging_id=lodging.id)
+    db_session.add(day)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Stop(day_id=day.id, position=0, place_id=gone.id),
+            Stop(day_id=day.id, position=1, place_id=kept.id),
+        ]
+    )
+    await db_session.flush()
+
+    content = await load_calendar_content(db_session, trip.id, user.id)
+    assert content is not None
+    ics = build_ics(content)
+    assert "Ghost Place" not in ics
+    assert "Kept Place" in ics

@@ -59,7 +59,7 @@ async def load_calendar_content(
         select(Stop.day_id, Place.name, Stop.updated_at)
         .join(Place, Place.id == Stop.place_id)
         .join(Day, Day.id == Stop.day_id)
-        .where(Day.trip_id == trip_id, Stop.deleted_at.is_(None))
+        .where(Day.trip_id == trip_id, Stop.deleted_at.is_(None), Place.deleted_at.is_(None))
         .order_by(Stop.position, Stop.id)
     ):
         stops[day_id].append((name, updated))
@@ -76,7 +76,7 @@ async def load_calendar_content(
                 Place.updated_at,
             )
             .outerjoin(Stay, (Stay.id == Day.stay_id) & Stay.deleted_at.is_(None))
-            .outerjoin(Place, Place.id == Stay.place_id)
+            .outerjoin(Place, (Place.id == Stay.place_id) & Place.deleted_at.is_(None))
             .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
             .order_by(Day.position, Day.id)
         )
@@ -102,7 +102,11 @@ async def load_calendar_content(
         for lid, name, a, b in await db.execute(
             select(Lodging.id, Place.name, Lodging.updated_at, Place.updated_at)
             .join(Place, Place.id == Lodging.place_id)
-            .where(Lodging.trip_id == trip_id, Lodging.deleted_at.is_(None))
+            .where(
+                Lodging.trip_id == trip_id,
+                Lodging.deleted_at.is_(None),
+                Place.deleted_at.is_(None),
+            )
             .order_by(Lodging.id)
         )
         if lodging_days.get(lid)
