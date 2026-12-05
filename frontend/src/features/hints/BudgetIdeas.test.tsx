@@ -131,13 +131,22 @@ describe('BudgetIdeas', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Too many searches. Try again in a minute.')
   })
 
-  it('renders nothing and makes no request offline', async () => {
+  it('says ideas need a connection and makes no request offline', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const { calls } = setup({})
     await act(async () => {})
     await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByRole('region', { name: 'Budget ideas' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Budget ideas' })).toHaveTextContent('Ideas need a connection.')
     expect(calls).toHaveLength(0)
+  })
+
+  it('says there are no ideas when there are no options, no links and no AI key', async () => {
+    setup({
+      [`GET ${HINTS}`]: () => Response.json({ anchor: null, options: [], links: [] }),
+      'GET /api/ai-settings': ai('invalid'),
+    })
+    expect(await screen.findByText('No ideas for this day yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Get AI ideas' })).toBeNull()
   })
 
   it('has no AI button when the AI settings request fails', async () => {

@@ -1,5 +1,7 @@
 {
   "title": "Budget ideas",
+  "offline": "Ideas need a connection.",
+  "empty": "No ideas for this day yet.",
   "fallback": {
     "no_key": "Add your API key in settings.",
     "limit": "Daily AI limit reached.",

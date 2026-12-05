@@ -64,13 +64,23 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
       </section>
     )
   }
-  if (!online || !hints.data) return null
+  const status = (text: string) => (
+    <section className="budget-ideas" aria-label={t('title')}>
+      <h2 className="budget-ideas__title">{t('title')}</h2>
+      <p role="status" className="day-sheet__hint">
+        {text}
+      </p>
+    </section>
+  )
+  // Never an empty spot: the timeline's Ideas button scrolls here, so say why there is nothing to show.
+  if (!online) return status(t('offline'))
+  if (!hints.data) return null
   const { options, links } = hints.data
   const safeLinks = links.flatMap((l) => {
     const href = safeUrl(l.url)
     return href ? [{ ...l, href }] : []
   })
-  if (options.length === 0 && safeLinks.length === 0 && !keyOk) return null
+  if (options.length === 0 && safeLinks.length === 0 && !keyOk) return status(t('empty'))
 
   const result = aiHints.data
   const failed = aiHints.isError

@@ -1,5 +1,7 @@
 {
   "title": "Spartipps",
+  "offline": "Für Ideen brauchst du eine Verbindung.",
+  "empty": "Für diesen Tag gibt es noch keine Ideen.",
   "fallback": {
     "no_key": "Hinterlege deinen API-Schlüssel in den Einstellungen.",
     "limit": "Tageslimit für KI erreicht.",

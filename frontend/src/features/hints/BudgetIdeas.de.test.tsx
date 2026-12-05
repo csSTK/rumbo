@@ -67,4 +67,30 @@ describe('BudgetIdeas overnight parking in German', () => {
     expect(screen.getByText('Stellplatz')).toBeInTheDocument()
     expect(screen.queryByText('overnight_parking')).toBeNull()
   })
+
+  it('says in German that ideas need a connection offline and that there are none', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    stubApi({})
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = renderWithI18n(
+      <QueryClientProvider client={client}>
+        <BudgetIdeas tripId="t1" dayId="d1" canEdit onAdd={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByText('Für Ideen brauchst du eine Verbindung.')).toBeInTheDocument()
+    view.unmount()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    stubApi({
+      [`GET ${HINTS}`]: () => Response.json({ anchor: null, options: [], links: [] }),
+      'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
+    })
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BudgetIdeas tripId="t1" dayId="d1" canEdit onAdd={vi.fn()} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    expect(await screen.findByText('Für diesen Tag gibt es noch keine Ideen.')).toBeInTheDocument()
+  })
 })
