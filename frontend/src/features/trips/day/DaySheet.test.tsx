@@ -230,6 +230,15 @@ function bboxOf(url: string | undefined) {
   return new URL(url ?? "", "http://localhost").searchParams.get("bbox");
 }
 
+describe("DaySheet add-stop search scope", () => {
+  it.each(["city_trip", "road_trip"] as const)("does not restrict the add-stop search to settlements on a %s", async (style) => {
+    const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, style);
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }), "ca");
+    await vi.waitFor(() => expect(searches.length).toBeGreaterThan(0));
+    expect(searches.some((u) => u.includes("scope"))).toBe(false);
+  });
+});
+
 describe("DaySheet area bbox for search and Explore", () => {
   it("sends the destination bbox with the search on an empty day", async () => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, {

@@ -270,7 +270,7 @@ export function StayList({ stays, days, startDate, canEdit, edits, near, travelS
 
       {originRow("end")}
 
-      {canEdit && <AddStay near={near} cityOnly={travelStyle === "city_trip"} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
+      {canEdit && <AddStay near={near} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
 
       {lowering && (
         <ConfirmDialog
@@ -362,11 +362,9 @@ function DeleteStayDialog({
 /** Place search plus a nights count: picking a result appends the stay with that many days. */
 function AddStay({
   near,
-  cityOnly,
   onAdd,
 }: {
   near: [number, number] | null;
-  cityOnly: boolean;
   onAdd: (place: PlaceResult, nights: number) => void;
 }) {
   const { t } = useTranslation("day");
@@ -382,7 +380,7 @@ function AddStay({
   }, [text]);
 
   const enabled = online && q.length >= 2;
-  const results = useQuery({ ...placeSearchQuery(q, near, null, cityOnly ? "settlement" : null), enabled });
+  const results = useQuery({ ...placeSearchQuery(q, near, null, "settlement"), enabled });
   const count = Number(nights);
   const valid = isValidStayNights(count);
   const tooMany = Number.isInteger(count) && count > MAX_STAY_NIGHTS;
@@ -416,7 +414,7 @@ function AddStay({
           onChange={(e) => setNights(e.target.value)}
         />
       </div>
-      {cityOnly && <p className="day-sheet__hint">{t("stay.cityHint")}</p>}
+      <p className="day-sheet__hint">{t("stay.cityHint")}</p>
       {!online && <p className="day-sheet__hint">{t("stay.needsConnection")}</p>}
       {enabled && !valid && (
         <p className="day-sheet__hint">
