@@ -626,8 +626,11 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
   const day = await db.days.get(dayId);
   if (!day) return;
   await db.transaction("rw", [...db.tables], async () => {
-    await removeDay(db, dayId);
     const tripId = day.trip_id as string;
+    const wasLast = (await liveDays(db, tripId)).every(
+      (d) => d.id === dayId || (d.position as number) < (day.position as number),
+    );
+    await removeDay(db, dayId);
     const rest = (await liveDays(db, tripId)).sort((a, b) => (a.position as number) - (b.position as number));
     for (const [i, d] of rest.entries()) {
       if (d.position !== i) await db.days.update(d.id, { position: i });
@@ -643,6 +646,8 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
         await numberStays(db, (await liveStays(db, tripId)).filter((s) => s.id !== stay.id));
       }
     }
+    // Only deleting the last day shortens a dated trip; a middle day leaves the end date.
+    if (wasLast) await syncEndDate(db, tripId);
   });
 }
 

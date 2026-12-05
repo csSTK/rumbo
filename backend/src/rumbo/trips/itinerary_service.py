@@ -7,7 +7,7 @@ version bump per row).
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -346,9 +346,16 @@ async def delete_day(
     await db.flush()
     await lodgings_service.drop_if_empty(db, [day.lodging_id], now)
     rest = [d for d in await _live_days(db, trip_id) if d.id != day.id]
+    was_last = all(d.position < day.position for d in rest)
     await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
     if day.stay_id is not None:
         await _shrink_stay(db, trip_id, day.stay_id, rest, now)
+    trip = access.trip
+    if was_last and trip.start_date is not None:
+        # Only deleting the last day shortens a dated trip; a middle day leaves the end date.
+        end = trip.start_date + timedelta(days=max(len(rest), 1) - 1)
+        if trip.end_date != end:
+            trip.end_date = end
     await _finish(db, access, routing, before, commit=commit)
 
 

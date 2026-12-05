@@ -320,3 +320,34 @@ async def test_detaching_a_day_from_its_stay_lowers_its_nights(make_actor, db_se
     assert r.status_code == 200, r.text
     assert [x["nights"] for x in await _stays(a, t)] == [2]
     assert s["nights"] == 3
+
+
+async def _delete_day_end_date(a, t: str, index: int) -> str | None:  # type: ignore[no-untyped-def]
+    days = await _days(a, t)
+    r = await a.delete(f"/api/trips/{t}/days/{days[index]['id']}")
+    assert r.status_code == 204, r.text
+    return (await _trip_row(a, t))["end_date"]
+
+
+async def test_deleting_the_last_day_moves_the_end_date_back(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-03")
+    for _ in range(3):
+        await _day(a, t)
+    assert await _delete_day_end_date(a, t, 2) == "2027-05-02"
+
+
+async def test_deleting_a_middle_day_keeps_the_end_date(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-03")
+    for _ in range(3):
+        await _day(a, t)
+    assert await _delete_day_end_date(a, t, 1) == "2027-05-03"
+
+
+async def test_deleting_a_day_of_an_undated_trip_leaves_dates_null(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    for _ in range(2):
+        await _day(a, t)
+    assert await _delete_day_end_date(a, t, 1) is None

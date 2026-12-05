@@ -517,6 +517,23 @@ describe('trip and day edits', () => {
     expect((await db.days.get('d1'))?.deleted_at).toBeTruthy()
   })
 
+  it('moves the end date back when the last day of a dated trip is deleted', async () => {
+    await db.trips.update(T, { start_date: '2027-05-01', end_date: '2027-05-02' })
+    await writeDeleteDay(db, 'd2')
+    expect(await db.outbox.get(`trips:${T}`)).toMatchObject({ data: { end_date: '2027-05-01' } })
+  })
+
+  it('keeps the end date when a middle day of a dated trip is deleted', async () => {
+    await db.trips.update(T, { start_date: '2027-05-01', end_date: '2027-05-02' })
+    await writeDeleteDay(db, 'd1')
+    expect(await db.outbox.get(`trips:${T}`)).toBeUndefined()
+  })
+
+  it('leaves an undated trip untouched when its last day is deleted', async () => {
+    await writeDeleteDay(db, 'd2')
+    expect(await db.outbox.get(`trips:${T}`)).toBeUndefined()
+  })
+
   it('drops the queued create of a stop in a deleted day that the server never saw', async () => {
     const id = await writeAddStop(db, 'd1', { id: 'p-s1', name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: null } as never)
     await writeDeleteDay(db, 'd1')
