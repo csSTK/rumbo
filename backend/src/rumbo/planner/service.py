@@ -160,9 +160,12 @@ async def live_day_count(db: AsyncSession, trip: Trip) -> int:
     ) or 0
 
 
-async def holiday_flags(db: AsyncSession, trip: Trip, days: Sequence[Day]) -> dict[uuid.UUID, bool]:
-    """Day id -> True when the stored holidays (DB only, never fetched here) have that day's date
-    for the day's country. Empty for an undated trip or days without a country."""
+async def holiday_flags(
+    db: AsyncSession, trip: Trip, days: Sequence[Day]
+) -> dict[uuid.UUID, bool | str]:
+    """Day id -> the holiday's local name (True when it has none) when the stored holidays (DB
+    only, never fetched here) have that day's date for the day's country. Empty for an undated
+    trip or days without a country."""
     dated = {d.id: day_date(trip, d) for d in days}
     dates = [x for x in dated.values() if x is not None]
     if not dates:
@@ -170,7 +173,7 @@ async def holiday_flags(db: AsyncSession, trip: Trip, days: Sequence[Day]) -> di
     countries = await day_countries(db, trip)
     stored = await stored_holidays(db, {c for c in countries.values() if c}, min(dates), max(dates))
     return {
-        day_id: True
+        day_id: stored[(country.upper(), when)][0].local_name or True
         for day_id, when in dated.items()
         if when is not None
         and (country := countries.get(day_id))

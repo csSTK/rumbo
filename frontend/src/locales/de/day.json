@@ -195,6 +195,7 @@
       "plain": "per {{kind}}"
     },
     "closed": "{{name}} hat am {{date}} um {{time}} Uhr geschlossen.",
+    "closed_holiday": "{{name}} hat am {{date}} geschlossen ({{holiday}}).",
     "no_overnight": "Tag {{day}} hat keine Übernachtung.",
     "ev_range": "Diese Fahrt ({{km}} km) ist länger als deine Reichweite von {{range}} km. Plane einen Ladestopp ein.",
     "budget": "Tag {{day}} kostet geplant {{total}}, mehr als dein Tagesbudget von {{limit}}.",

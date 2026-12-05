@@ -195,6 +195,7 @@
       "plain": "your {{kind}}"
     },
     "closed": "{{name}} is closed on {{date}} at {{time}}.",
+    "closed_holiday": "{{name}} is closed on {{date}} ({{holiday}}).",
     "no_overnight": "Day {{day}} has no place to sleep.",
     "ev_range": "A drive of {{km}} km exceeds the EV range of {{range}} km; add a charging stop.",
     "budget": "Day {{day}} is planned at {{total}}, over the daily budget of {{limit}}.",

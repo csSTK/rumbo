@@ -900,6 +900,7 @@ async def test_draft_flags_a_stop_closed_on_a_stored_public_holiday(  # type: ig
     run = await _run(db_session, job, _PhGeocoder(), FakeRouter(), rid)
     closed = [i for i in _proposal(run).issues if i.code == "closed"]
     assert closed and {i.day_index for i in closed} == {0}  # only the holiday's day
+    assert {i.params.get("holiday") for i in closed} == {"Dia do Trabalho"}
 
 
 async def test_draft_without_the_stored_holiday_has_no_closed_issue(  # type: ignore[no-untyped-def]

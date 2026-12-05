@@ -362,10 +362,11 @@ def check_closed(
     trip: TripData,
     days: Sequence[DayData],
     stops: Sequence[StopData],
-    holidays: Mapping[uuid.UUID, bool] | None = None,
+    holidays: Mapping[uuid.UUID, bool | str] | None = None,
 ) -> list[Issue]:
     """Arrival times are place-local (naive). `holidays` marks days (by id) that are public
-    holidays in their country; PH rules only apply on those days, none without the mapping."""
+    holidays in their country; PH rules only apply on those days, none without the mapping. A
+    non-empty string value is the holiday's local name: the issue then names the holiday."""
     if trip.start_date is None:
         return []
     position = {d.id: d.position for d in days}
@@ -376,19 +377,30 @@ def check_closed(
         when = datetime.combine(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
-        if _is_open(s.opening_hours, when, bool((holidays or {}).get(s.day_id))) is False:
+        holiday = (holidays or {}).get(s.day_id)
+        if _is_open(s.opening_hours, when, bool(holiday)) is False:
+            name = holiday if isinstance(holiday, str) and holiday else None
+            # The holiday variant only when the closure comes from a PH rule: _ph_to_weekday
+            # rewrote the expression, so a plain weekly closure on a holiday keeps the old text.
+            ph_rule = _is_open(s.opening_hours, when, False) is not False
+            params: Params = {
+                "name": s.name or "",
+                "date": f"{when:%Y-%m-%d}",
+                "time": f"{when:%H:%M}",
+            }
+            if name is not None and ph_rule:
+                params["holiday"] = name
+                message = f"{_label(s)} is closed on {when:%a %d %b} ({name})."
+            else:
+                message = f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}."
             issues.append(
                 Issue(
                     "error",
                     "closed",
-                    f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}.",
+                    message,
                     day_id=s.day_id,
                     stop_id=s.id,
-                    params={
-                        "name": s.name or "",
-                        "date": f"{when:%Y-%m-%d}",
-                        "time": f"{when:%H:%M}",
-                    },
+                    params=params,
                 )
             )
     return issues
@@ -678,7 +690,7 @@ def run_checks(
     legs: Sequence[LegData],
     extra_costs_minor: Mapping[uuid.UUID, int] | None = None,
     forecasts: Mapping[uuid.UUID, DailyForecast] | None = None,
-    holidays: Mapping[uuid.UUID, bool] | None = None,
+    holidays: Mapping[uuid.UUID, bool | str] | None = None,
 ) -> list[Issue]:
     """All checks, ordered by day position (trip-level issues last), then by check order."""
     city = trip.travel_style == "city_trip"  # no driving: skip drive time and EV range

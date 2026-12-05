@@ -394,3 +394,22 @@ def test_run_checks_passes_holidays_to_closed() -> None:
     out = f.run_checks(trip(), days(D0), _ph_stop(), [], holidays={D0: True})
     assert "closed" in codes(out)
     assert "closed" not in codes(f.run_checks(trip(), days(D0), _ph_stop(), []))
+
+
+def test_closed_on_a_named_holiday_carries_the_holiday_param_and_text() -> None:
+    out = f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: "Tag der Arbeit"})
+    assert codes(out) == ["closed"]
+    assert out[0].params["holiday"] == "Tag der Arbeit"
+    assert out[0].message.endswith("(Tag der Arbeit).") and "at " not in out[0].message
+
+
+def test_closed_on_an_unnamed_holiday_keeps_the_plain_text() -> None:
+    out = f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: True})
+    assert "holiday" not in out[0].params and " at 11:00." in out[0].message
+
+
+def test_closed_by_a_weekly_rule_on_a_holiday_has_no_holiday_param() -> None:
+    # closed on Mondays anyway (START is a Monday): not the PH rule's doing
+    stops = _ph_stop("Tu-Su 09:00-18:00; PH off")
+    out = f.check_closed(trip(), days(D0), stops, holidays={D0: "Tag der Arbeit"})
+    assert codes(out) == ["closed"] and "holiday" not in out[0].params

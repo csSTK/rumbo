@@ -47,6 +47,7 @@ export function useIssueText(): (issue: IssueLike) => string {
         return t(key(`stop_outside_presence.${boundary}`), { day: p.day, name: p.name || t(key("aStop")), time: p.time, transport, transport_time: p.transport_time });
       }
       case "closed":
+        if (p.holiday) return t(key("closed_holiday"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), holiday: p.holiday });
         return t(key("closed"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), time: p.time });
       case "no_overnight":
         return t(key("no_overnight"), { day: p.day });

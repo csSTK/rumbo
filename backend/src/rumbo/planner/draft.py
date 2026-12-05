@@ -695,7 +695,7 @@ def _assess(
     stay_places: list[Resolved | None] | None = None,
     stay_lodgings: list[list[DraftLodging]] | None = None,
     lodging_notes: list[str] | None = None,
-    holidays: dict[int, bool] | None = None,
+    holidays: dict[int, bool | str] | None = None,
 ) -> tuple[DraftProposal, bool]:
     """Feasibility on the in-memory draft. Returns the proposal and whether it has blocking
     issues."""
@@ -760,7 +760,7 @@ def _assess(
         days,
         stops,
         leg_data,
-        holidays={day_ids[i]: True for i, hit in (holidays or {}).items() if hit},
+        holidays={day_ids[i]: hit for i, hit in (holidays or {}).items() if hit},
     )
     day_index = {d: i for i, d in enumerate(day_ids)}
     stop_index = {s: j for row in stop_ids for j, s in enumerate(row)}
@@ -929,10 +929,10 @@ async def _draft_holiday_flags(
     draft: LlmDraft,
     resolved: list[list[Resolved | None]],
     stay_places: list[Resolved | None],
-) -> dict[int, bool]:
-    """Draft day index -> True when a stored public holiday (DB only, never fetched) falls on
-    that day's date in its country: the stay's place, else the last resolved stop, else the trip
-    destination. Empty for an undated trip."""
+) -> dict[int, bool | str]:
+    """Draft day index -> the holiday's local name (True when it has none) when a stored public
+    holiday (DB only, never fetched) falls on that day's date in its country: the stay's place,
+    else the last resolved stop, else the trip destination. Empty for an undated trip."""
     start = job.trip.start_date
     if start is None:
         return {}
@@ -957,7 +957,11 @@ async def _draft_holiday_flags(
         min(d for d, _ in dated.values()),
         max(d for d, _ in dated.values()),
     )
-    return {i: True for i, (when, country) in dated.items() if (country, when) in stored}
+    return {
+        i: stored[(country, when)][0].local_name or True
+        for i, (when, country) in dated.items()
+        if (country, when) in stored
+    }
 
 
 async def _assess_draft(

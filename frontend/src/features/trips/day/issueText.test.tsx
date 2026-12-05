@@ -23,6 +23,7 @@ describe('useIssueText', () => {
     ['stop during transport without number', make('stop_outside_presence', { day: 2, name: 'Hafen', time: '10:00', kind: 'ferry', number: '', boundary: 'during', transport_time: '09:30' }), 'Tag 2: Hafen um 10:00 liegt mitten in der Reise per Fähre.'],
     ['stop before arrival without name or number', make('stop_outside_presence', { day: 1, name: '', time: '06:00', kind: 'bus', number: '', boundary: 'arrival', transport_time: '07:30' }), 'Tag 1: Ein Stopp um 06:00 ist vor der Ankunft per Bus (07:30).'],
     ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
+    ['closed on a holiday', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 geschlossen (Tag der Arbeit).'],
     ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
     ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
     ['ev_range', make('ev_range', { km: 350, range_km: 300 }), 'Diese Fahrt (350 km) ist länger als deine Reichweite von 300 km. Plane einen Ladestopp ein.'],
@@ -56,6 +57,7 @@ describe('useIssueText', () => {
   it.each<[Issue, string]>([
     [make('drive_time_exceeded', { day: 2, hours: 6, limit_hours: 4 }, 'Day 2 has 6.0 h of driving (limit 4.0 h).'), 'Day 2 has 6.0 h of driving (limit 4.0 h).'],
     [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum is closed on Mon 09 Nov at 20:00.'), 'Museum is closed on Mon 09 Nov at 20:00.'],
+    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Labour Day' }, 'Museum is closed on Mon 09 Nov (Labour Day).'), 'Museum is closed on Mon 09 Nov (Labour Day).'],
     [make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }, 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'), 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'],
     [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
     [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
