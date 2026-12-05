@@ -85,6 +85,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const abort = useRef<AbortController | null>(null)
   const removeRun = useRef(false)
   const keepRun = useRef(false)
+  const [keeping, setKeeping] = useState(false)
   const plan = useMemo(() => planCorridor(routes.map((r) => r.coordinates), points), [routes, points])
   const info = stored?.trip
   // Local data only: the corridor of the current stops/routes against the one that was downloaded.
@@ -158,6 +159,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const toggleKeep = async () => {
     if (keepRun.current) return
     keepRun.current = true
+    setKeeping(true)
     try {
       if (stored.marked) await stopKeepingTickets(tripId, mapActive)
       else setPhase(ticketPhase(await keepTicketsOffline(tripId)))
@@ -165,6 +167,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       setPhase({ kind: 'ticketsFailed' })
     } finally {
       keepRun.current = false
+      setKeeping(false)
     }
   }
   const downloading = phase.kind === 'downloading'
@@ -278,7 +281,8 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           aria-describedby="offline-keep-hint"
           className="offline-map__switch"
           checked={stored.marked}
-          disabled={mapActive || removing || (!online && !stored.marked)}
+          aria-busy={keeping}
+          disabled={keeping || mapActive || removing || (!online && !stored.marked)}
           onChange={() => void toggleKeep()}
         />
       </label>

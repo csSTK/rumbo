@@ -609,6 +609,36 @@ describe('OfflineMapControl keep tickets toggle', () => {
     await waitFor(() => expect(toggle).not.toBeChecked(), SLOW)
   })
 
+  it('locks the switch as busy during the first ticket download and allows switching off afterwards', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/attachment')) {
+          await gate
+          return new Response(new Uint8Array(8), { headers: { 'Content-Type': 'image/png' } })
+        }
+        return new Response(new Uint8Array(1024))
+      }),
+    )
+    const user = userEvent.setup()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    const toggle = await screen.findByRole('switch', { name: 'Keep tickets offline' })
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toBeDisabled(), SLOW)
+    expect(toggle).toHaveAttribute('aria-busy', 'true')
+    release()
+    await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), SLOW)
+    await waitFor(() => expect(toggle).toBeEnabled(), SLOW)
+    expect(toggle).not.toHaveAttribute('aria-busy', 'true')
+    await user.click(toggle)
+    await waitFor(async () => expect(await readAttachment('b1')).toBeUndefined(), SLOW)
+    await waitFor(() => expect(toggle).not.toBeChecked(), SLOW)
+  })
+
   it('shows the toggle on and locked while the map keeps the tickets', async () => {
     vi.stubGlobal('fetch', ticketFetch())
     const user = userEvent.setup()
