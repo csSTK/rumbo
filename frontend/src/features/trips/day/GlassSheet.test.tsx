@@ -140,7 +140,7 @@ describe('GlassSheet trip header', () => {
       observe() {}
       disconnect() {}
     })
-    let bottom = 600
+    let bottom = 180
     const real = HTMLElement.prototype.getBoundingClientRect
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('trip-page__header') ? ({ bottom } as DOMRect) : real.call(this)
@@ -154,10 +154,34 @@ describe('GlassSheet trip header', () => {
       </div>,
     )
     const tall = sheetHeight()
-    expect(tall).toBeCloseTo(snapHeights(window.innerHeight, 600).full)
+    expect(tall).toBeCloseTo(snapHeights(window.innerHeight, 180).full)
     bottom = 100
     act(() => observed?.())
     expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
     expect(sheetHeight()).toBeGreaterThan(tall)
+  })
+
+  it('bounds the reserved header height so peek, half and full stay distinct under a tall header', () => {
+    stubReducedMotion(true)
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('trip-page__header') ? ({ bottom: window.innerHeight * 0.66 } as DOMRect) : real.call(this)
+    })
+    render(
+      <div>
+        <div className="trip-page__header" />
+        <GlassSheet label="Test">
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    const handle = screen.getByRole('button', { name: 'Resize sheet' })
+    const half = sheetHeight()
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    const full = sheetHeight()
+    expect(full).toBeGreaterThan(half + 40)
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(sheetHeight()).toBeLessThan(half)
   })
 })

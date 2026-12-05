@@ -5,6 +5,9 @@ import { rubberBand } from './rubberBand'
 import { animateSpring, SNAPS, type Snap, snapHeights, snapTarget } from './sheetSnap'
 import './sheet.css'
 
+/** Largest share of the viewport 'full' keeps free for the trip header. */
+const MAX_HEADER_RESERVE = 0.25
+
 const SHEET_SPRING = { response: 0.3, damping: 0.8 }
 
 function reducedMotion(): boolean {
@@ -53,7 +56,10 @@ export function GlassSheet({
     const clearance = aboveBar && rect.height > 0 ? Math.max(0, window.innerHeight - rect.bottom) : 0
     const header = el.parentElement?.querySelector('.trip-page__header')?.getBoundingClientRect().bottom ?? 0
     // A sheet already at full height still reports its own bottom; the offset is stable (fixed bottom).
-    return snapHeights(window.innerHeight, Math.max(0, header) + clearance)
+    // The reserve is bounded: a tall header (wrapped links, offline controls) must not collapse
+    // peek, half and full into one height; 'full' may then overlap the lower part of the header.
+    const reserved = Math.min(Math.max(0, header), window.innerHeight * MAX_HEADER_RESERVE)
+    return snapHeights(window.innerHeight, reserved + clearance)
   }, [desktop, aboveBar])
 
   const apply = useCallback((h: number) => {
