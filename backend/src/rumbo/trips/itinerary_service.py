@@ -36,6 +36,7 @@ from rumbo.trips.itinerary_schemas import (
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Place, Stay, Stop
 from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
+from rumbo.trips.stay_order import live_stays, resequence_stays
 
 
 async def _finish(
@@ -367,8 +368,6 @@ async def _shrink_stay(
 ) -> None:
     """A stay of N nights owns N days: after a day of it is deleted its nights follow the live
     day count, and a stay left without days is soft-deleted (later stays move up)."""
-    from rumbo.trips.stays_service import _live_stays, _resequence_stays
-
     stay = await db.get(Stay, stay_id)
     if stay is None or stay.trip_id != trip_id or stay.deleted_at is not None:
         return
@@ -379,7 +378,7 @@ async def _shrink_stay(
         return
     stay.deleted_at = now
     await db.flush()
-    await _resequence_stays(db, [s for s in await _live_stays(db, trip_id) if s.id != stay_id])
+    await resequence_stays(db, [s for s in await live_stays(db, trip_id) if s.id != stay_id])
 
 
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:

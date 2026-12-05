@@ -11,10 +11,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.integrations.routing import Router
 from rumbo.journal import entries as journal_entries
@@ -32,17 +30,11 @@ from rumbo.trips.itinerary_service import (
 )
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stay
-from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
+from rumbo.trips.ordering import conflict, insert_at, invalid
+from rumbo.trips.stay_order import live_stays, resequence_stays
 
-
-async def _live_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[Stay]:
-    with db.no_autoflush:
-        rows = await db.scalars(
-            select(Stay)
-            .where(Stay.trip_id == trip_id, Stay.deleted_at.is_(None))
-            .order_by(Stay.position)
-        )
-        return list(rows)
+# Kept for assistant/tools/proposals.py until rumbo-zmi.253 reworks it.
+_live_stays = live_stays
 
 
 async def _get_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) -> Stay:
@@ -55,24 +47,6 @@ async def _get_stay(db: AsyncSession, trip_id: uuid.UUID, stay_id: uuid.UUID) ->
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
     if not await places.usable_in_trip(db, trip_id, place_id):
         raise invalid("place_id does not exist")
-
-
-async def _resequence_stays(db: AsyncSession, order: list[Stay], new: Stay | None = None) -> None:
-    """Number `order` 0..n-1; `new` (a stay not stored yet) keeps its slot but is not written."""
-    changed = [(s, i) for i, s in enumerate(order) if s is not new and s.position != i]
-    if not changed:
-        return
-    with db.no_autoflush:
-        await db.execute(
-            update(Stay)
-            .where(Stay.id.in_([s.id for s, _ in changed]))
-            .values(position=Stay.position + PARK)
-            .execution_options(synchronize_session=False)
-        )
-    for stay, pos in changed:
-        set_committed_value(stay, "position", stay.position + PARK)
-        stay.position = pos
-    await db.flush()
 
 
 def _block_index(following: list[Stay], days: list[Day]) -> int:
@@ -114,7 +88,7 @@ def _out(stay: Stay) -> StayOut:
 
 
 async def list_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[StayOut]:
-    return [_out(s) for s in await _live_stays(db, trip_id)]
+    return [_out(s) for s in await live_stays(db, trip_id)]
 
 
 async def _fill_run(
@@ -165,7 +139,7 @@ async def create_stay(
     await _require_place(db, trip_id, body.place_id)
     if body.id is not None and await db.get(Stay, body.id) is not None:
         raise conflict("A stay with this id already exists")
-    stays = await _live_stays(db, trip_id)
+    stays = await live_stays(db, trip_id)
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stay = Stay(trip_id=trip_id, position=0, **values)
     live = await _live_days(db, trip_id) if days else []
@@ -175,7 +149,7 @@ async def create_stay(
         position = _fill_position(stays, live, live.index(fill[0]))
     order = list(stays)
     insert_at(order, stay, position)
-    await _resequence_stays(db, order, new=stay)
+    await resequence_stays(db, order, new=stay)
     stay.position = order.index(stay)
     db.add(stay)
     try:
@@ -211,7 +185,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
         if own:
             index = days.index(own[-1]) + 1
         else:
-            following = [s for s in await _live_stays(db, trip_id) if s.position > stay.position]
+            following = [s for s in await live_stays(db, trip_id) if s.position > stay.position]
             index = _block_index(following, days)
         block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(diff)]
         await _splice_days(db, trip_id, rest, index, block)
@@ -237,14 +211,14 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
 
 
 async def _move(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, position: int) -> None:
-    others = [s for s in await _live_stays(db, trip_id) if s.id != stay.id]
+    others = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
     order = list(others)
     insert_at(order, stay, position)
     days = await _live_days(db, trip_id)
     block = [d for d in days if d.stay_id == stay.id]
     rest = [d for d in days if d.stay_id != stay.id]
     index = _block_index(order[order.index(stay) + 1 :], rest)
-    await _resequence_stays(db, order)
+    await resequence_stays(db, order)
     await _splice_days(db, trip_id, rest, index, block)
 
 
@@ -279,9 +253,9 @@ async def update_stay(
             await _move(db, trip_id, stay, position)
         await _sync_end_date(db, access)
     elif position is not None:
-        order = [s for s in await _live_stays(db, trip_id) if s.id != stay.id]
+        order = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
         insert_at(order, stay, position)
-        await _resequence_stays(db, order)
+        await resequence_stays(db, order)
     await _finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)
     return _out(stay)
@@ -329,8 +303,8 @@ async def delete_stay(
     if delete_days:
         rest = [d for d in days if d not in own]
         await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
-    remaining = [s for s in await _live_stays(db, trip_id) if s.id != stay.id]
-    await _resequence_stays(db, remaining)
+    remaining = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
+    await resequence_stays(db, remaining)
     if delete_days:
         await _sync_end_date(db, access)
     await _finish(db, access, routing, before, commit=commit)
