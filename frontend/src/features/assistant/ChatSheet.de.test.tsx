@@ -35,7 +35,7 @@ describe('ChatSheet in German', () => {
     )
     expect(await screen.findByRole('heading', { name: 'Assistent' })).toBeInTheDocument()
     expect(await screen.findByRole('textbox', { name: 'Nachricht' })).toHaveAttribute('placeholder', 'Frag den Assistenten')
-    expect(screen.getByRole('button', { name: 'Assistent schließen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zurück zur Reise' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Senden' })).toBeInTheDocument()
     expect(await screen.findByRole('group', { name: 'Vorgeschlagene Änderungen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeInTheDocument()

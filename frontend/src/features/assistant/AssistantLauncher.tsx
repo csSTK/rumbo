@@ -13,6 +13,7 @@ export function AssistantLauncher({
   selectedStopId,
   onOpenChange,
   onOpenDay,
+  backTo,
 }: {
   tripId: string
   role: 'owner' | 'editor' | 'viewer'
@@ -23,12 +24,52 @@ export function AssistantLauncher({
   onOpenChange?: (open: boolean) => void
   /** A day or stop named in a reply was clicked; the chat sheet closes (the conversation is kept on the server). */
   onOpenDay?: (dayId: string, stopId?: string) => void
+  /** Names where the sheet's back button goes: the tab it was opened from. */
+  backTo?: 'plan' | 'map' | 'trip'
 }) {
   const [open, setOpenState] = useState(false)
+  // A reply being written keeps the closed sheet mounted (hidden), so closing never cancels it.
+  const [busy, setBusy] = useState(false)
+  const [mounted, setMounted] = useState(false)
+  // The open chat owns one history entry: browser back closes it instead of leaving the trip.
+  const entry = useRef(false)
+  const ignorePops = useRef(0)
   const setOpen = (value: boolean) => {
     setOpenState(value)
     onOpenChange?.(value)
+    if (value) {
+      setMounted(true)
+      if (!entry.current) {
+        window.history.pushState({ ...(window.history.state as object | null), rumboChat: true }, '')
+        entry.current = true
+      }
+    } else if (entry.current) {
+      entry.current = false
+      ignorePops.current += 1
+      window.history.back()
+    }
   }
+  const dropEntryRef = useRef(() => {})
+  dropEntryRef.current = () => {
+    entry.current = false
+    setOpenState(false)
+    onOpenChange?.(false)
+  }
+  useEffect(() => {
+    const onPop = () => {
+      if (ignorePops.current > 0) {
+        ignorePops.current -= 1
+        return
+      }
+      if (entry.current) dropEntryRef.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  // Once closed and idle the sheet unmounts.
+  useEffect(() => {
+    if (!open && !busy) setMounted(false)
+  }, [open, busy])
   const sparkle = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
   const online = useOnlineStatus()
@@ -44,18 +85,27 @@ export function AssistantLauncher({
   const closeOnInvalid = open && configInvalid
   useEffect(() => {
     if (closeOnInvalid) {
+      if (entry.current) {
+        entry.current = false
+        ignorePops.current += 1
+        window.history.back()
+      }
       setOpenState(false)
+      setMounted(false)
       onOpenChange?.(false)
     }
   }, [closeOnInvalid, onOpenChange])
   // An open sheet stays when the connection drops (the draft, history and offline saves keep working).
-  if (!open && (!online || active?.status !== 'valid')) return null
+  if (!open && !mounted && (!online || active?.status !== 'valid')) return null
   if (closeOnInvalid) return null
   return (
     <>
       {!open && <SparkleButton buttonRef={sparkle} onClick={() => setOpen(true)} />}
-      {open && (
+      {(open || mounted) && (
         <ChatSheet
+          hidden={!open}
+          backTo={backTo}
+          onBusyChange={setBusy}
           tripId={tripId}
           canConfirm={role !== 'viewer'}
           view={selectedDayId ? { day_id: selectedDayId, ...(selectedStopId ? { stop_id: selectedStopId } : {}) } : undefined}

@@ -44,10 +44,12 @@
 .chat__header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .chat__title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-title-size);
   font-weight: var(--text-title-weight);
@@ -519,6 +521,30 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+.chat__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.chat__back:active {
+  transform: scale(var(--press-scale));
+}
+
+.chat__back:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .chat__header-actions {

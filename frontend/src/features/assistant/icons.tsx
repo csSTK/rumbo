@@ -20,6 +20,11 @@ export const SendIcon = () => (
     <path d="m5 12 7-7 7 7M12 5v14" />
   </svg>
 )
+export const ChevronLeftIcon = () => (
+  <svg {...base}>
+    <path d="m15 5-7 7 7 7" />
+  </svg>
+)
 export const CloseIcon = () => (
   <svg {...base}>
     <path d="M6 6l12 12M18 6 6 18" />

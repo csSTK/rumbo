@@ -80,7 +80,7 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
   await card.getByRole('button', { name: 'Confirm' }).click()
   await expect(card.getByText('Applied')).toBeVisible()
 
-  await chat.getByRole('button', { name: 'Close assistant' }).click()
+  await chat.getByRole('button', { name: 'Back to trip' }).click()
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(2)

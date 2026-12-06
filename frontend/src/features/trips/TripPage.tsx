@@ -333,6 +333,7 @@ export function TripPage({
           role={data.role}
           selectedDayId={selectedId}
           selectedStopId={openStopId}
+          backTo={desktop ? "trip" : sheetSnap === "peek" ? "map" : "plan"}
           onOpenChange={setChatOpen}
           onOpenDay={(dayId, stopId) => {
             setSelectedId(dayId);

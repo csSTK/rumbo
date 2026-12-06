@@ -116,7 +116,7 @@ describe('assistant sheet when the connection drops', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
     await screen.findByRole('region', { name: 'Assistant' })
     setOnline(false)
-    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
     expect(onOpenChange).toHaveBeenLastCalledWith(false)

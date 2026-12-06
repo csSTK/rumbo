@@ -29,11 +29,11 @@ import {
   type ViewContext,
 } from './api'
 import { ContextChip } from './ContextChip'
-import { CloseIcon, SendIcon, TrashIcon } from './icons'
+import { ChevronLeftIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
 import { markdownToPlain } from './plainText'
-import { proposalTitle } from './ProposalCard'
+import { PreviewGate, proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
 import { TripStatusCard } from './TripStatusCard'
 import { pickStarters } from './starters'
@@ -99,12 +99,21 @@ export function ChatSheet({
   view,
   onOpenDay,
   onClose,
+  hidden = false,
+  onBusyChange,
+  backTo = 'trip',
 }: {
   tripId: string
   canConfirm: boolean
   view?: ViewContext
   onOpenDay?: (dayId: string, stopId?: string) => void
   onClose: () => void
+  /** Closed but kept mounted so a running reply is not cancelled; reopening shows it as it is. */
+  hidden?: boolean
+  /** True while a reply is being written or awaited, so the launcher knows whether a closed sheet must stay alive. */
+  onBusyChange?: (busy: boolean) => void
+  /** Where the back button goes: the tab the chat was opened from ('trip' on desktop). */
+  backTo?: 'plan' | 'map' | 'trip'
 }) {
   const { t } = useTranslation('assistant')
   const client = useQueryClient()
@@ -150,6 +159,18 @@ export function ChatSheet({
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   confirmRef.current = confirmClear
+  const busyRef = useRef(onBusyChange)
+  busyRef.current = onBusyChange
+  useEffect(() => busyRef.current?.(streaming), [streaming])
+  // Markers and the proposal preview belong to the visible chat only; showing it again puts focus back in the input.
+  const wasHidden = useRef(hidden)
+  useEffect(() => {
+    if (hidden) {
+      setPlaceMarkers(null)
+      setPreview(null)
+    } else if (wasHidden.current) input.current?.focus()
+    wasHidden.current = hidden
+  }, [hidden])
   const closeConfirm = () => {
     setConfirmClear(false)
     clearButton.current?.focus() // the focused confirm button unmounts
@@ -186,6 +207,7 @@ export function ChatSheet({
   }, [recovering])
 
   useEffect(() => {
+    if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (confirmRef.current) closeConfirm() // Escape backs out of the confirm first
@@ -193,7 +215,7 @@ export function ChatSheet({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  }, [hidden])
 
   useEffect(() => {
     let live = true
@@ -526,10 +548,14 @@ export function ChatSheet({
     return day.title || t('chip.day', { n: (openDay?.number ?? 0) })
   })()
 
-  return (
+  const sheet = (
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
+          <button type="button" className="chat__back" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+            <ChevronLeftIcon />
+            <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
+          </button>
           <h2 className="chat__title">{t('title')}</h2>
           <div className="chat__header-actions">
             {(items.length > 0 || sessionId.current) && (
@@ -544,9 +570,6 @@ export function ChatSheet({
                 <TrashIcon />
               </button>
             )}
-            <button type="button" className="chat__icon-button" aria-label={t('close')} onClick={onClose}>
-              <CloseIcon />
-            </button>
           </div>
         </div>
         {confirmClear && (
@@ -675,5 +698,10 @@ export function ChatSheet({
         )}
       </div>
     </GlassSheet>
+  )
+  return (
+    <div hidden={hidden}>
+      <PreviewGate.Provider value={!hidden}>{sheet}</PreviewGate.Provider>
+    </div>
   )
 }

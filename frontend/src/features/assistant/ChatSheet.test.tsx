@@ -557,7 +557,7 @@ describe('ChatSheet', () => {
     })
     const onClose = vi.fn()
     renderSheet({ onClose })
-    await userEvent.click(await screen.findByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to trip' }))
     expect(onClose).toHaveBeenCalled()
   })
 
@@ -672,7 +672,7 @@ describe('ChatSheet', () => {
       const view = renderSheet({ onClose })
       await send('hi')
       await screen.findByRole('img', { name: 'Thinking…' })
-      await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
       expect(onClose).toHaveBeenCalled()
       view.unmount()
       const post = calls.find((c) => c.key === 'POST /api/chat-sessions/s1/messages')

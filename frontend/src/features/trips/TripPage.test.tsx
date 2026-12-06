@@ -1209,6 +1209,41 @@ describe('day and stop links in assistant replies', () => {
   })
 })
 
+describe('way back from the assistant', () => {
+  it('returns to the Plan tab with the same day at half height', async () => {
+    await setup([twoStopDay(), day('d2', 1, [stop('s3', 'Cascais', -9.42, 38.7, 0)])], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'half')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    expect(screen.queryByRole('navigation', { name: 'Trip' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Assistant' })).getByText('Plan')).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to plan' }))
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+    expect(await screen.findByText('Cascais')).toBeInTheDocument()
+  })
+
+  it('returns to the Map tab with the sheet at its peek', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage({ view: 'map' })
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'peek')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to map' }))
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'peek')
+  })
+
+  it('closes the chat with Escape and brings the day sheet back', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
+  })
+})
+
 describe('assistant context chip with an open stop', () => {
   it('shows the open stop in the chip and drops it after the detail was closed', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
@@ -1218,7 +1253,7 @@ describe('assistant context chip with an open stop', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
     const chat = await screen.findByRole('region', { name: 'Assistant' })
     expect(await within(chat).findByRole('button', { name: 'Remove Sintra from the question' })).toBeInTheDocument()
-    await userEvent.click(within(chat).getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(within(chat).getByRole('button', { name: 'Back to plan' }))
 
     // The day sheet is back with the detail closed; the next chat gets the day only.
     await screen.findByRole('region', { name: 'Day plan' })
@@ -1238,7 +1273,7 @@ describe('assistant chat when the connection drops', () => {
     expect(screen.queryByRole('region', { name: 'Day plan' })).not.toBeInTheDocument()
     setOnline(false)
     expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back to plan' }))
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()

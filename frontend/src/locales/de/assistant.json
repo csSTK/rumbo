@@ -1,6 +1,5 @@
 {
   "title": "Assistent",
-  "close": "Assistent schließen",
   "send": "Senden",
   "messageLabel": "Nachricht",
   "placeholder": "Frag den Assistenten",
@@ -162,5 +161,19 @@
       "transfers": "Für welche Transfers zwischen meinen Stationen fehlt noch ein Transport?"
     },
     "asksAssistant": "Schickt eine Frage an den Assistenten"
+  },
+  "back": {
+    "plan": {
+      "label": "Zurück zum Plan",
+      "text": "Plan"
+    },
+    "map": {
+      "label": "Zurück zur Karte",
+      "text": "Karte"
+    },
+    "trip": {
+      "label": "Zurück zur Reise",
+      "text": "Reise"
+    }
   }
 }

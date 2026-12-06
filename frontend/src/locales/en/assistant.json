@@ -1,6 +1,5 @@
 {
   "title": "Assistant",
-  "close": "Close assistant",
   "send": "Send",
   "messageLabel": "Message",
   "placeholder": "Ask the assistant",
@@ -162,5 +161,19 @@
       "transfers": "Which transfers between my stays still need transport?"
     },
     "asksAssistant": "Sends a question to the assistant"
+  },
+  "back": {
+    "plan": {
+      "label": "Back to plan",
+      "text": "Plan"
+    },
+    "map": {
+      "label": "Back to map",
+      "text": "Map"
+    },
+    "trip": {
+      "label": "Back to trip",
+      "text": "Trip"
+    }
   }
 }
