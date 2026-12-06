@@ -2,13 +2,21 @@ from typing import Annotated
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth import service
-from rumbo.auth.limits import link_limiters
+from rumbo.auth.limits import WINDOW_SECONDS, code_limiters, link_limiters
 from rumbo.auth.models import Session, User
-from rumbo.auth.schemas import AuthConfig, LinkRequest, SettingsUpdate, UserOut, VerifyRequest
+from rumbo.auth.schemas import (
+    AuthConfig,
+    CodeOut,
+    CodeRequest,
+    LinkRequest,
+    SettingsUpdate,
+    UserOut,
+    VerifyRequest,
+)
 from rumbo.common.auth import (
     clear_session_cookies,
     current_session,
@@ -20,6 +28,8 @@ from rumbo.common.db import get_session
 from rumbo.common.errors import CodedHTTPException
 from rumbo.config import Settings, get_settings
 
+NONCE_COOKIE = "rumbo_login_nonce"
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 # Mounted at /api by main.py, so the path is /api/me. Write-only: the current user is read
 # from GET /api/auth/me, which PATCH returns in the same shape.
@@ -30,16 +40,39 @@ me_router = APIRouter(prefix="/me", tags=["auth"])
 async def request_link(
     body: LinkRequest,
     request: Request,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
+    # The nonce cookie binds the link to this browser. It is set whatever the address is (known,
+    # unknown, not allowed, limited), so the response reveals nothing about the address.
+    # A well-formed cookie from this browser is kept, so a second request (or a refused one)
+    # does not break the binding of an earlier link.
+    existing = request.cookies.get(NONCE_COOKIE)
+    nonce = existing if service.well_formed_nonce(existing) and existing else service.new_nonce()
+    response.set_cookie(
+        NONCE_COOKIE,
+        nonce,
+        max_age=int(service.MAGIC_LINK_TTL.total_seconds()),
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/api/auth",
+    )
     limiters = link_limiters(request, settings)
     ip = client_ip(request, settings)
     # Evaluate both so each records the attempt.
     email_ok = limiters.by_email.allow(body.email)
     ip_ok = limiters.by_ip.allow(ip)
     if email_ok and ip_ok:
-        await service.request_magic_link(db, settings, body.email, mail_cap=limiters.instance)
+        await service.request_magic_link(
+            db,
+            settings,
+            body.email,
+            mail_cap=limiters.instance,
+            nonce=nonce,
+            user_agent=request.headers.get("user-agent"),
+        )
     return {"status": "accepted"}
 
 
@@ -67,25 +100,85 @@ def require_same_origin(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site request refused")
 
 
+def _clear_nonce(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        NONCE_COOKIE,
+        path="/api/auth",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
 @router.post(
     "/verify",
-    status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(require_same_origin)],
+    responses={204: {"description": "Signed in"}, 200: {"model": CodeOut}},
 )
 async def confirm_link(
     body: VerifyRequest,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
-    user = await service.consume_magic_link(db, body.token)
-    if user is None:
+    """Sign in with the link's token when this is the browser that requested it (or `force`);
+    from any other browser answer 200 with a code to type on the requesting device instead."""
+    result = await service.open_link(
+        db, settings, body.token, request.cookies.get(NONCE_COOKIE), force=body.force
+    )
+    if result is None:
         # Same answer for unknown, used and expired tokens.
         raise CodedHTTPException(
             status.HTTP_400_BAD_REQUEST, "invalid_link", "This sign-in link is invalid or expired"
         )
+    if isinstance(result, service.PendingCode):
+        out = CodeOut(
+            code=result.code, device_hint=result.device_hint, requested_at=result.requested_at
+        )
+        return JSONResponse(out.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+    session_token = await service.create_session(db, result)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_session_cookies(response, settings, session_token)
+    _clear_nonce(response, settings)
+    return response
+
+
+@router.post(
+    "/code",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_same_origin)],
+)
+async def sign_in_with_code(
+    body: CodeRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    limiters = code_limiters(request)
+    nonce = request.cookies.get(NONCE_COOKIE)
+    limited = CodedHTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "rate_limited",
+        "Too many attempts, try again later",
+        headers={"Retry-After": str(WINDOW_SECONDS)},
+    )
+    # Refused per IP first: no database work and no charge to the instance-wide cap.
+    if not limiters.by_ip.allow(client_ip(request, settings)):
+        raise limited
+    # The instance-wide cap only counts tries of a real requester, so noise from many addresses
+    # cannot lock everyone out of code sign-in.
+    if await service.nonce_is_live(db, nonce) and not limiters.instance.allow("instance"):
+        raise limited
+    user = await service.verify_code(db, settings, nonce, body.code)
+    if user is None:
+        # Same answer for a wrong, expired, used or burned code and for a missing nonce.
+        raise CodedHTTPException(
+            status.HTTP_400_BAD_REQUEST, "invalid_code", "This code is invalid or expired"
+        )
     session_token = await service.create_session(db, user)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
+    _clear_nonce(response, settings)
     return response
 
 

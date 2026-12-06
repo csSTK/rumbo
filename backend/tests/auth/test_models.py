@@ -90,23 +90,3 @@ async def test_magic_link_token_login_code_columns_default_to_unset(
     assert token.code_hash is None
     assert token.code_expires_at is None
     assert token.code_attempts == 0
-
-
-async def test_consume_magic_link_accepts_a_token_without_nonce_hash(
-    db_session: AsyncSession,
-) -> None:
-    from rumbo.auth.service import consume_magic_link
-    from rumbo.common.auth import hash_token
-
-    user = await _user(db_session)
-    db_session.add(
-        MagicLinkToken(
-            user_id=user.id,
-            token_hash=hash_token("old-token"),
-            expires_at=_later(),
-            nonce_hash=None,
-        )
-    )
-    await db_session.flush()
-    consumed = await consume_magic_link(db_session, "old-token")
-    assert consumed is not None and consumed.id == user.id
