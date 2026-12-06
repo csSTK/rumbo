@@ -1,9 +1,15 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 // A tall viewport keeps the whole sheet on screen.
 test.use({ viewport: { width: 390, height: 1100 } })
+
+// Before the trip (2026-11-10..12), so /trips/:id shows the plan and not Today.
+test.beforeEach(async ({ page }) => {
+  await pinClock(page, NOW)
+})
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -53,8 +59,7 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   api.signedIn()
   const server = backend(api)
 
-  // The trip's dates include the real date, so plain /trips/:id would open Today.
-  await page.goto(`/trips/${TRIP_ID}?overview=true`)
+  await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('link', { name: 'Budget' }).click()
   await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
   const day1 = page.getByRole('region', { name: /^Day 1/ })

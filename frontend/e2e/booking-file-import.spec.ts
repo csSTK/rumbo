@@ -2,10 +2,16 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from './fixtures/api'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
+
+// Before the trips (2026-11-10..12), so the trip pages show the plan and not Today.
+test.beforeEach(async ({ page }) => {
+  await pinClock(page, NOW)
+})
 const ICS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'two-bookings.ics')
 
 const trip = {
