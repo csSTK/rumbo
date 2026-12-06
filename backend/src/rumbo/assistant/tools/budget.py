@@ -6,18 +6,52 @@ A thin adapter over `budget.service`. Amounts are minor units of the trip curren
 
 import uuid
 from collections import defaultdict
+from datetime import UTC, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext
 from rumbo.assistant.tools.read import NoArgs
 from rumbo.auth.models import User
+from rumbo.bookings.models import Booking
 from rumbo.budget import service as budget_service
 from rumbo.trips import absences
 from rumbo.trips.models import Day, TripMember
 
 RECENT_EXPENSES = 10
+MAX_NIGHTS = 366
+SPREAD_TYPES = ("accommodation", "campsite")
+
+
+def _zone(booking: Booking) -> Any:
+    if booking.timezone:
+        try:
+            return ZoneInfo(booking.timezone)
+        except ZoneInfoNotFoundError, ValueError:
+            return UTC
+    return UTC
+
+
+def _booking_nights(booking: Booking | None) -> int:
+    """Nights of an accommodation/campsite booking: its local start date up to, not including,
+    its local end date (booking zone, UTC when unknown), at most 366. Fewer than two -> 0
+    (nothing to spread). Mirrors the frontend `bookingNights`."""
+    if booking is None or booking.type not in SPREAD_TYPES:
+        return 0
+    if booking.starts_at is None or booking.ends_at is None:
+        return 0
+    zone = _zone(booking)
+    nights = (
+        booking.ends_at.astimezone(zone).date() - booking.starts_at.astimezone(zone).date()
+    ).days
+    return min(nights, MAX_NIGHTS) if nights >= 2 else 0
+
+
+def _split_minor(amount: int, parts: int) -> list[int]:
+    base = int(amount / parts)  # truncates toward zero like the frontend
+    return [amount - base * (parts - 1) if i == 0 else base for i in range(parts)]
 
 
 async def member_names(ctx: ToolContext) -> dict[uuid.UUID, str]:
@@ -37,8 +71,30 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
     if trip.daily_budget_minor is None or trip.daily_budget_currency != trip.currency:
         return []
     spent: dict[uuid.UUID, int] = defaultdict(int)
+    booking_ids = {e.booking_id for e in expenses if e.booking_id is not None}
+    bookings: dict[uuid.UUID, Booking] = {}
+    if booking_ids:
+        found = await ctx.db.scalars(
+            select(Booking).where(Booking.id.in_(booking_ids), Booking.trip_id == trip.id)
+        )
+        bookings = {b.id: b for b in found}
+    # Day dates are start_date + position; without a start date nothing can be spread.
+    day_by_date: dict[Any, uuid.UUID] = {}
+    if trip.start_date is not None:
+        day_rows = await ctx.db.execute(
+            select(Day.id, Day.position).where(Day.trip_id == trip.id, Day.deleted_at.is_(None))
+        )
+        day_by_date = {trip.start_date + timedelta(days=pos): did for did, pos in day_rows}
     for e in expenses:
-        if e.day_id is not None:
+        booking = bookings.get(e.booking_id) if e.booking_id else None
+        nights = _booking_nights(booking)
+        if nights and booking and booking.starts_at and trip.start_date is not None:
+            first = booking.starts_at.astimezone(_zone(booking)).date()
+            for i, part in enumerate(_split_minor(e.amount_trip_minor, nights)):
+                night_day = day_by_date.get(first + timedelta(days=i))
+                if night_day is not None:  # nights outside the trip's days have no daily budget
+                    spent[night_day] += part
+        elif e.day_id is not None:
             spent[e.day_id] += e.amount_trip_minor
     if not spent:
         return []
