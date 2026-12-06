@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { e2ePort } from './e2e-config/port'
 import { needsPreview } from './e2e-config/servers'
+import { skipsPreviewBuild } from './e2e-config/skipBuild'
 
 const port = e2ePort(import.meta.dirname)
 const baseURL = `http://localhost:${port}`
@@ -10,10 +11,10 @@ const baseURL = `http://localhost:${port}`
 const previewPort = process.env.E2E_PORT ? port + 1 : e2ePort(`${import.meta.dirname}#preview`)
 const previewURL = `http://localhost:${previewPort}`
 // Build + preview only when the run can include the pwa project (focused chromium runs skip it).
-// Set E2E_SKIP_BUILD=1 when dist/ is already built (CI does).
+// Set E2E_SKIP_BUILD=1 (or true) when dist/ is already built (CI does); 0 or empty still builds.
 const pwaSpecs = readdirSync(`${import.meta.dirname}/e2e`).filter((f) => /^pwa.*\.spec\.ts$/.test(f))
 const withPreview = needsPreview(process.argv, pwaSpecs)
-const previewBuild = process.env.E2E_SKIP_BUILD ? '' : 'pnpm build && '
+const previewBuild = skipsPreviewBuild() ? '' : 'pnpm build && '
 
 const visualProjects: PlaywrightTestConfig['projects'] = [
     {
