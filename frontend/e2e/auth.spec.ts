@@ -22,6 +22,36 @@ test('requesting a link shows the check-your-mail screen', async ({ page, api })
   await expect(page.getByText(/ada@example\.com/)).toBeVisible()
 })
 
+test('after requesting a link, the code from another device signs in', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  api.mock('POST', '/api/auth/code', { status: 204 })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await page.getByLabel('Sign-in code').fill('123456')
+  api.mock('GET', '/api/auth/me', { body: user }) // the session now exists
+  api.mock('GET', '/api/trips', { body: [] })
+  const code = page.waitForRequest((r) => r.url().endsWith('/api/auth/code') && r.method() === 'POST')
+  await page.getByRole('button', { name: 'Sign in with code' }).click()
+  expect((await code).postDataJSON()).toEqual({ code: '123456' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+})
+
+test('a link opened on another device shows the code instead of signing in', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', {
+    body: { status: 'code', code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' },
+  })
+  await page.goto('/login/confirm#token=tok-123')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('482913')).toBeVisible()
+  await expect(page.getByText(/only enter this code on the device where you asked/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in on this device anyway' })).toBeVisible()
+})
+
 test('the mailed link opens a confirm page; the button signs in and lands on the trip list', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })

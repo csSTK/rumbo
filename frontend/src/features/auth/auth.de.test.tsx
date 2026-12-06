@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import * as api from './api'
@@ -26,6 +27,23 @@ describe('auth (de)', () => {
     wrap(<ConfirmSignInPage token="t" onSignedIn={() => {}} onNewLink={() => {}} />)
     expect(screen.getByRole('heading', { level: 1, name: 'Anmeldung bestätigen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anmelden' })).toBeInTheDocument()
+  })
+
+  it('translates the code field after requesting a link', async () => {
+    vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    wrap(<LoginPage />)
+    await userEvent.type(screen.getByLabelText('E-Mail'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Anmeldelink senden' }))
+    expect(await screen.findByLabelText('Anmeldecode')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mit Code anmelden' })).toBeInTheDocument()
+  })
+
+  it('translates the code screen', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValue({ status: 'code', code: '123456', device_hint: null, requested_at: '2026-12-06T10:00:00Z' })
+    wrap(<ConfirmSignInPage token="t" onSignedIn={() => {}} onNewLink={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Anmelden' }))
+    expect(await screen.findByRole('heading', { name: 'Dein Anmeldecode' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Trotzdem auf diesem Gerät anmelden' })).toBeInTheDocument()
   })
 
   it('translates the sign-out button', () => {

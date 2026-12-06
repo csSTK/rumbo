@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { devLogin, fetchAuthConfig, meQuery, requestLink } from './api'
+import { ApiError } from '../../shared/api/apiFetch'
+import { devLogin, fetchAuthConfig, meQuery, requestLink, submitCode } from './api'
 import './login.css'
 
 interface LoginPageProps {
@@ -15,9 +16,18 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const { t } = useTranslation('auth')
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
-  const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
-
   const client = useQueryClient()
+  const [code, setCode] = useState('')
+  const codeInput = useRef<HTMLInputElement>(null)
+  const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
+  const codeSignIn = useMutation({
+    mutationFn: (value: string) => submitCode(value),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: meQuery.queryKey })
+      onSignedIn?.()
+    },
+  })
+
   const config = useQuery({
     queryKey: ['auth', 'config'],
     queryFn: fetchAuthConfig,
@@ -32,6 +42,10 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
     },
   })
 
+  useEffect(() => {
+    if (sentTo !== null) codeInput.current?.focus()
+  }, [sentTo])
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const address = email.trim()
@@ -39,24 +53,63 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   }
 
   if (sentTo !== null) {
+    const codeError = codeSignIn.error
+    const codeErrorText =
+      codeError === null
+        ? null
+        : codeError instanceof ApiError && codeError.status === 429
+          ? t('login.rateLimited')
+          : codeError instanceof ApiError && codeError.code === 'invalid_code'
+            ? t('login.invalidCode')
+            : t('login.codeError')
     return (
       <section className="login">
-        <div className="login__card">
+        <form
+          className="login__card"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (/^\d{6}$/.test(code)) codeSignIn.mutate(code)
+          }}
+        >
           <h1 className="login__title">{t('login.sentTitle')}</h1>
-          <p className="login__text">
-            {t('login.sentText', { email: sentTo })}
-          </p>
+          <p className="login__text">{t('login.sentText', { email: sentTo })}</p>
+          <label className="login__label" htmlFor="login-code">
+            {t('login.codeLabel')}
+          </label>
+          <input
+            id="login-code"
+            ref={codeInput}
+            className="login__input login__input--code"
+            type="text"
+            name="code"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            pattern="[0-9]{6}"
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+          <p className="login__hint">{t('login.codeHint')}</p>
+          {codeErrorText !== null && (
+            <p role="alert" className="login__notice">
+              {codeErrorText}
+            </p>
+          )}
+          <button type="submit" className="login__button" disabled={codeSignIn.isPending || code.length !== 6}>
+            {codeSignIn.isPending ? t('login.codeBusy') : t('login.codeSubmit')}
+          </button>
           <button
             type="button"
             className="login__button login__button--quiet"
             onClick={() => {
               send.reset()
+              codeSignIn.reset()
+              setCode('')
               setSentTo(null)
             }}
           >
             {t('login.differentEmail')}
           </button>
-        </div>
+        </form>
       </section>
     )
   }

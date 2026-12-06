@@ -88,4 +88,53 @@ describe('LoginPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign in instantly (dev)' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/could not sign in/i))
   })
+
+  async function requestAndShowCode(onSignedIn?: () => void) {
+    vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    setup(false, false, onSignedIn)
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }))
+    return screen.findByLabelText('Sign-in code')
+  }
+
+  it('shows a one-time-code field after requesting a link', async () => {
+    const input = await requestAndShowCode()
+    expect(input).toHaveFocus()
+    expect(input).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(input).toHaveAttribute('inputmode', 'numeric')
+    expect(screen.getByRole('button', { name: 'Sign in with code' })).toBeDisabled()
+  })
+
+  it('posts the 6 digits and continues on success', async () => {
+    const onSignedIn = vi.fn()
+    const spy = vi.spyOn(api, 'submitCode').mockResolvedValue(undefined)
+    const input = await requestAndShowCode(onSignedIn)
+    await userEvent.click(input)
+    await userEvent.paste('123 456')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalled())
+    expect(spy).toHaveBeenCalledWith('123456')
+  })
+
+  it('shows a friendly text for a wrong code', async () => {
+    vi.spyOn(api, 'submitCode').mockRejectedValue(new ApiError(400, { code: 'invalid_code', message: 'x' }))
+    const input = await requestAndShowCode()
+    await userEvent.type(input, '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/wrong or expired/i)
+  })
+
+  it('shows a wait text on 429', async () => {
+    vi.spyOn(api, 'submitCode').mockRejectedValue(new ApiError(429, { code: 'rate_limited', message: 'x' }))
+    const input = await requestAndShowCode()
+    await userEvent.type(input, '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/too many attempts/i)
+  })
+
+  it('resets to the email form with Use a different email', async () => {
+    await requestAndShowCode()
+    await userEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  })
 })
