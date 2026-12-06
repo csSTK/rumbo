@@ -109,7 +109,15 @@ def test_non_backend_paths_are_ignored(backend: Path) -> None:
 
 
 def test_other_backend_files_are_ignored(backend: Path) -> None:
-    assert run(backend, "backend/README.md", "backend/scripts/gen_zone_countries.py") == []
+    assert run(backend, "backend/README.md") == []
+
+
+def test_script_change_selects_tests_ci(backend: Path) -> None:
+    assert run(backend, "backend/scripts/run_tests.py") == ["tests/ci"]
+
+
+def test_any_backend_script_change_selects_tests_ci(backend: Path) -> None:
+    assert run(backend, "backend/scripts/gen_zone_countries.py") == ["tests/ci"]
 
 
 def test_empty_input_gives_empty_selection(backend: Path) -> None:
