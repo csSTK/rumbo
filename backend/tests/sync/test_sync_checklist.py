@@ -261,7 +261,7 @@ async def test_quantity_syncs_both_ways_and_null_means_none(make_actor, db_sessi
 
 async def test_quantity_outside_range_is_rejected(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, _, t, _ = await _two_user_trip(make_actor, db_session)
-    for qty in (0, -1, 1000, "3"):
+    for qty in (0, -1, 1000, "3", True, 5.0):
         res = (await push(a, item_change(_id(), t, quantity=qty))).json()["results"][0]
         assert res["status"] == "rejected" and res["code"] == "invalid", (qty, res)
     row = await _create(a, t, quantity=999)
