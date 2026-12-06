@@ -71,7 +71,7 @@ test.describe('map gestures on a phone (other map screens)', () => {
     await page.getByRole('button', { name: 'Plan a new trip' }).click()
     const dialog = page.getByRole('dialog', { name: 'Where to?' })
     await boxSettled(page.getByRole('dialog', { name: 'Where to?' })) // sheet entrance animation
-    await dialog.getByRole('radio', { name: 'City trip' }).check({ force: true })
+    await dialog.getByRole('radio', { name: 'City trip' }).check()
     await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Lis')
     await dialog.getByRole('button', { name: /Lisbon/ }).click()
     await dialog.getByRole('button', { name: 'Add another city' }).click()

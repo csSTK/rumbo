@@ -73,7 +73,7 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   await sheet.getByLabel('Category').selectOption('fuel')
   await sheet.getByLabel('Date').fill('2026-11-10')
   await sheet.getByLabel('Note').fill('Diesel')
-  await sheet.getByText('Equally').click({ force: true })
+  await sheet.getByRole('radio', { name: 'Equally' }).check()
   await sheet.getByRole('button', { name: 'Save expense' }).click()
 
   await expect(day1.getByText('Diesel')).toBeVisible()
@@ -116,7 +116,7 @@ test('rejects exact amounts that do not add up', async ({ page, api }) => {
   const sheet = page.getByRole('dialog', { name: 'Add expense' })
   await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeInViewport() // sheet has slid up
   await sheet.getByLabel('Amount', { exact: true }).fill('10')
-  await sheet.getByText('Exact amounts').click({ force: true })
+  await sheet.getByRole('radio', { name: 'Exact amounts' }).check()
   await sheet.getByLabel('Amount for Ada').fill('4')
   await expect(sheet.getByRole('status')).toContainText('Left to assign')
   await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeDisabled()

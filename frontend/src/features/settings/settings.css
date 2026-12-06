@@ -142,6 +142,7 @@
 }
 
 .settings__segment-label {
+  pointer-events: none; /* clicks land on the radio overlay */
   display: flex;
   flex: 1;
   align-items: center;
