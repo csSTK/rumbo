@@ -401,3 +401,83 @@ async def test_add_stay_confirm_needs_editor_and_membership(  # type: ignore[no-
     member.role = "owner"
     await db_session.commit()
     assert (await a.get(f"/api/trips/{tid}/stays")).json() == []
+
+
+# a day delete inside a stay lowers the stay's nights (rumbo-11y.111): proposals stay consistent
+
+
+async def _live_day_counts(a, tid):  # type: ignore[no-untyped-def]
+    """(stay nights, number of live days of the stay) per live stay."""
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    return [
+        (s["nights"], sum(1 for d in days if d["stay_id"] == s["id"]))
+        for s in (await a.get(f"/api/trips/{tid}/stays")).json()
+    ]
+
+
+def _stay_days(days, stay):  # type: ignore[no-untyped-def]
+    return sorted((d for d in days if d["stay_id"] == stay["id"]), key=lambda d: d["position"])
+
+
+async def test_shrink_proposal_after_a_day_delete_ends_with_nights_equal_to_live_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 4)
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    _, card = await _propose(a, llm, sid, stay["id"], 2)
+    assert card is not None and card["status"] == "pending"
+    # the user deletes a middle day of the stay: its nights drop to 3
+    middle = _stay_days(days, stay)[1]
+    r = await a.delete(f"/api/trips/{tid}/days/{middle['id']}")
+    assert r.status_code == 204, r.text
+    assert await _live_day_counts(a, tid) == [(3, 3)]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text  # the proposal only needs a live stay
+    assert await _live_day_counts(a, tid) == [(2, 2)]
+
+
+async def test_extend_proposal_after_a_day_delete_ends_with_nights_equal_to_live_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 3)
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    _, card = await _propose(a, llm, sid, stay["id"], 5)
+    assert card is not None
+    r = await a.delete(f"/api/trips/{tid}/days/{_stay_days(days, stay)[-1]['id']}")
+    assert r.status_code == 204, r.text
+    assert await _live_day_counts(a, tid) == [(2, 2)]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    assert await _live_day_counts(a, tid) == [(5, 5)]
+
+
+async def test_proposal_for_a_stay_emptied_by_day_deletes_is_stale_not_a_500(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 2)
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    _, card = await _propose(a, llm, sid, stay["id"], 3)
+    assert card is not None
+    for day in _stay_days(days, stay):  # the last delete soft-deletes the emptied stay
+        assert (await a.delete(f"/api/trips/{tid}/days/{day['id']}")).status_code == 204
+    assert await _nights(a, tid) == []
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 409, r.text
+    assert await _nights(a, tid) == []
+    assert len((await a.get(f"/api/trips/{tid}/days")).json()) == 2  # only the two untouched days
+
+
+async def test_confirmed_shrink_leaves_nights_equal_to_live_days_and_days_gone(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 4)
+    _, card = await _propose(a, llm, sid, stay["id"], 1)
+    assert card is not None
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    assert await _live_day_counts(a, tid) == [(1, 1)]
+    assert len((await a.get(f"/api/trips/{tid}/days")).json()) == 3  # two own days + one night
