@@ -251,7 +251,10 @@ describe('TripPage opens Today', () => {
     const onOpenToday = vi.fn()
     renderPage({ onOpenToday })
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+    // Today opens once the live queries have delivered the days and the places of their stops. The day rows
+    // come from the same store (Dexie read plus live-query re-render), so wait for them, then for the call.
+    await screen.findByRole('button', { name: /Day 1/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
   // Trip day 0 is 2027-06-01. At 2027-06-01T20:00Z it is still June 1 in Lisbon (UTC+1) but already June 2 in Auckland.

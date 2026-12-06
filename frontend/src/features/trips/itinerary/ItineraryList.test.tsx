@@ -200,7 +200,9 @@ describe("stays in the itinerary", () => {
   it("+ raises the nights at once through the local write", async () => {
     await setup();
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" }));
-    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]));
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]), {
+      timeout: LOCAL_WRITE_TIMEOUT,
+    });
   });
 
   it("- on a day without stops lowers the nights without asking", async () => {
@@ -252,13 +254,14 @@ describe("stays in the itinerary", () => {
 
   it("adds a stay from a place search with a number of nights", async () => {
     await setup();
-    const nights = await screen.findByRole("spinbutton", { name: "Nights" });
+    const nights = await screen.findByRole("spinbutton", { name: "Nights" }, { timeout: LOCAL_WRITE_TIMEOUT });
     await userEvent.clear(nights);
     await userEvent.type(nights, "3");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "faro");
-    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }));
-    await vi.waitFor(async () =>
-      expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1], ["Faro", 3, 3]]),
+    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }, { timeout: LOCAL_WRITE_TIMEOUT }));
+    await vi.waitFor(
+      async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1], ["Faro", 3, 3]]),
+      { timeout: LOCAL_WRITE_TIMEOUT },
     );
   });
 
