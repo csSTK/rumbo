@@ -66,7 +66,7 @@ describe('LoginPage', () => {
     setup(false, false)
     await screen.findByLabelText('Email')
     await waitFor(() => expect(api.fetchAuthConfig).toHaveBeenCalled())
-    expect(screen.queryByRole('button', { name: /sign in instantly/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^sign in instantly \(dev\)$/i })).not.toBeInTheDocument()
   })
 
   it('shows the dev button when enabled; clicking it logs in and continues', async () => {

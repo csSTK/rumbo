@@ -64,10 +64,10 @@ describe('TripStatusCard', () => {
   it('lists what is missing with counts', async () => {
     await renderWithI18n(<TripStatusCard {...base} />)
     expect(screen.getByText(/Beijing 3 nights/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Xi'an: 2 nights without a place to sleep/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Shanghai: 1 night without a place to sleep/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Xi'an: 2 nights without a place to sleep$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Shanghai: 1 night without a place to sleep$/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /3 transfers without transport/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /3 days without stops/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^3 days without stops$/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Day 5: .*National Day/ })).toBeInTheDocument()
   })
 
@@ -105,7 +105,7 @@ describe('TripStatusCard', () => {
     const onOpenDay = vi.fn()
     await renderWithI18n(<TripStatusCard {...base} canEdit={false} onOpenDay={onOpenDay} />)
     expect(screen.getByText(/3 transfers without transport/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /transfers without transport/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^\d+ transfers? without transport/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Xi'an: 2 nights/ }))
     expect(onOpenDay).toHaveBeenCalledWith('d3')
   })
@@ -133,6 +133,6 @@ describe('TripStatusCard', () => {
 
   it('reads in German', async () => {
     await renderWithI18n(<TripStatusCard {...base} />, { language: 'de' })
-    expect(screen.getByRole('button', { name: /Xi'an: 2 Nächte ohne Schlafplatz/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Xi'an: 2 Nächte ohne Schlafplatz$/ })).toBeInTheDocument()
   })
 })

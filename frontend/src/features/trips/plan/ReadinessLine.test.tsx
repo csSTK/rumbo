@@ -23,21 +23,21 @@ describe('ReadinessLine', () => {
   it('shows the percentage and the open counts', async () => {
     await renderWithI18n(<ReadinessLine readiness={base} canEdit onAddLodging={vi.fn()} onAddTransport={vi.fn()} />)
     expect(screen.getByText('30% planned')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /4 nights without a bed/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /3 transfers open/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^4 nights without a bed$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^3 transfers open$/ })).toBeInTheDocument()
   })
 
   it('opens the lodging picker for the first uncovered night', async () => {
     const onAddLodging = vi.fn()
     await renderWithI18n(<ReadinessLine readiness={base} canEdit onAddLodging={onAddLodging} />)
-    await userEvent.click(screen.getByRole('button', { name: /nights without a bed/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^4 nights without a bed$/ }))
     expect(onAddLodging).toHaveBeenCalledWith({ first: 'd0', last: 'd1' })
   })
 
   it('opens Add transport with the gap defaults', async () => {
     const onAddTransport = vi.fn()
     await renderWithI18n(<ReadinessLine readiness={base} canEdit onAddTransport={onAddTransport} />)
-    await userEvent.click(screen.getByRole('button', { name: /transfers open/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^3 transfers open$/ }))
     expect(onAddTransport).toHaveBeenCalledWith(base.firstOpenGap!.defaults)
   })
 
@@ -63,8 +63,8 @@ describe('ReadinessLine', () => {
   it('is worded in German with plurals', async () => {
     await renderWithI18n(<ReadinessLine readiness={{ ...base, nightsOpen: 1, transfersOpen: 1 }} canEdit onAddLodging={vi.fn()} onAddTransport={vi.fn()} />, { language: 'de' })
     expect(screen.getByText('30 % geplant')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /1 Nacht ohne Bett/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /1 Transfer offen/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^1 Nacht ohne Bett$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^1 Transfer offen$/ })).toBeInTheDocument()
   })
 
   it('shows all planned when nothing is open', async () => {

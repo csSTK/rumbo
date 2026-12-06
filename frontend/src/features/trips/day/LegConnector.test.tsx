@@ -95,8 +95,8 @@ async function setup(opts: Opts = {}) {
 
 /** Opens the plan control and presses Load plan (plans load on demand only). */
 async function openAndLoad(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: /Transit plan|ÖPNV-Verbindung/ }));
-  const load = screen.getByRole("button", { name: /Load plan|Verbindung laden/ });
+  await user.click(screen.getByRole("button", { name: /^(?:Transit plan to Shibuya|ÖPNV-Verbindung nach Shibuya)$/ }));
+  const load = screen.getByRole("button", { name: /^(?:Load plan|Verbindung laden)$/ });
   await waitFor(() => expect(load).toBeEnabled());
   await user.click(load);
 }
@@ -124,13 +124,13 @@ describe("LegConnector transfer row", () => {
 describe("LegConnector transit plan", () => {
   it("hides the plan control when the server has no transit plans", async () => {
     await setup({ available: false });
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
   });
 
   it("hides the plan control when the day has no date", async () => {
     await setup({ date: null });
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
   });
 
   it("loads the plan for the day's date at 09:00 local time at the start stop", async () => {
@@ -148,7 +148,7 @@ describe("LegConnector transit plan", () => {
 
   it("opening the panel does not call the API", async () => {
     const { urls, user } = await setup();
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Load plan" })).toBeEnabled());
     await new Promise((r) => setTimeout(r, 50));
     expect(planUrls(urls)).toHaveLength(0);
@@ -168,7 +168,7 @@ describe("LegConnector transit plan", () => {
     expect(planUrls(urls)[1].searchParams.get("at")).toBe("2026-11-25T10:30:00+09:00");
     view.unmount();
     await renderWithI18n(ui);
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     await waitFor(() => expect(screen.getByLabelText(/Departure time/)).toHaveValue("10:30"));
   });
 
@@ -264,7 +264,7 @@ describe("LegConnector transit plan", () => {
         throw new TypeError("offline");
       },
     });
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     const saved = await screen.findByTestId("transit-saved");
     expect(saved).toHaveTextContent("Saved plan, may be outdated");
     expect(saved).toHaveTextContent(/6:20|18:20/);
@@ -280,7 +280,7 @@ describe("LegConnector transit plan", () => {
     const stored: CachedTransitPlan = { ...okPlan, at: "2026-11-25T18:20:00+09:00", fetchedAt: "2026-11-24T10:00:00Z" };
     await db.setMeta(transitMetaKey("t1", "a", "b"), stored);
     const { urls, user } = await setup({ configFails: true });
-    await user.click(await screen.findByRole("button", { name: /Transit plan/ }));
+    await user.click(await screen.findByRole("button", { name: "Transit plan to Shibuya" }));
     expect(await screen.findByTestId("transit-saved")).toHaveTextContent("Saved plan, may be outdated");
     expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toHaveAttribute("href", SOURCES);
     expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeInTheDocument();
@@ -290,7 +290,7 @@ describe("LegConnector transit plan", () => {
   it("stays hidden when the auth config fails and no config was ever stored", async () => {
     await setup({ configFails: true });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
   });
 
   it("remembers the loaded config for the next cold start", async () => {

@@ -444,7 +444,7 @@ describe('balances and settle up', () => {
   it('records a settlement from a suggestion and shows it in the list', async () => {
     await setup('owner', [split('e1')])
     renderAt(PATH)
-    await userEvent.click(await screen.findByRole('button', { name: /Mark as settled: Bo pays you/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Mark as settled: Bo pays you$/ }))
     await waitFor(async () => expect(await db.outbox.get(`settlements:${(await db.settlements.toArray())[0]?.id}`)).toBeTruthy())
     const [entry] = await db.outbox.toArray()
     expect(entry).toMatchObject({ table: 'settlements', base_version: null })
@@ -465,7 +465,7 @@ describe('balances and settle up', () => {
       await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
       await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
       renderAt(PATH)
-      await userEvent.click(await screen.findByRole('button', { name: /Mark as settled: Bo pays you/ }))
+      await userEvent.click(await screen.findByRole('button', { name: /^Mark as settled: Bo pays you$/ }))
       await waitFor(async () => expect((await db.outbox.toArray())[0]?.data).toMatchObject({ settled_on: '2026-11-11' }))
     } finally {
       vi.useRealTimers()
@@ -478,7 +478,7 @@ describe('balances and settle up', () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1') as never)
     renderAt(PATH)
-    await userEvent.click(await screen.findByRole('button', { name: /Undo settlement: Bo paid you/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Undo settlement: Bo paid you$/ }))
     await waitFor(async () => expect(await db.outbox.get('settlements:s1')).toMatchObject({ deleted: true }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument())
   })
