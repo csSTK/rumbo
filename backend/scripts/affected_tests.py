@@ -14,6 +14,8 @@ from pathlib import Path
 FULL = "FULL"
 SRC = "backend/src/rumbo/"
 TESTS = "backend/tests/"
+SCRIPTS = "backend/scripts/"
+SCRIPTS_TESTS_PKG = "ci"
 FULL_FILES = {
     "backend/pyproject.toml",
     "backend/alembic.ini",
@@ -109,6 +111,9 @@ def affected(changed: Iterable[str], backend: Path) -> tuple[str, dict[str, str]
         for prefix in (SRC, TESTS):
             if path.startswith(prefix):
                 direct.setdefault(path[len(prefix) :].split("/", 1)[0], path)
+        if path.startswith(SCRIPTS):
+            # Scripts import no feature package, so only their own tests (tests/ci) are selected.
+            direct.setdefault(SCRIPTS_TESTS_PKG, path)
     graph = import_graph(backend)
     reasons: dict[str, str] = {pkg: f"changed: {path}" for pkg, path in direct.items()}
     queue = list(direct)
