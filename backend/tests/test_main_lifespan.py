@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterator
 
 import pytest
 
@@ -8,12 +9,20 @@ from rumbo.main import create_app
 MISSING_KEY_MESSAGE = "RUMBO_SECRET_KEY is not set"
 
 
+@pytest.fixture(autouse=True)
+def fresh_settings_cache() -> Iterator[None]:
+    # Every test in this module starts and ends without a cached Settings, even when an
+    # assertion fails, so a key set here never reaches later tests.
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        get_settings.cache_clear()
+
+
 @pytest.fixture
 def empty_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUMBO_SECRET_KEY", "")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 async def test_lifespan_logs_error_when_secret_key_is_empty(
@@ -49,7 +58,6 @@ async def test_lifespan_is_silent_when_secret_key_is_set(
         async with app.router.lifespan_context(app):
             pass
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-    get_settings.cache_clear()
 
 
 async def test_lifespan_starts_with_a_short_secret_key_and_warns(
@@ -59,12 +67,9 @@ async def test_lifespan_starts_with_a_short_secret_key_and_warns(
     get_settings.cache_clear()
     app = create_app()
     entered = False
-    try:
-        with caplog.at_level(logging.INFO):
-            async with app.router.lifespan_context(app):
-                entered = True
-    finally:
-        get_settings.cache_clear()
+    with caplog.at_level(logging.INFO):
+        async with app.router.lifespan_context(app):
+            entered = True
     assert entered
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("openssl rand -base64 32" in w for w in warnings)
@@ -80,12 +85,9 @@ async def test_lifespan_starts_with_insecure_cookies_on_https_and_warns(
     get_settings.cache_clear()
     app = create_app()
     entered = False
-    try:
-        with caplog.at_level(logging.INFO):
-            async with app.router.lifespan_context(app):
-                entered = True
-    finally:
-        get_settings.cache_clear()
+    with caplog.at_level(logging.INFO):
+        async with app.router.lifespan_context(app):
+            entered = True
     assert entered
     assert any(
         "RUMBO_COOKIE_SECURE=true" in r.getMessage()
@@ -104,12 +106,9 @@ async def test_lifespan_starts_with_dev_login_on_a_public_host_and_warns(
     get_settings.cache_clear()
     app = create_app()
     entered = False
-    try:
-        with caplog.at_level(logging.INFO):
-            async with app.router.lifespan_context(app):
-                entered = True
-    finally:
-        get_settings.cache_clear()
+    with caplog.at_level(logging.INFO):
+        async with app.router.lifespan_context(app):
+            entered = True
     assert entered
     assert any(
         "RUMBO_DEV_LOGIN" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
