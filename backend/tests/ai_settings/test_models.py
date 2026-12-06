@@ -118,3 +118,15 @@ async def test_deleting_user_removes_ai_rows(db_session: AsyncSession) -> None:
     await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": user.id})
     for model in (UserAiSettings, UserAiProviderConfig, AiUsage):
         assert (await db_session.execute(select(model))).first() is None
+
+
+async def test_web_search_defaults_to_off_and_zero_searches(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    settings = UserAiSettings(user_id=user.id)
+    usage = AiUsage(user_id=user.id, feature="chat", provider="anthropic", model="m")
+    db_session.add_all([settings, usage])
+    await db_session.flush()
+    await db_session.refresh(settings)
+    await db_session.refresh(usage)
+    assert settings.web_search_enabled is False
+    assert usage.web_searches == 0
