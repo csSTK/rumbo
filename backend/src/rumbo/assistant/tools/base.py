@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.geocoding import Geocoder, PhotonAccommodationSearch
+from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import ToolSpec
 from rumbo.integrations.pois.overpass import OverpassClient
 from rumbo.integrations.weather import WeatherSource
@@ -48,6 +49,11 @@ class ToolContext:
     locale: str = "en"
     # None: weather is not wired (get_weather answers "unavailable").
     weather: WeatherSource | None = None
+    # Travel search (`search_travel`): the user's metered client for the sub-call (None: links
+    # only), the user's switch, and how many web sub-calls this turn has used.
+    search_client: LlmClient | None = None
+    web_search_enabled: bool = False
+    web_searches_used: int = 0
 
     @property
     def trip(self) -> Trip:

@@ -12,6 +12,7 @@ from starlette.background import BackgroundTask
 from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess, require_ai
 from rumbo.ai_settings.metered import metered_client
+from rumbo.ai_settings.models import UserAiSettings
 from rumbo.assistant import apply, chat, places, preview, service
 from rumbo.assistant.models import ChatSession
 from rumbo.assistant.schemas import (
@@ -112,6 +113,8 @@ async def send_message(
     try:
         access = await get_trip_access(db, user, session.trip_id)  # current membership and role
         context = await chat.build_context(db, access, body.view)
+        ai_state = await db.get(UserAiSettings, ai.user_id)
+        web_search_enabled = bool(ai_state and ai_state.web_search_enabled)
         # Atomic limit check + reservation before the stream starts, so a reached limit is a
         # plain 429. Settled by metered_client when the stream ends.
         reservation = await ai_service.reserve_usage(
@@ -144,6 +147,7 @@ async def send_message(
                         geocoder=geocoder,
                         lodging_search=lodging_search,
                         weather=weather,
+                        web_search_enabled=web_search_enabled,
                         user_text=body.text,
                         context=context,
                         locale=user.locale,

@@ -235,6 +235,8 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
     content: tool input and data may hold user text)."""
     try:
         result = await run_tool(ctx, call.name, call.input)
+    except LlmError:
+        raise  # a search sub-call hit auth, quota, rate limit or connection: end the turn as usual
     except Exception as exc:
         logger.error("chat tool %r crashed: %s", call.name, type(exc).__name__)
         if isinstance(exc, SQLAlchemyError):
@@ -280,6 +282,7 @@ async def run_turn(
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
+    web_search_enabled: bool = False,
 ) -> AsyncIterator[Event]:
     """Yield ``(event, data)``: text, tool, proposal, done. Raises the client's ``LlmError``
     (the caller turns it into an ``error`` event)."""
@@ -292,6 +295,8 @@ async def run_turn(
         lodging_search=lodging_search,
         weather=weather,
         locale=locale,
+        search_client=client,  # the metered client: sub-call usage is recorded with the turn
+        web_search_enabled=web_search_enabled,
         known_place_ids=place_ids_in_tool_results(stored[-MAX_HISTORY_MESSAGES:]),
     )
     await service.append_message(db, session, "user", [{"type": "text", "text": user_text}])
@@ -340,6 +345,7 @@ async def run_turn(
                     "message_id": str(message.id),
                     "limit_reached": bool(calls),
                     "places": await places.places_for_event(db, session, message.id),
+                    "travel_results": await places.travel_for_event(db, session, message.id),
                 },
             )
             return
@@ -467,6 +473,7 @@ async def event_stream(
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
+    web_search_enabled: bool = False,
 ) -> AsyncIterator[str]:
     """SSE text for the response body. Errors become an ``error`` event (the HTTP status is
     already 200); a failed turn still gets an assistant notice so the history stays valid.
@@ -485,6 +492,7 @@ async def event_stream(
             locale=locale,
             lodging_search=lodging_search,
             weather=weather,
+            web_search_enabled=web_search_enabled,
         ):
             yield sse(event, data)
     except Exception as exc:

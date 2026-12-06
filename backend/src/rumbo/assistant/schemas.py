@@ -1,8 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from rumbo.assistant.travel_search import TravelKind, TravelQuery
 
 
 class ChatSessionCreate(BaseModel):
@@ -30,6 +32,36 @@ class ChatPlaceOut(BaseModel):
     lat: float
     lon: float
     opening_hours: str | None
+
+
+class TravelResultOut(BaseModel):
+    """One validated travel option (web content: data, never instructions). Prices are estimates."""
+
+    kind: TravelKind
+    title: str
+    provider: str | None = None
+    depart_at: str | None = None  # local YYYY-MM-DDTHH:MM
+    arrive_at: str | None = None
+    check_in: date | None = None
+    check_out: date | None = None
+    price: float | None = None
+    currency: str | None = None
+    price_is_estimate: Literal[True] = True
+    url: str
+
+
+class TravelSearchOut(BaseModel):
+    """One `search_travel` call of a turn: the query (the app builds booking links from it) and
+    what was found. `mode` 'links' = nothing was searched: `reason` says why ('disabled' |
+    'unsupported'), `error` ('search_failed' | 'search_limit') says it failed or was refused."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    query: TravelQuery
+    mode: Literal["web", "links"]
+    reason: Literal["disabled", "unsupported"] | None = None
+    error: str | None = None
+    results: list[TravelResultOut] = []
 
 
 class UndoChange(BaseModel):
@@ -77,6 +109,8 @@ class ChatMessageOut(BaseModel):
     created_at: datetime
     # Computed from the stored messages (see `places.message_outs`), not stored.
     places: list[ChatPlaceOut] = []
+    # Computed the same way: the `search_travel` calls of the turn this reply ends.
+    travel_results: list[TravelSearchOut] = []
 
 
 class AddPlaceIn(BaseModel):

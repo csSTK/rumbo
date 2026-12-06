@@ -21,6 +21,7 @@ READ = {
     "get_budget_summary",
     "get_weather",
     "get_bookings",
+    "search_travel",
 }
 WRITE = {
     "propose_changes",
