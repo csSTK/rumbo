@@ -168,17 +168,31 @@ async def test_rotate_works_without_ai_key_so_a_leak_can_always_be_revoked(  # t
     assert (await a.post(ROTATE)).status_code == 200
 
 
-async def test_rotate_without_imap_setting_is_503(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+async def test_rotate_without_imap_setting_is_503_and_keeps_the_token(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory, db_session
+) -> None:
     a = await make_actor("a@example.com")
+    _with_imap(a, IMAP)
+    await _with_ai_key(a)
+    before = (await a.get(ADDRESS)).json()
+    token_before = (await _user(db_session, "a@example.com")).inbox_token
     _with_imap(a, None)
     r = await a.post(ROTATE)
     assert r.status_code == 503
     assert r.json()["code"] == "INBOX_NOT_CONFIGURED"
+    await db_session.rollback()  # see anything the request committed
+    assert (await _user(db_session, "a@example.com")).inbox_token == token_before
+    _with_imap(a, IMAP)
+    assert (await a.get(ADDRESS)).json() == before
 
 
 async def test_rotate_is_rate_limited(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     _with_imap(a, IMAP)
-    codes = [(await a.post(ROTATE)).status_code for _ in range(8)]
+    responses = [await a.post(ROTATE) for _ in range(8)]
+    codes = [r.status_code for r in responses]
     assert codes[0] == 200
     assert codes[-1] == 429
+    retry_after = responses[-1].headers["Retry-After"]
+    assert retry_after.isdigit()
+    assert int(retry_after) > 0
