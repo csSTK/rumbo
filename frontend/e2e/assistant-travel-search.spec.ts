@@ -31,7 +31,12 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', '/api/ai-settings', {
-    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
+    body: {
+      active_provider: 'anthropic',
+      providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }],
+      web_search_enabled: false,
+      web_search_supported: true,
+    },
   })
   api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
   api.mock('POST', `/api/trips/${TRIP_ID}/chat-sessions`, { status: 201, body: session })
@@ -84,4 +89,20 @@ test('travel search: a links-only reply explains how to turn web search on', asy
   await expect(cards.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
   await expect(cards.getByRole('link', { name: /^Google Flights/ })).toBeVisible()
   await expect(cards.getByRole('listitem')).toHaveCount(0)
+})
+
+test('travel search: an unsupported provider hint links to the AI settings', async ({ page, api }) => {
+  await setup(page, api, { query, mode: 'links', reason: 'unsupported', error: null, results: [] })
+  const chat = await ask(page)
+  const cards = chat.getByRole('region', { name: 'Travel options' })
+  await expect(cards.getByText(/has no web search/)).toBeVisible()
+  await expect(cards.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
+})
+
+test('travel search: a failed search says so and keeps the links', async ({ page, api }) => {
+  await setup(page, api, { query, mode: 'links', reason: null, error: 'search_failed', results: [] })
+  const chat = await ask(page)
+  const cards = chat.getByRole('region', { name: 'Travel options' })
+  await expect(cards.getByText(/did not work this time/)).toBeVisible()
+  await expect(cards.getByRole('link', { name: /^Google Flights/ })).toBeVisible()
 })

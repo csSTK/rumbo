@@ -167,9 +167,13 @@ function WebSearchSection({ settings }: { settings: AiSettings }) {
         />
       </label>
       <p id="ai-websearch-note" className="ai-settings__text">
-        {supported ? t('ai.webSearch.cost') : t('ai.webSearch.unsupported')}
+        {supported
+          ? t('ai.webSearch.cost')
+          : settings.active_provider === null
+            ? t('ai.webSearch.noProvider')
+            : t('ai.webSearch.unsupported')}
       </p>
-      {supported && <p className="ai-settings__text">{t('ai.webSearch.off')}</p>}
+      {supported && !checked && <p className="ai-settings__text">{t('ai.webSearch.off')}</p>}
       {!online && (
         <p id="ai-websearch-offline" className="ai-settings__text">
           {t('ai.offline')}

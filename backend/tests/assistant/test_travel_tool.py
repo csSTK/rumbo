@@ -14,6 +14,7 @@ from rumbo.bookings.models import Booking
 from rumbo.integrations.llm.types import (
     Citation,
     LlmAuthError,
+    LlmOutputError,
     LlmRateLimitError,
     LlmRequest,
     LlmResponse,
@@ -167,6 +168,18 @@ async def test_unsupported_provider_returns_links_mode_without_call(  # type: ig
     assert done[1]["travel_results"][0]["mode"] == "links"
 
 
+async def test_switch_off_and_unsupported_provider_says_unsupported(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(
+        make_actor, db_session, monkeypatch, enabled=False, supported=False
+    )
+    client.script = [reply(_search()), reply("Links.")]
+    done = _events(await send_message(a, sid))[-1]
+    assert client.sub_requests == []
+    assert done[1]["travel_results"][0]["reason"] == "unsupported"
+
+
 async def test_switch_on_runs_sub_call_and_returns_web_results(  # type: ignore[no-untyped-def]
     make_actor, db_session, monkeypatch
 ) -> None:
@@ -225,6 +238,48 @@ async def test_third_web_search_in_one_turn_is_refused_with_a_coded_note(  # typ
     payloads = _tool_payload(client.requests[1])
     assert len(payloads) == 3 and "search_limit" in payloads[2] and "note" in payloads[2]
     assert "search_limit" not in payloads[0]
+
+
+async def test_turn_budget_is_two_billed_searches_across_sub_calls(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
+    first = _answer()
+    first.usage = first.usage.model_copy(update={"web_searches": 2})
+    client.searches = [first, _answer()]
+    done = _events(await send_message(a, sid))[-1]
+    assert [r.web_search_max_uses for r in client.sub_requests] == [2]
+    modes = [(t["mode"], t["error"]) for t in done[1]["travel_results"]]
+    assert modes == [("web", None), ("links", "search_limit")]
+
+
+async def test_second_sub_call_gets_the_remaining_budget(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
+    one = _answer()
+    one.usage = one.usage.model_copy(update={"web_searches": 1})
+    client.searches = [one, _answer()]
+    await send_message(a, sid)
+    assert [r.web_search_max_uses for r in client.sub_requests] == [2, 1]
+
+
+async def test_structured_retry_is_skipped_when_no_budget_remains(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
+    one = _answer()
+    one.usage = one.usage.model_copy(update={"web_searches": 1})
+    client.searches = [one, LlmOutputError("bad")]
+    done = _events(await send_message(a, sid))[-1]
+    assert len(client.sub_requests) == 2  # no third request: the retry had no budget
+    assert [(t["mode"], t["error"]) for t in done[1]["travel_results"]] == [
+        ("web", None),
+        ("links", "search_failed"),
+    ]
 
 
 # --- untrusted results ----------------------------------------------------------------

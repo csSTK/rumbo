@@ -127,7 +127,7 @@
     "disabledLink": "KI-Einstellungen öffnen",
     "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
     "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
-    "search_limit": "Du hast das heutige Limit für Reisesuchen erreicht. Nutze stattdessen die Links unten.",
+    "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Links unten oder frag in einer neuen Nachricht erneut.",
     "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen, damit sie in deine Reise kommt."
   },
   "places": {

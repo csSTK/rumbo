@@ -32,8 +32,8 @@ export interface ChatPlace {
 
 export interface TravelPlaceRef {
   name: string
-  lat: number
-  lon: number
+  lat: number | null
+  lon: number | null
 }
 
 /** One travel search the assistant ran in a turn (`search_travel`), as the server stored it. */

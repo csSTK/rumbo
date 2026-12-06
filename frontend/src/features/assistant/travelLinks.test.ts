@@ -31,7 +31,7 @@ describe("travelLinks", () => {
       {
         site: "google_flights",
         labelKey: "assistant:travel.site.google_flights",
-        url: "https://www.google.com/travel/flights?q=Flights+from+M%C3%BCnchen+to+Porto+Alegre+on+2026-05-01+through+2026-05-08",
+        url: "https://www.google.com/travel/flights?q=Flights+from+M%C3%BCnchen+to+Porto+Alegre+on+2026-05-01+through+2026-05-08+for+2+passengers",
       },
     ]);
   });
@@ -70,6 +70,27 @@ describe("travelLinks", () => {
       "https://www.booking.com/searchresults.html?ss=Lisbon",
       "https://www.google.com/travel/search?q=Hotels+in+Lisbon",
     ]);
+  });
+
+  it("puts one passenger in singular and ignores travellers for ground links", () => {
+    expect(urls({ kind: "flight", from: { name: "Berlin" }, to: { name: "Lisbon" }, travellers: 1 })).toEqual([
+      "https://www.google.com/travel/flights?q=Flights+from+Berlin+to+Lisbon+for+1+passenger",
+    ]);
+    expect(urls({ ...train, travellers: 4 })).toEqual(urls(train));
+  });
+
+  it("never builds a coordinate link from missing or null coordinates", () => {
+    const partial = urls({ ...train, from: { name: "Zürich", lat: 47.37 }, to: { name: "Wien" } });
+    const nulls = urls({
+      ...train,
+      from: { name: "Zürich", lat: null as unknown as number, lon: null as unknown as number },
+      to: { name: "Wien", lat: 48.2, lon: 16.37 },
+    });
+    for (const [, maps] of [partial, nulls]) {
+      expect(maps).toContain("origin=Z%C3%BCrich");
+      expect(maps).toContain("destination=Wien");
+      expect(maps).not.toContain("null");
+    }
   });
 
   it("returns no links when a required place is missing or malformed", () => {

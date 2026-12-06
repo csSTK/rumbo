@@ -21,7 +21,7 @@ from rumbo.assistant.tools.base import Output, Tool, ToolContext
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "search_travel"
-MAX_WEB_SEARCHES = 2  # sub-calls per turn
+MAX_WEB_SEARCHES = 2  # billed provider searches per chat turn (all sub-calls together)
 ERR_SEARCH_FAILED = "search_failed"
 ERR_SEARCH_LIMIT = "search_limit"
 LANGUAGES = ("en", "de")  # the only values that reach the sub-call prompt
@@ -88,17 +88,23 @@ def _out(
 async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
     query = ts.TravelQuery.model_validate(args.model_dump(by_alias=True))
     client = ctx.search_client
-    if not ctx.web_search_enabled:
-        out = _out(query, mode="links", reason="disabled")
-    elif client is None or not client.supports_web_search:
+    if client is None or not client.supports_web_search:
         out = _out(query, mode="links", reason="unsupported")
+    elif not ctx.web_search_enabled:
+        out = _out(query, mode="links", reason="disabled")
     elif ctx.web_searches_used >= MAX_WEB_SEARCHES:
         out = _out(query, mode="links", error=ERR_SEARCH_LIMIT)
     else:
-        ctx.web_searches_used += 1
         context = await ts.build_travel_context(ctx.db, ctx.trip.id)  # access: ctx.access
         language = ctx.locale if ctx.locale in LANGUAGES else "en"
-        outcome = await ts.search_travel_options(client, query, language=language, context=context)
+        outcome = await ts.search_travel_options(
+            client,
+            query,
+            language=language,
+            context=context,
+            max_searches=MAX_WEB_SEARCHES - ctx.web_searches_used,
+        )
+        ctx.web_searches_used += outcome.searches
         if outcome.error is not None:
             logger.info("chat travel search failed: %s", outcome.error)
             out = _out(query, mode="links", error=ERR_SEARCH_FAILED)

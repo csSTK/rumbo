@@ -2,13 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { BedDouble, Bus, ExternalLink, Plane, Ship, TrainFront } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
-import type { TravelResult, TravelSearch } from './api'
+import type { TravelPlaceRef, TravelResult, TravelSearch } from './api'
 import { travelLinks, type TravelPlace, type TravelQuery } from './travelLinks'
 
 const KIND_ICON = { flight: Plane, train: TrainFront, bus: Bus, ferry: Ship, accommodation: BedDouble } as const
 
-const place = (p: { name: string; lat: number; lon: number } | null): TravelPlace | undefined =>
-  p ? { name: p.name, lat: p.lat, lon: p.lon } : undefined
+const place = (p: TravelPlaceRef | null): TravelPlace | undefined =>
+  p ? { name: p.name, lat: p.lat ?? undefined, lon: p.lon ?? undefined } : undefined
 
 /** The stored query (nulls) as `travelLinks` takes it (optional fields). */
 function toQuery(q: TravelSearch['query']): TravelQuery {
@@ -79,7 +79,7 @@ function ResultCard({ r }: { r: TravelResult }) {
           {body}
           <ExternalLink className="travel__external" size={16} strokeWidth={2} aria-hidden />
           {' '}
-<span className="travel__sr">{t('travel.newTab')}</span>
+<span className="chat__sr">{t('travel.newTab')}</span>
         </a>
       ) : (
         <div className="travel__main">{body}</div>
@@ -111,7 +111,14 @@ function Search({ s }: { s: TravelSearch }) {
           </Link>
         </p>
       )}
-      {s.mode === 'links' && s.reason === 'unsupported' && <p className="travel__hint">{t('travel.unsupported')}</p>}
+      {s.mode === 'links' && s.reason === 'unsupported' && (
+        <p className="travel__hint">
+          {t('travel.unsupported')}{' '}
+          <Link to="/settings/ai" className="travel__link">
+            {t('travel.disabledLink')}
+          </Link>
+        </p>
+      )}
       {links.length > 0 && (
         <div role="group" aria-label={`${t('travel.searchOn')} ${label}`} className="travel__links">
           <span className="travel__links-label" aria-hidden>
@@ -122,7 +129,7 @@ function Search({ s }: { s: TravelSearch }) {
               {t(l.labelKey)}
               <ExternalLink size={14} strokeWidth={2} aria-hidden />
               {' '}
-<span className="travel__sr">{t('travel.newTab')}</span>
+<span className="chat__sr">{t('travel.newTab')}</span>
             </a>
           ))}
         </div>

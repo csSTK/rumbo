@@ -411,6 +411,24 @@ describe('AI settings web search', () => {
     expect(screen.getByText(/does not support web search/i)).toBeInTheDocument()
   })
 
+  it('asks to choose a provider first when none is active', async () => {
+    stubApi({ active: null, supported: false })
+    renderPage()
+    await screen.findByRole('switch', { name: 'Web search in chat' })
+    expect(screen.getByText('Choose an AI provider first, then you can turn web search on.')).toBeInTheDocument()
+    expect(screen.queryByText(/does not support web search/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the when-this-is-off line only while the switch is off', async () => {
+    stubApi({ active: 'anthropic', webSearch: true })
+    renderPage()
+    const sw = await screen.findByRole('switch', { name: 'Web search in chat' })
+    expect(sw).toBeChecked()
+    expect(screen.queryByText(/When this is off/)).not.toBeInTheDocument()
+    await userEvent.click(sw)
+    expect(await screen.findByText(/When this is off/)).toBeInTheDocument()
+  })
+
   it('keeps the switch enabled and focused while the save is pending', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))

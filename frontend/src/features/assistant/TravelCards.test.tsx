@@ -115,6 +115,19 @@ describe('TravelCards', () => {
     expect(screen.getByRole('link', { name: /TAP TP1932/ })).toHaveAttribute('href', 'https://example.com/a%20b')
   })
 
+  it('builds links from places without coordinates', async () => {
+    const q = search().query
+    await show([
+      search({
+        mode: 'links',
+        query: { ...q, kind: 'train', from: { name: 'Lisbon', lat: null, lon: null }, to: { name: 'Porto', lat: null, lon: null } },
+      }),
+    ])
+    const maps = screen.getByRole('link', { name: /^Google Maps/ }).getAttribute('href')!
+    expect(maps).toContain('origin=Lisbon')
+    expect(maps).not.toContain('null')
+  })
+
   it('shows stay dates for accommodation', async () => {
     await show([
       search({
@@ -139,15 +152,15 @@ describe('TravelCards', () => {
     expect(screen.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
   })
 
-  it('explains an unsupported provider without a settings link', async () => {
+  it('explains an unsupported provider with a link to the AI settings', async () => {
     await show([search({ mode: 'links', reason: 'unsupported' })])
     expect(screen.getByText(/has no web search/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Open AI settings' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
   })
 
   it.each([
     ['search_failed', /did not work this time/],
-    ['search_limit', /limit for travel searches/],
+    ['search_limit', /most travel searches for one message/],
   ] as const)('says %s in friendly words and keeps the links', async (error, text) => {
     await show([search({ mode: 'web', error })])
     expect(screen.getByText(text)).toBeInTheDocument()

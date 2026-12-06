@@ -49,6 +49,10 @@ function count(n: number | undefined): number | null {
   return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 30 ? n : null;
 }
 
+function isCoord(n: number | undefined): n is number {
+  return typeof n === "number" && Number.isFinite(n);
+}
+
 function link(site: TravelLink["site"], url: string): TravelLink {
   return { site, labelKey: `assistant:travel.site.${site}`, url };
 }
@@ -63,9 +67,11 @@ function flights(q: TravelQuery): TravelLink[] {
   if (!from || !to) return [];
   const depart = isoDate(q.depart_date);
   const back = depart ? isoDate(q.return_date) : null;
+  const guests = count(q.travellers);
   let text = `Flights from ${from} to ${to}`;
   if (depart) text += ` on ${depart}`;
   if (back) text += ` through ${back}`;
+  if (guests) text += ` for ${guests} ${guests === 1 ? "passenger" : "passengers"}`;
   return [link("google_flights", `https://www.google.com/travel/flights?${query({ q: text })}`)];
 }
 
@@ -94,13 +100,14 @@ function accommodation(q: TravelQuery): TravelLink[] {
   ];
 }
 
+/** Train, bus and ferry links: Rome2rio and Google Maps transit take no traveller count, so `travellers` is ignored here. */
 function ground(q: TravelQuery): TravelLink[] {
   const from = name(q.from);
   const to = name(q.to);
   if (!from || !to || !q.from || !q.to) return [];
   const rome2rio = `https://www.rome2rio.com/map/${encodeURIComponent(from)}/${encodeURIComponent(to)}`;
   const byCoords =
-    q.from.lat !== undefined && q.from.lon !== undefined && q.to.lat !== undefined && q.to.lon !== undefined
+    isCoord(q.from.lat) && isCoord(q.from.lon) && isCoord(q.to.lat) && isCoord(q.to.lon)
       ? transitUrl({ latitude: q.from.lat, longitude: q.from.lon }, { latitude: q.to.lat, longitude: q.to.lon })
       : null;
   const maps = byCoords ?? `https://www.google.com/maps/dir/?${query({ api: "1", origin: from, destination: to, travelmode: "transit" })}`;

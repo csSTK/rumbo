@@ -80,7 +80,8 @@
       "toggle": "Websuche im Chat",
       "cost": "Der Assistent kann im Web nach Flügen, Zügen und Hotels suchen. Die Suchen rechnet dein KI-Anbieter über deinen eigenen Schlüssel ab. Die Ergebnisse sind Schätzungen mit Links zu den Buchungsseiten.",
       "off": "Ist die Websuche aus, zeigt der Chat weiterhin vorausgefüllte Suchlinks zu den Buchungsseiten, ohne zusätzliche Kosten.",
-      "unsupported": "Dein aktiver Anbieter unterstützt keine Websuche. Wähle einen anderen Anbieter, um sie einzuschalten."
+      "unsupported": "Dein aktiver Anbieter unterstützt keine Websuche. Wähle einen anderen Anbieter, um sie einzuschalten.",
+      "noProvider": "Wähle zuerst einen KI-Anbieter, dann kannst du die Websuche einschalten."
     }
   }
 }

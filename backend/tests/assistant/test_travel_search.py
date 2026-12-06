@@ -243,6 +243,15 @@ async def test_falls_back_to_text_when_structured_output_is_rejected() -> None:
     assert len(out.results) == 1 and out.error is None
 
 
+async def test_retry_gets_the_remaining_budget_and_is_skipped_without_one() -> None:
+    client = SearchClient(LlmRequestError("schema"), _answer([_item()]))
+    await search_travel_options(client, _flight_query(), max_searches=2)
+    assert [r.web_search_max_uses for r in client.requests] == [2, 1]
+    client = SearchClient(LlmRequestError("schema"), _answer([_item()]))
+    out = await search_travel_options(client, _flight_query(), max_searches=1)
+    assert len(client.requests) == 1 and out.error == ERR_MALFORMED
+
+
 async def test_malformed_replies_return_an_error_code() -> None:
     for resp in (reply("sorry, no JSON"), reply('{"results": "nope"}'), reply("{not json}")):
         out = await search_travel_options(SearchClient(resp), _flight_query())

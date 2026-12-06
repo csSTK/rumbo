@@ -815,6 +815,7 @@ button.chat__status-line:disabled {
 }
 
 .travel__main {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--space-4);
@@ -891,8 +892,10 @@ button.chat__status-line:disabled {
 }
 
 .travel__chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--size-touch);
   padding: 0 var(--space-7);
   border: thin solid var(--color-glass-border);
@@ -904,21 +907,8 @@ button.chat__status-line:disabled {
   text-decoration: none;
 }
 
-.travel__sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .travel__external {
   flex: none;
   margin-inline-start: auto;
   color: var(--color-ink-muted);
-}
-
-.travel__chip {
-  gap: var(--space-2);
 }

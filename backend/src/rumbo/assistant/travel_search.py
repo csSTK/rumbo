@@ -174,6 +174,9 @@ class TravelSearchOutcome:
     error: str | None = None
     dropped: int = 0
     usage: Usage = field(default_factory=Usage)
+    # Provider searches this call counts against the turn budget (at least 1, an assumption when
+    # a failed attempt reported nothing).
+    searches: int = 1
 
 
 # --- trip context ------------------------
@@ -449,6 +452,7 @@ async def search_travel_options(
     *,
     language: str = "en",
     context: TravelContext | None = None,
+    max_searches: int = MAX_SEARCHES,
 ) -> TravelSearchOutcome:
     """Run the web-search sub-call and return validated options.
 
@@ -456,21 +460,33 @@ async def search_travel_options(
     provider cannot combine search with structured output (`LlmRequestError`/`LlmOutputError`),
     one retry asks for the same JSON as text and parses it here. Refusals, truncation, an
     unsupported client and unparsable replies return an empty outcome with an error code. Auth,
-    rate-limit and connection errors propagate for the caller's usual handling."""
+    rate-limit and connection errors propagate for the caller's usual handling.
+
+    `max_searches` is the provider-search budget left (at least 1): it caps the request, and a
+    failed first attempt counts as one search, so the text retry runs only while budget remains."""
+    max_searches = max(1, max_searches)
     request = LlmRequest(
         system=TRAVEL_SEARCH_SYSTEM_PROMPT,
         messages=[Message(role="user", content=build_request_text(query, language, context))],
         web_search=True,
-        web_search_max_uses=MAX_SEARCHES,
+        web_search_max_uses=max_searches,
         response_schema=RawTravelResults,
         max_tokens=3000,
     )
+    spent = 0  # searches assumed used by a failed first attempt
     try:
         try:
             response = await client.complete(request)
         except LlmRequestError, LlmOutputError:
+            spent = 1
+            if max_searches - spent < 1:
+                return TravelSearchOutcome(error=ERR_MALFORMED, searches=spent)
             logger.info("travel search: structured output failed, retrying as text")
-            response = await client.complete(request.model_copy(update={"response_schema": None}))
+            response = await client.complete(
+                request.model_copy(
+                    update={"response_schema": None, "web_search_max_uses": max_searches - spent}
+                )
+            )
     except LlmWebSearchUnsupportedError:
         return TravelSearchOutcome(error=ERR_UNSUPPORTED)
     except LlmRefusalError:
@@ -478,9 +494,13 @@ async def search_travel_options(
     except LlmTruncatedError:
         return TravelSearchOutcome(error=ERR_TRUNCATED)
     except LlmRequestError, LlmOutputError:
-        return TravelSearchOutcome(error=ERR_MALFORMED)
+        return TravelSearchOutcome(error=ERR_MALFORMED, searches=max_searches)
 
-    outcome = TravelSearchOutcome(citations=list(response.citations), usage=response.usage)
+    outcome = TravelSearchOutcome(
+        citations=list(response.citations),
+        usage=response.usage,
+        searches=max(1, spent + response.usage.web_searches),
+    )
     entries = _entries(response)
     if entries is None:
         outcome.error = ERR_MALFORMED

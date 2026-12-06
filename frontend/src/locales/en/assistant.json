@@ -127,7 +127,7 @@
     "disabledLink": "Open AI settings",
     "unsupported": "Your AI provider has no web search, so you only get search links.",
     "search_failed": "The search did not work this time. Use the links below instead.",
-    "search_limit": "You have reached today's limit for travel searches. Use the links below instead.",
+    "search_limit": "That is the most travel searches for one message. Use the links below, or ask again in a new message.",
     "afterBooking": "After you book, import the confirmation in Bookings to add it to your trip."
   },
   "places": {
