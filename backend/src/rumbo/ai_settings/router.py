@@ -11,6 +11,7 @@ from rumbo.ai_settings.schemas import (
     ProviderConfigIn,
     ProviderOut,
     UsageSummary,
+    WebSearchIn,
 )
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
@@ -43,6 +44,12 @@ async def delete_provider(provider: Provider, user: CurrentUser, db: Db) -> Resp
 @router.put("/active")
 async def set_active(body: ActiveProviderIn, user: CurrentUser, db: Db) -> AiSettingsOut:
     await service.set_active_provider(db, user.id, body.provider)
+    return await service.get_settings_view(db, user.id)
+
+
+@router.put("/web-search")
+async def set_web_search(body: WebSearchIn, user: CurrentUser, db: Db) -> AiSettingsOut:
+    await service.set_web_search_enabled(db, user.id, body.enabled)
     return await service.get_settings_view(db, user.id)
 
 

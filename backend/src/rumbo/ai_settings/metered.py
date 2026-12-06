@@ -52,7 +52,12 @@ class MeteredClient(LlmClient):
             output_tokens=self.usage.output_tokens + usage.output_tokens,
             cache_read_tokens=self.usage.cache_read_tokens + usage.cache_read_tokens,
             cache_write_tokens=self.usage.cache_write_tokens + usage.cache_write_tokens,
+            web_searches=self.usage.web_searches + usage.web_searches,
         )
+
+    @property
+    def supports_web_search(self) -> bool:
+        return self._inner.supports_web_search
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
         self.calls += 1

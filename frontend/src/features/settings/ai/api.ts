@@ -17,6 +17,9 @@ export interface ProviderState {
 export interface AiSettings {
   active_provider: Provider | null
   providers: ProviderState[]
+  web_search_enabled: boolean
+  /** True when the active provider (and endpoint) can search the web. */
+  web_search_supported: boolean
 }
 
 export interface ProviderInput {
@@ -64,5 +67,12 @@ export function setActiveProvider(provider: Provider | null): Promise<AiSettings
   return apiFetch<AiSettings>('/ai-settings/active', {
     method: 'PUT',
     body: JSON.stringify({ provider }),
+  })
+}
+
+export function setWebSearchEnabled(enabled: boolean): Promise<AiSettings> {
+  return apiFetch<AiSettings>('/ai-settings/web-search', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
   })
 }

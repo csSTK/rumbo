@@ -21,6 +21,11 @@ class FakeClient(LlmClient):
         self.kwargs = kwargs
         self.checked = False
         self.closed = False
+        self.web_search_supported = False
+
+    @property
+    def supports_web_search(self) -> bool:
+        return self.web_search_supported
 
     async def complete(self, request):  # type: ignore[no-untyped-def]
         raise NotImplementedError

@@ -45,6 +45,13 @@ class ProviderOut(BaseModel):
 class AiSettingsOut(BaseModel):
     active_provider: Provider | None
     providers: list[ProviderOut]
+    web_search_enabled: bool = False
+    # True when the active provider (and endpoint) can search the web; False without a provider.
+    web_search_supported: bool = False
+
+
+class WebSearchIn(BaseModel):
+    enabled: bool
 
 
 class ActiveProviderIn(BaseModel):

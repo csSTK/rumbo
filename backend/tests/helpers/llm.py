@@ -37,6 +37,11 @@ class ScriptedClient(LlmClient):
     """Plays scripted responses (or raises scripted errors); records every request."""
 
     provider = "anthropic"
+    web_search_supported = False  # tests set it on the instance or a subclass
+
+    @property
+    def supports_web_search(self) -> bool:
+        return self.web_search_supported
 
     def __init__(self) -> None:
         self.script: list[LlmResponse | LlmError] = []
