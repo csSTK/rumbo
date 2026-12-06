@@ -61,8 +61,8 @@ const base = {
 }
 
 describe('TripStatusCard', () => {
-  it('lists what is missing with counts', () => {
-    renderWithI18n(<TripStatusCard {...base} />)
+  it('lists what is missing with counts', async () => {
+    await renderWithI18n(<TripStatusCard {...base} />)
     expect(screen.getByText(/Beijing 3 nights/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Xi'an: 2 nights without a place to sleep/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Shanghai: 1 night without a place to sleep/ })).toBeInTheDocument()
@@ -73,14 +73,14 @@ describe('TripStatusCard', () => {
 
   it('opens the first open night of a stay', async () => {
     const onOpenDay = vi.fn()
-    renderWithI18n(<TripStatusCard {...base} onOpenDay={onOpenDay} />)
+    await renderWithI18n(<TripStatusCard {...base} onOpenDay={onOpenDay} />)
     await userEvent.click(screen.getByRole('button', { name: /Xi'an: 2 nights/ }))
     expect(onOpenDay).toHaveBeenCalledWith('d3')
   })
 
   it('opens the first empty day and the holiday day', async () => {
     const onOpenDay = vi.fn()
-    renderWithI18n(<TripStatusCard {...base} onOpenDay={onOpenDay} />)
+    await renderWithI18n(<TripStatusCard {...base} onOpenDay={onOpenDay} />)
     await userEvent.click(screen.getByRole('button', { name: /days without stops/ }))
     expect(onOpenDay).toHaveBeenLastCalledWith('d4')
     await userEvent.click(screen.getByRole('button', { name: /National Day/ }))
@@ -89,35 +89,35 @@ describe('TripStatusCard', () => {
 
   it('sends the transfer prompt', async () => {
     const onSend = vi.fn()
-    renderWithI18n(<TripStatusCard {...base} onSend={onSend} />)
+    await renderWithI18n(<TripStatusCard {...base} onSend={onSend} />)
     await userEvent.click(screen.getByRole('button', { name: /3 transfers without transport/ }))
     expect(onSend).toHaveBeenCalledWith('Which transfers between my stays still need transport?')
   })
 
-  it('makes no network request', () => {
+  it('makes no network request', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    renderWithI18n(<TripStatusCard {...base} />)
+    await renderWithI18n(<TripStatusCard {...base} />)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('lets a viewer open days but not send prompts', async () => {
     const onOpenDay = vi.fn()
-    renderWithI18n(<TripStatusCard {...base} canEdit={false} onOpenDay={onOpenDay} />)
+    await renderWithI18n(<TripStatusCard {...base} canEdit={false} onOpenDay={onOpenDay} />)
     expect(screen.getByText(/3 transfers without transport/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /transfers without transport/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Xi'an: 2 nights/ }))
     expect(onOpenDay).toHaveBeenCalledWith('d3')
   })
 
-  it('disables the prompt while the chat is busy', () => {
-    renderWithI18n(<TripStatusCard {...base} disabled />)
+  it('disables the prompt while the chat is busy', async () => {
+    await renderWithI18n(<TripStatusCard {...base} disabled />)
     expect(screen.getByRole('button', { name: /3 transfers without transport/ })).toBeDisabled()
   })
 
-  it('says the plan is complete when nothing is missing', () => {
+  it('says the plan is complete when nothing is missing', async () => {
     const full = days.map((d) => ({ ...d, lodging_id: 'l', stops: [stop] }))
-    renderWithI18n(
+    await renderWithI18n(
       <TripStatusCard {...base} days={full} stays={[stay('a', 'Beijing', 0, full)]} origin={null} transport={new Map()} holidays={[]} />,
     )
     expect(screen.getByText('Nothing missing, the plan is complete.')).toBeInTheDocument()
@@ -126,13 +126,13 @@ describe('TripStatusCard', () => {
 
   it('offers a route prompt when the trip has no stays', async () => {
     const onSend = vi.fn()
-    renderWithI18n(<TripStatusCard {...base} stays={[]} onSend={onSend} />)
+    await renderWithI18n(<TripStatusCard {...base} stays={[]} onSend={onSend} />)
     await userEvent.click(screen.getByRole('button', { name: /No route yet/ }))
     expect(onSend).toHaveBeenCalledWith('Help me plan the route for this trip.')
   })
 
-  it('reads in German', () => {
-    renderWithI18n(<TripStatusCard {...base} />, { language: 'de' })
+  it('reads in German', async () => {
+    await renderWithI18n(<TripStatusCard {...base} />, { language: 'de' })
     expect(screen.getByRole('button', { name: /Xi'an: 2 Nächte ohne Schlafplatz/ })).toBeInTheDocument()
   })
 })

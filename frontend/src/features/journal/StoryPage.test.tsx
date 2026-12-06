@@ -53,7 +53,7 @@ async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<
   for (const [dayId, text] of Object.entries(notes)) await entry(dayId, text)
   stubFetch(backend)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <StoryPage tripId={TRIP} />
     </QueryClientProvider>,
@@ -241,7 +241,7 @@ describe('StoryPage', () => {
       vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
       await seedItinerary(trip, 'owner', [day('d1', 0, stops)], [])
       const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 60_000 } } })
-      renderWithI18n(<QueryClientProvider client={client}><StoryPage tripId={TRIP} /></QueryClientProvider>, { language: 'en' })
+      await renderWithI18n(<QueryClientProvider client={client}><StoryPage tripId={TRIP} /></QueryClientProvider>, { language: 'en' })
       expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
     })
 

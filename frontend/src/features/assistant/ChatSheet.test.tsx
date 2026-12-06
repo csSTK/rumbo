@@ -286,7 +286,9 @@ describe('ChatSheet', () => {
       await waitFor(() => expect(working()).toBeNull())
       // The typed text is not lost and can be sent again.
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('second message')
-      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus() // focus returns after the wait
+      // Focus returns in an effect once the input is enabled again, so wait for it instead of reading it at once.
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled())
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
       expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
       expect(screen.queryByRole('alert')).toBeNull()
       expect(calls.filter((c) => c.key === `GET /api/trips/${TRIP}/chat-sessions`).length).toBeGreaterThanOrEqual(3)
@@ -428,7 +430,7 @@ describe('ChatSheet', () => {
       live.fail()
       await screen.findByRole('alert')
       expect(screen.queryByText('Try')).toBeNull()
-      expect(screen.queryByText('Where to eat?', { selector: '.chat__bubble' })).toBeNull()
+      expect(screen.queryByText('Where to eat?')).toBeNull()
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Where to eat?')
     })
 

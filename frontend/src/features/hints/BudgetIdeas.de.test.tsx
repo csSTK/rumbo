@@ -30,7 +30,7 @@ describe('BudgetIdeas in German', () => {
       'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <BudgetIdeas tripId="t1" dayId="d1" canEdit={false} onAdd={vi.fn()} />
       </QueryClientProvider>,
@@ -57,7 +57,7 @@ describe('BudgetIdeas overnight parking in German', () => {
       'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <BudgetIdeas tripId="t1" dayId="d1" canEdit={false} onAdd={vi.fn()} />
       </QueryClientProvider>,
@@ -72,7 +72,7 @@ describe('BudgetIdeas overnight parking in German', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     stubApi({})
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const view = renderWithI18n(
+    const view = await renderWithI18n(
       <QueryClientProvider client={client}>
         <BudgetIdeas tripId="t1" dayId="d1" canEdit onAdd={vi.fn()} />
       </QueryClientProvider>,
@@ -85,7 +85,7 @@ describe('BudgetIdeas overnight parking in German', () => {
       [`GET ${HINTS}`]: () => Response.json({ anchor: null, options: [], links: [] }),
       'GET /api/ai-settings': () => Response.json({ active_provider: null, providers: [] }),
     })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <BudgetIdeas tripId="t1" dayId="d1" canEdit onAdd={vi.fn()} />
       </QueryClientProvider>,

@@ -45,7 +45,7 @@ async function renderMembers() {
   )
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createAppRouter(client, createMemoryHistory({ initialEntries: [`/trips/${TRIP_ID}/members`] }))
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
@@ -98,7 +98,7 @@ describe('InvitationsSection (de)', () => {
       ),
     )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <InvitationsSection />
       </QueryClientProvider>,

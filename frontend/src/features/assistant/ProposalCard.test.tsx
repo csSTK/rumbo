@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { i18n } from '../../shared/i18n'
 import { seedItinerary } from '../trips/testSeed'
 import { getSnapshot, setPreview } from './mapChannel'
@@ -11,8 +12,8 @@ import { syncEngine } from '../../shared/offline/instance'
 import type { ProposalApplied } from './api'
 import { stubApi } from './testUtil'
 
-const card = (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
-  renderWithI18n(
+const card = async (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
+  await renderWithI18n(
     <ProposalCard
       summary="Lodging change"
       ops={ops}
@@ -28,24 +29,24 @@ const card = (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
 describe('ProposalCard set_lodging', () => {
   it('renders the add variant with the server label and confirm button', async () => {
     const onConfirm = vi.fn()
-    card([{ op: 'set_lodging', label: 'Stay at Hotel Sintra on day 2' }], onConfirm)
+    await card([{ op: 'set_lodging', label: 'Stay at Hotel Sintra on day 2' }], onConfirm)
     expect(screen.getByText('Stay at Hotel Sintra on day 2')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(onConfirm).toHaveBeenCalledOnce()
   })
 
-  it('renders the move variant with the day span', () => {
-    card([{ op: 'set_lodging', label: 'Change lodging to Hostel Porto on days 2-3' }])
+  it('renders the move variant with the day span', async () => {
+    await card([{ op: 'set_lodging', label: 'Change lodging to Hostel Porto on days 2-3' }])
     expect(screen.getByText('Change lodging to Hostel Porto on days 2-3')).toBeInTheDocument()
   })
 
-  it('renders the remove variant', () => {
-    card([{ op: 'set_lodging', label: 'Remove lodging Hotel Sintra' }])
+  it('renders the remove variant', async () => {
+    await card([{ op: 'set_lodging', label: 'Remove lodging Hotel Sintra' }])
     expect(screen.getByText('Remove lodging Hotel Sintra')).toBeInTheDocument()
   })
 
-  it('shows German confirm and reject buttons', () => {
-    renderWithI18n(
+  it('shows German confirm and reject buttons', async () => {
+    await renderWithI18n(
       <ProposalCard
         summary="Unterkunft"
         ops={[{ op: 'set_lodging', label: 'Remove lodging Hotel Sintra' }]}
@@ -64,14 +65,14 @@ describe('ProposalCard set_lodging', () => {
 })
 
 describe('ProposalCard op codes', () => {
-  const de = (ops: { op: string; label: string; code?: string; params?: Record<string, string | number> }[]) =>
-    renderWithI18n(
+  const de = async (ops: { op: string; label: string; code?: string; params?: Record<string, string | number> }[]) =>
+    await renderWithI18n(
       <ProposalCard summary="x" ops={ops} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
       { language: 'de' },
     )
 
-  it('renders lodging ops in German from code and params', () => {
-    de([
+  it('renders lodging ops in German from code and params', async () => {
+    await de([
       { op: 'set_lodging', label: 'Stay at Hotel Sintra on days 2-3', code: 'lodging_add', params: { name: 'Hotel Sintra', first: 2, last: 3 } },
       { op: 'set_lodging', label: 'x', code: 'lodging_move_one', params: { name: 'Hostel Porto', first: 2, last: 2 } },
       { op: 'set_lodging', label: 'x', code: 'lodging_remove', params: { name: 'Hotel Sintra' } },
@@ -81,8 +82,8 @@ describe('ProposalCard op codes', () => {
     expect(screen.getByText('Unterkunft Hotel Sintra entfernen')).toBeInTheDocument()
   })
 
-  it('renders itinerary ops in German', () => {
-    de([
+  it('renders itinerary ops in German', async () => {
+    await de([
       { op: 'add_stop', label: 'x', code: 'add_stop', params: { name: 'Sintra', day: 2 } },
       { op: 'set_stay_nights', label: 'x', code: 'set_stay_nights', params: { name: 'Porto', old: 2, new: 3 } },
     ])
@@ -94,16 +95,16 @@ describe('ProposalCard op codes', () => {
 describe('ProposalCard add_expense', () => {
   const params = { amount: '42.50', currency: 'EUR', category: 'food', date: '2026-11-10', payer: 'Ana', split: 'exact' }
   const op = (code: string) => [{ op: 'add_expense', label: 'x', code, params }]
-  it('shows amount, category, date and payer in English', () => {
-    card(op('add_expense') as never)
+  it('shows amount, category, date and payer in English', async () => {
+    await card(op('add_expense') as never)
     expect(screen.getByText('Add expense: 42.50 EUR (Food) on 11/10/2026, paid by Ana')).toBeInTheDocument()
   })
-  it('names a non-equal split', () => {
-    card(op('add_expense_split') as never)
+  it('names a non-equal split', async () => {
+    await card(op('add_expense_split') as never)
     expect(screen.getByText(/paid by Ana; split: Exact amounts$/)).toBeInTheDocument()
   })
-  it('renders the expense op in German with category, date and split', () => {
-    renderWithI18n(
+  it('renders the expense op in German with category, date and split', async () => {
+    await renderWithI18n(
       <ProposalCard summary="x" ops={op('add_expense_split') as never} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
       { language: 'de' },
     )
@@ -114,8 +115,8 @@ describe('ProposalCard add_expense', () => {
 })
 
 describe('ProposalCard summary code', () => {
-  const coded = (language: 'en' | 'de', count: number, summary = '') =>
-    renderWithI18n(
+  const coded = async (language: 'en' | 'de', count: number, summary = '') =>
+    await renderWithI18n(
       <ProposalCard
         summary={summary}
         summaryCode="add_places"
@@ -131,30 +132,30 @@ describe('ProposalCard summary code', () => {
       { language },
     )
 
-  it('renders the title from the code with the plural', () => {
-    coded('en', 2)
+  it('renders the title from the code with the plural', async () => {
+    await coded('en', 2)
     expect(screen.getByText('Add 2 places to a day')).toBeInTheDocument()
   })
 
-  it('uses the singular for one place', () => {
-    coded('en', 1)
+  it('uses the singular for one place', async () => {
+    await coded('en', 1)
     expect(screen.getByText('Add 1 place to a day')).toBeInTheDocument()
   })
 
-  it('renders the German title', () => {
-    coded('de', 3)
+  it('renders the German title', async () => {
+    await coded('de', 3)
     expect(screen.getByText('3 Orte zu einem Tag hinzufügen')).toBeInTheDocument()
   })
 
-  it('keeps the summary text when there is one', () => {
-    coded('en', 2, 'Custom summary')
+  it('keeps the summary text when there is one', async () => {
+    await coded('en', 2, 'Custom summary')
     expect(screen.getByText('Custom summary')).toBeInTheDocument()
   })
 })
 
 describe('ProposalCard op without catalog text', () => {
-  it('falls back to the server label when the code has no catalog key', () => {
-    renderWithI18n(
+  it('falls back to the server label when the code has no catalog key', async () => {
+    await renderWithI18n(
       <ProposalCard
         summary="Plan"
         ops={[{ op: 'made_up', label: 'Add stay Lisbon for 2 nights', code: 'made_up_code', params: { name: 'Lisbon' } }]}
@@ -171,8 +172,8 @@ describe('ProposalCard op without catalog text', () => {
 })
 
 describe('ProposalCard skeleton ops', () => {
-  const stay = (params: Record<string, string | number | boolean>, language: 'en' | 'de' = 'en') =>
-    renderWithI18n(
+  const stay = async (params: Record<string, string | number | boolean>, language: 'en' | 'de' = 'en') =>
+    await renderWithI18n(
       <ProposalCard
         summary="x"
         ops={[{ op: 'add_stay', label: 'server label', code: 'add_stay', params }]}
@@ -185,8 +186,8 @@ describe('ProposalCard skeleton ops', () => {
       />,
       { language },
     )
-  const transport = (extra: Record<string, string | number | boolean> = {}, language: 'en' | 'de' = 'en') =>
-    renderWithI18n(
+  const transport = async (extra: Record<string, string | number | boolean> = {}, language: 'en' | 'de' = 'en') =>
+    await renderWithI18n(
       <ProposalCard
         summary="x"
         ops={[
@@ -219,43 +220,43 @@ describe('ProposalCard skeleton ops', () => {
       { language },
     )
 
-  it('shows the add_stay label with nights and day range and no hint', () => {
-    stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 0 })
+  it('shows the add_stay label with nights and day range and no hint', async () => {
+    await stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 0 })
     expect(screen.getByText('Stay in Lisbon for 3 nights (days 2-4)')).toBeInTheDocument()
     expect(screen.queryByText(/adds/)).not.toBeInTheDocument()
   })
 
-  it('uses the singular for one night', () => {
-    stay({ name: 'Lisbon', nights: 1, first: 2, last: 2, appended: 0 })
+  it('uses the singular for one night', async () => {
+    await stay({ name: 'Lisbon', nights: 1, first: 2, last: 2, appended: 0 })
     expect(screen.getByText('Stay in Lisbon for 1 night (day 2)')).toBeInTheDocument()
   })
 
-  it('shows the days-appended hint', () => {
-    stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 2 })
+  it('shows the days-appended hint', async () => {
+    await stay({ name: 'Lisbon', nights: 3, first: 2, last: 4, appended: 2 })
     expect(screen.getByText('adds 2 days to the trip')).toBeInTheDocument()
   })
 
-  it('words add_stay in German', () => {
-    stay({ name: 'Lissabon', nights: 3, first: 2, last: 4, appended: 1 }, 'de')
+  it('words add_stay in German', async () => {
+    await stay({ name: 'Lissabon', nights: 3, first: 2, last: 4, appended: 1 }, 'de')
     expect(screen.getByText('3 Nächte in Lissabon (Tage 2-4)')).toBeInTheDocument()
     expect(screen.getByText('fügt der Reise 1 Tag hinzu')).toBeInTheDocument()
   })
 
-  it('shows the add_transport label with mode, date and local times with +1', () => {
-    transport()
+  it('shows the add_transport label with mode, date and local times with +1', async () => {
+    await transport()
     expect(screen.getByText('Train Berlin to Paris, 05/05/2027 10:00 PM-08:10 AM (+1)')).toBeInTheDocument()
   })
 
-  it('words add_transport in German with 24 h times', () => {
-    transport({ mode: 'flight' }, 'de')
+  it('words add_transport in German with 24 h times', async () => {
+    await transport({ mode: 'flight' }, 'de')
     expect(screen.getByText('Flug Berlin nach Paris, 05.05.2027 22:00-08:10 (+1)')).toBeInTheDocument()
   })
 
-  it('shows the estimated badge only for estimated times', () => {
-    const { unmount } = transport()
+  it('shows the estimated badge only for estimated times', async () => {
+    const { unmount } = await transport()
     expect(screen.queryByText('Estimated times')).not.toBeInTheDocument()
     unmount()
-    transport({ estimated: true })
+    await transport({ estimated: true })
     expect(screen.getByText('Estimated times')).toBeInTheDocument()
   })
 })
@@ -284,41 +285,41 @@ describe('ProposalCard new end date', () => {
       code: 'add_stay',
       params: { name: `P${i}`, nights: 2, first: 1, last: 2, appended: a },
     }))
-  const view = (appended: number[], state: 'pending' | 'confirmed' = 'pending', language: 'en' | 'de' = 'en') =>
-    renderWithI18n(
+  const view = async (appended: number[], state: 'pending' | 'confirmed' = 'pending', language: 'en' | 'de' = 'en') =>
+    await renderWithI18n(
       <ProposalCard summary="x" ops={stays(appended)} tripId={TRIP} state={state} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
       { language },
     )
 
   it('names the new end date of the trip', async () => {
     await seed('2027-05-01') // 3 days: ends 2027-05-03
-    view([2])
+    await view([2])
     expect(await screen.findByText('adds 2 days, the trip then ends 05/05/2027')).toBeInTheDocument()
   })
 
   it('accumulates the appended days of earlier stays in the card', async () => {
     await seed('2027-05-01')
-    view([2, 1])
+    await view([2, 1])
     expect(await screen.findByText('adds 2 days, the trip then ends 05/05/2027')).toBeInTheDocument()
     expect(screen.getByText('adds 1 day, the trip then ends 05/06/2027')).toBeInTheDocument()
   })
 
   it('words it in German', async () => {
     await seed('2027-05-01')
-    view([2], 'pending', 'de')
+    await view([2], 'pending', 'de')
     expect(await screen.findByText('fügt 2 Tage hinzu, die Reise endet dann am 05.05.2027')).toBeInTheDocument()
   })
 
   it('shows no date without a trip start date', async () => {
     await seed(null)
-    view([2])
+    await view([2])
     expect(await screen.findByText('adds 2 days to the trip')).toBeInTheDocument()
     expect(screen.queryByText(/ends/)).not.toBeInTheDocument()
   })
 
   it('shows no date once the proposal is confirmed', async () => {
     await seed('2027-05-01')
-    view([2], 'confirmed')
+    await view([2], 'confirmed')
     expect(await screen.findByText('adds 2 days to the trip')).toBeInTheDocument()
   })
 })
@@ -351,8 +352,8 @@ describe('ProposalCard per-op selection and preview', () => {
     removed_stops: [{ op_index: 2, stop_id: 's9', day_id: 'd1', name: 'Cascais', lat: 38, lon: -9 }],
     moved_stops: [{ op_index: 1, stop_id: 's5', day_id: 'd1', name: 'Sintra', lat: 38.8, lon: -9.4, from_day_id: 'd1', from_position: 0, to_position: 1 }],
   }
-  const open = (props: { canConfirm?: boolean; onConfirm?: (i?: number[]) => void; language?: 'en' | 'de' } = {}) =>
-    renderWithI18n(
+  const open = async (props: { canConfirm?: boolean; onConfirm?: (i?: number[]) => void; language?: 'en' | 'de' } = {}) =>
+    await renderWithI18n(
       <ProposalCard
         messageId="m1"
         summary="Changes"
@@ -372,23 +373,23 @@ describe('ProposalCard per-op selection and preview', () => {
     setPreview(null)
   })
 
-  it('shows a ticked checkbox per op for editors and none for viewers', () => {
+  it('shows a ticked checkbox per op for editors and none for viewers', async () => {
     stubApi({})
-    open()
+    await open()
     expect(screen.getAllByRole('checkbox')).toHaveLength(3)
     screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeChecked())
   })
 
-  it('shows no checkboxes to viewers', () => {
+  it('shows no checkboxes to viewers', async () => {
     stubApi({})
-    open({ canConfirm: false })
+    await open({ canConfirm: false })
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
   it('confirms only the ticked op indexes', async () => {
     stubApi({})
     const onConfirm = vi.fn()
-    open({ onConfirm })
+    await open({ onConfirm })
     await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(onConfirm).toHaveBeenCalledWith([0, 2])
@@ -396,14 +397,14 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('disables Confirm when no op is ticked', async () => {
     stubApi({})
-    open()
+    await open()
     for (const c of screen.getAllByRole('checkbox')) await userEvent.click(c)
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
   })
 
   it('fetches the preview for the ticked subset and publishes it to the map', async () => {
     const calls = stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
-    open()
+    await open()
     await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
     expect(calls[0].key).toBe('GET /api/chat-messages/m1/preview?ops=0%2C1%2C2')
     expect(getSnapshot().preview).toMatchObject({
@@ -419,7 +420,7 @@ describe('ProposalCard per-op selection and preview', () => {
       'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut),
       'GET /api/chat-messages/m1/preview?ops=0%2C2': () => Response.json({ ...previewOut, op_indexes: [0, 2] }),
     })
-    open()
+    await open()
     await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
     await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
     await waitFor(() => expect(calls.some((c) => c.key.endsWith('ops=0%2C2'))).toBe(true))
@@ -427,7 +428,7 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('renders the before/after summary with added and cleared warnings in English', async () => {
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
-    open()
+    await open()
     expect(await screen.findByText(/2 → 3 stops/)).toBeInTheDocument()
     expect(screen.getByText(/→ 2 h 30/)).toBeInTheDocument()
     expect(screen.getByText('Day 1 has no place to sleep.')).toBeInTheDocument()
@@ -436,7 +437,7 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('renders the summary and warnings in German', async () => {
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
-    open({ language: 'de' })
+    await open({ language: 'de' })
     expect(await screen.findByText(/2 → 3 Stopps/)).toBeInTheDocument()
     expect(screen.queryByText('Day 1 has no place to sleep.')).toBeNull()
     expect(screen.getByText(/Neue Warnungen/)).toBeInTheDocument()
@@ -446,7 +447,7 @@ describe('ProposalCard per-op selection and preview', () => {
   it('keeps the card usable and hides only the summary when the preview fails', async () => {
     const calls = stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json({ code: 'rate_limited', message: 'x' }, { status: 429 }) })
     const onConfirm = vi.fn()
-    open({ onConfirm })
+    await open({ onConfirm })
     await waitFor(() => expect(calls.length).toBeGreaterThan(0))
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByText(/stops/)).toBeNull()
@@ -457,7 +458,7 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('clears the map preview when it unmounts', async () => {
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
-    const { unmount } = open()
+    const { unmount } = await open()
     await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
     unmount()
     expect(getSnapshot().preview).toBeNull()
@@ -465,7 +466,7 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('labels the time as drive time, in a status region, and hides an unchanged time', async () => {
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut) })
-    open()
+    await open()
     expect(await screen.findByText(/Drive time 1 h → 2 h 30/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'What changes' })).toBeInTheDocument()
   })
@@ -473,7 +474,7 @@ describe('ProposalCard per-op selection and preview', () => {
   it('names walking time in German and omits the time when it is unchanged', async () => {
     const same = { ...previewOut, mode: 'walk', days: [{ ...previewOut.days[0], minutes_after: 60 }] }
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(same) })
-    open({ language: 'de' })
+    await open({ language: 'de' })
     expect(await screen.findByText(/2 → 3 Stopps/)).toBeInTheDocument()
     expect(screen.queryByText(/Gehzeit/)).toBeNull()
   })
@@ -485,7 +486,7 @@ describe('ProposalCard per-op selection and preview', () => {
       'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json(previewOut),
       'GET /api/chat-messages/m1/preview?ops=0%2C2': () => gate.then(() => Response.json(previewOut)) as unknown as Response,
     })
-    open()
+    await open()
     await screen.findByText(/2 → 3 stops/)
     await userEvent.click(screen.getByRole('checkbox', { name: 'Add Braga' }))
     await waitFor(() => expect(screen.getByRole('status', { name: 'What changes' })).toHaveAttribute('aria-busy', 'true'))
@@ -496,7 +497,7 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('mounts an empty status region while pending and shows no block for an empty preview', async () => {
     stubApi({ 'GET /api/chat-messages/m1/preview?ops=0%2C1%2C2': () => Response.json({ ...previewOut, days: [], unsimulated_op_indexes: [] }) })
-    open()
+    await open()
     const region = screen.getByRole('status', { name: 'What changes' })
     expect(region).toBeEmptyDOMElement()
     await waitFor(() => expect(getSnapshot().preview).not.toBeNull())
@@ -506,16 +507,16 @@ describe('ProposalCard per-op selection and preview', () => {
 
   it('explains the disabled Confirm when nothing is ticked', async () => {
     stubApi({})
-    open()
+    await open()
     expect(screen.queryByText('Select at least one change to confirm.')).toBeNull()
     for (const c of screen.getAllByRole('checkbox')) await userEvent.click(c)
     const hint = screen.getByText('Select at least one change to confirm.')
     expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-describedby', hint.id)
   })
 
-  it('disables the checkboxes while confirm or reject is in flight', () => {
+  it('disables the checkboxes while confirm or reject is in flight', async () => {
     stubApi({})
-    renderWithI18n(
+    await renderWithI18n(
       <ProposalCard messageId="m1" summary="x" ops={ops} state="pending" canConfirm busy error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
     )
     screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeDisabled())
@@ -525,13 +526,15 @@ describe('ProposalCard per-op selection and preview', () => {
     const observe = vi.fn()
     vi.stubGlobal('IntersectionObserver', class { observe = observe; disconnect = vi.fn() })
     const calls = stubApi({})
-    open()
+    await open()
     await new Promise((r) => setTimeout(r, 350))
     expect(observe).toHaveBeenCalled()
     expect(calls).toHaveLength(0)
   })
 })
 
+// The Undo button only appears after the card reads the seeded rows from the local store (a Dexie read
+// then a live-query re-render), so the Undo waits use the local-store budget.
 describe('ProposalCard applied ops and Undo', () => {
   const TRIP_ID = 'tu'
   // A fresh message id per render: the 'undone' meta of an earlier test's late write cannot mark a later card.
@@ -551,8 +554,8 @@ describe('ProposalCard applied ops and Undo', () => {
     await db.days.put({ id: 'd1', trip_id: TRIP_ID, version: 3, lodging_id: null, position: 0, deleted_at: null } as SyncedRow)
     await db.stops.put({ id: 's2', day_id: 'd1', version: 5, position: 0, deleted_at: null } as SyncedRow)
   }
-  const view = (a: ProposalApplied | null | undefined, language: 'en' | 'de' = 'en') =>
-    renderWithI18n(
+  const view = async (a: ProposalApplied | null | undefined, language: 'en' | 'de' = 'en') =>
+    await renderWithI18n(
       <ProposalCard messageId={`m${++messageSeq}`} summary="x" ops={ops} tripId={TRIP_ID} state="confirmed" applied={a} canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
       { language },
     )
@@ -564,7 +567,7 @@ describe('ProposalCard applied ops and Undo', () => {
 
   it('marks the ops that were not applied', async () => {
     await seed()
-    view(applied())
+    await view(applied())
     expect(await screen.findByText('Not applied')).toBeInTheDocument()
     expect(screen.getAllByText('Not applied')).toHaveLength(1)
     expect(screen.getByText('Add Braga').closest('li')).toContainElement(screen.getByText('Not applied'))
@@ -572,13 +575,13 @@ describe('ProposalCard applied ops and Undo', () => {
 
   it('shows Undo while the touched rows still match', async () => {
     await seed()
-    view(applied())
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    await view(applied())
+    expect(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 
   it('shows no Undo without an undo plan', async () => {
     await seed()
-    view(applied(null))
+    await view(applied(null))
     await screen.findByText('Applied')
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
@@ -586,15 +589,15 @@ describe('ProposalCard applied ops and Undo', () => {
   it('hides Undo once a touched day changed', async () => {
     await seed()
     await db.days.update('d1', { version: 4 })
-    view(applied())
+    await view(applied())
     await screen.findByText('Applied')
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 
   it('undoes through the outbox and shows the undone state', async () => {
     await seed()
-    view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText(/^Undone/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 5, deleted: true })
@@ -603,15 +606,15 @@ describe('ProposalCard applied ops and Undo', () => {
   it('says the undo waits for a connection when offline', async () => {
     await seed()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Undone. Syncs when you are back online.')).toBeInTheDocument()
   })
 
   it('keeps a mounted empty status region and moves focus to its text after Undo', async () => {
     await seed()
-    view(applied())
-    const button = await screen.findByRole('button', { name: 'Undo' })
+    await view(applied())
+    const button = await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })
     const status = screen.getByRole('status')
     expect(status).toBeEmptyDOMElement()
     await userEvent.click(button)
@@ -624,8 +627,8 @@ describe('ProposalCard applied ops and Undo', () => {
     await seed()
     let release: () => void = () => undefined
     const put = vi.spyOn(db.outbox, 'put').mockImplementation(() => new Promise((r) => (release = () => r('k' as never))) as never)
-    view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await view(applied())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(screen.getByRole('status')).toHaveTextContent('Undoing…')
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-busy', 'true')
@@ -640,7 +643,7 @@ describe('ProposalCard applied ops and Undo', () => {
     await seed()
     // The helper starts the language switch without awaiting it; finish it first so load cannot reorder it.
     await i18n.changeLanguage('de')
-    view(applied(), 'de')
-    expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: 5000 })).toBeInTheDocument()
+    await view(applied(), 'de')
+    expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 })

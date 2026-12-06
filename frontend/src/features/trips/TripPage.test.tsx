@@ -251,7 +251,11 @@ describe('TripPage opens Today', () => {
     const onOpenToday = vi.fn()
     renderPage({ onOpenToday })
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+    // Today opens once the live queries have delivered the days and the places of their stops (placesSynced, a
+    // second live query with no DOM of its own). The stop marker shows the days read already carry the stop's
+    // place, the closest observable; the call itself is then awaited with the local-write timeout.
+    await screen.findByRole('img', { name: 'Lisbon' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
   // Trip day 0 is 2027-06-01. At 2027-06-01T20:00Z it is still June 1 in Lisbon (UTC+1) but already June 2 in Auckland.
@@ -1143,7 +1147,8 @@ describe('TripPage ETAs', () => {
       schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    // The day rows come from the local store's live queries (Dexie read plus re-render), which stall under load.
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
     expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
     setOnline(false)

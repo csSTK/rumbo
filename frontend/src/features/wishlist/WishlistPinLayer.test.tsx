@@ -11,8 +11,8 @@ const item: WishlistItem = {
 }
 
 describe('WishlistPinLayer', () => {
-  it('disables Add to day with a hint when the trip has no days', () => {
-    renderWithI18n(
+  it('disables Add to day with a hint when the trip has no days', async () => {
+    await renderWithI18n(
       <WishlistPinLayer itemId="w1" items={[item]} days={[]} stays={[]} startDate={null} canEdit onClose={vi.fn()} />,
     )
     const button = screen.getByRole('button', { name: 'Add to day' })
@@ -23,7 +23,7 @@ describe('WishlistPinLayer', () => {
   it('keeps the pin card when Add to day is cancelled', async () => {
     const onClose = vi.fn()
     const days = [{ id: 'd1', trip_id: 't', position: 0, stops: [] }] as never
-    renderWithI18n(
+    await renderWithI18n(
       <WishlistPinLayer itemId="w1" items={[item]} days={days} stays={[]} startDate={null} canEdit onClose={onClose} />,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Add to day' }))
