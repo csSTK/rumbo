@@ -277,7 +277,7 @@ async def test_offline_delete_day_that_shrinks_a_stay_replays_without_conflicts(
     strict=True,
     raises=AssertionError,
     reason=(
-        "rumbo-5i5 finding: the server sorts a push by table (stays before days), so s2's "
+        "rumbo-11y.241: the server sorts a push by table (stays before days), so s2's "
         "position write bumps s1's version and the later s1 delete (base 1) conflicts, while "
         "the client sends the stay delete after the days"
     ),
