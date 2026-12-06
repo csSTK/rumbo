@@ -1996,3 +1996,19 @@ describe('lodgings', () => {
     expect(await db.lodgings.get('L1')).toMatchObject({ booking_id: 'B1', notes: 'late' })
   })
 })
+
+describe('pull of fuel settings', () => {
+  it('stores the fuel fields on the local trip row and exposes them on the trip', async () => {
+    const fuel = {
+      fuel_consumption_per_100: '7.50',
+      fuel_price: '1.7890',
+      fuel_price_currency: 'USD',
+      fuel_price_trip: '1.6500',
+      fuel_price_rate_date: '2026-12-01',
+    }
+    route({ get: () => Response.json(pullBody({ trips: [{ ...tripRow(), ...fuel }] })) })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject(fuel)
+    expect((await readTrip(db, T1)).trip).toMatchObject(fuel)
+  })
+})

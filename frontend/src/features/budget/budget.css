@@ -584,3 +584,51 @@
   cursor: not-allowed;
   opacity: var(--opacity-disabled);
 }
+
+/* Fuel estimate: a planned cost, drawn as dashed and tinted so it never reads as an expense. */
+.budget__fuel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.budget__chip--estimate {
+  background: transparent;
+  border: thin dashed var(--color-glass-border);
+  color: var(--color-ink-muted);
+}
+
+.budget__fuel-total,
+.budget__fuel-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-7);
+  border: thin dashed var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.budget__fuel-total .budget__amount,
+.budget__fuel-row .budget__amount {
+  grid-row: 1;
+}
+
+.budget__fuel-add {
+  grid-column: 1 / -1;
+  justify-self: start;
+  background: transparent;
+  border: thin solid var(--color-glass-border);
+  color: var(--color-accent);
+}
+
+.budget__fuel-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

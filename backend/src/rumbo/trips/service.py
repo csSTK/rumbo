@@ -1,5 +1,7 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -9,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.bookings.service import clear_travellers
+from rumbo.budget.fx import FxError, convert
 from rumbo.budget.service import member_has_entries, trip_has_entries
 from rumbo.calendar_feeds.service import revoke_member_feed
 from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
+from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router
 from rumbo.notes.service import delete_member_notes
 from rumbo.trips import absences, legs
@@ -82,6 +86,103 @@ class _CurrencyLocked(CodedHTTPException):
         )
 
 
+class _FuelNotApplicable(CodedHTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            422,
+            "fuel_settings_not_applicable",
+            "Fuel settings are only for road trips with a vehicle.",
+        )
+
+
+class _FuelPriceMissing(CodedHTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            422,
+            "fuel_price_missing",
+            "A fuel price currency needs a fuel price.",
+        )
+
+
+_FUEL_INPUTS = ("fuel_consumption_per_100", "fuel_price", "fuel_price_currency")
+_FUEL_ALL = (*_FUEL_INPUTS, "fuel_price_trip", "fuel_price_rate_date")
+_PRICE_UNIT = Decimal("0.000001")
+_PRICE_LIMIT = Decimal(10) ** 8
+
+
+async def _convert_fuel_price(
+    db: AsyncSession,
+    price: Decimal,
+    from_currency: str,
+    to_currency: str,
+    source: RateSource | None,
+) -> tuple[Decimal | None, date | None]:
+    """The price in the trip currency at full precision and the date of the rate, or (None, None)
+    when no rate is available."""
+    today = date.today()
+    if from_currency == to_currency:
+        return price, today
+    try:
+        # The conversion works in minor units; its major-unit rate keeps the price's precision.
+        conversion = await convert(db, 1, from_currency, to_currency, today, source=source)
+    except FxError:
+        return None, None
+    value = (price * conversion.rate).quantize(_PRICE_UNIT)
+    if abs(value) >= _PRICE_LIMIT:  # does not fit numeric(14,6): treat as no rate
+        return None, None
+    return value, conversion.rate_date or today
+
+
+async def _apply_fuel(
+    db: AsyncSession, trip: Trip, changes: dict[str, Any], source: RateSource | None
+) -> None:
+    """Validate the fuel settings of this update and fold them (plus the server-owned converted
+    price) into `changes`. Only a switch between ev and a combustion vehicle clears the stored
+    settings (values sent in the same update still apply); leaving the driving styles keeps them
+    hidden, and the converted price still follows a trip currency change."""
+    sent = {f: changes[f] for f in _FUEL_INPUTS if f in changes}
+    style = changes.get("travel_style", trip.travel_style)
+    profile = changes.get("vehicle_profile", trip.vehicle_profile)
+    applicable = style == "road_trip" and profile is not None
+    if not applicable and any(v is not None for v in sent.values()):
+        raise _FuelNotApplicable
+    switched = "vehicle_profile" in changes and (changes["vehicle_profile"] == "ev") != (
+        trip.vehicle_profile == "ev"
+    )
+    stored = {f: getattr(trip, f) for f in _FUEL_ALL}
+    base = dict.fromkeys(_FUEL_ALL) if switched else stored
+    out = {f: sent.get(f, base[f]) for f in _FUEL_INPUTS}
+    out["fuel_price_trip"] = out["fuel_price_rate_date"] = None
+    price = out["fuel_price"]
+    if price is None:
+        if sent.get("fuel_price_currency") and "fuel_price" not in sent:
+            raise _FuelPriceMissing  # a currency alone is not a price
+        out["fuel_price_currency"] = None  # the price and its currency are set together
+    else:
+        currency = out["fuel_price_currency"] or changes.get("currency", trip.currency)
+        out["fuel_price_currency"] = currency
+        trip_currency = changes.get("currency", trip.currency)
+        touched = (
+            price != base["fuel_price"]
+            or currency != base["fuel_price_currency"]
+            or trip_currency != trip.currency
+            or (base["fuel_price_trip"] is None and bool(sent))
+        )
+        if touched:
+            converted, rate_date = await _convert_fuel_price(
+                db, price, currency, trip_currency, source
+            )
+            out["fuel_price_trip"], out["fuel_price_rate_date"] = converted, rate_date
+        else:
+            out["fuel_price_trip"] = base["fuel_price_trip"]
+            out["fuel_price_rate_date"] = base["fuel_price_rate_date"]
+    for f in _FUEL_ALL:
+        if out[f] != stored[f]:
+            changes[f] = out[f]
+        else:
+            changes.pop(f, None)
+
+
 async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
     rows = await db.execute(
         select(Trip, TripMember.role)
@@ -129,7 +230,11 @@ async def get_trip(db: AsyncSession, access: TripAccess) -> TripOut:
 
 
 async def update_trip(
-    db: AsyncSession, access: TripAccess, body: TripUpdate, router: Router | None = None
+    db: AsyncSession,
+    access: TripAccess,
+    body: TripUpdate,
+    router: Router | None = None,
+    rates: RateSource | None = None,
 ) -> TripOut:
     changes = body.model_dump(exclude_unset=True)
     trip = access.trip
@@ -176,6 +281,7 @@ async def update_trip(
         profile_changed = any(
             f in changes and changes[f] != getattr(trip, f) for f in VEHICLE_DIMENSION_FIELDS
         )
+    await _apply_fuel(db, trip, changes, rates)
     for field, value in changes.items():
         setattr(trip, field, value)
     pairs = await legs.on_origin_changed(db, trip) if origin_changed else []

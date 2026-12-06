@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meQuery, type CurrentUser } from "../auth/api";
 import { CreateTripSheet } from "./CreateTripSheet";
+import { renderWithI18n } from "../../test/renderWithI18n";
 import { db } from "../../shared/offline/db";
 import { i18n } from "../../shared/i18n";
 import type { Trip } from "./api";
@@ -31,6 +32,7 @@ const trip = {
   vehicle_profile: "camper",
   daily_budget_minor: 6000,
   daily_budget_currency: "CHF",
+  currency: "GBP",
   version: 1,
 } as unknown as Trip;
 
@@ -359,5 +361,139 @@ describe("CreateTripSheet camper dimensions", () => {
     } finally {
       await i18n.changeLanguage("en");
     }
+  });
+});
+
+describe("CreateTripSheet fuel cost", () => {
+  async function renderFuel(overrides: Record<string, unknown> = {}, language: "en" | "de" = "en") {
+    await db.clearAll();
+    await db.trips.put({ id: trip.id, version: 1, title: "Algarve loop", start_date: null, end_date: null, travel_style: "road_trip", deleted_at: null });
+    await db.memberships.put({ trip_id: trip.id, role: "owner" });
+    const edit = {
+      ...noBudgetTrip,
+      vehicle_profile: "car",
+      currency: "CHF",
+      fuel_consumption_per_100: null,
+      fuel_price: null,
+      fuel_price_currency: null,
+      fuel_price_trip: null,
+      ...overrides,
+    } as unknown as Trip;
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} trip={edit} />
+      </QueryClientProvider>,
+      { language },
+    );
+    return { onClose, user: userEvent.setup() };
+  }
+  const outbox = async () => (await db.outbox.get(`trips:${trip.id}`))?.data;
+
+  it("renders the fuel fields for a road trip with a vehicle", async () => {
+    await renderFuel();
+    expect(screen.getByRole("group", { name: "Fuel cost" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Consumption/)).toBeInTheDocument();
+  });
+
+  it("names the group charging cost for an electric vehicle", async () => {
+    await renderFuel({ vehicle_profile: "ev" });
+    expect(screen.getByRole("group", { name: "Charging cost" })).toBeInTheDocument();
+  });
+
+  it("hides the fuel fields for city trips, backpacking and a road trip without a vehicle", async () => {
+    await renderFuel({ travel_style: "city_trip" });
+    expect(screen.queryByRole("group", { name: "Fuel cost" })).not.toBeInTheDocument();
+    cleanup();
+    await renderFuel({ travel_style: "backpacking" });
+    expect(screen.queryByRole("group", { name: "Fuel cost" })).not.toBeInTheDocument();
+    cleanup();
+    await renderFuel({ vehicle_profile: null });
+    expect(screen.queryByRole("group", { name: "Fuel cost" })).not.toBeInTheDocument();
+  });
+
+  it("labels the unit kWh/100 km for ev and l/100 km for a car", async () => {
+    await renderFuel({ vehicle_profile: "ev" });
+    expect(screen.getByLabelText("Consumption (kWh/100 km)")).toBeInTheDocument();
+    cleanup();
+    await renderFuel();
+    expect(screen.getByLabelText("Consumption (l/100 km)")).toBeInTheDocument();
+  });
+
+  it("defaults the price currency to the trip currency", async () => {
+    await renderFuel();
+    expect(screen.getByLabelText("Price currency")).toHaveValue("CHF");
+  });
+
+  it("saves 6,5 typed in German as 6.5 together with the price and currency", async () => {
+    const { user, onClose } = await renderFuel({}, "de");
+    await user.type(screen.getByLabelText(/Verbrauch/), "6,5");
+    await user.type(screen.getByLabelText(/^Preis pro/), "1,85");
+    await user.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await outbox()).toMatchObject({
+      fuel_consumption_per_100: "6.5",
+      fuel_price: "1.85",
+      fuel_price_currency: "CHF",
+    });
+  });
+
+  it("sends null for cleared fields", async () => {
+    const { user, onClose } = await renderFuel({
+      fuel_consumption_per_100: "6.50",
+      fuel_price: "1.850",
+      fuel_price_currency: "CHF",
+    });
+    expect(screen.getByLabelText(/Consumption/)).toHaveValue("6.5");
+    await user.clear(screen.getByLabelText(/Consumption/));
+    await user.clear(screen.getByLabelText(/^Price per/));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await outbox()).toMatchObject({
+      fuel_consumption_per_100: null,
+      fuel_price: null,
+      fuel_price_currency: null,
+    });
+  });
+
+  it("leaves the fuel fields out when they did not change", async () => {
+    const { user, onClose } = await renderFuel({ fuel_consumption_per_100: "6.50" });
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const data = await outbox();
+    expect(data).not.toHaveProperty("fuel_consumption_per_100");
+    expect(data).not.toHaveProperty("fuel_price");
+  });
+
+  it("rejects an invalid consumption", async () => {
+    const { user, onClose } = await renderFuel();
+    await user.type(screen.getByLabelText(/Consumption/), "abc");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/consumption/i);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("hints at the next sync when the price currency differs and no converted price exists", async () => {
+    const { user } = await renderFuel({ fuel_price: "1.85", fuel_price_currency: "CHF" });
+    expect(screen.queryByText(/after the next sync/i)).not.toBeInTheDocument();
+    const code = screen.getByLabelText("Price currency");
+    await user.clear(code);
+    await user.type(code, "EUR");
+    expect(screen.getByText(/after the next sync/i)).toBeInTheDocument();
+  });
+
+  it("does not merge fuel fields into a trip create that is still waiting to sync", async () => {
+    const { user, onClose } = await renderFuel();
+    await db.outbox.put({ key: `trips:${trip.id}`, table: "trips", id: trip.id, seq: 1, base_version: null, deleted: false, data: { title: "Algarve loop" }, rev: 1, before: null } as never);
+    await user.type(screen.getByLabelText(/Consumption/), "6");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/synced/i);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await outbox()).not.toHaveProperty("fuel_consumption_per_100");
   });
 });

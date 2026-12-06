@@ -327,6 +327,12 @@ export class FakeSyncServer {
     const oldLodging = row.lodging_id
     Object.assign(row, fields)
     if (c.table === 'days' && oldLodging != null && row.lodging_id !== oldLodging) this.dropIfEmpty(oldLodging)
+    // The server converts the fuel price into the trip currency; the fake only handles the same currency.
+    if (c.table === 'trips' && 'fuel_price' in fields) {
+      const sameCurrency = row.fuel_price_currency === row.currency
+      row.fuel_price_trip = fields.fuel_price && sameCurrency ? fields.fuel_price : null
+      row.fuel_price_rate_date = null
+    }
     if (c.table === 'checklist_items' && 'checked_at' in fields) row.checked_by_user_id = fields.checked_at ? 'u1' : null
     if (c.table === 'checklist_items' && 'private' in fields) {
       // Private: the caller owns and is assigned it; shared again keeps the assignee.

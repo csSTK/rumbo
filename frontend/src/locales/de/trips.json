@@ -175,5 +175,17 @@
     "status_other": "{{placed}} von {{count}} Nächten zugeordnet · {{open}} ohne Ort",
     "allPlaced_one": "Die {{count}} Nacht ist zugeordnet",
     "allPlaced_other": "Alle {{count}} Nächte sind zugeordnet"
+  },
+  "fuel": {
+    "title": "Spritkosten",
+    "consumption": "Verbrauch ({{unit}}/100 km)",
+    "price": "Preis pro {{unit}}",
+    "litre": "Liter",
+    "currency": "Preiswährung",
+    "consumptionInvalid": "Gib einen gültigen Verbrauch ein oder lass das Feld leer.",
+    "priceInvalid": "Gib einen gültigen Preis ein oder lass das Feld leer.",
+    "afterSync": "Die Schätzung in der Reisewährung erscheint nach der nächsten Synchronisierung.",
+    "syncFirst": "Diese Reise wurde noch nicht synchronisiert. Geh online und trag die Spritkosten danach ein.",
+    "titleEv": "Ladekosten"
   }
 }

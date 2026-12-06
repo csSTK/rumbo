@@ -175,5 +175,17 @@
     "status_other": "{{placed}} of {{count}} nights placed · {{open}} without a place",
     "allPlaced_one": "All {{count}} night placed",
     "allPlaced_other": "All {{count}} nights placed"
+  },
+  "fuel": {
+    "title": "Fuel cost",
+    "consumption": "Consumption ({{unit}}/100 km)",
+    "price": "Price per {{unit}}",
+    "litre": "litre",
+    "currency": "Price currency",
+    "consumptionInvalid": "Enter a valid consumption, or leave it empty.",
+    "priceInvalid": "Enter a valid price, or leave it empty.",
+    "afterSync": "The estimate in the trip currency appears after the next sync.",
+    "syncFirst": "This trip has not been synced yet. Connect to the internet, then add the fuel cost.",
+    "titleEv": "Charging cost"
   }
 }
