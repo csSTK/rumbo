@@ -1,0 +1,220 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "../../shared/offline/db";
+import { planStayFill } from "./stayFill";
+import { readDays, readStays, readTrip } from "./local";
+import { QuickSetupSheet } from "./QuickSetupSheet";
+import { seedTrip, T } from "./quickSetupTestSeed";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const FARO = { id: "p-faro", name: "Faro", longitude: -7.9, latitude: 37, address: null, country_code: "PT", timezone: null, category: "city" };
+
+function mount(onClose = vi.fn(), onDone = vi.fn()) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      url.startsWith("/api/places/search")
+        ? Promise.resolve(Response.json([FARO]))
+        : Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 })),
+    ),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <QuickSetupSheet tripId={T} onClose={onClose} onDone={onDone} />
+    </QueryClientProvider>,
+  );
+  return { onClose, onDone, fetchMock: vi.mocked(fetch) };
+}
+
+const row = async (place: string) => (await screen.findByText(place)).closest("li") as HTMLElement;
+const menuItem = async (place: string, item: string) => {
+  await userEvent.click(await screen.findByRole("button", { name: `More actions for ${place}` }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+};
+const summary = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
+const queued = async () => (await db.outbox.toArray()).map((e) => [e.table, e.id]);
+
+describe("QuickSetupSheet", () => {
+  it("lists the places with nights and date ranges in the trip's dates", async () => {
+    await seedTrip();
+    mount();
+    const lisbon = await row("Lisbon");
+    expect(within(lisbon).getByRole("group", { name: "Nights in Lisbon" })).toHaveTextContent("2");
+    expect(lisbon).toHaveTextContent(/Dec 1/);
+    expect(lisbon).toHaveTextContent(/Dec 2/);
+    expect(await row("Porto")).toHaveTextContent(/Dec 3/);
+    expect(screen.getByText("All 4 nights placed")).toBeInTheDocument();
+  });
+
+  it("shows only the number of nights without a start date", async () => {
+    await seedTrip("owner", { dated: false });
+    mount();
+    const lisbon = await row("Lisbon");
+    expect(lisbon).toHaveTextContent("2 nights");
+    expect(lisbon.textContent).not.toMatch(/Dec/);
+  });
+
+  it("changes nights through the local store without any API call and shifts later dates", async () => {
+    await seedTrip();
+    const { fetchMock } = mount();
+    await userEvent.click(await screen.findByRole("button", { name: "More nights in Lisbon" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 3, 3], ["Porto", 2, 2]]));
+    await vi.waitFor(async () => expect(await row("Porto")).toHaveTextContent(/Dec 4/));
+    expect((await readDays(db, T)).length).toBe(5);
+    expect((await readTrip(db, T)).trip?.end_date).toBe("2026-12-05");
+    expect(await queued()).toContainEqual(["stays", "A"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("adds a place from the stay search through the local store, like the stay list", async () => {
+    await seedTrip("owner", { planned: false });
+    const { fetchMock } = mount();
+    const before = await readDays(db, T);
+    const expected = planStayFill({
+      days: before.map((d) => ({ id: d.id, stay_id: d.stay_id ?? null })),
+      stays: [],
+      nights: 2,
+      dated: true,
+      travel: new Set(),
+    });
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Search a place to stay" }), "faro");
+    const nights = screen.getByRole("spinbutton", { name: "Nights" });
+    await userEvent.clear(nights);
+    await userEvent.type(nights, "2");
+    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Faro", 2, 2]]));
+    const after = await readDays(db, T);
+    expect(after.filter((d) => d.stay_id).map((d) => d.id)).toEqual(expected.fill);
+    expect(after).toHaveLength(4);
+    const searches = fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/places/search"));
+    expect(searches.length).toBeGreaterThan(0);
+    expect(searches.every((u) => u.includes("scope=settlement"))).toBe(true);
+    expect(fetchMock.mock.calls.length).toBe(searches.length);
+  });
+
+  it("always asks what happens to the days before removing a place", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Porto", "Remove");
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
+    await menuItem("Porto", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2]]));
+    expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2", "d3", "d4"]);
+  });
+
+  it("can delete the days with the place and then focuses the search", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Porto", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete days too" }));
+    await vi.waitFor(async () => expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2"]));
+    await vi.waitFor(() => expect(screen.getByRole("searchbox", { name: "Search a place to stay" })).toHaveFocus());
+  });
+
+  it("keeps the focus in the search after removing a place", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Lisbon", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    await vi.waitFor(() => expect(screen.getByRole("searchbox", { name: "Search a place to stay" })).toHaveFocus());
+  });
+
+  it("focuses the search under the empty text on a trip without places", async () => {
+    await seedTrip("owner", { planned: false });
+    mount();
+    const empty = await screen.findByText("No places yet. Search a city or area below.");
+    const search = screen.getByRole("searchbox", { name: "Search a place to stay" });
+    await vi.waitFor(() => expect(search).toHaveFocus());
+    expect(empty.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("0 of 4 nights placed · 4 without a place")).toBeInTheDocument();
+  });
+
+  it("moves focus to More nights when Fewer nights disables itself", async () => {
+    await seedTrip();
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    expect(screen.getByRole("button", { name: "More nights in Porto" })).toHaveFocus();
+  });
+
+  it("moves a place up and down", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Porto", "Move up");
+    await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Porto" }));
+    expect(screen.queryByRole("menuitem", { name: "Move up" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Move down" })).toBeInTheDocument();
+  });
+
+  it("keeps the stops and lodgings of existing days when nights change", async () => {
+    await seedTrip();
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]));
+    await userEvent.click(screen.getByRole("button", { name: "More nights in Lisbon" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 3, 3], ["Porto", 1, 1]]));
+    const days = await readDays(db, T);
+    expect(days.find((d) => d.id === "d2")?.stops.map((s) => s.id)).toEqual(["s2"]);
+    expect(days.filter((d) => d.lodging_id === "L").map((d) => d.id)).toEqual(["d1", "d2"]);
+    expect((await db.lodgings.get("L"))?.deleted_at ?? null).toBeNull();
+  });
+
+  it("confirms before a lower night count removes a day with stops", async () => {
+    await seedTrip();
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Lisbon" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("1 stop will be removed");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
+  });
+
+  it("works offline: nights, order and removal are written locally, search is disabled", async () => {
+    await seedTrip();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { fetchMock } = mount();
+    expect(await screen.findByRole("searchbox", { name: "Search a place to stay" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "More nights in Porto" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 3, 3]]));
+    await menuItem("Porto", "Move up");
+    await vi.waitFor(async () => expect((await readStays(db, T)).map((s) => s.place.name)).toEqual(["Porto", "Lisbon"]));
+    expect(await queued()).toContainEqual(["stays", "B"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("has no lodging, stop, transport or budget controls", async () => {
+    await seedTrip();
+    mount();
+    await row("Lisbon");
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
+    expect(names.filter((n) => /lodging|hotel|stop|transport|budget|booking|flight/i.test(n))).toEqual([]);
+    expect(screen.queryByText("Hotel Sol")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Lisbon" }));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Move down", "Remove"]);
+  });
+
+  it("renders nothing for a viewer", async () => {
+    await seedTrip("viewer");
+    mount();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("Quick setup")).not.toBeInTheDocument();
+  });
+
+  it("Done calls onDone then onClose", async () => {
+    await seedTrip();
+    const { onDone, onClose } = mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

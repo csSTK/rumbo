@@ -154,5 +154,25 @@
     "trigger": "Mehr",
     "label": "Reiseaktionen",
     "export": "Exportieren"
+  },
+  "quickSetup": {
+    "title": "Schnelleinrichtung",
+    "intro": "Füge die Orte hinzu, an denen du übernachtest, und wie viele Nächte jeweils. Alles andere hat Zeit.",
+    "empty": "Noch keine Orte. Suche unten eine Stadt oder Region.",
+    "nights_one": "{{count}} Nacht",
+    "nights_other": "{{count}} Nächte",
+    "fewer": "Weniger Nächte in {{place}}",
+    "more": "Mehr Nächte in {{place}}",
+    "failed": "Diese Änderung konnte nicht auf diesem Gerät gespeichert werden.",
+    "done": "Fertig",
+    "stepper": "Nächte in {{place}}",
+    "moreActions": "Weitere Aktionen für {{place}}",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "remove": "Entfernen",
+    "status_one": "{{placed}} von {{count}} Nacht zugeordnet · {{open}} ohne Ort",
+    "status_other": "{{placed}} von {{count}} Nächten zugeordnet · {{open}} ohne Ort",
+    "allPlaced_one": "Die {{count}} Nacht ist zugeordnet",
+    "allPlaced_other": "Alle {{count}} Nächte sind zugeordnet"
   }
 }
