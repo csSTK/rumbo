@@ -17,9 +17,9 @@ Choices where the data model leaves room:
   that morning's driving).
 - `max_drive_minutes_per_day` defaults to 480 when the trip has none.
 - `day_overfull` compares stop time plus drive time with the 08:00-22:00 window (840 min).
-- With transport windows on a day (planner/transport.py), `day_overfull` subtracts the transport's
-  busy minutes inside the 08:00-22:00 window, and `stop_outside_presence` warns about a stop
-  planned before the day's inbound arrival or after its outbound departure (local times).
+- With transport windows on a day (bookings/transport_windows.py), `day_overfull` subtracts the
+  transport's busy minutes inside the 08:00-22:00 window, and `stop_outside_presence` warns about
+  a stop planned before the day's inbound arrival or after its outbound departure (local times).
 - `ev_range` flags every single drive leg longer than `ev_range_km`; a charging stop would have
   split it into shorter legs.
 - `weather` flags a day whose forecast (passed in, never fetched here) reaches a threshold:
@@ -113,7 +113,8 @@ class DayData:
     position: int
     overnight_stop_id: uuid.UUID | None = None
     has_lodging: bool = False  # days.lodging_id points at a live lodging
-    # The night is spent in a flight/train/bus/ferry (see planner/transport.py); like a lodging.
+    # The night is spent in a flight/train/bus/ferry (see bookings/transport_windows.py); like a
+    # lodging.
     has_overnight_transport: bool = False
     transport: tuple[DayTransport, ...] = ()  # this day's transport windows, local time
 

@@ -14,6 +14,11 @@ from pathlib import Path
 FULL = "FULL"
 SRC = "backend/src/rumbo/"
 TESTS = "backend/tests/"
+SCRIPTS = "backend/scripts/"
+SCRIPTS_TESTS_PKG = "ci"
+# Repo-root file read as text by tests/deploy; matched before the backend/ guard.
+PROD_COMPOSE = "docker-compose.prod.yml"
+PROD_COMPOSE_TESTS_PKG = "deploy"
 FULL_FILES = {
     "backend/pyproject.toml",
     "backend/alembic.ini",
@@ -101,6 +106,9 @@ def affected(changed: Iterable[str], backend: Path) -> tuple[str, dict[str, str]
     direct: dict[str, str] = {}
     for raw in changed:
         path = raw.strip().removeprefix("./")
+        if path == PROD_COMPOSE:
+            direct.setdefault(PROD_COMPOSE_TESTS_PKG, path)
+            continue
         if not path.startswith("backend/"):
             continue
         reason = full_reason(path)
@@ -109,6 +117,9 @@ def affected(changed: Iterable[str], backend: Path) -> tuple[str, dict[str, str]
         for prefix in (SRC, TESTS):
             if path.startswith(prefix):
                 direct.setdefault(path[len(prefix) :].split("/", 1)[0], path)
+        if path.startswith(SCRIPTS):
+            # Scripts import no feature package, so only their own tests (tests/ci) are selected.
+            direct.setdefault(SCRIPTS_TESTS_PKG, path)
     graph = import_graph(backend)
     reasons: dict[str, str] = {pkg: f"changed: {path}" for pkg, path in direct.items()}
     queue = list(direct)

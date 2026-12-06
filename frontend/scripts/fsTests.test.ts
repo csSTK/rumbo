@@ -38,6 +38,8 @@ describe('fsBackendPaths', () => {
     const frontendFilter = ci.slice(ci.indexOf('            frontend:'), ci.indexOf('            docker:'))
     const paths = fsBackendPaths(frontendRoot)
     expect(paths).toContain('backend/src/rumbo/checklist/categories.py')
+    expect(paths).toContain('backend/src/rumbo/assistant/tools/*.py')
+    expect(frontendFilter).toContain("- 'backend/src/rumbo/assistant/tools/*.py'")
     for (const path of paths) {
       expect(frontendFilter).toContain(`- '${path}'`)
     }
