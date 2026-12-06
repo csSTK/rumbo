@@ -533,6 +533,8 @@ describe('ProposalCard per-op selection and preview', () => {
   })
 })
 
+// The Undo button only appears after the card reads the seeded rows from the local store (a Dexie read
+// then a live-query re-render), so the Undo waits use the local-store budget.
 describe('ProposalCard applied ops and Undo', () => {
   const TRIP_ID = 'tu'
   // A fresh message id per render: the 'undone' meta of an earlier test's late write cannot mark a later card.
