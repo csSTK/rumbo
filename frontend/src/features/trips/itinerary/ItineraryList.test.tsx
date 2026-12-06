@@ -130,7 +130,7 @@ describe("stays in the itinerary", () => {
 
   it.each(["city_trip", "road_trip", "backpacking"] as const)("asks for cities and areas only and shows the hint on a %s", async (style) => {
     const { fetchMock } = await setup("owner", { style });
-    expect(await screen.findByText(/Search a city or area/)).toBeInTheDocument();
+    expect(await screen.findByText(/Search a city or area, then add your place to sleep for each night\./)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
     await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
     expect(searchUrls(fetchMock).every((u) => u.includes("scope=settlement"))).toBe(true);

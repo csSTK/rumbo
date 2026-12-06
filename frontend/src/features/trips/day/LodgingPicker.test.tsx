@@ -389,7 +389,7 @@ describe("lodging picker while bookings are not loaded", () => {
     const client = new QueryClient();
     renderWithI18n(
       <QueryClientProvider client={client}>
-        <LodgingPicker mode="nights" days={days} lodgings={[lodging]} lodging={lodging} defaults={{ first: "d1", last: "d2" }} near={null} bbox={null} bookings={undefined} onAdd={vi.fn()} onUpdate={onUpdate} onClose={vi.fn()} />
+        <LodgingPicker mode="nights" days={days} lodgings={[lodging]} lodging={lodging} anchorDayId="d1" near={null} bbox={null} bookings={undefined} onAdd={vi.fn()} onUpdate={onUpdate} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await userEvent.click(await screen.findByRole("button", { name: "Save" }));
@@ -417,13 +417,29 @@ describe("lodging picker loading and retry", () => {
   });
 });
 
+describe("lodging picker add mode anchor", () => {
+  it("preselects the free run of the stay around the anchor day", async () => {
+    const days = [day("d1", 0, "A", "L9"), day("d2", 1, "A"), day("d3", 2, "A")] as never[];
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([HOTEL]))));
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <LodgingPicker mode="add" days={days} lodgings={[]} anchorDayId="d2" near={[-9.14, 38.72]} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by name" }), "Alf");
+    await userEvent.click(await screen.findByRole("button", { name: /Hotel Alfama/ }));
+    expect(screen.getByRole("combobox", { name: "First night" })).toHaveValue("d2");
+    expect(screen.getByRole("combobox", { name: "Last night" })).toHaveValue("d3");
+  });
+});
+
 describe("lodging picker night labels", () => {
   it("labels nights as Night n without trip dates", async () => {
     const days = ["d1", "d2"].map((id, i) => day(id, i, "A")) as never[];
     await seedItinerary({ ...trip, start_date: null, end_date: null }, "owner", days);
     renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
-        <LodgingPicker mode="nights" days={days} lodgings={[]} lodging={{ id: "L1", trip_id: T, place_id: "p", booking_id: null, notes: null, version: 1, place: { id: "p", name: "Old Hotel" }, days: [{ id: "d1" }] } as never} defaults={{ first: "d1", last: "d1" }} near={null} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
+        <LodgingPicker mode="nights" days={days} lodgings={[]} lodging={{ id: "L1", trip_id: T, place_id: "p", booking_id: null, notes: null, version: 1, place: { id: "p", name: "Old Hotel" }, days: [{ id: "d1" }] } as never} anchorDayId="d1" near={null} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     const first = await screen.findByRole("combobox", { name: "First night" });
