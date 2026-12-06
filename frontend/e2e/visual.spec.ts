@@ -315,7 +315,7 @@ test.describe('trip', () => {
     await page.getByRole('button', { name: 'Ask the assistant' }).click()
     const chat = page.getByRole('region', { name: 'Assistant' })
     await chat.getByRole('textbox', { name: 'Message' }).fill('Should I add Faro?')
-    await chat.getByRole('button', { name: 'Send' }).click()
+    await chat.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(chat.getByRole('group', { name: 'Proposed changes' })).toBeVisible()
     await expectNoOverflow(page)
     await shot(page, 'chat-sheet')

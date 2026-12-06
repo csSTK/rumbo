@@ -34,6 +34,15 @@
   box-shadow: var(--shadow-focus);
 }
 
+.chat-host {
+  /* No box of its own: the sheet inside keeps filling the desktop side panel. */
+  display: contents;
+}
+
+.chat-host[hidden] {
+  display: none;
+}
+
 .chat {
   display: flex;
   flex-direction: column;

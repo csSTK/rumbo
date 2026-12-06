@@ -114,7 +114,8 @@ test('enters consumption and price in the trip form and then sees the estimate',
     fuel_consumption_per_100: null, fuel_price: null, fuel_price_currency: null, fuel_price_trip: null,
   })
   await page.goto(`/trips/${TRIP_ID}?overview=true`)
-  await page.getByRole('button', { name: 'Edit trip' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Edit trip' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit trip' })
   await edit.getByLabel(/Consumption/).fill('7')
   await edit.getByLabel(/Price per/).fill('1.789')
