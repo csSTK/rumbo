@@ -55,6 +55,7 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.ai_settings.errors import AiDailyLimitReached
 from rumbo.ai_settings.metered import MeteredClient, metered_client
+from rumbo.auth.models import User
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.extraction_schemas import (
     BookingDraft,
@@ -493,7 +494,7 @@ def validate_result(result: ExtractionResult) -> tuple[list[ExtractedBooking], i
 
 
 async def _resolve_places(
-    db: AsyncSession, geocoder: Geocoder, drafts: list[ExtractedBooking]
+    db: AsyncSession, geocoder: Geocoder, drafts: list[ExtractedBooking], lang: str
 ) -> None:
     cache: dict[str, uuid.UUID | None] = {}
     calls = 0
@@ -509,7 +510,7 @@ async def _resolve_places(
         calls += 1
         place_id: uuid.UUID | None = None
         try:
-            results = await geocoder.search(query, None)
+            results = await geocoder.search(query, None, lang=lang)
             if results:
                 (place,) = await upsert_places(db, results[:1])
                 place_id = place.id
@@ -628,6 +629,7 @@ class _Snapshot:
     kind: str = "email"
     file_name: str | None = None
     preselected_trip_id: uuid.UUID | None = None  # file rows: the trip the user chose at upload
+    locale: str = "en"  # the importing user's language, for geocoder names
 
 
 async def _read_mail(storage: FileStorage, snap: _Snapshot, settings: Settings) -> ParsedMail:
@@ -818,7 +820,7 @@ async def _finish(
     confidence: float,
     dropped: int,
 ) -> tuple[str, dict[str, Any]]:
-    await _resolve_places(db, geocoder, drafts)
+    await _resolve_places(db, geocoder, drafts, snap.locale[:2])
     await _match_trips(db, snap.user_id, drafts)
     chosen = snap.preselected_trip_id
     if chosen is not None and await _editable_trip(db, snap.user_id, chosen):
@@ -953,6 +955,7 @@ async def extract_email(
                 kind=row.kind,
                 file_name=row.file_name,
                 preselected_trip_id=_preselected_trip(row),
+                locale=await db.scalar(select(User.locale).where(User.id == row.user_id)) or "en",
             )
             try:
                 status, extracted = await _extract(db, storage, settings, geocoder, snap, now)

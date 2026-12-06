@@ -95,6 +95,14 @@ def _proposal(run: PlannerRun) -> DraftProposal:
     return DraftProposal.model_validate(run.proposal)
 
 
+async def test_draft_geocodes_in_the_requesting_users_language(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json(days=1))
+    geo = FakeGeocoder()
+    await _run(db_session, dataclasses.replace(job, locale="de"), geo, FakeRouter(), rid)
+    assert geo.langs and set(geo.langs) == {"de"}
+
+
 async def test_happy_path(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, job, rid = await _start(make_actor, db_session, llm)
     llm.script = [reply(draft_json(place_id=FOREIGN_PLACE_ID))]
@@ -605,11 +613,11 @@ class _KeyChangingGeocoder(FakeGeocoder):
         self.change = change
         self.changed = False
 
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         if not self.changed:
             self.changed = True
             await self.change()
-        return await super().search(query, near)
+        return await super().search(query, near, bbox, scope, lang)
 
 
 async def test_removing_the_key_mid_run_fails_the_run(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
@@ -884,8 +892,8 @@ async def test_draft_prompt_has_no_holidays_section_without_stored_holidays(  # 
 class _PhGeocoder(FakeGeocoder):
     """Every hit is open daily 09:00-18:00 except on public holidays."""
 
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
-        found = await super().search(query, near)
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+        found = await super().search(query, near, bbox, scope, lang)
         return [dataclasses.replace(p, opening_hours="Mo-Su 09:00-18:00; PH off") for p in found]
 
 

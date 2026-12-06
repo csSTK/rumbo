@@ -233,7 +233,7 @@ def _city(name: str, ref: str) -> GeocodedPlace:
 
 
 class CityGeocoder:
-    async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         return [_city("Beijing", "osm:relation/1"), _city("Pingyao", "osm:relation/2")]
 
 

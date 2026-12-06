@@ -36,7 +36,7 @@ class FakeGeocoder:
             _g("osm:node/4", "Monserrate"),
         ]
 
-    async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         return self.results
 
 

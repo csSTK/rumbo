@@ -714,7 +714,7 @@ async def test_skeleton_proposal_then_day_proposal_apply_in_order(  # type: igno
         )
 
     class CityGeocoder:
-        async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+        async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
             return [city("Beijing", "osm:relation/1"), city("Pingyao", "osm:relation/2")]
 
     a = await make_actor("a@example.com")
