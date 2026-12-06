@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import SAWarning
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
@@ -104,11 +105,14 @@ async def test_create_day_id_collision_keeps_earlier_uncommitted_work(  # type: 
         db_session, access, None, DayCreate(title="earlier"), commit=False
     )
     _hide_existing_id(db_session, monkeypatch, Day)
-    with pytest.raises(Exception) as err:
-        await itinerary_service.create_day(
-            db_session, access, None,
-            DayCreate(id=uuid.UUID(existing["id"]), title="dup"), commit=False,
-        )  # fmt: skip
+    # The collision is the scenario: SQLAlchemy warns about the duplicate identity key
+    # before the insert fails, and the service turns the failure into a 409.
+    with pytest.warns(SAWarning, match="conflicts with persistent instance"):
+        with pytest.raises(Exception) as err:
+            await itinerary_service.create_day(
+                db_session, access, None,
+                DayCreate(id=uuid.UUID(existing["id"]), title="dup"), commit=False,
+            )  # fmt: skip
     assert getattr(err.value, "status_code", None) == 409
     monkeypatch.undo()
     assert await db_session.scalar(select(Day).where(Day.id == earlier.id)) is not None
@@ -127,11 +131,13 @@ async def test_create_stop_id_collision_keeps_earlier_uncommitted_work(  # type:
         commit=False,
     )  # fmt: skip
     _hide_existing_id(db_session, monkeypatch, Stop)
-    with pytest.raises(Exception) as err:
-        await itinerary_service.create_stop(
-            db_session, access, None, uuid.UUID(day["id"]),
-            StopCreate(id=first.id, place_id=uuid.UUID(p2)), commit=False,
-        )  # fmt: skip
+    # Same scenario as the day test: the duplicate identity key warns, then the 409 follows.
+    with pytest.warns(SAWarning, match="conflicts with persistent instance"):
+        with pytest.raises(Exception) as err:
+            await itinerary_service.create_stop(
+                db_session, access, None, uuid.UUID(day["id"]),
+                StopCreate(id=first.id, place_id=uuid.UUID(p2)), commit=False,
+            )  # fmt: skip
     assert getattr(err.value, "status_code", None) == 409
     monkeypatch.undo()
     assert await db_session.scalar(select(Stop).where(Stop.id == first.id)) is not None
