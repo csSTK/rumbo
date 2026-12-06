@@ -430,7 +430,7 @@ describe('ChatSheet', () => {
       live.fail()
       await screen.findByRole('alert')
       expect(screen.queryByText('Try')).toBeNull()
-      expect(screen.queryByText('Where to eat?', { selector: '.chat__bubble' })).toBeNull()
+      expect(screen.queryByText('Where to eat?')).toBeNull()
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Where to eat?')
     })
 
