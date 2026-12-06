@@ -74,6 +74,13 @@
     "input": "Input",
     "output": "Output",
     "total": "Total",
-    "tokensNote": "Tokens are counted per request to your provider."
+    "tokensNote": "Tokens are counted per request to your provider.",
+    "webSearch": {
+      "title": "Web search in chat",
+      "toggle": "Web search in chat",
+      "cost": "The assistant can search the web for flights, trains and hotels. Searches are billed by your AI provider to your own key. Results are estimates with links to the booking sites.",
+      "off": "When this is off, the chat still shows prefilled search links to the booking sites, at no extra cost.",
+      "unsupported": "Your active provider does not support web search. Choose another provider to turn this on."
+    }
   }
 }

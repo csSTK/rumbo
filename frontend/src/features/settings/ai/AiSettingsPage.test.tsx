@@ -30,13 +30,20 @@ const usage = {
 afterEach(() => vi.unstubAllGlobals())
 
 function stubApi(
-  opts: { providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown; usageStatus?: number } = {},
+  opts: { webSearchGate?: Promise<void>; webSearch?: boolean; supported?: boolean; webSearchStatus?: number; providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown; usageStatus?: number } = {},
 ) {
   let providers = opts.providers ?? empty
   let active = opts.active ?? null
+  let webSearch = opts.webSearch ?? false
   const fn = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
-    const view = () => Response.json({ active_provider: active, providers })
+    const view = () =>
+      Response.json({
+        active_provider: active,
+        providers,
+        web_search_enabled: webSearch,
+        web_search_supported: opts.supported ?? true,
+      })
     if (url === '/api/ai-settings' && method === 'GET') return Promise.resolve(view())
     if (url === '/api/ai-settings/usage') {
       if (opts.usageStatus) {
@@ -68,6 +75,14 @@ function stubApi(
         p.provider === put[1] ? { ...p, status: 'not_set', hint: null } : p,
       )
       return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    if (url === '/api/ai-settings/web-search' && method === 'PUT') {
+      if (opts.webSearchStatus) {
+        return Promise.resolve(Response.json({ code: 'x', message: 'Nope' }, { status: opts.webSearchStatus }))
+      }
+      webSearch = JSON.parse(init!.body as string).enabled
+      if (opts.webSearchGate) return opts.webSearchGate.then(() => view())
+      return Promise.resolve(view())
     }
     if (url === '/api/ai-settings/active' && method === 'PUT') {
       active = JSON.parse(init!.body as string).provider
@@ -363,5 +378,65 @@ describe('AI settings back link', () => {
     expect(links[0]).toHaveAttribute('href', '/settings')
     const card = screen.getByRole('group', { name: 'Anthropic' })
     expect(links[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+})
+
+describe('AI settings web search', () => {
+  it('turns web search in chat on through the API and shows the new state', async () => {
+    const fn = stubApi({ active: 'anthropic' })
+    renderPage()
+    const sw = await screen.findByRole('switch', { name: 'Web search in chat' })
+    expect(sw).not.toBeChecked()
+    expect(screen.getByText(/billed by your AI provider to your own key/i)).toBeInTheDocument()
+    await userEvent.click(sw)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Web search in chat' })).toBeChecked())
+    expect(JSON.parse(calls(fn, 'PUT', '/api/ai-settings/web-search')[0][1]!.body as string)).toEqual({ enabled: true })
+  })
+
+  it('restores the old state and shows an error when saving web search fails', async () => {
+    stubApi({ active: 'anthropic', webSearchStatus: 500 })
+    renderPage()
+    const sw = await screen.findByRole('switch', { name: 'Web search in chat' })
+    await userEvent.click(sw)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Web search in chat' })).not.toBeChecked()
+  })
+
+  it('disables web search with an explanation when the provider cannot search', async () => {
+    stubApi({ active: 'gemini', supported: false })
+    renderPage()
+    const sw = await screen.findByRole('switch', { name: 'Web search in chat' })
+    expect(sw).toBeDisabled()
+    expect(screen.getByText(/does not support web search/i)).toBeInTheDocument()
+  })
+
+  it('keeps the switch enabled and focused while the save is pending', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    stubApi({ active: 'anthropic', webSearchGate: gate })
+    renderPage()
+    const sw = await screen.findByRole('switch', { name: 'Web search in chat' })
+    await userEvent.click(sw)
+    const pending = screen.getByRole('switch', { name: 'Web search in chat' })
+    expect(pending).toBeChecked()
+    expect(pending).toBeEnabled()
+    expect(pending).toHaveFocus()
+    release()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Web search in chat' })).toBeChecked())
+  })
+
+  it('explains offline and links the hint to the disabled switch', async () => {
+    stubApi({ active: 'anthropic' })
+    renderPage()
+    await screen.findByRole('switch', { name: 'Web search in chat' })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    const sw = screen.getByRole('switch', { name: 'Web search in chat' })
+    expect(sw).toBeDisabled()
+    const ids = sw.getAttribute('aria-describedby')!.split(' ')
+    const text = ids.map((id) => document.getElementById(id)?.textContent).join(' ')
+    expect(text).toMatch(/offline/i)
+    vi.restoreAllMocks()
   })
 })

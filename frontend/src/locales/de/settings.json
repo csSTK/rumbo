@@ -74,6 +74,13 @@
     "input": "Eingabe",
     "output": "Ausgabe",
     "total": "Gesamt",
-    "tokensNote": "Tokens werden pro Anfrage an deinen Anbieter gezählt."
+    "tokensNote": "Tokens werden pro Anfrage an deinen Anbieter gezählt.",
+    "webSearch": {
+      "title": "Websuche im Chat",
+      "toggle": "Websuche im Chat",
+      "cost": "Der Assistent kann im Web nach Flügen, Zügen und Hotels suchen. Die Suchen rechnet dein KI-Anbieter über deinen eigenen Schlüssel ab. Die Ergebnisse sind Schätzungen mit Links zu den Buchungsseiten.",
+      "off": "Ist die Websuche aus, zeigt der Chat weiterhin vorausgefüllte Suchlinks zu den Buchungsseiten, ohne zusätzliche Kosten.",
+      "unsupported": "Dein aktiver Anbieter unterstützt keine Websuche. Wähle einen anderen Anbieter, um sie einzuschalten."
+    }
   }
 }

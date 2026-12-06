@@ -14,6 +14,7 @@ import {
   removeProvider,
   saveProvider,
   setActiveProvider,
+  setWebSearchEnabled,
   type AiSettings,
   type Provider,
   type ProviderState,
@@ -127,7 +128,58 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
         </p>
       )}
 
+      <WebSearchSection settings={settings} />
+
       <UsageSection />
+    </section>
+  )
+}
+
+/** Switch for web search in the chat: optimistic while saving, the stored value comes back when saving fails. */
+function WebSearchSection({ settings }: { settings: AiSettings }) {
+  const { t } = useTranslation('settings')
+  const client = useQueryClient()
+  const online = useOnlineStatus()
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => setWebSearchEnabled(enabled),
+    onSuccess: (updated) => client.setQueryData(aiSettingsQuery.queryKey, updated),
+  })
+  const supported = settings.web_search_supported
+  const checked = save.isPending ? save.variables : settings.web_search_enabled
+  return (
+    <section className="ai-settings__card" aria-labelledby="ai-websearch-title">
+      <h2 id="ai-websearch-title" className="ai-settings__heading">
+        {t('ai.webSearch.title')}
+      </h2>
+      <label className="settings__row settings__switch-row ai-settings__switch-row">
+        <span>{t('ai.webSearch.toggle')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="settings__switch"
+          checked={checked}
+          disabled={!supported || !online}
+          aria-busy={save.isPending}
+          aria-describedby={online ? 'ai-websearch-note' : 'ai-websearch-note ai-websearch-offline'}
+          onChange={(e) => {
+            if (!save.isPending) save.mutate(e.target.checked)
+          }}
+        />
+      </label>
+      <p id="ai-websearch-note" className="ai-settings__text">
+        {supported ? t('ai.webSearch.cost') : t('ai.webSearch.unsupported')}
+      </p>
+      {supported && <p className="ai-settings__text">{t('ai.webSearch.off')}</p>}
+      {!online && (
+        <p id="ai-websearch-offline" className="ai-settings__text">
+          {t('ai.offline')}
+        </p>
+      )}
+      {save.isError && (
+        <p role="alert" className="ai-settings__notice">
+          {errorMessage(save.error, t)}
+        </p>
+      )}
     </section>
   )
 }

@@ -204,3 +204,7 @@
     transform: translateY(var(--enter-offset));
   }
 }
+
+.ai-settings__switch-row {
+  padding: 0;
+}
