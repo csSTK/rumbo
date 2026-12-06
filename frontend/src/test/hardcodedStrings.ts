@@ -19,7 +19,8 @@ import { join } from 'node:path'
  * and label|title|message|hint|text|description|placeholder|heading|subtitle|caption|tooltip|error: '...' values.
  * Ternary and sink literals only count when they read as copy (capitalised word or two words with a space), so
  * i18n keys, class names and ids pass; calls like t(a ? 'x.y' : 'x.z') and attribute expressions are skipped.
- * testUtil.ts helpers and INTERNAL_ERRORS (invariant messages never rendered) are skipped.
+ * testUtil.ts and test seed helpers (testSeed.ts, *TestSeed.ts) and INTERNAL_ERRORS (invariant messages never rendered)
+ * are skipped.
  * Known limits: template-literal copy (new Error(`Failed ${x}`)), `cond && 'Text'`, lowercase single words and
  * words under 3 letters ("OK") are not detected; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
  * `=>`, `;`, `&&`, `||`, a call like `fn(` or an assignment is treated as code; a lowercase "key:" directly before a
@@ -63,7 +64,7 @@ function sourceFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) files.push(...sourceFiles(path))
-    else if (/\.tsx?$/.test(name) && !/\.(?:test|d)\.tsx?$|^testUtil\.tsx?$/.test(name)) files.push(path)
+    else if (/\.tsx?$/.test(name) && !/\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/.test(name)) files.push(path)
   }
   return files
 }
