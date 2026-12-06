@@ -226,12 +226,12 @@ async def test_delete_day_lowers_its_stays_nights(make_actor, db_session) -> Non
     t = await _trip(a)
     place = await _cached(db_session)
     s = await _stay(a, t, place, 3)
+    assert s["nights"] == 3
     days = await _days(a, t)
     r = await a.delete(f"/api/trips/{t}/days/{days[1]['id']}")
     assert r.status_code == 204, r.text
     assert [x["nights"] for x in await _stays(a, t)] == [2]
     assert [d["id"] for d in await _days(a, t)] == [days[0]["id"], days[2]["id"]]
-    assert s["nights"] == 3
 
 
 async def test_delete_days_only_day_deletes_the_stay(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
