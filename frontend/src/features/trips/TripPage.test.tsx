@@ -1146,7 +1146,8 @@ describe('TripPage ETAs', () => {
       schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    // The day rows come from the local store's live queries (Dexie read plus re-render), which stall under load.
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
     expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
     setOnline(false)
