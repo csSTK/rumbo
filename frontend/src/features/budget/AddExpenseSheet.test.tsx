@@ -349,6 +349,6 @@ describe('prefill', () => {
   it('still defaults the split to the days participants', async () => {
     await setupSplit({ prefill, date: '2026-11-10' })
     await waitFor(() => expect(checked('Bo')).toBe(false))
-    expect(checked('Ada')).toBe(true)
+    expect(checked('You')).toBe(true)
   })
 })
