@@ -348,7 +348,16 @@ test('assistant: Undo after a confirm pushes the undo changes', async ({ page, a
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
   await card.getByRole('button', { name: 'Confirm' }).click()
+  // The card reads "Undoing…" until the undo's sync round trip is through, and how long that takes
+  // depends on the load: wait for the push that carries the undo (test timeout), not for a guessed delay.
+  const undoPushed = page.waitForResponse((res) => {
+    const request = res.request()
+    if (request.method() !== 'POST' || !res.url().endsWith('/api/sync')) return false
+    const changes = (request.postDataJSON() as { changes: { id: string; deleted?: boolean }[] }).changes
+    return changes.some((c) => c.id === 's2' && c.deleted === true)
+  })
   await card.getByRole('button', { name: 'Undo' }).click()
+  await undoPushed
   await expect(card.getByText(/^Undone/)).toBeVisible()
   await expect(card.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   await expect
