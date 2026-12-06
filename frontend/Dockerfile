@@ -1,16 +1,16 @@
 # syntax=docker/dockerfile:1
 # Build context: frontend/. The bundle is environment-agnostic (no VITE_* variables needed).
 
-FROM node:24-alpine AS build
+FROM node:24.23.0-alpine AS build
 WORKDIR /app
 # pnpm version comes from package.json "packageManager".
 RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.31-alpine AS web
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine AS web
 # Changes per release (release.yml passes the run id) so the upgrade layer is rebuilt and picks up
 # new Alpine fixes; the dependency layers before it stay cached. Empty for local builds.
 ARG OS_UPGRADE_STAMP=
