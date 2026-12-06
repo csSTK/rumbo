@@ -4,6 +4,7 @@ export const STATUS_TOOLS = [
   'get_day',
   'search_places',
   'search_accommodation',
+  'search_travel',
   'get_route_leg',
   'run_feasibility',
   'get_budget_summary',

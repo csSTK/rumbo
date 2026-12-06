@@ -755,6 +755,36 @@ describe('ChatSheet', () => {
       expect(await screen.findByRole('group', { name: 'Proposed changes' })).toBeInTheDocument()
     })
 
+    it('shows travel cards of a streamed reply from the done event', async () => {
+      await seed()
+      const live = liveStream()
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+        'POST /api/chat-sessions/s1/messages': () => live.response,
+      })
+      renderSheet({ view: { day_id: 'd1' } })
+      await send('flights?')
+      live.push('text', { delta: 'Here you go.' })
+      live.push('done', {
+        message_id: 'a8',
+        limit_reached: false,
+        places: [],
+        travel_results: [
+          {
+            query: { kind: 'flight', from: { name: 'Lisbon', lat: 1, lon: 2 }, to: { name: 'Porto', lat: 3, lon: 4 }, place: null, depart_date: null, return_date: null, check_in: null, check_out: null, travellers: null },
+            mode: 'web',
+            reason: null,
+            error: null,
+            results: [{ kind: 'flight', title: 'TAP TP1932', provider: null, depart_at: null, arrive_at: null, check_in: null, check_out: null, price: null, currency: null, price_is_estimate: true, url: 'https://www.flytap.com/x' }],
+          },
+        ],
+      })
+      live.close()
+      expect(await screen.findByText('TAP TP1932')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
+    })
+
     it('shows the error of a failed add', async () => {
       await seed()
       stubApi({

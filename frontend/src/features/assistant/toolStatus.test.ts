@@ -14,12 +14,19 @@ const FILES = [
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/weather.py'),
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/bookings.py'),
   join(process.cwd(), '../backend/src/rumbo/assistant/tools/proposals.py'),
+  join(process.cwd(), '../backend/src/rumbo/assistant/tools/travel.py'),
 ]
 
 function backendToolNames(): string[] {
-  const names = FILES.flatMap((file) =>
-    [...readFileSync(file, 'utf8').matchAll(/^ {4}Tool\(\s*"([a-z_]+)"/gm)].map((m) => m[1]),
-  )
+  const names = FILES.flatMap((file) => {
+    const source = readFileSync(file, 'utf8')
+    // A tool name is a string literal, or a module constant (`TOOL_NAME = "search_travel"`).
+    return [...source.matchAll(/^ {4}Tool\(\s*(?:"([a-z_]+)"|([A-Z_]+),)/gm)].flatMap((m) => {
+      if (m[1]) return [m[1]]
+      const constant = new RegExp(`^${m[2]} = "([a-z_]+)"`, 'm').exec(source)
+      return constant ? [constant[1]] : []
+    })
+  })
   return [...new Set(names)]
 }
 
@@ -28,7 +35,7 @@ describe('tool status phrases', () => {
 
   it('finds the chat tools in the backend', () => {
     expect(names).toEqual(
-      expect.arrayContaining(['get_trip', 'search_places', 'get_route_leg', 'get_budget_summary', 'propose_changes']),
+      expect.arrayContaining(['get_trip', 'search_places', 'get_route_leg', 'get_budget_summary', 'propose_changes', 'search_travel']),
     )
   })
 

@@ -87,7 +87,8 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     // The text of a proposal built from a code is a fixed English line for the model's history.
     const shown = proposal?.summaryCode && !proposal.summary ? '' : text
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
-    if (shown || proposal || places) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places })
+    const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
+    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel })
   }
   return items
 }
@@ -286,8 +287,14 @@ export function ChatSheet({
       })
     } else if (event.type === 'done') {
       setLimitReached(event.limit_reached)
-      if (event.places.length > 0) {
-        setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, messageId: event.message_id, places: event.places } : i)))
+      const places = event.places.length > 0 ? event.places : undefined
+      const travel = event.travel_results.length > 0 ? event.travel_results : undefined
+      if (places || travel) {
+        setItems((all) =>
+          all.map((i) =>
+            i.key === draftKey ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}) } : i,
+          ),
+        )
       }
     } else if (event.type === 'error') {
       setError(codeText(event.code, event.message))

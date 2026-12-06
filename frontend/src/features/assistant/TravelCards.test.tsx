@@ -1,0 +1,174 @@
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { i18n } from '../../shared/i18n'
+import type { TravelResult, TravelSearch } from './api'
+import { TravelCards } from './TravelCards'
+
+const place = (name: string) => ({ name, lat: 1, lon: 2 })
+const search = (over: Partial<TravelSearch> = {}): TravelSearch => ({
+  query: {
+    kind: 'flight',
+    from: place('Lisbon'),
+    to: place('Porto'),
+    place: null,
+    depart_date: '2027-05-01',
+    return_date: null,
+    check_in: null,
+    check_out: null,
+    travellers: null,
+  },
+  mode: 'web',
+  reason: null,
+  error: null,
+  results: [],
+  ...over,
+})
+const result = (over: Partial<TravelResult> = {}): TravelResult => ({
+  kind: 'flight',
+  title: 'TAP TP1932 direct',
+  provider: 'TAP Air Portugal',
+  depart_at: '2027-05-01T09:30',
+  arrive_at: '2027-05-01T10:25',
+  check_in: null,
+  check_out: null,
+  price: 89,
+  currency: 'EUR',
+  price_is_estimate: true,
+  url: 'https://www.flytap.com/offer/1',
+  ...over,
+})
+
+async function show(searches: TravelSearch[], regionName = 'Travel options') {
+  const root = createRootRoute({ component: () => <TravelCards searches={searches} /> })
+  const router = createRouter({
+    routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const view = render(<RouterProvider router={router} />)
+  await screen.findByRole('region', { name: regionName })
+  return view
+}
+
+describe('TravelCards', () => {
+  it('renders a result with kind, title, times, estimated price, site and domain', async () => {
+    await show([search({ results: [result()] })])
+    const card = screen.getByRole('listitem')
+    expect(within(card).getByText('Flight')).toBeInTheDocument()
+    expect(within(card).getByText('TAP TP1932 direct')).toBeInTheDocument()
+    expect(within(card).getByText(/May 1, 2027/)).toBeInTheDocument()
+    expect(within(card).getByText(/9:30/)).toBeInTheDocument()
+    expect(within(card).getByText('approx. €89.00')).toBeInTheDocument()
+    expect(within(card).getByText('TAP Air Portugal')).toBeInTheDocument()
+    expect(within(card).getByText('flytap.com')).toBeInTheDocument()
+  })
+
+  it('opens an https result in a new tab without opener', async () => {
+    await show([search({ results: [result()] })])
+    const link = screen.getByRole('link', { name: /TAP TP1932 direct/ })
+    expect(link).toHaveAttribute('href', 'https://www.flytap.com/offer/1')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('renders no link for a non-https url but still shows the card as text', async () => {
+    await show([search({ results: [result({ url: 'javascript:alert(1)' }), result({ title: 'Plain', url: 'http://x.test/a' })] })])
+    expect(screen.queryByRole('link', { name: /TAP TP1932/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Plain/ })).toBeNull()
+    expect(screen.getByText('TAP TP1932 direct')).toBeInTheDocument()
+    expect(screen.queryByText('x.test')).toBeNull()
+  })
+
+  it('shows markup in titles as plain text', async () => {
+    await show([search({ results: [result({ title: '<img src=x onerror=alert(1)>' })] })])
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('shows the prefilled search links below the cards', async () => {
+    await show([search({ results: [result()] })])
+    const links = screen.getByRole('group', { name: 'Search on… Lisbon → Porto' })
+    const link = within(links).getByRole('link', { name: /^Google Flights/ })
+    expect(link.getAttribute('href')).toContain('https://www.google.com/travel/flights')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    const card = screen.getByRole('listitem')
+    expect(card.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps price, date and provider in the link name and announces the new tab', async () => {
+    await show([search({ results: [result()] })])
+    const card = screen.getByRole('link', { name: /TAP TP1932 direct/ })
+    expect(card).toHaveAccessibleName(/approx\. €89\.00.*TAP Air Portugal.*\(opens in a new tab\)/)
+    expect(screen.getByRole('link', { name: /^Google Flights/ })).toHaveAccessibleName('Google Flights (opens in a new tab)')
+  })
+
+  it('labels each search group with its route or place', async () => {
+    const stay = search({ query: { ...search().query, kind: 'accommodation', from: null, to: null, place: place('Faro') } })
+    await show([search({ mode: 'links' }), stay])
+    expect(screen.getByRole('group', { name: 'Search on… Lisbon → Porto' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Search on… Faro' })).toBeInTheDocument()
+  })
+
+  it('links the parsed url, not the raw string', async () => {
+    await show([search({ results: [result({ url: 'https://EXAMPLE.com/a b' })] })])
+    expect(screen.getByRole('link', { name: /TAP TP1932/ })).toHaveAttribute('href', 'https://example.com/a%20b')
+  })
+
+  it('shows stay dates for accommodation', async () => {
+    await show([
+      search({
+        query: { ...search().query, kind: 'accommodation', from: null, to: null, place: place('Porto'), check_in: '2027-05-01', check_out: '2027-05-04' },
+        results: [result({ kind: 'accommodation', title: 'Hotel Aliados', depart_at: null, arrive_at: null, check_in: '2027-05-01', check_out: '2027-05-04' })],
+      }),
+    ])
+    expect(screen.getByText('Stay')).toBeInTheDocument()
+    expect(screen.getByText('May 1, 2027 to May 4, 2027')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Booking\.com/ })).toBeInTheDocument()
+  })
+
+  it('in links mode shows no result cards, only the links', async () => {
+    await show([search({ mode: 'links' })])
+    expect(screen.queryByRole('listitem')).toBeNull()
+    expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
+  })
+
+  it('explains a disabled web search with a link to the AI settings', async () => {
+    await show([search({ mode: 'links', reason: 'disabled' })])
+    expect(screen.getByText(/Web search is off/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open AI settings' })).toHaveAttribute('href', '/settings/ai')
+  })
+
+  it('explains an unsupported provider without a settings link', async () => {
+    await show([search({ mode: 'links', reason: 'unsupported' })])
+    expect(screen.getByText(/has no web search/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open AI settings' })).toBeNull()
+  })
+
+  it.each([
+    ['search_failed', /did not work this time/],
+    ['search_limit', /limit for travel searches/],
+  ] as const)('says %s in friendly words and keeps the links', async (error, text) => {
+    await show([search({ mode: 'web', error })])
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
+  })
+
+  it('points to the Bookings import after booking', async () => {
+    await show([search({ results: [result()] })])
+    expect(screen.getByText(/import the confirmation in Bookings/)).toBeInTheDocument()
+  })
+
+  it('offers no add, book or lodging control', async () => {
+    await show([search({ results: [result()] })])
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('renders German texts and number formats', async () => {
+    await i18n.changeLanguage('de')
+    await show([search({ results: [result()] })], 'Reiseoptionen')
+    expect(screen.getByText('Flug')).toBeInTheDocument()
+    expect(screen.getByText(/ca\. 89,00/)).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Suchen auf … Lisbon → Porto' })).toBeInTheDocument()
+  })
+})

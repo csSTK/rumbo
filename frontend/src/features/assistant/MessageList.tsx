@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDays } from '../trips/hooks'
-import type { ChatPlace, ProposalApplied, ProposalOp } from './api'
+import type { ChatPlace, ProposalApplied, ProposalOp, TravelSearch } from './api'
 import { Markdown } from './markdown'
 import { PlaceCards } from './PlaceCards'
 import { type CardState, ProposalCard } from './ProposalCard'
+import { TravelCards } from './TravelCards'
 import { findReferences, type RefContext } from './references'
 
 export interface ChatItem {
@@ -26,6 +27,8 @@ export interface ChatItem {
   messageId?: string
   /** Places the reply names; shown as cards under it. */
   places?: ChatPlace[]
+  /** Travel searches of the reply; shown as cards and search links under it. */
+  travel?: TravelSearch[]
 }
 
 export function MessageList({
@@ -130,6 +133,7 @@ export function MessageList({
               onAdd={(ids, dayId) => onAddPlaces?.(item.messageId!, ids, dayId) ?? Promise.resolve()}
             />
           )}
+          {item.travel && item.travel.length > 0 && <TravelCards searches={item.travel} />}
           {item.role === 'assistant' && item.text && !working && (onCopy || (onRetry && index === items.length - 1)) && (
             <div className="chat__actions">
               {onCopy && (

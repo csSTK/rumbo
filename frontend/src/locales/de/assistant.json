@@ -18,6 +18,7 @@
     "get_day": "Tag wird gelesen…",
     "search_places": "Orte werden gesucht…",
     "search_accommodation": "Unterkünfte werden gesucht…",
+    "search_travel": "Reiseoptionen werden gesucht…",
     "get_route_leg": "Fahrzeiten werden geprüft…",
     "run_feasibility": "Plan wird geprüft…",
     "get_weather": "Wetter wird geprüft…",
@@ -99,6 +100,35 @@
   "ref": {
     "openDay": "{{name}} öffnen",
     "openStop": "{{name}} an seinem Tag zeigen"
+  },
+  "travel": {
+    "kind": {
+      "flight": "Flug",
+      "train": "Zug",
+      "bus": "Bus",
+      "ferry": "Fähre",
+      "accommodation": "Unterkunft"
+    },
+    "region": "Reiseoptionen",
+    "approx": "ca. {{price}}",
+    "estimateNote": "Die Preise sind Schätzungen aus einer Websuche und können auf der Buchungsseite abweichen.",
+    "arrives": "Ankunft {{time}}",
+    "stayDates": "{{checkIn}} bis {{checkOut}}",
+    "newTab": "(öffnet in neuem Tab)",
+    "searchOn": "Suchen auf …",
+    "site": {
+      "google_flights": "Google Flights",
+      "booking": "Booking.com",
+      "google_hotels": "Google Hotels",
+      "rome2rio": "Rome2rio",
+      "google_maps": "Google Maps"
+    },
+    "disabled": "Die Websuche ist aus, deshalb bekommst du nur Suchlinks. Du kannst sie in den KI-Einstellungen einschalten.",
+    "disabledLink": "KI-Einstellungen öffnen",
+    "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
+    "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
+    "search_limit": "Du hast das heutige Limit für Reisesuchen erreicht. Nutze stattdessen die Links unten.",
+    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen, damit sie in deine Reise kommt."
   },
   "places": {
     "day": "Tag",

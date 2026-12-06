@@ -18,6 +18,7 @@
     "get_day": "Reading the day…",
     "search_places": "Searching places…",
     "search_accommodation": "Searching stays…",
+    "search_travel": "Searching travel options…",
     "get_route_leg": "Checking drive times…",
     "run_feasibility": "Checking the plan…",
     "get_budget_summary": "Checking the budget…",
@@ -99,6 +100,35 @@
   "ref": {
     "openDay": "Open day {{name}}",
     "openStop": "Show {{name}} on its day"
+  },
+  "travel": {
+    "kind": {
+      "flight": "Flight",
+      "train": "Train",
+      "bus": "Bus",
+      "ferry": "Ferry",
+      "accommodation": "Stay"
+    },
+    "region": "Travel options",
+    "approx": "approx. {{price}}",
+    "estimateNote": "Prices are estimates from a web search and can differ on the booking site.",
+    "arrives": "arrives {{time}}",
+    "stayDates": "{{checkIn}} to {{checkOut}}",
+    "newTab": "(opens in a new tab)",
+    "searchOn": "Search on…",
+    "site": {
+      "google_flights": "Google Flights",
+      "booking": "Booking.com",
+      "google_hotels": "Google Hotels",
+      "rome2rio": "Rome2rio",
+      "google_maps": "Google Maps"
+    },
+    "disabled": "Web search is off, so you only get search links. You can turn it on in the AI settings.",
+    "disabledLink": "Open AI settings",
+    "unsupported": "Your AI provider has no web search, so you only get search links.",
+    "search_failed": "The search did not work this time. Use the links below instead.",
+    "search_limit": "You have reached today's limit for travel searches. Use the links below instead.",
+    "afterBooking": "After you book, import the confirmation in Bookings to add it to your trip."
   },
   "places": {
     "day": "Day",
