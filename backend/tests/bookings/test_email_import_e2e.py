@@ -42,7 +42,12 @@ KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 
 class FakeGeocoder:
     async def search(
-        self, query: str, near: tuple[float, float] | None = None
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+        bbox: tuple[float, float, float, float] | None = None,
+        scope: str | None = None,
+        lang: str | None = None,
     ) -> list[GeocodedPlace]:
         return [
             GeocodedPlace(
