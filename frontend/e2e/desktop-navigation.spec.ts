@@ -44,6 +44,8 @@ function backend(api: Parameters<typeof serveSync>[0]) {
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${TRIP_ID}/members`, { body: [] })
+  // The owner's members page loads pending invitations; by default there are none.
+  api.mock('GET', `/api/trips/${TRIP_ID}/invites`, { body: [] })
   api.mock('GET', '/api/auth/me', {
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
   })
@@ -122,4 +124,6 @@ test('the header overflow menu offers Members, Share, Export and the offline map
   await trigger.click()
   await menu.getByRole('menuitem', { name: 'Members' }).click()
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/members$`))
+  // The owner's members page loads the pending invitations; the page must be up before the test ends.
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible()
 })
