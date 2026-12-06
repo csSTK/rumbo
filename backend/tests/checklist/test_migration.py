@@ -321,3 +321,114 @@ def test_category_key_migration_maps_labels_and_keeps_custom_text(database_url: 
 
     command.downgrade(config, "0047")  # no-op
     assert asyncio.run(seed_and_read(None, read)) == got
+
+
+def _select(
+    url: str, sql: str, params: dict[str, object] | None = None
+) -> list[tuple[object, ...]]:
+    async def run() -> list[tuple[object, ...]]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(sql), params or {})
+                return [tuple(r) for r in result]
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def test_checklist_downgrade_merges_positions_into_one_sequence_per_trip(
+    database_url: str,
+) -> None:
+    url = _scratch_url(database_url)
+    config = _config(url)
+    command.upgrade(config, "head")
+
+    trip = uuid.uuid4()
+    # Owners sort by uuid text, the order the downgrade uses for private items.
+    first, second = sorted((uuid.uuid4(), uuid.uuid4()), key=str)
+    _select(
+        url,
+        "INSERT INTO users (id, email, inbox_token) VALUES "
+        "(:a, 'a@example.com', 'tok-a'), (:b, 'b@example.com', 'tok-b') RETURNING id",
+        {"a": first, "b": second},
+    )
+    _select(
+        url,
+        "INSERT INTO trips (id, title, travel_style) VALUES (:t, 'T', 'road_trip') RETURNING id",
+        {"t": trip},
+    )
+    _select(
+        url,
+        "INSERT INTO trip_members (trip_id, user_id, role) VALUES "
+        "(:t, :a, 'owner'), (:t, :b, 'editor') RETURNING trip_id",
+        {"t": trip, "a": first, "b": second},
+    )
+    # Overlapping per-space positions: shared and both owners' private items all start at 0.
+    rows = [
+        ("shared-b", 1, None, False),
+        ("shared-a", 0, None, False),
+        ("first-b", 1, first, False),
+        ("first-a", 0, first, False),
+        ("second-a", 0, second, False),
+        ("second-b", 1, second, False),
+        ("gone", 0, None, True),
+    ]
+    for title, pos, owner, deleted in rows:
+        _select(
+            url,
+            "INSERT INTO checklist_items (id, trip_id, title, position, assignee_user_id, "
+            "private_user_id, deleted_at) VALUES (:id, :t, :title, :pos, :owner, :owner, "
+            + ("now()" if deleted else "NULL")
+            + ") RETURNING id",
+            {"id": uuid.uuid4(), "t": trip, "title": title, "pos": pos, "owner": owner},
+        )
+
+    command.downgrade(config, "0052")
+
+    live = _select(
+        url,
+        "SELECT title, position, version FROM checklist_items "
+        "WHERE deleted_at IS NULL ORDER BY position",
+    )
+    assert [(r[0], r[1]) for r in live] == [
+        ("shared-a", 0),
+        ("shared-b", 1),
+        ("first-a", 2),
+        ("first-b", 3),
+        ("second-a", 4),
+        ("second-b", 5),
+    ]
+    versions = {str(r[0]): int(str(r[2])) for r in live}
+    assert versions["first-a"] == 2  # moved rows get a version bump
+    assert versions["shared-a"] == 1  # unchanged rows keep their version
+
+    indexes = {
+        str(r[0]): str(r[1])
+        for r in _select(
+            url,
+            "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'checklist_items'",
+        )
+    }
+    assert "uq_checklist_items_trip_id_position" in indexes
+    assert "UNIQUE" in indexes["uq_checklist_items_trip_id_position"]
+    assert "deleted_at IS NULL" in indexes["uq_checklist_items_trip_id_position"]
+    assert "private_user_id" not in indexes["uq_checklist_items_trip_id_position"]
+    assert "uq_checklist_items_private_position" not in indexes
+
+    command.upgrade(config, "head")
+
+    resequenced = _select(
+        url,
+        "SELECT title, position FROM checklist_items WHERE deleted_at IS NULL "
+        "ORDER BY (private_user_id IS NOT NULL), private_user_id, position",
+    )
+    assert [(r[0], r[1]) for r in resequenced] == [
+        ("shared-a", 0),
+        ("shared-b", 1),
+        ("first-a", 0),
+        ("first-b", 1),
+        ("second-a", 0),
+        ("second-b", 1),
+    ]
