@@ -78,6 +78,11 @@ test('city trip: destination shown, N empty days, no stop, destination editable 
   await dialog.getByLabel('To', { exact: true }).fill('2027-06-03')
   await dialog.getByRole('button', { name: 'Create trip' }).click()
 
+  // A new trip opens Quick setup; close it to reach the trip.
+  const quick = page.getByRole('dialog', { name: 'Quick setup' })
+  await expect(quick).toBeVisible()
+  await quick.getByRole('button', { name: 'Done' }).click()
+  await expect(quick).toBeHidden()
   await expect(page.getByRole('heading', { level: 1, name: 'Porto' })).toBeVisible()
   await expect(page.locator('.trip-page__meta')).toContainText('Porto')
   await expect.poll(() => server.pushes.flat().filter((c) => c.table === 'days').length).toBe(3)

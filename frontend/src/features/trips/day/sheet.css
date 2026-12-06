@@ -17,6 +17,10 @@
   box-shadow: var(--shadow-float);
   color: var(--color-ink);
   overflow: hidden;
+  /* Clip, not hidden: hidden still scrolls programmatically (scrollIntoView), and a visually hidden
+     live region inside the body (absolute, containing block = this sheet) can extend the scroll area
+     and push the drag handle out of the sheet. */
+  overflow: clip;
 }
 
 /* Phone tab bar below: the sheet floats above it (--size-bar-clearance) as a rounded card. */
