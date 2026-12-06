@@ -1,14 +1,7 @@
-import pytest
-
 from rumbo.budget.fx import get_rate_source
 from tests.helpers.budget import OfflineSource
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push
 from tests.helpers.sync import ids as row_ids
-
-
-@pytest.fixture(autouse=True)
-def _offline_fx(monkeypatch):  # type: ignore[no-untyped-def]
-    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
 
 
 def settlement_change(id, trip, uid, base=None, **data):  # type: ignore[no-untyped-def]
