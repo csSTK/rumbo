@@ -3,10 +3,19 @@ invalid id: no `id_taken`, no row, so POST /api/sync is no id-existence oracle (
 Same-trip retries stay idempotent."""
 
 import pytest
+from sqlalchemy import select
 
-from tests.helpers.sync import _id, change, place_change, pull, push, seed, trip_change
+from rumbo.auth.models import User
+from tests.helpers.budget import OfflineSource
+from tests.helpers.sync import _id, change, invite, place_change, pull, push, seed, trip_change
 
 INVALID = {"status": "rejected", "code": "invalid", "message": "Invalid id"}
+
+
+@pytest.fixture(autouse=True)
+def _offline_fx(monkeypatch):  # type: ignore[no-untyped-def]
+    # The expense/settlement setup pushes go through the sync handlers, which read the FX source.
+    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
 
 
 def _foreign_create(table: str, id: str, ctx: dict) -> dict:  # type: ignore[type-arg]
@@ -17,22 +26,70 @@ def _foreign_create(table: str, id: str, ctx: dict) -> dict:  # type: ignore[typ
         "stays": {"trip_id": ctx["mine"], "place_id": ctx["place"], "nights": 1},
         "bookings": {"trip_id": ctx["mine"], "type": "train"},
         "lodgings": {"trip_id": ctx["mine"], "place_id": ctx["place"]},
+        "expenses": {
+            "trip_id": ctx["mine"],
+            "category": "food",
+            "amount_minor": 1000,
+            "currency": "EUR",
+            "spent_on": "2027-05-01",
+        },
+        # The body is never validated for a foreign id: the id check rejects it first.
+        "settlements": {
+            "trip_id": ctx["mine"],
+            "from_user_id": ctx["other"],
+            "to_user_id": ctx["other"],
+            "amount_minor": 500,
+            "settled_on": "2027-05-02",
+        },
     }[table]
     return change(table, id, data)
 
 
-async def _setup(make_actor):  # type: ignore[no-untyped-def]
+async def _setup(make_actor, db_session):  # type: ignore[no-untyped-def]
     owner = await make_actor("owner@example.com")
     other = await make_actor("other@example.com")
+    await make_actor("buddy@example.com")
     s = await seed(owner)
+    # A settlement needs two trip members, so the owner's trip gets a second editor.
+    await invite(owner, s["trip"], "buddy@example.com", "editor")
+    uid = {
+        k: str(await db_session.scalar(select(User.id).where(User.email == f"{k}@example.com")))
+        for k in ("owner", "buddy", "other")
+    }
     stay, booking, lodging = _id(), _id(), _id()
+    expense, settlement = _id(), _id()
     r = await push(
         owner,
         change("stays", stay, {"trip_id": s["trip"], "place_id": s["place"], "nights": 1}),
         change("lodgings", lodging, {"trip_id": s["trip"], "place_id": s["place"]}),
         change("bookings", booking, {"trip_id": s["trip"], "type": "train"}),
+        change(
+            "expenses",
+            expense,
+            {
+                "trip_id": s["trip"],
+                "paid_by_user_id": uid["owner"],
+                "category": "food",
+                "amount_minor": 1000,
+                "currency": "EUR",
+                "spent_on": "2027-05-01",
+                "split_method": "equal",
+                "shares": [{"user_id": uid["owner"]}, {"user_id": uid["buddy"]}],
+            },
+        ),
+        change(
+            "settlements",
+            settlement,
+            {
+                "trip_id": s["trip"],
+                "from_user_id": uid["buddy"],
+                "to_user_id": uid["owner"],
+                "amount_minor": 500,
+                "settled_on": "2027-05-02",
+            },
+        ),
     )
-    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 3, r.text
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
     mine, my_place = _id(), _id()
     my_day = _id()
     r = await push(
@@ -42,7 +99,7 @@ async def _setup(make_actor):  # type: ignore[no-untyped-def]
         change("days", my_day, {"trip_id": mine}),
     )
     assert [x["status"] for x in r.json()["results"]] == ["applied"] * 3, r.text
-    ctx = {"mine": mine, "my_day": my_day, "place": my_place}
+    ctx = {"mine": mine, "my_day": my_day, "place": my_place, "other": uid["other"]}
     foreign = {
         "trips": s["trip"],
         "days": s["day"],
@@ -50,13 +107,18 @@ async def _setup(make_actor):  # type: ignore[no-untyped-def]
         "stays": stay,
         "bookings": booking,
         "lodgings": lodging,
+        "expenses": expense,
+        "settlements": settlement,
     }
     return owner, other, ctx, foreign
 
 
-@pytest.mark.parametrize("table", ["trips", "days", "stops", "stays", "bookings", "lodgings"])
-async def test_foreign_id_create_is_the_invalid_rejection(make_actor, table) -> None:  # type: ignore[no-untyped-def]
-    _, other, ctx, foreign = await _setup(make_actor)
+@pytest.mark.parametrize(
+    "table",
+    ["trips", "days", "stops", "stays", "bookings", "lodgings", "expenses", "settlements"],
+)
+async def test_foreign_id_create_is_the_invalid_rejection(make_actor, db_session, table) -> None:  # type: ignore[no-untyped-def]
+    _, other, ctx, foreign = await _setup(make_actor, db_session)
     r = await push(other, _foreign_create(table, foreign[table], ctx))
     res = r.json()["results"][0]
     assert {k: res[k] for k in INVALID} == INVALID, res
@@ -65,15 +127,23 @@ async def test_foreign_id_create_is_the_invalid_rejection(make_actor, table) -> 
     assert foreign[table] not in {x["id"] for x in (await pull(other))[table]}
 
 
-async def test_foreign_id_rejection_matches_an_invalid_id_response(make_actor) -> None:  # type: ignore[no-untyped-def]
-    """The oracle is closed: the foreign id is answered exactly like the in-batch race loser."""
-    _, other, ctx, foreign = await _setup(make_actor)
-    foreign_res = (await push(other, _foreign_create("days", foreign["days"], ctx))).json()
-    assert foreign_res["results"][0]["code"] != "id_taken"
+async def test_foreign_id_rejection_matches_an_invalid_id_response(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    """The oracle is closed: a foreign days id gets the exact invalid-id result (no `id_taken`,
+    no row), the same body the in-batch race loser gets for a table that is not shared."""
+    _, other, ctx, foreign = await _setup(make_actor, db_session)
+    res = (await push(other, _foreign_create("days", foreign["days"], ctx))).json()["results"][0]
+    assert res == {
+        "table": "days",
+        "id": foreign["days"],
+        "status": "rejected",
+        "row": None,
+        "code": "invalid",
+        "message": "Invalid id",
+    }, res
 
 
-async def test_same_trip_retry_stays_idempotent(make_actor) -> None:  # type: ignore[no-untyped-def]
-    owner, _, ctx, foreign = await _setup(make_actor)
+async def test_same_trip_retry_stays_idempotent(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, _, ctx, foreign = await _setup(make_actor, db_session)
     t = _id()
     first = (await push(owner, trip_change(t))).json()["results"][0]
     retry = (await push(owner, trip_change(t))).json()["results"][0]
