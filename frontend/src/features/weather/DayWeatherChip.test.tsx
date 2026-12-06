@@ -18,12 +18,17 @@ const offline = () => {
 
 function renderChip(dayId: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DayWeatherChip tripId="t1" dayId={dayId} />
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
+
+/** Waits until the trip's weather query has settled (success or error), i.e. its fetch has finished. */
+const settled = (client: QueryClient) =>
+  waitFor(() => expect(client.getQueryState(['trips', 't1', 'weather'])?.status).not.toBe('pending'))
 
 beforeEach(async () => {
   await db.meta.clear()
@@ -42,19 +47,17 @@ describe('DayWeatherChip', () => {
   })
 
   it('renders nothing for a day without data', async () => {
-    const calls = stubApi({ 'GET /api/trips/t1/weather': () => Response.json([W1]) })
-    const { container } = renderChip('d2')
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(container).toBeEmptyDOMElement()
+    stubApi({ 'GET /api/trips/t1/weather': () => Response.json([W1]) })
+    const view = renderChip('d2')
+    await settled(view.client)
+    expect(view.container).toBeEmptyDOMElement()
   })
 
   it('renders nothing when the forecast is empty', async () => {
-    const calls = stubApi({ 'GET /api/trips/t1/weather': () => Response.json([]) })
-    const { container } = renderChip('d1')
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(container).toBeEmptyDOMElement()
+    stubApi({ 'GET /api/trips/t1/weather': () => Response.json([]) })
+    const view = renderChip('d1')
+    await settled(view.client)
+    expect(view.container).toBeEmptyDOMElement()
   })
 
   it('serves the last result from the device when offline', async () => {
@@ -100,11 +103,10 @@ describe('DayWeatherChip', () => {
 
   it('does not serve a device copy that has no fetch time', async () => {
     await db.setMeta('weather:t1', [W1])
-    const calls = stubApi({ 'GET /api/trips/t1/weather': offline })
-    const { container } = renderChip('d1')
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(container).toBeEmptyDOMElement()
+    stubApi({ 'GET /api/trips/t1/weather': offline })
+    const view = renderChip('d1')
+    await settled(view.client)
+    expect(view.container).toBeEmptyDOMElement()
   })
 
   it.each([401, 403])('does not serve the device copy after a %i and drops it', async (status) => {
@@ -112,13 +114,12 @@ describe('DayWeatherChip', () => {
     const online = renderChip('d1')
     await screen.findByLabelText(/Rain/)
     online.unmount()
-    const calls = stubApi({
+    stubApi({
       'GET /api/trips/t1/weather': () => Response.json({ code: 'denied', message: 'denied' }, { status }),
     })
-    const { container } = renderChip('d1')
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(container).toBeEmptyDOMElement()
+    const view = renderChip('d1')
+    await settled(view.client)
+    expect(view.container).toBeEmptyDOMElement()
     expect(await db.getMeta('weather:t1')).toBeUndefined()
   })
 
@@ -160,13 +161,12 @@ describe('DayWeatherChip', () => {
   })
 
   it('renders nothing when every value is missing', async () => {
-    const calls = stubApi({
+    stubApi({
       'GET /api/trips/t1/weather': () =>
         Response.json([{ ...W1, weather_code: null, temp_max: null, temp_min: null }]),
     })
-    const { container } = renderChip('d1')
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(container).toBeEmptyDOMElement()
+    const view = renderChip('d1')
+    await settled(view.client)
+    expect(view.container).toBeEmptyDOMElement()
   })
 })

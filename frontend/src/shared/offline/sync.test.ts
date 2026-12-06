@@ -8,6 +8,7 @@ import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
 import {
   readDays,
+  readLodgings,
   readStays,
   readTrip,
   writeCreateStay,
@@ -1843,6 +1844,39 @@ describe('lodgings', () => {
     route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
     await engine.syncNow()
     expect(await db.lodgings.count()).toBe(0)
+  })
+
+  const hotelPlace = {
+    id: 'p1', version: 1, name: 'Hotel Sol', longitude: -9, latitude: 38, address: null,
+    country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel', deleted_at: null,
+  }
+
+  it('shows a lodging once its place arrives in a later pull', async () => {
+    const dayRow = { id: D1, trip_id: T1, position: 0, lodging_id: 'L1', version: 1, deleted_at: null }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], lodgings: [lodgingRow], days: [dayRow] })) })
+    await engine.syncNow()
+    expect(await db.lodgings.get('L1')).toBeDefined()
+    expect(await readLodgings(db, T1)).toEqual([])
+    route({ get: () => Response.json(pullBody({ places: [hotelPlace] })) })
+    await engine.syncNow()
+    const all = await readLodgings(db, T1)
+    expect(all.map((l) => [l.id, l.place.name, l.days.map((d) => d.id)])).toEqual([['L1', 'Hotel Sol', [D1]]])
+  })
+
+  it('shows a lodging whose place sits on a later page of the same pull', async () => {
+    route({
+      get: () => {
+        const url = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string
+        const after = new URL(url, 'http://x').searchParams.get('after')
+        return Response.json(
+          after
+            ? pullBody({ places: [hotelPlace] })
+            : pullBody({ has_more: true, next_page: 'p1', trips: [tripRow()], lodgings: [lodgingRow], days: [{ id: D1, trip_id: T1, position: 0, lodging_id: 'L1', version: 1, deleted_at: null }] }),
+        )
+      },
+    })
+    await engine.syncNow()
+    expect((await readLodgings(db, T1)).map((l) => l.place.name)).toEqual(['Hotel Sol'])
   })
 
   it('keeps a trip whose only pending create is a lodging', async () => {
