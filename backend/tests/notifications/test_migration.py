@@ -41,3 +41,20 @@ def test_notifications_migration_upgrades_and_downgrades(database_url: str) -> N
     assert "stays" in _tables(url)
     command.upgrade(config, "head")
     assert {"notifications", "push_subscriptions"} <= _tables(url)
+
+
+def test_push_mutes_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    assert "notification_push_mutes" in _tables(url)
+    command.downgrade(config, "0033")
+    assert "notification_push_mutes" not in _tables(url)
+    assert "notifications" in _tables(url)
+    command.upgrade(config, "head")
+    assert "notification_push_mutes" in _tables(url)
