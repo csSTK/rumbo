@@ -53,7 +53,7 @@ class FakeOverpass:
 class FakeGeocoder:
     error = False
 
-    async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         if self.error:
             raise GeocodingError("down")
         return []

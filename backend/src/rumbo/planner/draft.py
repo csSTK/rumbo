@@ -583,7 +583,7 @@ async def _geocode(
     db: AsyncSession, job: DraftJob, query: str, near: LonLat | None
 ) -> Resolved | None:
     try:
-        results = await job.geocoder.search(query, near)
+        results = await job.geocoder.search(query, near, lang=job.locale[:2])
     except GeocodingError:
         return None
     if not results:

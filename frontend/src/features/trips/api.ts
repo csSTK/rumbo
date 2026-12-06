@@ -203,7 +203,8 @@ export interface AccommodationResult extends PlaceResult {
 
 /**
  * `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before.
- * `scope` "settlement" restricts results to cities and areas.
+ * `scope` "settlement" restricts results to cities and areas. The key holds the UI language (the
+ * server localises names), so callers re-render on language change (useTranslation).
  */
 export function placeSearchQuery(
   q: string,
@@ -216,7 +217,7 @@ export function placeSearchQuery(
   if (bbox) params.set("bbox", bbox.join(","));
   if (scope) params.set("scope", scope);
   return queryOptions({
-    queryKey: ["places", "search", q, near, bbox?.join(",") ?? "", scope ?? ""],
+    queryKey: ["places", "search", i18n.language, q, near, bbox?.join(",") ?? "", scope ?? ""],
     queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
     staleTime: 60_000,
   });
