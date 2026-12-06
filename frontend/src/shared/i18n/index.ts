@@ -18,7 +18,7 @@
  *
  * Language: user setting (meQuery locale) > locale cached in Dexie meta (applies offline before
  * /auth/me) > browser language > en. `setLanguage()` applies without reload, sets <html lang> and
- * caches it. Tests: `renderWithI18n(ui, { language: 'de' })` from `src/test/renderWithI18n`;
+ * caches it. Tests: `await renderWithI18n(ui, { language: 'de' })` from `src/test/renderWithI18n`;
  * the test setup resets to en after each test.
  */
 import i18next from 'i18next'

@@ -36,7 +36,7 @@ async function renderMenu(
   } = {},
 ) {
   await seedItinerary(trip, 'owner', [])
-  renderWithI18n(
+  await renderWithI18n(
     <TripOverflowMenu
       tripId={TRIP_ID}
       selectedDayId={null}
@@ -178,7 +178,7 @@ describe('TripOverflowMenu', () => {
   it('uses the German labels', async () => {
     await userEvent.click(await (async () => {
       await seedItinerary(trip, 'owner', [])
-      renderWithI18n(
+      await renderWithI18n(
         <TripOverflowMenu tripId={TRIP_ID} selectedDayId={null} isOwner online onShare={() => {}} />,
         { language: 'de' },
       )

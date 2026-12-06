@@ -37,9 +37,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderToday() {
+async function renderToday() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <TodayPage tripId={TRIP_ID} />
     </QueryClientProvider>,
@@ -56,7 +56,7 @@ describe('TodayPage (de)', () => {
   it('uses the singular for one day until the trip starts', async () => {
     await seed([day('d0', 0, [stop('a', 'Lisbon', 0)])])
     vi.setSystemTime(new Date('2027-05-31T12:00:00Z'))
-    renderToday()
+    await renderToday()
     expect(await screen.findByText('Noch nicht gestartet')).toBeInTheDocument()
     expect(screen.getByText(/Deine Reise startet in 1 Tag\./)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zur Reiseübersicht' })).toBeInTheDocument()
@@ -65,7 +65,7 @@ describe('TodayPage (de)', () => {
   it('uses the plural for several days until the trip starts', async () => {
     await seed([day('d0', 0, [stop('a', 'Lisbon', 0)])])
     vi.setSystemTime(new Date('2027-05-29T12:00:00Z'))
-    renderToday()
+    await renderToday()
     expect(await screen.findByText(/Deine Reise startet in 3 Tagen\./)).toBeInTheDocument()
   })
 
@@ -75,7 +75,7 @@ describe('TodayPage (de)', () => {
       day('d1', 1, [stop('b', 'Sintra', 1, { planned_arrival: '09:30:00', kind: 'food' })]),
     ])
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
-    renderToday()
+    await renderToday()
     expect(await screen.findByRole('heading', { name: /Tag 2/ })).toBeInTheDocument()
     const list = screen.getByRole('list', { name: 'Stopps heute' })
     expect(within(list).getByText('Ankunft 09:30')).toBeInTheDocument()
@@ -88,14 +88,14 @@ describe('TodayPage (de)', () => {
   it('says there is nothing planned in German', async () => {
     await seed([day('d0', 0, []), day('d1', 1, [])])
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
-    renderToday()
+    await renderToday()
     expect(await screen.findByText('Für heute ist nichts geplant')).toBeInTheDocument()
   })
 
   it('shows the sun line in German', async () => {
     await seed([day('d0', 0, []), day('d1', 1, [stop('b', 'Sintra', 1)])])
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
-    renderToday()
+    await renderToday()
     expect(await screen.findByText('Sonnenaufgang 06:14 · Sonnenuntergang 21:03')).toBeInTheDocument()
   })
 })

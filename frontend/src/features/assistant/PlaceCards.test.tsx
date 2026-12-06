@@ -191,7 +191,7 @@ describe('PlaceCards', () => {
     expect(await screen.findByText('Museums')).toBeInTheDocument()
     expect(screen.queryByText('weird_osm_tag')).toBeNull()
     unmount()
-    renderWithI18n(<PlaceCards {...base} places={places} onAdd={vi.fn()} />, { language: 'de' })
+    await renderWithI18n(<PlaceCards {...base} places={places} onAdd={vi.fn()} />, { language: 'de' })
     expect(await screen.findByText('Museen')).toBeInTheDocument()
   })
 })

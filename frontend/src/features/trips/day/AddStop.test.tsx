@@ -140,13 +140,13 @@ describe('AddStop', () => {
 })
 
 describe('AddStop errors', () => {
-  function failWith(response: Response | Error, language: 'en' | 'de' = 'en') {
+  async function failWith(response: Response | Error, language: 'en' | 'de' = 'en') {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response))),
     )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <AddStop near={null} onPick={vi.fn()} />
       </QueryClientProvider>,
@@ -155,14 +155,14 @@ describe('AddStop errors', () => {
   }
 
   it('asks the user to try again in a minute when the search is rate limited (429)', async () => {
-    failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }))
+    await failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
     expect(screen.queryByText('Place search failed.')).not.toBeInTheDocument()
   })
 
   it('explains that the search cannot be used (422)', async () => {
-    failWith(Response.json({ code: 'validation_error', message: 'bbox: invalid value' }, { status: 422 }))
+    await failWith(Response.json({ code: 'validation_error', message: 'bbox: invalid value' }, { status: 422 }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "This search can't be used. Try different words.",
@@ -170,7 +170,7 @@ describe('AddStop errors', () => {
   })
 
   it('shows the connection message when the request never reaches the server', async () => {
-    failWith(new TypeError('Failed to fetch'))
+    await failWith(new TypeError('Failed to fetch'))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not reach the server. Check your connection and try again.',
@@ -178,7 +178,7 @@ describe('AddStop errors', () => {
   })
 
   it('shows the rate limit message in German (du-form)', async () => {
-    failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }), 'de')
+    await failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }), 'de')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Orte suchen' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent('Zu viele Suchen. Versuch es in einer Minute nochmal.')
   })

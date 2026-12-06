@@ -387,7 +387,7 @@ describe("lodging picker while bookings are not loaded", () => {
     const lodging = { id: "L1", trip_id: T, place_id: "p-old", booking_id: "b-hotel", notes: null, version: 1, place: { id: "p-old", name: "Old Hotel" }, days: [{ id: "d1" }, { id: "d2" }] } as never;
     const onUpdate = vi.fn();
     const client = new QueryClient();
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <LodgingPicker mode="nights" days={days} lodgings={[lodging]} lodging={lodging} defaults={{ first: "d1", last: "d2" }} near={null} bbox={null} bookings={undefined} onAdd={vi.fn()} onUpdate={onUpdate} onClose={vi.fn()} />
       </QueryClientProvider>,
@@ -421,7 +421,7 @@ describe("lodging picker night labels", () => {
   it("labels nights as Night n without trip dates", async () => {
     const days = ["d1", "d2"].map((id, i) => day(id, i, "A")) as never[];
     await seedItinerary({ ...trip, start_date: null, end_date: null }, "owner", days);
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
         <LodgingPicker mode="nights" days={days} lodgings={[]} lodging={{ id: "L1", trip_id: T, place_id: "p", booking_id: null, notes: null, version: 1, place: { id: "p", name: "Old Hotel" }, days: [{ id: "d1" }] } as never} defaults={{ first: "d1", last: "d1" }} near={null} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
       </QueryClientProvider>,

@@ -125,7 +125,7 @@ afterEach(() => {
 describe('ExportMenu', () => {
   it('lists the whole-trip GPX and calendar items, and the day GPX only with a selected day', async () => {
     await seed()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     const menu = await openMenu()
     expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Add to calendar (.ics)' })).toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('ExportMenu', () => {
 
   it('shows the day GPX item when a day is selected', async () => {
     await seed()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d2" />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d2" />)
     const menu = await openMenu()
     expect(within(menu).getByRole('menuitem', { name: 'GPX (this day)' })).toBeInTheDocument()
   })
@@ -142,7 +142,7 @@ describe('ExportMenu', () => {
   it('downloads the whole trip as GPX named after the trip title', async () => {
     await seed('Portugal')
     const { clicks, blobs } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.gpx']))
     await waitFor(() => expect(blobs).toHaveLength(1))
@@ -156,7 +156,7 @@ describe('ExportMenu', () => {
   it('downloads only the selected day as GPX with the day number in the name', async () => {
     await seed('Portugal')
     const { clicks, blobs } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d2" />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d2" />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (this day)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal-day-2.gpx']))
     await waitFor(() => expect(blobs).toHaveLength(1))
@@ -169,7 +169,7 @@ describe('ExportMenu', () => {
   it('downloads the trip as an ICS calendar with the text/calendar type', async () => {
     await seed('Portugal')
     const { clicks, blobs } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.ics']))
     await waitFor(() => expect(blobs).toHaveLength(1))
@@ -185,7 +185,7 @@ describe('ExportMenu', () => {
     await db.trips.update(TRIP_ID, { origin_place_id: 'p-home' })
     await db.bookings.update('b1', { start_place_id: 'p-home', starts_at: '2027-07-01T10:00:00Z' })
     const { blobs } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
     await waitFor(() => expect(blobs).toHaveLength(1))
     expect(await blobs[0].text()).toContain('DTSTART;TZID=Europe/Lisbon:20270701T110000')
@@ -194,7 +194,7 @@ describe('ExportMenu', () => {
   it('sanitises the file name and falls back to the catalog name for a blank title', async () => {
     await seed('Tour: Iberia/2027? "x"')
     const first = captureDownloads()
-    const { unmount } = renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    const { unmount } = await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(first.clicks.map((c) => c.download)).toEqual(['Tour-Iberia-2027-x.gpx']))
     unmount()
@@ -203,7 +203,7 @@ describe('ExportMenu', () => {
 
     await seed('   ')
     const second = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(second.clicks.map((c) => c.download)).toEqual(['Trip.gpx']))
   })
@@ -211,7 +211,7 @@ describe('ExportMenu', () => {
   it('revokes the object URL after the download starts', async () => {
     await seed()
     const { createObjectURL, revokeObjectURL } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:1'), { timeout: 3000 })
@@ -220,7 +220,7 @@ describe('ExportMenu', () => {
   it('works for viewers', async () => {
     await seed('Portugal', 'viewer')
     const { clicks } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.gpx']))
   })
@@ -231,7 +231,7 @@ describe('ExportMenu', () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.ics']))
     expect(fetchSpy).not.toHaveBeenCalled()
@@ -239,7 +239,7 @@ describe('ExportMenu', () => {
 
   it('closes on Escape and returns focus to the trigger', async () => {
     await seed()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     const trigger = await screen.findByRole('button', { name: 'Export' })
     await userEvent.click(trigger)
     expect(screen.getByRole('menu')).toBeInTheDocument()
@@ -250,7 +250,7 @@ describe('ExportMenu', () => {
 
   it('shows German labels in German', async () => {
     await seed()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />, { language: 'de' })
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />, { language: 'de' })
     await userEvent.click(await screen.findByRole('button', { name: 'Exportieren' }))
     const menu = screen.getByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: 'GPX (ganze Reise)' })).toBeInTheDocument()
@@ -261,7 +261,7 @@ describe('ExportMenu', () => {
   it('disables Add to calendar with a hint when nothing is dated', async () => {
     await seedItinerary(trip('Portugal', { start_date: null }), 'owner', days)
     const { clicks, createObjectURL } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     const menu = await openMenu()
     const calendar = within(menu).getByRole('menuitem', { name: 'Add to calendar (.ics)' })
     await waitFor(() => expect(calendar).toBeDisabled())
@@ -293,14 +293,14 @@ describe('ExportMenu', () => {
       source: 'manual',
     })
     const { clicks } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Add to calendar (.ics)' }))
     await waitFor(() => expect(clicks.map((c) => c.download)).toEqual(['Portugal.ics']))
   })
 
   it('hides the day GPX item when the selected day no longer exists', async () => {
     await seed()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="gone" />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="gone" />)
     const menu = await openMenu()
     await waitFor(() => expect(within(menu).queryByRole('menuitem', { name: 'GPX (this day)' })).not.toBeInTheDocument())
     expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeInTheDocument()
@@ -308,7 +308,7 @@ describe('ExportMenu', () => {
 
   it('shows the no-events hint in German', async () => {
     await seedItinerary(trip('Portugal', { start_date: null }), 'owner', days)
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />, { language: 'de' })
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />, { language: 'de' })
     await userEvent.click(await screen.findByRole('button', { name: 'Exportieren' }))
     const menu = screen.getByRole('menu')
     await waitFor(() =>
@@ -335,7 +335,7 @@ describe('ExportMenu origin', () => {
   it('puts the origin and its legs into the GPX for a viewer', async () => {
     await seedOrigin('viewer')
     const { blobs } = captureDownloads()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(blobs).toHaveLength(1))
     const text = await blobs[0].text()
@@ -349,7 +349,7 @@ describe('ExportMenu origin', () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId="d1" />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (this day)' }))
     await waitFor(() => expect(blobs).toHaveLength(1))
     expect(await blobs[0].text()).toContain('Home Base → Sintra')
@@ -365,7 +365,7 @@ describe('ExportMenu calendar subscription', () => {
 
   it('shows the subscribe item to a viewer', async () => {
     await seed('Portugal', 'viewer')
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     const item = within(await openMenu()).getByRole('menuitem', { name: SUBSCRIBE })
     expect(item).toBeEnabled()
   })
@@ -377,7 +377,7 @@ describe('ExportMenu calendar subscription', () => {
       vi.fn(() => Promise.resolve(Response.json({ active: false, created_at: null }))),
     )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <ExportMenu tripId={TRIP_ID} selectedDayId={null} />
       </QueryClientProvider>,
@@ -390,7 +390,7 @@ describe('ExportMenu calendar subscription', () => {
   it('hands over to the host when embedded', async () => {
     await seed()
     const onSubscribe = vi.fn()
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} embedded={{ onDone: vi.fn(), onSubscribe }} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} embedded={{ onDone: vi.fn(), onSubscribe }} />)
     await userEvent.click(await screen.findByRole('menuitem', { name: SUBSCRIBE }))
     expect(onSubscribe).toHaveBeenCalledTimes(1)
   })
@@ -398,7 +398,7 @@ describe('ExportMenu calendar subscription', () => {
   it('disables the subscribe item offline with a hint while the downloads stay enabled', async () => {
     await seed()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+    await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     const menu = await openMenu()
     const item = within(menu).getByRole('menuitem', { name: SUBSCRIBE })
     expect(item).toBeDisabled()

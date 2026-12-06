@@ -22,8 +22,8 @@ const rowOf = (b: Booking, role: TransportRow["role"], localTime: string, dayOff
 const flight: TransferItem = { booking, date: "2027-06-01", departs: row("departs", "18:40", 0), arrives: row("arrives", "10:55", 1) };
 
 describe("TransferBar", () => {
-  it("shows mode, date and local times with +1 for a next-day arrival", () => {
-    renderWithI18n(<TransferBar items={[flight]} defaults={defaults} canEdit onAdd={vi.fn()} />);
+  it("shows mode, date and local times with +1 for a next-day arrival", async () => {
+    await renderWithI18n(<TransferBar items={[flight]} defaults={defaults} canEdit onAdd={vi.fn()} />);
     const bar = screen.getByRole("group", { name: "Transfer from Hamburg to Beijing" });
     expect(within(bar).getByText(/Flight LH 720/)).toBeInTheDocument();
     expect(within(bar).getByText("06/01/2027")).toBeInTheDocument();
@@ -34,33 +34,33 @@ describe("TransferBar", () => {
 
   it("shows a warning bar without transport and Add opens Add transport with the gap defaults", async () => {
     const onAdd = vi.fn();
-    renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit onAdd={onAdd} />);
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit onAdd={onAdd} />);
     const bar = screen.getByRole("group", { name: "Transfer from Hamburg to Beijing" });
     expect(bar).toHaveTextContent("No transport booked from Hamburg to Beijing");
     await userEvent.click(within(bar).getByRole("button", { name: "Add transport from Hamburg to Beijing" }));
     expect(onAdd).toHaveBeenCalledWith(defaults);
   });
 
-  it("gives a viewer the warning without an Add button", () => {
-    renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} onAdd={vi.fn()} />);
+  it("gives a viewer the warning without an Add button", async () => {
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} onAdd={vi.fn()} />);
     expect(screen.getByText(/No transport booked/)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("marks the missing-transport warning with an icon and a Warning prefix, not by colour alone", () => {
-    renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} />);
+  it("marks the missing-transport warning with an icon and a Warning prefix, not by colour alone", async () => {
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} />);
     const text = screen.getByText(/No transport booked/).closest("p");
     expect(text).toHaveTextContent("Warning: No transport booked from Hamburg to Beijing");
     expect(text?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("marks the warning in German", () => {
-    renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} />, { language: "de" });
+  it("marks the warning in German", async () => {
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} />, { language: "de" });
     expect(screen.getByText(/Kein Transport/).closest("p")).toHaveTextContent("Warnung: Kein Transport von Hamburg nach Beijing gebucht");
   });
 
-  it("is worded in German", () => {
-    renderWithI18n(<TransferBar items={[flight]} defaults={defaults} canEdit />, { language: "de" });
+  it("is worded in German", async () => {
+    await renderWithI18n(<TransferBar items={[flight]} defaults={defaults} canEdit />, { language: "de" });
     expect(screen.getByText(/Flug LH 720/)).toBeInTheDocument();
     expect(screen.getByText(/Ankunft 10:55 \+1/)).toBeInTheDocument();
   });

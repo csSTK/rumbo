@@ -65,7 +65,7 @@ describe('PrivateNote', () => {
   })
 
   it('uses the German catalog', async () => {
-    renderWithI18n(<PrivateNote tripId={TRIP} target={{ kind: 'trip' }} />, { language: 'de' })
+    await renderWithI18n(<PrivateNote tripId={TRIP} target={{ kind: 'trip' }} />, { language: 'de' })
     expect(await screen.findByText('Nur du siehst das')).toBeInTheDocument()
   })
 })
