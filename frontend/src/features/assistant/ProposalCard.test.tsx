@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { i18n } from '../../shared/i18n'
 import { seedItinerary } from '../trips/testSeed'
 import { getSnapshot, setPreview } from './mapChannel'
@@ -573,7 +574,7 @@ describe('ProposalCard applied ops and Undo', () => {
   it('shows Undo while the touched rows still match', async () => {
     await seed()
     await view(applied())
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 
   it('shows no Undo without an undo plan', async () => {
@@ -594,7 +595,7 @@ describe('ProposalCard applied ops and Undo', () => {
   it('undoes through the outbox and shows the undone state', async () => {
     await seed()
     await view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText(/^Undone/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 5, deleted: true })
@@ -604,14 +605,14 @@ describe('ProposalCard applied ops and Undo', () => {
     await seed()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     await view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Undone. Syncs when you are back online.')).toBeInTheDocument()
   })
 
   it('keeps a mounted empty status region and moves focus to its text after Undo', async () => {
     await seed()
     await view(applied())
-    const button = await screen.findByRole('button', { name: 'Undo' })
+    const button = await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })
     const status = screen.getByRole('status')
     expect(status).toBeEmptyDOMElement()
     await userEvent.click(button)
@@ -625,7 +626,7 @@ describe('ProposalCard applied ops and Undo', () => {
     let release: () => void = () => undefined
     const put = vi.spyOn(db.outbox, 'put').mockImplementation(() => new Promise((r) => (release = () => r('k' as never))) as never)
     await view(applied())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(screen.getByRole('status')).toHaveTextContent('Undoing…')
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-busy', 'true')
@@ -641,6 +642,6 @@ describe('ProposalCard applied ops and Undo', () => {
     // The helper starts the language switch without awaiting it; finish it first so load cannot reorder it.
     await i18n.changeLanguage('de')
     await view(applied(), 'de')
-    expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 })

@@ -251,9 +251,10 @@ describe('TripPage opens Today', () => {
     const onOpenToday = vi.fn()
     renderPage({ onOpenToday })
     await screen.findByRole('heading', { name: 'Portugal' })
-    // Today opens once the live queries have delivered the days and the places of their stops. The day rows
-    // come from the same store (Dexie read plus live-query re-render), so wait for them, then for the call.
-    await screen.findByRole('button', { name: /Day 1/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    // Today opens once the live queries have delivered the days and the places of their stops (placesSynced, a
+    // second live query with no DOM of its own). The stop marker shows the days read already carry the stop's
+    // place, the closest observable; the call itself is then awaited with the local-write timeout.
+    await screen.findByRole('img', { name: 'Lisbon' }, { timeout: LOCAL_WRITE_TIMEOUT })
     await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
