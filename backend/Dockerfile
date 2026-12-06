@@ -6,7 +6,7 @@
 # Build context is backend/.
 
 # Keep the uv version in step with the uv used in development (0.13.x); bump both together.
-FROM python:3.15-slim AS build
+FROM python:3.15.2-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_PYTHON_PREFERENCE=only-system \
@@ -22,7 +22,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
-FROM python:3.15-slim AS runtime
+FROM python:3.15.2-slim AS runtime
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
