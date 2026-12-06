@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.schemas import ProviderConfigIn
-from rumbo.auth.models import User
+from rumbo.auth.models import MagicLinkToken, User
 from rumbo.bookings.inbox_router import get_inbound_storage
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.db import get_session
@@ -69,6 +69,12 @@ async def cleanup(maker: async_sessionmaker[AsyncSession]) -> AsyncIterator[list
         await s.execute(delete(Booking).where(Booking.trip_id.in_(trips)))
         await s.execute(delete(Trip).where(Trip.id.in_(trips)))
         await s.execute(delete(Place).where(Place.external_ref.like("fake:%")))
+        # The sign-in link was requested for an address without an account: it carries only the
+        # email (no user_id), so deleting the user does not cascade to it. A used row left behind
+        # would be purged by (and miscounted in) tests/jobs/test_auth_cleanup.py.
+        await s.execute(
+            delete(MagicLinkToken).where(MagicLinkToken.email.like("inb-%@example.com"))
+        )
         await s.commit()
 
 
