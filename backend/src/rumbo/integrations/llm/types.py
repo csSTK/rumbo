@@ -101,6 +101,16 @@ class Usage(BaseModel):
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    # Web searches the provider ran for this call (billed to the user's key); 0 without search.
+    web_searches: int = 0
+
+
+class Citation(BaseModel):
+    """A web source the provider cites for a web-search answer. Always an https URL taken from
+    the provider's own citation metadata, never from model-written text."""
+
+    url: str
+    title: str
 
 
 class LlmRequest(BaseModel):
@@ -114,6 +124,11 @@ class LlmRequest(BaseModel):
     response_schema: type[BaseModel] | None = None
     max_tokens: int = 4096
     effort: Effort | None = None
+    # Let the provider search the web for this call (its built-in tool). Only for clients with
+    # ``supports_web_search``; cannot be combined with ``tools``.
+    web_search: bool = False
+    # Upper bound of searches where the provider supports one (Anthropic); others ignore it.
+    web_search_max_uses: int | None = Field(default=None, ge=1)
 
 
 class LlmResponse(BaseModel):
@@ -123,6 +138,8 @@ class LlmResponse(BaseModel):
     model: str
     # Set when ``response_schema`` was given and the output validated.
     parsed: BaseModel | None = None
+    # Sources of a web-search call (https only, deduplicated); empty without search.
+    citations: list[Citation] = Field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -179,6 +196,11 @@ class LlmRequestError(LlmError):
 
 class LlmUnsupportedInputError(LlmRequestError):
     """The model cannot read this input (e.g. an image sent to a text-only model)."""
+
+
+class LlmWebSearchUnsupportedError(LlmError):
+    """``web_search`` was requested from a client that cannot search the web (provider or
+    endpoint without a built-in search tool). Raised before any request is sent."""
 
 
 class LlmRefusalError(LlmError):

@@ -19,6 +19,7 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import openai
@@ -27,12 +28,14 @@ from pydantic import ValidationError
 
 from rumbo.integrations.llm.base import (
     LlmClient,
+    add_citation,
     finalize_response,
     redact_sdk_request_logs,
     rejects_image_input,
     require_api_key,
 )
 from rumbo.integrations.llm.types import (
+    Citation,
     Completed,
     ContentPart,
     DocumentPart,
@@ -61,6 +64,9 @@ from rumbo.integrations.llm.url_safety import create_safe_client
 
 redact_sdk_request_logs("openai._base_client")
 PROVIDER = "openai_compatible"
+# Only the official endpoint serves the built-in web search tool (Responses API); other
+# OpenAI-compatible servers (OpenRouter, Ollama, ...) do not, so they are unsupported.
+OFFICIAL_HOST = "api.openai.com"
 
 _FINISH_REASONS: dict[str, StopReason] = {
     "stop": "end_turn",
@@ -93,20 +99,31 @@ class OpenAICompatibleClient(LlmClient):
         self._sdk.organization = None
         self._sdk.project = None
         self._sdk._custom_headers = {}
+        self._official = (urlparse(base_url).hostname or "").lower() == OFFICIAL_HOST
 
     def __repr__(self) -> str:  # never show the key
         return f"OpenAICompatibleClient(model={self.model!r})"
+
+    @property
+    def supports_web_search(self) -> bool:
+        return self._official
 
     async def aclose(self) -> None:
         await self._http.aclose()
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
+        self.check_web_search(request)
         try:
-            completion = await self._sdk.chat.completions.create(**self._params(request))
+            if request.web_search:
+                result = await self._sdk.responses.create(**self._search_params(request))
+                response = _search_response(result, self.model)
+            else:
+                completion = await self._sdk.chat.completions.create(**self._params(request))
+                response = _to_response(completion, self.model)
         except (openai.OpenAIError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
         else:
-            return finalize_response(_to_response(completion, self.model), request)
+            return finalize_response(response, request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
         raise error
@@ -115,6 +132,14 @@ class OpenAICompatibleClient(LlmClient):
         return self._stream(request)
 
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        self.check_web_search(request)
+        if request.web_search:
+            # Searches are one-shot sub-calls: no token streaming, one delta then the result.
+            response = await self.complete(request)
+            if response.text:
+                yield TextDelta(text=response.text)
+            yield Completed(response=response)
+            return
         text: list[str] = []
         calls: dict[int, dict[str, str]] = {}
         finish: str | None = None
@@ -204,6 +229,71 @@ class OpenAICompatibleClient(LlmClient):
                 },
             }
         return params
+
+    def _search_params(self, request: LlmRequest) -> dict[str, Any]:
+        """Responses API request with the built-in ``web_search`` tool (text-only input)."""
+        items = [m for message in request.messages for m in _messages(message)]
+        params: dict[str, Any] = {
+            "model": self.model,
+            "instructions": request.system,
+            "input": items,
+            "max_output_tokens": request.max_tokens,
+            "tools": [{"type": "web_search"}],
+            "store": False,
+        }
+        if request.web_search_max_uses is not None:
+            params["max_tool_calls"] = request.web_search_max_uses
+        if request.response_schema is not None:
+            schema = request.response_schema
+            params["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": schema.__name__,
+                    "strict": True,
+                    "schema": to_strict_json_schema(schema),
+                }
+            }
+        return params
+
+
+def _search_response(result: Any, fallback_model: str) -> LlmResponse:
+    texts: list[str] = []
+    citations: list[Citation] = []
+    searches = 0
+    refusal = False
+    for item in result.output or []:
+        if item.type == "web_search_call":
+            searches += 1
+        elif item.type == "message":
+            for part in item.content:
+                if part.type == "output_text":
+                    texts.append(part.text)
+                    for note in part.annotations or []:
+                        if note.type == "url_citation":
+                            add_citation(citations, note.url, note.title)
+                elif part.type == "refusal":
+                    refusal = True
+    incomplete = getattr(result.incomplete_details, "reason", None)
+    if refusal or incomplete == "content_filter":
+        stop: StopReason = "refusal"
+    elif incomplete == "max_output_tokens":
+        stop = "max_tokens"
+    else:
+        stop = "end_turn" if result.status in (None, "completed") else "other"
+    usage = result.usage
+    cached = (getattr(usage.input_tokens_details, "cached_tokens", 0) or 0) if usage else 0
+    return LlmResponse(
+        content=[TextPart(text="".join(texts))] if texts else [],
+        stop_reason=stop,
+        usage=Usage(
+            input_tokens=max((usage.input_tokens or 0) - cached, 0) if usage else 0,
+            output_tokens=(usage.output_tokens or 0) if usage else 0,
+            cache_read_tokens=cached,
+            web_searches=searches,
+        ),
+        model=result.model or fallback_model,
+        citations=citations,
+    )
 
 
 def _messages(message: Message) -> list[dict[str, Any]]:

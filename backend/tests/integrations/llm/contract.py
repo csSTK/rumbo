@@ -35,6 +35,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmTruncatedError,
     LlmUnsupportedInputError,
+    LlmWebSearchUnsupportedError,
     Message,
     TextDelta,
     TextPart,
@@ -83,6 +84,21 @@ class AdapterHarness(abc.ABC):
     @abc.abstractmethod
     def error(self, kind: str) -> httpx.Response:
         """kind: auth | rate | quota | server"""
+
+    @abc.abstractmethod
+    def search_client(self, handler: Handler) -> LlmClient:
+        """A client that supports web search (the official endpoint for OpenAI)."""
+
+    def unsupported_client(self, handler: Handler) -> LlmClient | None:
+        """A client without web search, or None when every client of the adapter has it."""
+        return None
+
+    @abc.abstractmethod
+    def search_reply(
+        self, text: str, sources: list[tuple[str, str]], searches: int
+    ) -> httpx.Response:
+        """A web-search answer citing ``sources`` (url, title) after ``searches`` searches,
+        in the provider's wire format (server-tool blocks included)."""
 
 
 def _request(**kw: Any) -> LlmRequest:
@@ -365,3 +381,100 @@ async def check_image_bytes_never_leak(
         assert IMAGE_B64_URLSAFE not in text
         assert repr(IMAGE_BYTES) not in text
         assert "IMAGE-PAYLOAD" not in text
+
+
+def _search_request(**kw: Any) -> LlmRequest:
+    return _request(web_search=True, **kw)
+
+
+class WebSearchContract:
+    """Web search cases every adapter must pass (mixed into the adapter's contract class)."""
+
+    @pytest.fixture
+    def harness(self) -> AdapterHarness:
+        raise NotImplementedError
+
+    async def test_web_search_citations_and_count_are_parsed(self, harness: AdapterHarness) -> None:
+        sources = [("https://a.example/x", "A page"), ("https://b.example/y", "B page")]
+        client = harness.search_client(lambda _r: harness.search_reply("Found it", sources, 2))
+        response = await client.complete(_search_request())
+        assert response.text == "Found it"
+        assert [(c.url, c.title) for c in response.citations] == sources
+        assert response.usage.web_searches == 2
+
+    async def test_web_search_citations_are_https_only_and_deduplicated(
+        self, harness: AdapterHarness
+    ) -> None:
+        sources = [
+            ("https://a.example/x", "A page"),
+            ("http://plain.example/z", "Plain"),
+            ("javascript:alert(1)", "Evil"),
+            ("https://a.example/x", "A page again"),
+        ]
+        client = harness.search_client(lambda _r: harness.search_reply("ok", sources, 1))
+        response = await client.complete(_search_request())
+        assert [c.url for c in response.citations] == ["https://a.example/x"]
+
+    async def test_web_search_blocks_never_leak_as_provider_objects(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.search_client(
+            lambda _r: harness.search_reply("ok", [("https://a.example/x", "A")], 1)
+        )
+        response = await client.complete(_search_request())
+        assert [type(p) for p in response.content] == [TextPart]
+
+    async def test_default_request_reports_no_citations_or_searches(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.search_client(lambda _r: harness.text("plain"))
+        response = await client.complete(_request())
+        assert response.citations == []
+        assert response.usage.web_searches == 0
+
+    async def test_web_search_with_structured_output_is_validated(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.search_client(
+            lambda _r: harness.search_reply('{"city": "Faro", "days": 2}', [], 1)
+        )
+        response = await client.complete(_search_request(response_schema=Answer))
+        assert response.parsed == Answer(city="Faro", days=2)
+
+    async def test_web_search_with_tools_is_rejected_before_any_request(
+        self, harness: AdapterHarness
+    ) -> None:
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            return harness.text("never")
+
+        tool = ToolSpec(name="t", description="d", input_schema={"type": "object"})
+        with pytest.raises(LlmRequestError):
+            await harness.search_client(handler).complete(_search_request(tools=[tool]))
+        assert calls == []
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_unsupported_client_raises_before_any_request(
+        self, harness: AdapterHarness, streaming: bool
+    ) -> None:
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            return harness.text("never")
+
+        client = harness.unsupported_client(handler)
+        if client is None:
+            pytest.skip("every client of this adapter supports web search")
+        assert client.supports_web_search is False
+        with pytest.raises(LlmWebSearchUnsupportedError):
+            if streaming:
+                _ = [e async for e in client.stream(_search_request())]
+            else:
+                await client.complete(_search_request())
+        assert calls == []
+
+    async def test_supporting_client_reports_support(self, harness: AdapterHarness) -> None:
+        assert harness.search_client(lambda _r: harness.text("x")).supports_web_search is True

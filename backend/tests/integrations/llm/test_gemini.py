@@ -11,6 +11,7 @@ import pytest
 
 from rumbo.integrations.llm.gemini import GeminiClient
 from rumbo.integrations.llm.types import (
+    Completed,
     DocumentPart,
     ImagePart,
     LlmAuthError,
@@ -36,6 +37,7 @@ from .contract import (
     Answer,
     Handler,
     LlmClientContract,
+    WebSearchContract,
     check_image_bytes_never_leak,
     check_image_rejection_is_unsupported_input,
 )
@@ -125,8 +127,21 @@ class GeminiHarness(AdapterHarness):
                 body = {"code": 500, "message": "boom", "status": "INTERNAL"}
         return _json(body["code"], {"error": body})  # type: ignore[arg-type]
 
+    def search_client(self, handler: Handler) -> GeminiClient:
+        return self.client(handler)
 
-class TestGeminiContract(LlmClientContract):
+    def search_reply(
+        self, text: str, sources: list[tuple[str, str]], searches: int
+    ) -> httpx.Response:
+        body = _body_of([{"text": text}], "STOP", None)
+        body["candidates"][0]["groundingMetadata"] = {
+            "webSearchQueries": [f"query {n}" for n in range(searches)],
+            "groundingChunks": [{"web": {"uri": url, "title": title}} for url, title in sources],
+        }
+        return _json(200, body)
+
+
+class TestGeminiContract(LlmClientContract, WebSearchContract):
     @pytest.fixture
     def harness(self) -> AdapterHarness:
         return GeminiHarness()
@@ -352,3 +367,28 @@ async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> 
 
 async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
     await check_image_bytes_never_leak(GeminiHarness(), _image_400(), caplog)
+
+
+async def test_web_search_sends_the_google_search_tool_only() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_max_uses=2)))
+    assert body["tools"] == [{"googleSearch": {}}]
+
+
+async def test_default_request_has_no_search_tool() -> None:
+    assert "tools" not in _body(await _capture(_plain()))
+
+
+async def test_streamed_web_search_collects_citations_from_chunks() -> None:
+    harness = GeminiHarness()
+    first = _body_of([{"text": "Hel"}], None, None)
+    last = _body_of([{"text": "lo"}], "STOP", Usage(input_tokens=1, output_tokens=1))
+    last["candidates"][0]["groundingMetadata"] = {
+        "webSearchQueries": ["a", "b"],
+        "groundingChunks": [{"web": {"uri": "https://a.example/x", "title": "A"}}],
+    }
+    client = harness.client(lambda _r: _sse([first, last]))
+    events = [e async for e in client.stream(_plain(web_search=True))]
+    done = events[-1]
+    assert isinstance(done, Completed)
+    assert [(c.url, c.title) for c in done.response.citations] == [("https://a.example/x", "A")]
+    assert done.response.usage.web_searches == 2

@@ -11,6 +11,7 @@ import pytest
 
 from rumbo.integrations.llm.openai_compatible import OpenAICompatibleClient
 from rumbo.integrations.llm.types import (
+    Completed,
     DocumentPart,
     ImagePart,
     LlmConnectionError,
@@ -20,6 +21,7 @@ from rumbo.integrations.llm.types import (
     LlmRequest,
     Message,
     OpaquePart,
+    TextDelta,
     TextPart,
     ToolResultPart,
     ToolSpec,
@@ -36,12 +38,14 @@ from .contract import (
     Answer,
     Handler,
     LlmClientContract,
+    WebSearchContract,
     check_image_bytes_never_leak,
     check_image_rejection_is_unsupported_input,
 )
 
 PUBLIC_IP = "93.184.216.34"
 BASE_URL = "https://llm.example.com/v1"
+OFFICIAL_URL = "https://api.openai.com/v1"
 MODEL = "gpt-test"
 _FINISH = {"end_turn": "stop", "max_tokens": "length"}
 
@@ -106,11 +110,16 @@ class OpenAIHarness(AdapterHarness):
     expected_host = "llm.example.com"
 
     def client(self, handler: Handler, *, api_key: str = SECRET) -> OpenAICompatibleClient:
+        return self._build(handler, BASE_URL, api_key=api_key)
+
+    def _build(
+        self, handler: Handler, base_url: str, *, api_key: str = SECRET
+    ) -> OpenAICompatibleClient:
         http = create_safe_client(
             allow_private=False, resolver=_public_resolver, inner=httpx.MockTransport(handler)
         )
         return OpenAICompatibleClient(
-            api_key=api_key, base_url=BASE_URL, model=MODEL, http_client=http
+            api_key=api_key, base_url=base_url, model=MODEL, http_client=http
         )
 
     def text(
@@ -149,8 +158,74 @@ class OpenAIHarness(AdapterHarness):
                 status, code, msg = 500, "server_error", "boom"
         return _json(status, {"error": {"message": msg, "type": "x", "code": code}})
 
+    def search_client(self, handler: Handler) -> OpenAICompatibleClient:
+        return self._build(handler, OFFICIAL_URL)
 
-class TestOpenAICompatibleContract(LlmClientContract):
+    def unsupported_client(self, handler: Handler) -> OpenAICompatibleClient:
+        return self.client(handler)
+
+    def search_reply(
+        self, text: str, sources: list[tuple[str, str]], searches: int
+    ) -> httpx.Response:
+        output: list[dict[str, Any]] = [
+            {
+                "type": "web_search_call",
+                "id": f"ws_{n}",
+                "status": "completed",
+                "action": {"type": "search", "query": "q"},
+            }
+            for n in range(searches)
+        ]
+        output.append(
+            {
+                "type": "message",
+                "id": "msg_1",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": text,
+                        "annotations": [
+                            {
+                                "type": "url_citation",
+                                "url": url,
+                                "title": title,
+                                "start_index": 0,
+                                "end_index": 1,
+                            }
+                            for url, title in sources
+                        ],
+                    }
+                ],
+            }
+        )
+        return _json(200, _responses_body(output))
+
+
+def _responses_body(output: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    return {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 0,
+        "model": MODEL,
+        "status": "completed",
+        "output": output,
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+        "usage": {
+            "input_tokens": 10,
+            "input_tokens_details": {"cached_tokens": 4},
+            "output_tokens": 5,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": 15,
+        },
+        **extra,
+    }
+
+
+class TestOpenAICompatibleContract(LlmClientContract, WebSearchContract):
     @pytest.fixture
     def harness(self) -> AdapterHarness:
         return OpenAIHarness()
@@ -471,3 +546,86 @@ async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> 
 
 async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
     await check_image_bytes_never_leak(OpenAIHarness(), _image_400(), caplog)
+
+
+async def _capture_search(request: LlmRequest) -> httpx.Request:
+    seen: list[httpx.Request] = []
+    harness = OpenAIHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.search_reply('{"city": "Faro", "days": 1}', [], 1)
+
+    await harness.search_client(handler).complete(request)
+    return seen[0]
+
+
+async def test_web_search_uses_the_responses_api_with_the_search_tool_only() -> None:
+    request = await _capture_search(_plain(web_search=True, web_search_max_uses=2, max_tokens=99))
+    assert request.url.path == "/v1/responses"
+    body = _body(request)
+    assert body["tools"] == [{"type": "web_search"}]
+    assert body["max_tool_calls"] == 2
+    assert body["max_output_tokens"] == 99
+    assert body["instructions"] == "Static system prompt."
+    assert body["input"] == [{"role": "user", "content": "Trip data and request"}]
+    assert "text" not in body
+
+
+async def test_web_search_structured_output_sends_strict_schema() -> None:
+    body = _body(await _capture_search(_plain(web_search=True, response_schema=Answer)))
+    fmt = body["text"]["format"]
+    assert (fmt["type"], fmt["name"], fmt["strict"]) == ("json_schema", "Answer", True)
+
+
+async def test_default_request_on_official_endpoint_has_no_search_tool() -> None:
+    seen: list[httpx.Request] = []
+    harness = OpenAIHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.text("ok")
+
+    await harness.search_client(handler).complete(_plain())
+    assert seen[0].url.path == "/v1/chat/completions"
+    assert "tools" not in _body(seen[0])
+
+
+@pytest.mark.parametrize(
+    ("url", "supported"),
+    [
+        ("https://api.openai.com/v1", True),
+        ("https://API.OPENAI.COM/v1/", True),
+        ("https://openrouter.ai/api/v1", False),
+        ("https://api.openai.com.evil.example/v1", False),
+        ("https://evil.example/api.openai.com/v1", False),
+    ],
+)
+async def test_only_the_official_endpoint_supports_web_search(url: str, supported: bool) -> None:
+    client = OpenAIHarness()._build(lambda _r: httpx.Response(500), url)
+    assert client.supports_web_search is supported
+
+
+async def test_streamed_web_search_yields_text_then_completed() -> None:
+    harness = OpenAIHarness()
+    client = harness.search_client(
+        lambda _r: harness.search_reply("Found", [("https://a.example/x", "A")], 1)
+    )
+    events = [e async for e in client.stream(_plain(web_search=True))]
+    assert [e.text for e in events if isinstance(e, TextDelta)] == ["Found"]
+    done = events[-1]
+    assert isinstance(done, Completed)
+    assert [c.url for c in done.response.citations] == ["https://a.example/x"]
+    assert done.response.usage == Usage(
+        input_tokens=6, output_tokens=5, cache_read_tokens=4, web_searches=1
+    )
+
+
+async def test_web_search_truncation_is_max_tokens() -> None:
+    harness = OpenAIHarness()
+    body = _responses_body(
+        [], status="incomplete", incomplete_details={"reason": "max_output_tokens"}
+    )
+    client = harness.search_client(lambda _r: _json(200, body))
+    response = await client.complete(_plain(web_search=True))
+    assert response.stop_reason == "max_tokens"

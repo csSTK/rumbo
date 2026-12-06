@@ -9,14 +9,17 @@ from typing import Self
 from pydantic import BaseModel, ValidationError
 
 from rumbo.integrations.llm.types import (
+    Citation,
     ImagePart,
     LlmAuthError,
     LlmOutputError,
     LlmRefusalError,
     LlmRequest,
+    LlmRequestError,
     LlmResponse,
     LlmStream,
     LlmTruncatedError,
+    LlmWebSearchUnsupportedError,
 )
 
 _IMAGE_REJECTION_WORDS = ("image", "vision", "multimodal", "multi-modal")
@@ -67,6 +70,20 @@ class LlmClient(abc.ABC):
 
     provider: str
 
+    @property
+    def supports_web_search(self) -> bool:
+        """True when ``LlmRequest.web_search`` works with this client (provider + endpoint)."""
+        return False
+
+    def check_web_search(self, request: LlmRequest) -> None:
+        """Reject a web-search request this client cannot serve, before any HTTP request."""
+        if not request.web_search:
+            return
+        if not self.supports_web_search:
+            raise LlmWebSearchUnsupportedError("This AI provider has no web search.")
+        if request.tools:
+            raise LlmRequestError("Web search cannot be combined with tools.")
+
     @abc.abstractmethod
     async def complete(self, request: LlmRequest) -> LlmResponse:
         """Run one request and return the full response.
@@ -91,6 +108,17 @@ class LlmClient(abc.ABC):
 
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
+
+
+def add_citation(citations: list[Citation], url: object, title: object) -> None:
+    """Append a citation when ``url`` is an https URL not yet listed (adapters call this with
+    provider citation metadata only)."""
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) < 9:
+        return
+    if any(c.url == url for c in citations):
+        return
+    label = title.strip() if isinstance(title, str) else ""
+    citations.append(Citation(url=url, title=label or url))
 
 
 def finalize_response(response: LlmResponse, request: LlmRequest) -> LlmResponse:
