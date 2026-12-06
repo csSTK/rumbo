@@ -6,7 +6,7 @@ import type { PlannerRun } from './api'
 import { PlannerSheet } from './PlannerSheet'
 import { run, TRIP } from './testUtil'
 
-function renderSheet(runs: PlannerRun[]) {
+async function renderSheet(runs: PlannerRun[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderWithI18n(
     <QueryClientProvider client={client}>
@@ -17,8 +17,8 @@ function renderSheet(runs: PlannerRun[]) {
 }
 
 describe('PlannerSheet in German', () => {
-  it('shows German labels around the form and a proposal', () => {
-    renderSheet([run()])
+  it('shows German labels around the form and a proposal', async () => {
+    await renderSheet([run()])
     expect(screen.getByRole('heading', { name: 'KI-Entwurf' })).toBeInTheDocument()
     expect(screen.getByLabelText('Wie soll die Reise aussehen?')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reise entwerfen' })).toBeInTheDocument()
@@ -29,9 +29,9 @@ describe('PlannerSheet in German', () => {
     expect(screen.getByText('Sehenswürdigkeit · 2 Std.')).toBeInTheDocument()
   })
 
-  it('pluralises the stay lines', () => {
+  it('pluralises the stay lines', async () => {
     const base = run()
-    renderSheet([
+    await renderSheet([
       run({
         proposal: {
           ...base.proposal!,

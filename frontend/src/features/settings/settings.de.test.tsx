@@ -27,7 +27,7 @@ describe('AiSettingsPage (de)', () => {
         ),
       ),
     )
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
         <AiSettingsPage />
       </QueryClientProvider>,

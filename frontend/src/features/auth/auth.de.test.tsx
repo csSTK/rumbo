@@ -7,7 +7,7 @@ import { ConfirmSignInPage } from './ConfirmSignInPage'
 import { LoginPage } from './LoginPage'
 import { SignOutButton } from './SignOutButton'
 
-function wrap(ui: React.ReactElement) {
+async function wrap(ui: React.ReactElement) {
   vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: false, transit_plans: false, transit_sources_url: '' })
   return renderWithI18n(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>, {
     language: 'de',
@@ -15,21 +15,21 @@ function wrap(ui: React.ReactElement) {
 }
 
 describe('auth (de)', () => {
-  it('translates the login page', () => {
-    wrap(<LoginPage invalidLink />)
+  it('translates the login page', async () => {
+    await wrap(<LoginPage invalidLink />)
     expect(screen.getByRole('heading', { level: 1, name: 'Bei Rumbo anmelden' })).toBeInTheDocument()
     expect(screen.getByLabelText('E-Mail')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Neuen Link senden' })).toBeInTheDocument()
   })
 
-  it('translates the confirm page', () => {
-    wrap(<ConfirmSignInPage token="t" onSignedIn={() => {}} onNewLink={() => {}} />)
+  it('translates the confirm page', async () => {
+    await wrap(<ConfirmSignInPage token="t" onSignedIn={() => {}} onNewLink={() => {}} />)
     expect(screen.getByRole('heading', { level: 1, name: 'Anmeldung bestätigen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anmelden' })).toBeInTheDocument()
   })
 
-  it('translates the sign-out button', () => {
-    wrap(<SignOutButton onSignedOut={() => {}} />)
+  it('translates the sign-out button', async () => {
+    await wrap(<SignOutButton onSignedOut={() => {}} />)
     expect(screen.getByRole('button', { name: 'Abmelden' })).toBeInTheDocument()
   })
 })

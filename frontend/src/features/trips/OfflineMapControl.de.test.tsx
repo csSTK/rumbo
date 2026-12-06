@@ -20,23 +20,23 @@ afterEach(() => {
 
 describe('OfflineMapControl (de)', () => {
   it('shows the estimate with German number formatting and the German action', async () => {
-    renderWithI18n(<OfflineMapControl tripId="t1" routes={[route]} points={points} ready />, { language: 'de' })
+    await renderWithI18n(<OfflineMapControl tripId="t1" routes={[route]} points={points} ready />, { language: 'de' })
     expect(await screen.findByRole('button', { name: 'Offline verfügbar machen' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/Kacheln/)).toBeInTheDocument())
   })
 
   it('asks for a stop when the trip is empty', async () => {
-    renderWithI18n(<OfflineMapControl tripId="t1" routes={[]} points={[]} ready />, { language: 'de' })
+    await renderWithI18n(<OfflineMapControl tripId="t1" routes={[]} points={[]} ready />, { language: 'de' })
     expect(await screen.findByText(/Füge einen Stopp hinzu/)).toBeInTheDocument()
   })
 
   it('labels the keep-tickets switch in German', async () => {
-    renderWithI18n(<OfflineMapControl tripId="t1" routes={[route]} points={points} ready />, { language: 'de' })
+    await renderWithI18n(<OfflineMapControl tripId="t1" routes={[route]} points={points} ready />, { language: 'de' })
     expect(await screen.findByRole('switch', { name: 'Tickets offline behalten' })).toBeInTheDocument()
   })
 
-  it('formats sizes with the active language', () => {
-    renderWithI18n(<span />, { language: 'de' })
+  it('formats sizes with the active language', async () => {
+    await renderWithI18n(<span />, { language: 'de' })
     expect(formatBytes(1_572_864)).toBe('1,5 MB')
     expect(formatBytes(2048)).toBe('2 KB')
   })

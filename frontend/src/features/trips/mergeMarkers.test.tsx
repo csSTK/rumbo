@@ -46,8 +46,8 @@ describe('stayMarkers', () => {
     ])
   })
 
-  it('names stay markers in German with nights plurals', () => {
-    renderWithI18n(<span />, { language: 'de' })
+  it('names stay markers in German with nights plurals', async () => {
+    await renderWithI18n(<span />, { language: 'de' })
     const stays = [
       { id: 'A', nights: 3, place: { id: 'p1', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },
       { id: 'B', nights: 1, place: { id: 'p2', name: 'Porto', longitude: -8.6, latitude: 41.1, country_code: 'PT' } },

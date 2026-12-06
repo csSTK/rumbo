@@ -29,10 +29,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function setup() {
+async function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onCreated = vi.fn()
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <NewTripSheet onClose={vi.fn()} onCreated={onCreated} />
     </QueryClientProvider>,
@@ -43,7 +43,7 @@ function setup() {
 
 describe('NewTripSheet (de)', () => {
   it('shows German labels, travel styles and the city hint', async () => {
-    const { user } = setup()
+    const { user } = await setup()
     const dialog = screen.getByRole('dialog', { name: 'Wohin?' })
     const search = within(dialog).getByRole('searchbox', { name: 'Wohin?' })
     expect(search).toHaveAttribute('placeholder', 'Ort suchen')
@@ -60,7 +60,7 @@ describe('NewTripSheet (de)', () => {
   })
 
   it('shows the German date-order error', async () => {
-    const { user } = setup()
+    const { user } = await setup()
     const dialog = screen.getByRole('dialog', { name: 'Wohin?' })
     await user.type(within(dialog).getByLabelText('Von'), '2027-06-10')
     await user.type(within(dialog).getByLabelText('Bis'), '2027-06-01')
@@ -69,7 +69,7 @@ describe('NewTripSheet (de)', () => {
   })
 
   it('names an untitled trip in German', async () => {
-    const { user, onCreated } = setup()
+    const { user, onCreated } = await setup()
     await user.click(screen.getByRole('button', { name: 'Reise anlegen' }))
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalled())
     const trips = await db.trips.toArray()

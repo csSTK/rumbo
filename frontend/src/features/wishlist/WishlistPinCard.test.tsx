@@ -14,7 +14,7 @@ describe('WishlistPinCard', () => {
   it('shows name and note with Add to day and Remove for editors', async () => {
     const onAdd = vi.fn()
     const onRemove = vi.fn()
-    renderWithI18n(<WishlistPinCard item={item} dayNumber={null} canEdit onAddToDay={onAdd} onRemove={onRemove} onClose={vi.fn()} />)
+    await renderWithI18n(<WishlistPinCard item={item} dayNumber={null} canEdit onAddToDay={onAdd} onRemove={onRemove} onClose={vi.fn()} />)
     expect(screen.getByText('Pasteis de Belem')).toBeInTheDocument()
     expect(screen.getByText('Try the pasteis')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add to day' }))
@@ -23,13 +23,13 @@ describe('WishlistPinCard', () => {
     expect(onRemove).toHaveBeenCalled()
   })
 
-  it('shows the On Day badge when the place is a stop', () => {
-    renderWithI18n(<WishlistPinCard item={item} dayNumber={3} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />)
+  it('shows the On Day badge when the place is a stop', async () => {
+    await renderWithI18n(<WishlistPinCard item={item} dayNumber={3} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText('On Day 3')).toBeInTheDocument()
   })
 
-  it('offers viewers no actions', () => {
-    renderWithI18n(<WishlistPinCard item={item} dayNumber={null} canEdit={false} onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />)
+  it('offers viewers no actions', async () => {
+    await renderWithI18n(<WishlistPinCard item={item} dayNumber={null} canEdit={false} onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText('Pasteis de Belem')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add to day' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
@@ -38,8 +38,8 @@ describe('WishlistPinCard', () => {
 })
 
 describe('WishlistPinCard in German', () => {
-  it('shows the German labels', () => {
-    renderWithI18n(
+  it('shows the German labels', async () => {
+    await renderWithI18n(
       <WishlistPinCard item={item} dayNumber={2} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />,
       { language: 'de' },
     )

@@ -216,7 +216,7 @@ describe("AddTransportSheet (de)", () => {
   it("shows German labels and the arrival error", async () => {
     await seed();
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([]))));
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client()}>
         <AddTransportSheet tripId={T} defaults={{ from: HAM, to: PEK, date: "2027-06-01" }} onClose={vi.fn()} />
       </QueryClientProvider>,
