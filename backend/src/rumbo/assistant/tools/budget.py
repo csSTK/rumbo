@@ -75,7 +75,11 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
     bookings: dict[uuid.UUID, Booking] = {}
     if booking_ids:
         found = await ctx.db.scalars(
-            select(Booking).where(Booking.id.in_(booking_ids), Booking.trip_id == trip.id)
+            select(Booking).where(
+                Booking.id.in_(booking_ids),
+                Booking.trip_id == trip.id,
+                Booking.deleted_at.is_(None),
+            )
         )
         bookings = {b.id: b for b in found}
     # Day dates are start_date + position; without a start date nothing can be spread.
@@ -94,6 +98,11 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
                 night_day = day_by_date.get(first + timedelta(days=i))
                 if night_day is not None:  # nights outside the trip's days have no daily budget
                     spent[night_day] += part
+        elif trip.start_date is not None:
+            # Counted whole on its date (like the app); a date off the trip's days is not counted.
+            whole_day = day_by_date.get(e.spent_on)
+            if whole_day is not None:
+                spent[whole_day] += e.amount_trip_minor
         elif e.day_id is not None:
             spent[e.day_id] += e.amount_trip_minor
     if not spent:
