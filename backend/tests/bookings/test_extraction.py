@@ -14,7 +14,7 @@ from email.parser import BytesParser
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.ai_settings import service as ai_service
@@ -51,12 +51,19 @@ KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
 class FakeGeocoder:
     def __init__(self) -> None:
         self.queries: list[str] = []
+        self.langs: list[str | None] = []
         self.fail = False
 
     async def search(
-        self, query: str, near: tuple[float, float] | None = None
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+        bbox: tuple[float, float, float, float] | None = None,
+        scope: str | None = None,
+        lang: str | None = None,
     ) -> list[GeocodedPlace]:
         self.queries.append(query)
+        self.langs.append(lang)
         if self.fail:
             raise GeocodingError("down")
         if "nowhere" in query.lower():
@@ -375,6 +382,23 @@ async def test_unresolvable_or_failing_geocoding_keeps_the_text_only(
     draft = row.extracted["bookings"][0]  # type: ignore[index]
     assert draft["start_place_id"] is None
     assert draft["start_location"] == "Hotel Sol, Lisboa"
+
+
+async def test_extraction_geocodes_in_the_importing_users_language(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: FakeGeocoder,
+) -> None:
+    async with maker() as s:
+        await s.execute(update(User).where(User.id == user.id).values(locale="de"))
+        await s.commit()
+    llm.script = [answer(hotel())]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    assert geo.langs == ["de"]
 
 
 # --- validation of LLM output -------------------------------------------------------------

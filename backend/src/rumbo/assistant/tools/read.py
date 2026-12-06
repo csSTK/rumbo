@@ -253,7 +253,7 @@ async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
         if anchor is not None:
             bias = (anchor.place.longitude, anchor.place.latitude)
     try:
-        found = await ctx.geocoder.search(args.query, bias)
+        found = await ctx.geocoder.search(args.query, bias, lang=ctx.locale[:2])
     except GeocodingError:
         raise ToolError("Place search is unavailable right now.") from None
     places = await pois.upsert_places(ctx.db, found[:MAX_RESULTS])

@@ -169,7 +169,7 @@ async def import_preview(
     await db.commit()  # no connection held while the geocoder works
     todo = [i for i, row in enumerate(rows) if row.lat is None]
     results = await import_service.geocode_titles(
-        [rows[i].name for i in todo], geocoder, near, bbox
+        [rows[i].name for i in todo], geocoder, near, bbox, lang=user.locale[:2]
     )
     found: list[GeocodedPlace | None] = [None] * len(rows)
     for i, result in zip(todo, results, strict=True):

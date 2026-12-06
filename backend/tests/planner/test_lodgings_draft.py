@@ -40,8 +40,8 @@ def draft(stays: list[dict] | None = None) -> str:
 class _Geo(FakeGeocoder):
     """Gives Lisbon a bbox so the lodging search can be biased to it."""
 
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
-        found = await super().search(query, near)
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+        found = await super().search(query, near, bbox, scope, lang)
         if query.startswith("Lisbon") and found:
             found = [dataclasses.replace(found[0], bbox=BOX)]
         return found
