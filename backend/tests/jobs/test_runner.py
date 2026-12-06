@@ -58,36 +58,37 @@ async def test_skipped_while_another_worker_holds_the_lock(sessionmaker) -> None
 
 async def test_running_job_holds_no_open_transaction_pinning_the_sync_cursor(sessionmaker) -> None:
     # sync pull computes its cursor as min(xact_start) of other open transactions; a job that
-    # does network I/O must not keep a lock-only transaction open for its whole run.
-    pinned: list[object] = []
-    lock_held: list[bool] = []
+    # does network I/O must not keep a lock-only transaction open for its whole run. Only the
+    # connection holding the job's own advisory lock is inspected: other backends on the shared
+    # test database (pooled leftovers, fixture transactions) are none of this test's business.
+    name = "cursor"
+    key = lock_key(name)
+    seen: list[tuple[int, object, str]] = []
 
     async def func(session: AsyncSession, now: datetime) -> int:
         async with sessionmaker() as probe:
-            pinned.append(
-                await probe.scalar(
+            rows = (
+                await probe.execute(
                     text(
-                        "SELECT min(xact_start) FROM pg_stat_activity"
-                        " WHERE datname = current_database() AND pid <> pg_backend_pid()"
-                        " AND xact_start IS NOT NULL"
-                    )
+                        "SELECT a.pid, a.xact_start, a.state FROM pg_locks l"
+                        " JOIN pg_stat_activity a ON a.pid = l.pid"
+                        " WHERE l.locktype = 'advisory' AND l.granted"
+                        " AND l.database = (SELECT oid FROM pg_database"
+                        "                   WHERE datname = current_database())"
+                        " AND l.classid::bigint = :classid AND l.objid::bigint = :objid"
+                        " AND l.pid <> pg_backend_pid()"
+                    ),
+                    {"classid": (key >> 32) & 0xFFFFFFFF, "objid": key & 0xFFFFFFFF},
                 )
-            )
-            lock_held.append(
-                bool(
-                    await probe.scalar(
-                        text(
-                            "SELECT count(*) > 0 FROM pg_locks WHERE locktype = 'advisory'"
-                            " AND granted AND pid <> pg_backend_pid()"
-                        )
-                    )
-                )
-            )
+            ).all()
+        seen.extend((r.pid, r.xact_start, r.state) for r in rows)
         return 0
 
-    assert await run_job(Job("cursor", func, 60), sessionmaker, lambda: FAKE_NOW) is True
-    assert pinned == [None]
-    assert lock_held == [True]
+    assert await run_job(Job(name, func, 60), sessionmaker, lambda: FAKE_NOW) is True
+    assert len(seen) == 1, "exactly one backend holds the job's advisory lock"
+    _pid, xact_start, state = seen[0]
+    assert xact_start is None
+    assert state != "idle in transaction"
 
 
 async def test_lock_is_released_after_failure(sessionmaker) -> None:

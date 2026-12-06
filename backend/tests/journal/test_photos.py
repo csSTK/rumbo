@@ -5,6 +5,7 @@ from PIL import Image
 from sqlalchemy import select
 
 from rumbo.common.crypto import get_cipher
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.journal.models import JournalPhoto
 from tests.journal.conftest import gps_exif, make_image, member, setup, stored_files, upload
@@ -141,9 +142,11 @@ async def test_delete_removes_row_and_blobs_only_uploader_or_owner(  # type: ign
 
 async def test_upload_rate_limited(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
     a, t, d = await setup(make_actor, storage)
+    # A small limit with an hour-long window: the outcome cannot depend on how fast uploads run.
+    a.app.state.photo_upload_limiter = RateLimiter(3, 3600.0)
     data = make_image("JPEG", (20, 20))
-    codes = [(await upload(a, t, d, data)).status_code for _ in range(32)]
-    assert codes[0] == 201 and codes[-1] == 429
+    codes = [(await upload(a, t, d, data)).status_code for _ in range(4)]
+    assert codes == [201, 201, 201, 429]
 
 
 async def test_original_is_resized_to_2560(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
