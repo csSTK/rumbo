@@ -33,6 +33,8 @@ def test_style_guidance_per_style() -> None:
 def test_draft_user_turn_carries_style_guidance(style: str) -> None:
     turn = prompts.user_turn({"travel_style": style, "title": "T"}, "go")
     assert prompts.style_guidance(style) in turn
+    if style == "city_trip":
+        assert "walkable" in turn  # literal from the city-trip guidance, not just the helper
     assert turn.count("Style guidance:") == 1
     # the guidance is trusted text outside the untrusted blocks
     assert prompts.style_guidance(style) not in turn.split("<untrusted>")[1]
@@ -42,6 +44,8 @@ def test_draft_user_turn_carries_style_guidance(style: str) -> None:
 def test_reflow_turn_carries_style_guidance(style: str) -> None:
     turn = prompts.reflow_turn({"travel_style": style}, {}, [], "")
     assert prompts.style_guidance(style) in turn
+    if style == "city_trip":
+        assert "walkable" in turn  # literal from the city-trip guidance, not just the helper
 
 
 def test_turn_without_style_has_no_guidance() -> None:
@@ -51,6 +55,7 @@ def test_turn_without_style_has_no_guidance() -> None:
 def test_hints_user_turn_city_trip() -> None:
     turn = ai_hints._user_turn("city_trip", ["Museum"], HintsOut(anchor=None, options=[], links=[]))
     assert prompts.style_guidance("city_trip") in turn
+    assert "walkable" in turn  # literal from the city-trip guidance, not just the helper
     assert "Style guidance" not in ai_hints._user_turn(
         "x", ["Museum"], HintsOut(anchor=None, options=[], links=[])
     )
