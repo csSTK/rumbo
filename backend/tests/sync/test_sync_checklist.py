@@ -155,8 +155,8 @@ async def test_create_retry_is_idempotent(make_actor, db_session) -> None:  # ty
 
 
 async def test_assignee_must_be_member(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
-    a, b, t, uid = await _two_user_trip(make_actor, db_session)
-    d = await make_actor("d@example.com")
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    await make_actor("d@example.com")  # a real user who is not a member of the trip
     from rumbo.auth.models import User
 
     outsider = str(await db_session.scalar(select(User.id).where(User.email == "d@example.com")))
@@ -174,7 +174,6 @@ async def test_assignee_must_be_member(make_actor, db_session) -> None:  # type:
         await push(a, item_change(row["id"], t, row["version"], assignee_user_id=None))
     ).json()["results"][0]["row"]
     assert cleared["assignee_user_id"] is None
-    assert d is not None and b is not None
 
 
 async def test_delete_soft_and_positions_close(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
@@ -262,7 +261,7 @@ async def test_quantity_syncs_both_ways_and_null_means_none(make_actor, db_sessi
 
 async def test_quantity_outside_range_is_rejected(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, _, t, _ = await _two_user_trip(make_actor, db_session)
-    for qty in (0, -1, 1000, "3"):
+    for qty in (0, -1, 1000, "3", True, 5.0):
         res = (await push(a, item_change(_id(), t, quantity=qty))).json()["results"][0]
         assert res["status"] == "rejected" and res["code"] == "invalid", (qty, res)
     row = await _create(a, t, quantity=999)
