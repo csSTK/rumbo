@@ -66,6 +66,14 @@
   overscroll-behavior: contain;
 }
 
+/* Expanded desktop panel: the two columns scroll on their own, so the body must not be a second scroll container
+   around them (it showed a nested scroll bar). */
+.glass-sheet__body:has(> .day-sheet__columns) {
+  display: flex;
+  flex-direction: column;
+  overflow-y: hidden;
+}
+
 /* At peek height the sheet is dragged, not scrolled. */
 .glass-sheet__body[data-scroll='off'] {
   overflow-y: hidden;

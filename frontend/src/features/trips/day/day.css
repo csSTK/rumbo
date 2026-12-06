@@ -1116,7 +1116,9 @@ button.participants__chip:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-7);
-  height: 100%;
+  /* Fills what the sheet body leaves below a notice; the body is a flex column here (sheet.css). */
+  flex: 1;
+  min-height: 0;
 }
 
 .day-sheet__list,
