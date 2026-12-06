@@ -40,7 +40,7 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Day, Trip, TripMember
+from rumbo.trips.models import Day, DayAbsence, Trip, TripMember
 
 # Fields whose change recomputes the conversion and the shares.
 _FINANCIAL = frozenset(
@@ -103,6 +103,22 @@ async def _check_booking(
     )
     if found is None:
         raise _invalid("booking_id must be a booking of this trip")
+
+
+async def _check_booking_free(
+    db: AsyncSession, booking_id: uuid.UUID | None, *, except_expense: uuid.UUID | None = None
+) -> None:
+    """409 `booking_expense_exists` while another live expense links to the booking. Call
+    under the trip lock so two writers cannot both pass."""
+    if booking_id is None:
+        return
+    query = select(Expense.id).where(Expense.booking_id == booking_id, Expense.deleted_at.is_(None))
+    if except_expense is not None:
+        query = query.where(Expense.id != except_expense)
+    if await db.scalar(query.limit(1)) is not None:
+        raise CodedHTTPException(
+            409, "booking_expense_exists", "This booking already has an expense"
+        )
 
 
 async def _split(
@@ -204,6 +220,7 @@ async def create_expense(
     await lock_trip(db, trip.id)
     await _check_day(db, trip.id, body.day_id)
     await _check_booking(db, trip.id, body.booking_id)
+    await _check_booking_free(db, body.booking_id)
     members = await _member_ids(db, trip.id)
     conversion = await convert(
         db,
@@ -278,6 +295,29 @@ def _booking_date(booking: Booking, trip: Trip) -> date:
     return booking.starts_at.astimezone(zone or UTC).date()
 
 
+async def _day_participants(db: AsyncSession, trip: Trip, on: date) -> list[uuid.UUID]:
+    """Members not marked absent on the trip day dated `on`; all members when that date has no day
+    or nobody would be left (the offline `bookingExpenseInput` rule)."""
+    members = await _member_ids(db, trip.id)
+    if trip.start_date is not None:
+        position = (on - trip.start_date).days
+        day_id = await db.scalar(
+            select(Day.id).where(
+                Day.trip_id == trip.id, Day.position == position, Day.deleted_at.is_(None)
+            )
+        )
+        if day_id is not None:
+            absent = set(
+                await db.scalars(
+                    select(DayAbsence.user_id).where(
+                        DayAbsence.day_id == day_id, DayAbsence.deleted_at.is_(None)
+                    )
+                )
+            )
+            members = (members - absent) or members
+    return sorted(members, key=str)
+
+
 async def create_expense_from_booking(
     db: AsyncSession,
     access: TripAccess,
@@ -285,7 +325,8 @@ async def create_expense_from_booking(
     source: RateSource | None = None,
 ) -> ExpenseOut:
     """An expense from the booking's price: paid by the caller, dated on the booking's local
-    start date, split equally among the booking's travellers (all members when it has none).
+    start date, split equally among the booking's travellers, else among the participants of the
+    trip day on that date (all members when nobody or no one is absent, or the date has no day).
     422 `booking_no_price` without a price, 409 `booking_expense_exists` while a live expense
     already links to the booking."""
     trip = access.trip
@@ -299,22 +340,17 @@ async def create_expense_from_booking(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
     if booking.price_minor is None or booking.currency is None:
         raise CodedHTTPException(422, "booking_no_price", "The booking has no price")
-    existing = await db.scalar(
-        select(Expense.id).where(Expense.booking_id == booking.id, Expense.deleted_at.is_(None))
-    )
-    if existing is not None:
-        raise CodedHTTPException(
-            409, "booking_expense_exists", "This booking already has an expense"
-        )
-    travellers = [t.user_id for t in booking.travellers] or sorted(
-        await _member_ids(db, trip.id), key=str
+    await _check_booking_free(db, booking.id)
+    spent_on = _booking_date(booking, trip)
+    travellers = [t.user_id for t in booking.travellers] or await _day_participants(
+        db, trip, spent_on
     )
     body = ExpenseCreate(
         booking_id=booking.id,
         category=_BOOKING_CATEGORY.get(booking.type, "other"),
         amount_minor=booking.price_minor,
         currency=booking.currency,
-        spent_on=_booking_date(booking, trip),
+        spent_on=spent_on,
         note=booking.provider,
         split_method="equal",
         shares=[ShareIn(user_id=u) for u in travellers],
@@ -349,6 +385,8 @@ async def update_expense(
         await _check_day(db, trip.id, body.day_id)
     if "booking_id" in sent:
         await _check_booking(db, trip.id, body.booking_id)
+        if body.booking_id != expense.booking_id:
+            await _check_booking_free(db, body.booking_id, except_expense=expense.id)
     for field in _PLAIN:
         if field in sent:
             setattr(expense, field, getattr(body, field))

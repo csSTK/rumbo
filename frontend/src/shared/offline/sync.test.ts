@@ -706,6 +706,31 @@ describe('push', () => {
     expect(getSyncErrors()[0]).toMatchObject({ table: 'trips', id: T1, code: 'forbidden' })
   })
 
+  it('drops a rejected booking expense, surfaces its code and refetches the trip so the server expense arrives', async () => {
+    const E1 = '00000000-0000-4000-8000-0000000000e1'
+    const E2 = '00000000-0000-4000-8000-0000000000e2'
+    const B1 = '00000000-0000-4000-8000-0000000000b1'
+    const serverExpense = { id: E2, version: 1, trip_id: T1, booking_id: B1, created_at: NOW, updated_at: NOW, deleted_at: null }
+    await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'expenses', E1, { trip_id: T1, booking_id: B1, title: 'Hotel' })
+    route({
+      post: () =>
+        Response.json({ results: [{ table: 'expenses', id: E1, status: 'rejected', code: 'booking_expense_exists' }] }),
+      get: () =>
+        Response.json(
+          pullBody({ expenses: [serverExpense] }),
+        ),
+    })
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+    expect(await db.expenses.get(E2)).toBeDefined()
+    expect(getSyncErrors()[0]).toMatchObject({ table: 'expenses', id: E1, code: 'booking_expense_exists' })
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes(`full_trips=${T1}`))).toBe(true)
+  })
+
   describe('quarantine', () => {
     const T2 = '00000000-0000-4000-8000-000000000002'
     function badPost(body: { changes: Record<string, unknown>[] }) {

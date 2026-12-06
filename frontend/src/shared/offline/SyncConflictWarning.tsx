@@ -7,15 +7,31 @@ import { useFormatters } from '../i18n'
 import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
 import type { SyncEngine } from './sync'
-import { dismissSyncError, useSyncErrors } from './syncState'
+import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
 type T = TFunction<'offline'>
 
-const TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'stops', 'bookings', 'route_legs']
+const TABLES = [
+  'trips',
+  'places',
+  'stays',
+  'lodgings',
+  'days',
+  'stops',
+  'bookings',
+  'route_legs',
+  'expenses',
+]
 
 function tableLabel(table: string, t: T): string {
   return TABLES.includes(table) ? t(`tables.${table}`) : table
+}
+
+/** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
+function refusedText(error: SyncError, t: T): string {
+  if (error.code === 'booking_expense_exists') return t('bookingExpenseExists')
+  return t('notSaved', { label: tableLabel(error.table, t), code: error.code })
 }
 
 /** Bookkeeping columns that never count as a difference. */
@@ -340,7 +356,7 @@ export function SyncConflictWarning({
         {errors.map((error) => (
           <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
             <p className="sync-warning__text">
-              {t('notSaved', { label: tableLabel(error.table, t), code: error.code })}
+              {refusedText(error, t)}
             </p>
             <div className="sync-warning__actions">
               <button type="button" className="sync-warning__button" onClick={() => dismissSyncError(error)}>
