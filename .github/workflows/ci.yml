@@ -50,6 +50,8 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              # Read as text by backend/tests/deploy: a change only here must run the backend job (affected_tests.py selects tests/deploy).
+              - 'docker-compose.prod.yml'
               - '.github/workflows/tests.yml'
               - '.github/workflows/ci.yml'
             frontend:
