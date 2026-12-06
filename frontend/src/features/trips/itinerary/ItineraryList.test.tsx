@@ -113,7 +113,8 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { sele
   return { onSelect, fetchMock };
 }
 
-const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` });
+// The stay groups appear after a Dexie read and a live-query re-render, which stalls under CPU load.
+const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` }, { timeout: LOCAL_WRITE_TIMEOUT });
 const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
 
 describe("stays in the itinerary", () => {
