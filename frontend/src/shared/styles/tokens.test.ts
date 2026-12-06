@@ -162,6 +162,7 @@ const lightExpected: Record<string, string> = {
   '--text-display-size': '1.625rem',
   '--text-display-weight': '800',
   '--text-display-tracking': '-0.03em',
+  '--text-code-tracking': '0.3em',
   '--text-title-size': '1.25rem',
   '--text-title-weight': '700',
   '--text-body-size': '0.9375rem',

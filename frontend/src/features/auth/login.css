@@ -1,5 +1,4 @@
 .login {
-  --login-code-tracking: 0.3em;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -121,7 +120,7 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
   font-size: var(--text-title-size);
-  letter-spacing: var(--login-code-tracking);
+  letter-spacing: var(--text-code-tracking);
 }
 
 .login__hint {
@@ -142,7 +141,7 @@
   font-size: var(--text-display-size);
   font-weight: var(--text-display-weight);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--login-code-tracking);
+  letter-spacing: var(--text-code-tracking);
   user-select: all;
 }
 

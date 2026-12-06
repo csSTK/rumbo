@@ -106,14 +106,16 @@ describe('LoginPage', () => {
   })
 
   it('posts the 6 digits and continues on success', async () => {
-    const onSignedIn = vi.fn()
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
     const spy = vi.spyOn(api, 'submitCode').mockResolvedValue(undefined)
-    const input = await requestAndShowCode(onSignedIn)
+    const input = await requestAndShowCode()
     await userEvent.click(input)
     await userEvent.paste('123 456')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
-    await waitFor(() => expect(onSignedIn).toHaveBeenCalled())
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'))
     expect(spy).toHaveBeenCalledWith('123456')
+    vi.unstubAllGlobals()
   })
 
   it('shows a friendly text for a wrong code', async () => {
@@ -122,6 +124,19 @@ describe('LoginPage', () => {
     await userEvent.type(input, '000000')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/wrong or expired/i)
+  })
+
+  it('offers a new link after a wrong code and keeps the code form', async () => {
+    vi.spyOn(api, 'submitCode').mockRejectedValue(new ApiError(400, { code: 'invalid_code', message: 'x' }))
+    const input = await requestAndShowCode()
+    const resend = vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    await userEvent.type(input, '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
+    expect(await screen.findByText(/already have been used on another device/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
+    await waitFor(() => expect(resend).toHaveBeenLastCalledWith('ada@example.com'))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Sign-in code')).toHaveValue('')
   })
 
   it('shows a wait text on 429', async () => {

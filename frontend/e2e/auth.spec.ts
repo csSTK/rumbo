@@ -52,6 +52,51 @@ test('a link opened on another device shows the code instead of signing in', asy
   await expect(page.getByRole('button', { name: 'Sign in on this device anyway' })).toBeVisible()
 })
 
+test('Sign in on this device anyway sends force and lands on the trip list', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', {
+    body: { status: 'code', code: '482913', device_hint: null, requested_at: '2026-12-06T10:00:00Z' },
+  })
+  await page.goto('/login/confirm#token=tok-123')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('482913')).toBeVisible()
+  api.mock('POST', '/api/auth/verify', { status: 204 })
+  api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
+  const verify = page.waitForRequest((r) => r.url().endsWith('/api/auth/verify') && r.method() === 'POST')
+  await page.getByRole('button', { name: 'Sign in on this device anyway' }).click()
+  expect((await verify).postDataJSON()).toEqual({ token: 'tok-123', force: true })
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+})
+
+test('a wrong code shows an error and offers a new link', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  api.mock('POST', '/api/auth/code', { status: 400, body: { code: 'invalid_code', message: 'invalid' } })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await page.getByLabel('Sign-in code').fill('000000')
+  await page.getByRole('button', { name: 'Sign in with code' }).click()
+  await expect(page.getByRole('alert')).toContainText('wrong or expired')
+  await expect(page.getByRole('button', { name: 'Send a new link' })).toBeVisible()
+})
+
+test('too many code attempts show the rate-limit text', async ({ page, api }) => {
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  api.mock('POST', '/api/auth/code', { status: 429, body: { code: 'rate_limited', message: 'slow down' } })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await page.getByLabel('Sign-in code').fill('000000')
+  await page.getByRole('button', { name: 'Sign in with code' }).click()
+  await expect(page.getByRole('alert')).toContainText('Too many attempts')
+})
+
 test('the mailed link opens a confirm page; the button signs in and lands on the trip list', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })

@@ -22,10 +22,8 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
   const codeSignIn = useMutation({
     mutationFn: (value: string) => submitCode(value),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: meQuery.queryKey })
-      onSignedIn?.()
-    },
+    // A full load, like the confirm page: fresh session, nothing stale in memory.
+    onSuccess: () => window.location.replace('/'),
   })
 
   const config = useQuery({
@@ -54,6 +52,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
 
   if (sentTo !== null) {
     const codeError = codeSignIn.error
+    const invalidCode = codeError instanceof ApiError && codeError.code === 'invalid_code'
     const codeErrorText =
       codeError === null
         ? null
@@ -93,6 +92,32 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
             <p role="alert" className="login__notice">
               {codeErrorText}
             </p>
+          )}
+          {invalidCode && (
+            <>
+              <p className="login__hint">{t('login.codeUsedHint')}</p>
+              <button
+                type="button"
+                className="login__button login__button--quiet"
+                disabled={send.isPending}
+                onClick={() =>
+                  send.mutate(sentTo, {
+                    onSuccess: () => {
+                      codeSignIn.reset()
+                      setCode('')
+                      codeInput.current?.focus()
+                    },
+                  })
+                }
+              >
+                {send.isPending ? t('login.sending') : t('login.sendNew')}
+              </button>
+              {send.isError && (
+                <p role="alert" className="login__notice">
+                  {t('login.sendError')}
+                </p>
+              )}
+            </>
           )}
           <button type="submit" className="login__button" disabled={codeSignIn.isPending || code.length !== 6}>
             {codeSignIn.isPending ? t('login.codeBusy') : t('login.codeSubmit')}
