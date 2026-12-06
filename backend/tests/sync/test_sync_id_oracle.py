@@ -6,10 +6,19 @@ import pytest
 from sqlalchemy import select
 
 from rumbo.auth.models import User
+from rumbo.sync.tables import TABLES
 from tests.helpers.budget import OfflineSource
 from tests.helpers.sync import _id, change, invite, place_change, pull, push, seed, trip_change
 
 INVALID = {"status": "rejected", "code": "invalid", "message": "Invalid id"}
+
+# Tables a client cannot create ids in, or whose ids everyone may see by design. Every other table
+# in the sync registry needs a foreign-create case below (checked by a test).
+EXCLUDED = {
+    "places": "shared cache: every user sees every place, so id_taken is the intended answer",
+    "route_legs": "server-owned, clients cannot create",
+    "transport_status": "server-owned, clients cannot create",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +50,15 @@ def _foreign_create(table: str, id: str, ctx: dict) -> dict:  # type: ignore[typ
             "amount_minor": 500,
             "settled_on": "2027-05-02",
         },
+        "checklist_items": {"trip_id": ctx["mine"], "title": "Passport"},
+        "wishlist_items": {"trip_id": ctx["mine"], "place_id": ctx["place"]},
+        "journal_entries": {"day_id": ctx["my_day"], "text": "Hello"},
+        "private_notes": {"trip_id": ctx["mine"], "text": "Mine"},
+        "day_absences": {
+            "trip_id": ctx["mine"],
+            "day_id": ctx["my_day"],
+            "user_id": ctx["other"],
+        },
     }[table]
     return change(table, id, data)
 
@@ -58,6 +76,7 @@ async def _setup(make_actor, db_session):  # type: ignore[no-untyped-def]
     }
     stay, booking, lodging = _id(), _id(), _id()
     expense, settlement = _id(), _id()
+    item, wish, journal, note, absence = (_id() for _ in range(5))
     r = await push(
         owner,
         change("stays", stay, {"trip_id": s["trip"], "place_id": s["place"], "nights": 1}),
@@ -88,8 +107,17 @@ async def _setup(make_actor, db_session):  # type: ignore[no-untyped-def]
                 "settled_on": "2027-05-02",
             },
         ),
+        change("checklist_items", item, {"trip_id": s["trip"], "title": "Passport"}),
+        change("wishlist_items", wish, {"trip_id": s["trip"], "place_id": s["place"]}),
+        change("journal_entries", journal, {"day_id": s["day"], "text": "Day one"}),
+        change("private_notes", note, {"trip_id": s["trip"], "text": "Secret"}),
+        change(
+            "day_absences",
+            absence,
+            {"trip_id": s["trip"], "day_id": s["day"], "user_id": uid["buddy"]},
+        ),
     )
-    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 10, r.text
     mine, my_place = _id(), _id()
     my_day = _id()
     r = await push(
@@ -109,14 +137,16 @@ async def _setup(make_actor, db_session):  # type: ignore[no-untyped-def]
         "lodgings": lodging,
         "expenses": expense,
         "settlements": settlement,
+        "checklist_items": item,
+        "wishlist_items": wish,
+        "journal_entries": journal,
+        "private_notes": note,
+        "day_absences": absence,
     }
     return owner, other, ctx, foreign
 
 
-@pytest.mark.parametrize(
-    "table",
-    ["trips", "days", "stops", "stays", "bookings", "lodgings", "expenses", "settlements"],
-)
+@pytest.mark.parametrize("table", sorted(set(TABLES) - set(EXCLUDED)))
 async def test_foreign_id_create_is_the_invalid_rejection(make_actor, db_session, table) -> None:  # type: ignore[no-untyped-def]
     _, other, ctx, foreign = await _setup(make_actor, db_session)
     r = await push(other, _foreign_create(table, foreign[table], ctx))
@@ -149,3 +179,18 @@ async def test_same_trip_retry_stays_idempotent(make_actor, db_session) -> None:
     retry = (await push(owner, trip_change(t))).json()["results"][0]
     assert first["status"] == "applied" and retry["status"] == "applied", retry
     assert retry["row"]["version"] == first["row"]["version"]
+
+
+async def test_every_synced_table_is_covered_or_excluded_with_a_reason(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    """A new synced table must get a foreign-create case here (or a named exclusion), so a table
+    that leaks id existence cannot slip in unchecked."""
+    _, _, ctx, foreign = await _setup(make_actor, db_session)
+    testable = set(TABLES) - set(EXCLUDED)
+    assert set(EXCLUDED) <= set(TABLES), "stale exclusion"
+    assert testable == set(foreign), f"no foreign row for {testable ^ set(foreign)}"
+    for table in testable:
+        assert _foreign_create(table, foreign[table], ctx)["table"] == table
+    for table in EXCLUDED:
+        assert TABLES[table].shared or TABLES[table].create is None, table
