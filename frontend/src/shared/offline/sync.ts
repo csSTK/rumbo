@@ -273,6 +273,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             if (before) await rows.put(before)
             else await rows.delete(entry.id)
           }
+          const refusedTrip = entry.data.trip_id
+          if (entry.table === 'expenses' && result.code === 'booking_expense_exists' && typeof refusedTrip === 'string') {
+            // Another member already booked this booking's expense: fetch the trip whole so it shows 'In budget'.
+            const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+            await db.setMeta(REFETCH_KEY, [...new Set([...pending, refusedTrip])])
+          }
           errors.push({
             table: entry.table,
             id: entry.id,

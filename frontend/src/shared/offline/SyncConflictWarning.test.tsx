@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { RumboDb } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
+import { addSyncErrors, clearSyncErrors } from './syncState'
 
 describe('SyncConflictWarning', () => {
   it('renders nothing without conflicts', async () => {
@@ -344,6 +345,28 @@ describe('engine.resolveConflict revision guard', () => {
     expect(await db.outbox.get('bookings:b1')).toBeDefined()
     await engine.resolveConflict('bookings:b1', 'theirs', 2)
     expect(await db.outbox.get('bookings:b1')).toBeUndefined()
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning refused rows', () => {
+  it('says a booking already has an expense instead of showing the raw code', async () => {
+    addSyncErrors([{ table: 'expenses', id: 'e1', code: 'booking_expense_exists' }])
+    const db = new RumboDb('warn-booking-expense')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/booking already has an expense/i)
+    expect(alert).not.toHaveTextContent('booking_expense_exists')
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('keeps the generic text with the code for other refusals', async () => {
+    addSyncErrors([{ table: 'trips', id: 't1', code: 'forbidden' }])
+    const db = new RumboDb('warn-generic-code')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('A trip change was not saved (forbidden).')
+    clearSyncErrors()
     await db.delete()
   })
 })
