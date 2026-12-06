@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RumboDb } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
@@ -344,6 +344,61 @@ describe('engine.resolveConflict revision guard', () => {
     expect(await db.outbox.get('bookings:b1')).toBeDefined()
     await engine.resolveConflict('bookings:b1', 'theirs', 2)
     expect(await db.outbox.get('bookings:b1')).toBeUndefined()
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning --sync-warning-offset', () => {
+  const base = { base_version: 1, deleted: false, rev: 1 }
+  const offset = () => document.documentElement.style.getPropertyValue('--sync-warning-offset')
+  const putConflict = (db: RumboDb) =>
+    db.outbox.put({
+      ...base,
+      key: 'trips:t1',
+      table: 'trips',
+      id: 't1',
+      data: { title: 'Mine' },
+      conflict: { row: { id: 't1', version: 2, title: 'Theirs' } },
+    })
+
+  beforeEach(() => {
+    // jsdom has no layout: give the panel a box height so the published value is observable.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(48)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.documentElement.style.removeProperty('--sync-warning-offset')
+  })
+
+  it('publishes the panel height (plus margins) while conflicts show', async () => {
+    const db = new RumboDb('warn-offset-set')
+    await putConflict(db)
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await screen.findByRole('alert')
+    await waitFor(() => expect(offset()).toBe('48px'))
+    await db.delete()
+  })
+
+  it('removes the property once the last conflict is resolved', async () => {
+    const db = new RumboDb('warn-offset-resolved')
+    await putConflict(db)
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await waitFor(() => expect(offset()).toBe('48px'))
+    // Resolving removes the entry from the outbox; the live query then hides the panel.
+    await db.outbox.delete('trips:t1')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(offset()).toBe('')
+    await db.delete()
+  })
+
+  it('removes the property when the warning unmounts', async () => {
+    const db = new RumboDb('warn-offset-unmount')
+    await putConflict(db)
+    const { unmount } = render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await waitFor(() => expect(offset()).toBe('48px'))
+    unmount()
+    expect(offset()).toBe('')
     await db.delete()
   })
 })

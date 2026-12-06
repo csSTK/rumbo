@@ -222,3 +222,37 @@ describe('buildGpx origin', () => {
     expect(buildGpx({ ...trip, origin: null } as Trip, [d1, d2], legs, { now: NOW })).toBe(plain)
   })
 })
+
+describe('buildGpx element order and sanitising', () => {
+  it('writes every wpt before the first trk (GPX 1.1 order)', () => {
+    const lodging: Lodging = {
+      id: 'lo1',
+      trip_id: 't1',
+      place_id: 'p-lo1',
+      place: { id: 'p-lo1', name: 'Hotel Sol', longitude: -4.1, latitude: 40.6, country_code: 'ES', timezone: null },
+      booking_id: null,
+      notes: null,
+      version: 1,
+      days: [d1],
+    }
+    const doc = parse(buildGpx(trip, [d1, d2], legs, { lodgings: [lodging], now: NOW }))
+    const children = Array.from(doc.documentElement.children).map((c) => c.localName)
+    const lastWpt = children.lastIndexOf('wpt')
+    const firstTrk = children.indexOf('trk')
+    expect(lastWpt).toBeGreaterThanOrEqual(0)
+    expect(firstTrk).toBeGreaterThan(lastWpt)
+    expect(children.slice(0, lastWpt + 1)).not.toContain('trk')
+  })
+
+  it('strips XML-forbidden control characters from names and notes and still parses', () => {
+    const dirty = day('dc', 0, [stop('e', 'dc', 0, 'Plaza\u0001 Mayor', -3.7, 40.4, 'Note\u0008 with\u001F ctrl')])
+    const xml = buildGpx(trip, [dirty], [], { now: NOW })
+    expect(xml).not.toContain('\u0001')
+    expect(xml).not.toContain('\u0008')
+    expect(xml).not.toContain('\u001F')
+    const doc = parse(xml)
+    const wpt = doc.getElementsByTagName('wpt')[0]
+    expect(wpt.getElementsByTagName('name')[0].textContent).toBe('Plaza Mayor')
+    expect(wpt.getElementsByTagName('desc')[0].textContent).toBe('Note with ctrl')
+  })
+})

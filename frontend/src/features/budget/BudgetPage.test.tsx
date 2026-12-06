@@ -510,3 +510,77 @@ describe('balances and settle up', () => {
     expect(await screen.findByText(/1 split expense.*after sync/i)).toBeInTheDocument()
   })
 })
+
+describe('expense money in currencies with other minor-unit exponents', () => {
+  async function openEditing(label: string) {
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+    return screen.findByRole('dialog', { name: 'Edit expense' })
+  }
+
+  async function openAdd() {
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
+    return screen.findByRole('dialog', { name: 'Add expense' })
+  }
+
+  it('prefills a JPY expense in whole yen', async () => {
+    await setup('owner', [expense('e1', { note: 'Taxi', currency: 'JPY', amount_minor: 1250, amount_trip_minor: 8 })])
+    const sheet = await openEditing('Edit Taxi')
+    expect(within(sheet).getByLabelText('Amount')).toHaveValue('1250')
+    expect(within(sheet).getByLabelText('Currency')).toHaveValue('JPY')
+  })
+
+  it('prefills a BHD expense with three decimals', async () => {
+    await setup('owner', [expense('e1', { note: 'Souq', currency: 'BHD', amount_minor: 12345, amount_trip_minor: 30 })])
+    const sheet = await openEditing('Edit Souq')
+    expect(within(sheet).getByLabelText('Amount')).toHaveValue('12.345')
+    expect(within(sheet).getByLabelText('Currency')).toHaveValue('BHD')
+  })
+
+  it('prefills the exact amounts of a BHD split in thousandths', async () => {
+    const shares = [{ user_id: 'u1', share_minor: 100, weight: null }, { user_id: 'u2', share_minor: 200, weight: null }]
+    await setup('owner', [expense('e1', {
+      note: 'Souq', currency: 'BHD', amount_minor: 1234, amount_trip_minor: 300, split_method: 'exact', shares,
+    })])
+    const sheet = await openEditing('Edit Souq')
+    expect(await within(sheet).findByLabelText('Amount for Ada')).toHaveValue('0.411')
+    expect(within(sheet).getByLabelText('Amount for Bo')).toHaveValue('0.823')
+  })
+
+  it('saves a JPY expense as whole yen', async () => {
+    await setup('owner')
+    const sheet = await openAdd()
+    await userEvent.type(within(sheet).getByLabelText('Amount'), '1250')
+    await userEvent.clear(within(sheet).getByLabelText('Currency'))
+    await userEvent.type(within(sheet).getByLabelText('Currency'), 'jpy')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+    const [entry] = await db.outbox.toArray()
+    expect(entry.data).toMatchObject({ amount_minor: 1250, currency: 'JPY', split_method: 'none' })
+  })
+
+  it('saves a BHD expense in thousandths', async () => {
+    await setup('owner')
+    const sheet = await openAdd()
+    await userEvent.type(within(sheet).getByLabelText('Amount'), '12.345')
+    await userEvent.clear(within(sheet).getByLabelText('Currency'))
+    await userEvent.type(within(sheet).getByLabelText('Currency'), 'bhd')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+    const [entry] = await db.outbox.toArray()
+    expect(entry.data).toMatchObject({ amount_minor: 12345, currency: 'BHD' })
+  })
+
+  it('saves an edited JPY amount as whole yen', async () => {
+    await setup('owner', [expense('e1', { note: 'Taxi', currency: 'JPY', amount_minor: 1250, amount_trip_minor: 8 })])
+    const sheet = await openEditing('Edit Taxi')
+    const amount = within(sheet).getByLabelText('Amount')
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '2000')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save expense' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const entry = await db.outbox.get('expenses:e1')
+    expect(entry?.data).toMatchObject({ amount_minor: 2000 })
+  })
+})
