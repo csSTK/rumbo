@@ -589,7 +589,13 @@ async def _trip_id_of_expense(ctx: Ctx, row: Expense) -> uuid.UUID:
 async def _create_expense(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     access = await _access(ctx, trip_id, "editor")
-    await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
+    try:
+        await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
+    except CodedHTTPException as error:
+        if error.code != "booking_expense_exists":
+            raise
+        # Not 409: the sync loop reads a 409 as "a concurrent create of this id won".
+        raise SyncRejected(422, error.code, str(error.detail)) from None
 
 
 def _shares_match(row: Expense, sent: Any, method: Any = None) -> bool:

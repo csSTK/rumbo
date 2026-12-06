@@ -105,6 +105,22 @@ async def _check_booking(
         raise _invalid("booking_id must be a booking of this trip")
 
 
+async def _check_booking_free(
+    db: AsyncSession, booking_id: uuid.UUID | None, *, except_expense: uuid.UUID | None = None
+) -> None:
+    """409 `booking_expense_exists` while another live expense links to the booking. Call
+    under the trip lock so two writers cannot both pass."""
+    if booking_id is None:
+        return
+    query = select(Expense.id).where(Expense.booking_id == booking_id, Expense.deleted_at.is_(None))
+    if except_expense is not None:
+        query = query.where(Expense.id != except_expense)
+    if await db.scalar(query.limit(1)) is not None:
+        raise CodedHTTPException(
+            409, "booking_expense_exists", "This booking already has an expense"
+        )
+
+
 async def _split(
     *,
     method: str,
@@ -204,6 +220,7 @@ async def create_expense(
     await lock_trip(db, trip.id)
     await _check_day(db, trip.id, body.day_id)
     await _check_booking(db, trip.id, body.booking_id)
+    await _check_booking_free(db, body.booking_id)
     members = await _member_ids(db, trip.id)
     conversion = await convert(
         db,
@@ -299,13 +316,7 @@ async def create_expense_from_booking(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
     if booking.price_minor is None or booking.currency is None:
         raise CodedHTTPException(422, "booking_no_price", "The booking has no price")
-    existing = await db.scalar(
-        select(Expense.id).where(Expense.booking_id == booking.id, Expense.deleted_at.is_(None))
-    )
-    if existing is not None:
-        raise CodedHTTPException(
-            409, "booking_expense_exists", "This booking already has an expense"
-        )
+    await _check_booking_free(db, booking.id)
     travellers = [t.user_id for t in booking.travellers] or sorted(
         await _member_ids(db, trip.id), key=str
     )
@@ -349,6 +360,8 @@ async def update_expense(
         await _check_day(db, trip.id, body.day_id)
     if "booking_id" in sent:
         await _check_booking(db, trip.id, body.booking_id)
+        if body.booking_id != expense.booking_id:
+            await _check_booking_free(db, body.booking_id, except_expense=expense.id)
     for field in _PLAIN:
         if field in sent:
             setattr(expense, field, getattr(body, field))
