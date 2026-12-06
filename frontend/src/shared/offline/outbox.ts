@@ -1,3 +1,4 @@
+import Dexie from 'dexie'
 import type { OutboxEntry, RumboDb, SyncedRow, SyncTableName } from './db'
 
 const listeners = new Set<() => void>()
@@ -36,6 +37,7 @@ export async function enqueueChange(
 ): Promise<void> {
   const deleted = options.deleted ?? false
   const key = outboxKey(table, id)
+  const outer = Dexie.currentTransaction
   await db.transaction('rw', [db.table(table), db.outbox], async () => {
     const rows = db.table<SyncedRow, string>(table)
     const local = await rows.get(id)
@@ -75,5 +77,12 @@ export async function enqueueChange(
       await rows.put({ version: 0, ...local, ...data, id } as SyncedRow)
     }
   })
+  // A listener starts async work (the sync engine's push). Inside a caller's transaction that work would
+  // run in its zone and real IndexedDB commits the transaction early (PrematureCommitError), so wait for it.
+  if (outer) outer.on('complete', notifyListeners)
+  else notifyListeners()
+}
+
+function notifyListeners(): void {
   for (const listener of listeners) listener()
 }

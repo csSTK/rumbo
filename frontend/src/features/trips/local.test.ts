@@ -1,7 +1,7 @@
 import Dexie from 'dexie'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeCreateEntry } from '../journal/local'
-import { enqueueChange } from '../../shared/offline/outbox'
+import { enqueueChange, onOutboxWrite } from '../../shared/offline/outbox'
 import { readNote } from '../notes/local'
 import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
@@ -761,6 +761,22 @@ describe('stays', () => {
     await db.trips.update(T, { start_date: null, end_date: null })
     const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1)
     expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null, id])
+  })
+
+  it('changing the nights notifies the outbox listeners only after the transaction, never inside it', async () => {
+    await seedStays()
+    const seen: Array<boolean> = []
+    const off = onOutboxWrite(() => seen.push(Dexie.currentTransaction != null))
+    try {
+      await writeSetStayNights(db, 'A', 3)
+      await writeSetStayNights(db, 'A', 1)
+    } finally {
+      off()
+    }
+    // A listener that starts async work (the sync engine) must not run inside the write transaction:
+    // real IndexedDB commits it early (PrematureCommitError) while that work is pending.
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((inside) => !inside)).toBe(true)
   })
 
   it('nights + adds days after the stay last day; nights - removes its last days with their unsynced stops', async () => {
