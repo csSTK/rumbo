@@ -8,7 +8,7 @@ import { seedTrip, T } from "./quickSetupTestSeed";
 describe("QuickSetupSheet (de)", () => {
   it("shows German texts and dates", async () => {
     await seedTrip();
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
         <QuickSetupSheet tripId={T} onClose={vi.fn()} />
       </QueryClientProvider>,
