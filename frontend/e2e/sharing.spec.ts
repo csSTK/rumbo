@@ -110,7 +110,11 @@ test('owner creates, copies and revokes a share link; an anonymous visitor opens
   await visitor.context().close()
 
   // Revoke.
-  await dialog.getByRole('button', { name: 'Revoke link' }).click()
+  const revoke = dialog.getByRole('button', { name: 'Revoke link' })
+  await expect(revoke).toBeEnabled()
+  const revoked = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().endsWith(`/api/trips/${id}/share-link`))
+  await revoke.click()
+  await revoked
   await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible()
 })
 
