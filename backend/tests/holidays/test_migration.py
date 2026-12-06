@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
@@ -49,18 +50,74 @@ def test_holidays_migration_creates_unique_and_lookup_indexes(database_url: str)
     url = _scratch_url(database_url)
     command.upgrade(_config(url), "head")
 
-    fetch_index = _rows(
-        url,
-        "SELECT indexdef FROM pg_indexes WHERE tablename = 'holiday_fetches' "
-        "AND indexname = 'uq_holiday_fetches_country_year'",
-    )
-    assert len(fetch_index) == 1
-    assert "UNIQUE" in next(iter(fetch_index)) and "country" in next(iter(fetch_index))
+    # "unique|col,col" per index, columns in index order.
+    def index_shape(table: str, index: str) -> set[str]:
+        return _rows(
+            url,
+            "SELECT CASE WHEN i.indisunique THEN 'unique' ELSE 'plain' END || '|' || "  # noqa: S608 (test-only, constant names)
+            "string_agg(a.attname::text, ',' ORDER BY k.ord) "
+            "FROM pg_index i "
+            "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) "
+            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum "
+            f"WHERE i.indrelid = '{table}'::regclass AND i.indexrelid = '{index}'::regclass "
+            "GROUP BY i.indisunique",
+        )
 
-    holiday_index = _rows(
-        url,
-        "SELECT indexdef FROM pg_indexes WHERE tablename = 'public_holidays' "
-        "AND indexname = 'ix_public_holidays_country_date'",
-    )
-    assert len(holiday_index) == 1
-    assert "country" in next(iter(holiday_index)) and "date" in next(iter(holiday_index))
+    assert index_shape("holiday_fetches", "uq_holiday_fetches_country_year") == {
+        "unique|country,year"
+    }
+    assert index_shape("public_holidays", "uq_public_holidays_country_date_local_name") == {
+        "unique|country,date,local_name"
+    }
+    assert index_shape("public_holidays", "ix_public_holidays_country_date") == {
+        "plain|country,date"
+    }
+
+
+# Reflection warns about PostGIS columns of unrelated tables; the holiday tables have none.
+@pytest.mark.filterwarnings("ignore:Did not recognize type .geography.")
+def test_holidays_model_matches_migrated_schema(database_url: str) -> None:
+    # Autogenerate drift for the holiday tables only: every other table is filtered out.
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from sqlalchemy import MetaData
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from rumbo.holidays.models import HolidayFetch, PublicHoliday
+
+    # Only the holiday tables go into the compared metadata, so no other table is compared.
+    metadata = MetaData()
+    for model in (HolidayFetch, PublicHoliday):
+        model.__table__.to_metadata(metadata)
+
+    url = _scratch_url(database_url)
+    command.upgrade(_config(url), "head")
+
+    def only_holidays(
+        obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+    ) -> bool:
+        if type_ == "table":
+            return name in HOLIDAY_TABLES
+        table = getattr(obj, "table", None)
+        if table is None:
+            table = getattr(compare_to, "table", None)
+        return table is not None and table.name in HOLIDAY_TABLES
+
+    async def drift() -> list[object]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as conn:
+
+                def compare(sync_conn: object) -> list[object]:
+                    context = MigrationContext.configure(
+                        sync_conn,  # type: ignore[arg-type]
+                        opts={"compare_type": True, "include_object": only_holidays},
+                    )
+                    return list(compare_metadata(context, metadata))
+
+                return await conn.run_sync(compare)
+        finally:
+            await engine.dispose()
+
+    diffs = asyncio.run(drift())
+    assert diffs == [], f"holiday tables drift from the model: {diffs}"
