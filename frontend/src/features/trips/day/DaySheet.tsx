@@ -480,9 +480,8 @@ export function DaySheet({
 
       {picker && canEdit && (() => {
         const pickerStay = picker.stay ?? stays?.find((s) => s.id === picker.day?.stay_id) ?? picker.lodging?.days.map((d) => stays?.find((s) => s.id === d.stay_id)).find(Boolean);
-        const free = pickerStay?.days.filter((d) => !d.lodging_id) ?? [];
-        const span = free.length > 0 ? free : (pickerStay?.days ?? []);
-        const only = picker.day ?? span[0] ?? days[0];
+        // The opened day, else the stay's first free day, else its first day, else the trip's first day.
+        const anchor = picker.day ?? pickerStay?.days.find((d) => !d.lodging_id) ?? pickerStay?.days[0] ?? days[0];
         const lastStop = picker.day?.stops[picker.day.stops.length - 1]?.place;
         const point = pickerStay?.place ?? lastStop ?? destination;
         return (
@@ -491,7 +490,7 @@ export function DaySheet({
             days={days}
             lodgings={lodgings}
             lodging={picker.lodging}
-            defaults={picker.day ? { first: only.id, last: only.id } : { first: span[0]?.id ?? only.id, last: span[span.length - 1]?.id ?? only.id }}
+            anchorDayId={anchor.id}
             near={point ? [point.longitude, point.latitude] : null}
             bbox={walking ? (pickerStay?.place.bbox ?? null) : null}
             bookings={bookings}
