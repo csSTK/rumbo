@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -59,6 +60,7 @@ test('a city-trip day shows the walking time and a take-transit link between two
 })
 
 test('a city-trip leg opens a transit plan with lines and the attribution', async ({ page, api }) => {
+  await pinClock(page, NOW) // before the trip (2026-11-25), so the trip page opens the plan
   api.signedIn()
   await blockTiles(page)
   api.mock('GET', '/api/auth/config', {
