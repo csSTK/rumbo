@@ -27,27 +27,27 @@ def upgrade() -> None:
     op.add_column("trips", sa.Column("fuel_price_trip", sa.Numeric(14, 6), nullable=True))
     op.add_column("trips", sa.Column("fuel_price_rate_date", sa.Date(), nullable=True))
     op.create_check_constraint(
-        "ck_trips_fuel_consumption_per_100",
+        "fuel_consumption_per_100",
         "trips",
         "fuel_consumption_per_100 IS NULL OR "
         "(fuel_consumption_per_100 > 0 AND fuel_consumption_per_100 <= 100)",
     )
     op.create_check_constraint(
-        "ck_trips_fuel_price",
+        "fuel_price",
         "trips",
         "fuel_price IS NULL OR fuel_price > 0",
     )
     op.create_check_constraint(
-        "ck_trips_fuel_price_currency_pair",
+        "fuel_price_currency_pair",
         "trips",
         "(fuel_price IS NULL) = (fuel_price_currency IS NULL)",
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_trips_fuel_price_currency_pair", "trips", type_="check")
-    op.drop_constraint("ck_trips_fuel_price", "trips", type_="check")
-    op.drop_constraint("ck_trips_fuel_consumption_per_100", "trips", type_="check")
+    op.drop_constraint("fuel_price_currency_pair", "trips", type_="check")
+    op.drop_constraint("fuel_price", "trips", type_="check")
+    op.drop_constraint("fuel_consumption_per_100", "trips", type_="check")
     op.drop_column("trips", "fuel_price_rate_date")
     op.drop_column("trips", "fuel_price_trip")
     op.drop_column("trips", "fuel_price_currency")
