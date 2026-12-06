@@ -67,11 +67,18 @@ async def test_unknown_deleted_or_foreign_private_origin_is_422(make_actor, db_s
 async def test_viewer_cannot_change_origin(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     b = await make_actor("b@example.com")
-    tid = await _trip(a)
-    await a.post(f"/api/trips/{tid}/members", {"email": "b@example.com", "role": "viewer"})
-    place = await _cached(db_session)
-    r = await b.patch(f"/api/trips/{tid}", {"origin_place_id": str(place.id)})
-    assert r.status_code in (403, 404), r.text
+    original = await _cached(db_session)
+    tid = await _trip(a, origin_place_id=str(original.id))
+    assert (await a.invite(tid, "b@example.com", "viewer")).status_code == 201
+    other = await _cached(db_session, "Porto")
+    r = await b.patch(f"/api/trips/{tid}", {"origin_place_id": str(other.id)})
+    assert r.status_code == 403, r.text
+    r = await b.patch(f"/api/trips/{tid}", {"origin_place_id": None})
+    assert r.status_code == 403, r.text
+    for actor in (a, b):
+        got = (await actor.get(f"/api/trips/{tid}")).json()
+        assert got["origin_place_id"] == str(original.id)
+        assert got["origin"]["name"] == "Lisboa"
 
 
 async def test_foreign_trip_origin_is_hidden(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

@@ -1,5 +1,8 @@
+import re
 import uuid
 from datetime import UTC, date, datetime
+
+import pytest
 
 from rumbo.calendar_feeds.ics import (
     CalBooking,
@@ -317,3 +320,203 @@ def test_events_are_ordered_by_date_then_type() -> None:
         if line.startswith("UID:")
     ]
     assert uids == [f"UID:{x}@rumbo" for x in (early.id, d.id, lodging.id, b.id)]
+
+
+# Every content-line name the builder may emit. An injected property shows up as a name outside it.
+_PROPERTY_NAMES = {
+    "BEGIN",
+    "END",
+    "VERSION",
+    "PRODID",
+    "CALSCALE",
+    "X-WR-CALNAME",
+    "REFRESH-INTERVAL",
+    "X-PUBLISHED-TTL",
+    "UID",
+    "DTSTAMP",
+    "LAST-MODIFIED",
+    "DTSTART",
+    "DTEND",
+    "SUMMARY",
+    "DESCRIPTION",
+    "LOCATION",
+    "TZID",
+    "TZOFFSETFROM",
+    "TZOFFSETTO",
+    "TZNAME",
+}
+_EVIL = "x\r\nX-EVIL:1\rX-EVIL:2\nX-EVIL:3"
+
+
+def _property_names(ics: str) -> set[str]:
+    """Unfolds, then splits on every kind of line break (not only CRLF), so a bare CR or LF in a
+    value would show up as its own property line."""
+    unfolded = ics.removesuffix("\r\n").replace("\r\n ", "")
+    names: set[str] = set()
+    for line in re.split(r"\r\n|\r|\n", unfolded):
+        match = re.match(r"([A-Za-z][A-Za-z0-9-]*)[;:]", line)
+        assert match is not None, f"not a content line: {line!r}"
+        names.add(match.group(1))
+    return names
+
+
+def _transition(lines: list[str], dtstart: str) -> list[str]:
+    """The VTIMEZONE component whose DTSTART is `dtstart` (empty when there is none)."""
+    marker = f"DTSTART:{dtstart}"
+    if marker not in lines:
+        return []
+    i = lines.index(marker)
+    begin = lines[i - 1]
+    kind = begin.removeprefix("BEGIN:")
+    end = lines.index(f"END:{kind}", i)
+    return lines[i - 1 : end + 1]
+
+
+_ESCAPED = "x\\nX-EVIL:1\\nX-EVIL:2\\nX-EVIL:3"
+_BOOKING_FIELDS = {
+    "booking_timezone": {"start_zone": _EVIL},
+    "booking_provider": {"provider": _EVIL},
+    "booking_location": {"location": _EVIL},
+    "booking_type": {"type": _EVIL},
+}
+
+
+def _injection_content(field: str) -> CalendarContent:
+    trip_title = _EVIL if field == "trip_title" else "Portugal"
+    origin = _EVIL if field == "origin_name" else None
+    trip = CalTrip(title=trip_title, start_date=date(2026, 9, 1), origin_name=origin)
+    day = _day(
+        0,
+        title=_EVIL if field == "day_title" else None,
+        stay_place_name=_EVIL if field == "stay_place_name" else None,
+        stop_names=[_EVIL if field == "stop_name" else "Alfama"],
+    )
+    lodging = CalLodging(
+        id=uuid.uuid4(),
+        place_name=_EVIL if field == "lodging_place" else "Hotel Sol",
+        day_ids=[day.id],
+        updated_at=STAMP,
+    )
+    bookings = [_booking(**_BOOKING_FIELDS[field])] if field in _BOOKING_FIELDS else []
+    return CalendarContent(trip=trip, days=[day], lodgings=[lodging], bookings=bookings)
+
+
+@pytest.mark.parametrize(
+    ("field", "property_name"),
+    [
+        ("trip_title", "X-WR-CALNAME"),
+        ("day_title", "SUMMARY"),
+        ("stay_place_name", "SUMMARY"),
+        ("stop_name", "DESCRIPTION"),
+        ("origin_name", "DESCRIPTION"),
+        ("lodging_place", "SUMMARY"),
+        ("booking_provider", "SUMMARY"),
+        ("booking_location", "LOCATION"),
+        ("booking_type", "SUMMARY"),
+        ("booking_timezone", None),
+    ],
+)
+def test_crlf_and_property_line_in_any_text_field_cannot_inject_a_property(
+    field: str, property_name: str | None
+) -> None:
+    ics = build_ics(_injection_content(field))
+    names = _property_names(ics)
+    assert "X-EVIL" not in names
+    assert names <= _PROPERTY_NAMES, sorted(names - _PROPERTY_NAMES)
+    lines = _unfold(ics)
+    if property_name is None:
+        # The zone is rejected before any escaping, so the event falls back to UTC.
+        assert "DTSTART:20260710T080000Z" in lines
+        assert not any(line.startswith("BEGIN:VTIMEZONE") for line in lines)
+        assert "X-EVIL" not in "\n".join(lines)
+    else:
+        # The escaped value is present in the property it belongs to.
+        assert any(line.startswith(f"{property_name}:") and _ESCAPED in line for line in lines), (
+            f"{_ESCAPED} not in {property_name}"
+        )
+
+
+@pytest.mark.parametrize("zone_field", ["start_zone", "end_zone"])
+def test_booking_zone_with_crlf_falls_back_to_utc(zone_field: str) -> None:
+    # ZoneInfo rejects the key, so the builder writes UTC instead of a TZID.
+    b = _booking(**{zone_field: _EVIL})
+    ics = build_ics(_content([b]))
+    lines = _unfold(ics)
+    assert "DTSTART:20260710T080000Z" in lines
+    assert "DTEND:20260710T100000Z" in lines
+    assert not any(line.startswith("BEGIN:VTIMEZONE") for line in lines)
+    assert "X-EVIL" not in _property_names(ics)
+
+
+def test_vtimezone_for_event_across_new_year_has_transitions_of_both_years() -> None:
+    b = _booking(
+        starts_at=datetime(2026, 12, 31, 22, 0, tzinfo=UTC),
+        ends_at=datetime(2027, 1, 1, 5, 0, tzinfo=UTC),
+        start_zone="Europe/Berlin",
+    )
+    lines = _unfold(build_ics(_content([b])))
+    assert "DTSTART;TZID=Europe/Berlin:20261231T230000" in lines
+    assert "DTEND;TZID=Europe/Berlin:20270101T060000" in lines
+    assert lines.count("BEGIN:VTIMEZONE") == 1
+    # Derived from zoneinfo: last Sunday of March and October, transitions at 01:00 UTC.
+    assert _transition(lines, "20260329T020000") == [
+        "BEGIN:DAYLIGHT",
+        "DTSTART:20260329T020000",
+        "TZOFFSETFROM:+0100",
+        "TZOFFSETTO:+0200",
+        "TZNAME:CEST",
+        "END:DAYLIGHT",
+    ]
+    assert _transition(lines, "20261025T030000") == [
+        "BEGIN:STANDARD",
+        "DTSTART:20261025T030000",
+        "TZOFFSETFROM:+0200",
+        "TZOFFSETTO:+0100",
+        "TZNAME:CET",
+        "END:STANDARD",
+    ]
+    assert _transition(lines, "20270328T020000") == [
+        "BEGIN:DAYLIGHT",
+        "DTSTART:20270328T020000",
+        "TZOFFSETFROM:+0100",
+        "TZOFFSETTO:+0200",
+        "TZNAME:CEST",
+        "END:DAYLIGHT",
+    ]
+    assert _transition(lines, "20271031T030000") == [
+        "BEGIN:STANDARD",
+        "DTSTART:20271031T030000",
+        "TZOFFSETFROM:+0200",
+        "TZOFFSETTO:+0100",
+        "TZNAME:CET",
+        "END:STANDARD",
+    ]
+
+
+def test_australia_sydney_vtimezone_has_southern_hemisphere_dst_transitions() -> None:
+    b = _booking(
+        starts_at=datetime(2026, 7, 10, 6, 0, tzinfo=UTC),
+        ends_at=datetime(2026, 7, 10, 8, 0, tzinfo=UTC),
+        start_zone="Australia/Sydney",
+    )
+    lines = _unfold(build_ics(_content([b])))
+    assert "DTSTART;TZID=Australia/Sydney:20260710T160000" in lines
+    assert lines.count("BEGIN:VTIMEZONE") == 1
+    # Derived from zoneinfo: DST ends on the first Sunday of April (03:00 AEDT -> 02:00 AEST)
+    # and starts on the first Sunday of October (02:00 AEST -> 03:00 AEDT).
+    assert _transition(lines, "20260405T030000") == [
+        "BEGIN:STANDARD",
+        "DTSTART:20260405T030000",
+        "TZOFFSETFROM:+1100",
+        "TZOFFSETTO:+1000",
+        "TZNAME:AEST",
+        "END:STANDARD",
+    ]
+    assert _transition(lines, "20261004T020000") == [
+        "BEGIN:DAYLIGHT",
+        "DTSTART:20261004T020000",
+        "TZOFFSETFROM:+1000",
+        "TZOFFSETTO:+1100",
+        "TZNAME:AEDT",
+        "END:DAYLIGHT",
+    ]

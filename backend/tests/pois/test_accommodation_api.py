@@ -1,8 +1,10 @@
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.auth.models import User
+from rumbo.config import get_settings
 from rumbo.integrations.geocoding import (
     GeocodedPlace,
     GeocodingError,
@@ -206,3 +208,35 @@ async def test_rate_limit_with_a_working_source_still_answers(signed, fakes) -> 
     fakes.overpass.error = PoiRateLimitedError("busy", 30)
     r = await signed.get(URL, params={"q": "h", "near": NEAR})
     assert r.status_code == 200
+
+
+async def test_exceeding_place_search_limit_is_429_with_retry_after(  # type: ignore[no-untyped-def]
+    signed, fakes, settings
+) -> None:
+    limit = 3
+    app = signed._transport.app
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"place_search_rate_limit": limit}
+    )
+    for _ in range(limit):
+        assert (await signed.get(URL, params={"q": "hotel", "near": NEAR})).status_code == 200
+    calls = len(fakes.photon.calls)
+    r = await signed.get(URL, params={"q": "hotel", "near": NEAR})
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "60"
+    assert len(fakes.photon.calls) == calls  # no provider reached
+
+
+async def test_blank_query_is_422_and_no_provider_is_called(signed, fakes) -> None:  # type: ignore[no-untyped-def]
+    r = await signed.get(URL, params={"q": "   ", "near": NEAR})
+    assert r.status_code == 422
+    assert fakes.photon.calls == [] and fakes.overpass.calls == [] and fakes.geocoder.calls == []
+
+
+async def test_photon_gets_the_users_language(signed, fakes, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
+    assert (await signed.get(URL, params={"q": "hotel", "near": NEAR})).status_code == 200
+    assert fakes.photon.calls[-1][2] == "en"
+    await db_session.execute(update(User).values(locale="de"))
+    await db_session.commit()
+    assert (await signed.get(URL, params={"q": "hostel", "near": NEAR})).status_code == 200
+    assert fakes.photon.calls[-1][2] == "de"
