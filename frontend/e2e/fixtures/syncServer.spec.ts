@@ -95,3 +95,85 @@ test('a private create at position 0 shifts only the caller private items', () =
   expect(server.checklist_items.find((r) => r.id === 'Tent')).toMatchObject({ position: 0, version: 1 })
   expect(server.checklist_items.find((r) => r.id === 'Pills')).toMatchObject({ position: 0, private_user_id: 'u1' })
 })
+
+// Lodging rules, mirroring backend/src/rumbo/sync/tables.py and trips/lodgings_service.py.
+
+function ch(table: Change['table'], id: string, data: Record<string, unknown>, deleted = false): Change {
+  return { table, id, base_version: null, deleted, data: { trip_id: TRIP_ID, ...data } }
+}
+
+function lodgingServer(bookingType = 'accommodation') {
+  const server = new FakeSyncServer({ trip })
+  server.addPlace('p1', 'Hotel', -9, 38)
+  server.addBooking('b1', TRIP_ID, { type: bookingType })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  return server
+}
+
+test('rejects a lodging whose booking is created in the same push', () => {
+  const server = lodgingServer()
+  const { results } = server.push([
+    ch('bookings', 'b2', { type: 'accommodation' }),
+    ch('lodgings', 'l1', { place_id: 'p1', booking_id: 'b2' }),
+  ])
+
+  expect(results.map((r) => r.status)).toEqual(['applied', 'rejected'])
+  expect(results[1]).toMatchObject({ code: 'invalid' })
+  expect(server.lodgings).toHaveLength(0)
+})
+
+test('accepts a lodging of an existing accommodation booking, rejects other types and trips', () => {
+  const server = lodgingServer('flight')
+  expect(server.push([ch('lodgings', 'l1', { place_id: 'p1', booking_id: 'b1' })]).results[0].status).toBe('rejected')
+  const ok = lodgingServer()
+  expect(ok.push([ch('lodgings', 'l1', { place_id: 'p1', booking_id: 'b1' })]).results[0].status).toBe('applied')
+  ok.addBooking('b3', 'other-trip', { type: 'campsite' })
+  expect(ok.push([ch('lodgings', 'l2', { place_id: 'p1', booking_id: 'b3' })]).results[0].status).toBe('rejected')
+})
+
+test('rejects a lodging update to an unknown booking and keeps the row', () => {
+  const server = lodgingServer()
+  server.addLodging('l1', TRIP_ID, 'p1')
+  const { results } = server.push([ch('lodgings', 'l1', { booking_id: 'nope' })])
+  expect(results[0].status).toBe('rejected')
+  expect(server.lodgings[0]).toMatchObject({ booking_id: null, version: 1 })
+})
+
+test('applies lodgings before days of the same push', () => {
+  const server = lodgingServer()
+  const { results } = server.push([
+    ch('days', 'd1', { lodging_id: 'l1' }),
+    ch('lodgings', 'l1', { place_id: 'p1' }),
+  ])
+  expect(results.map((r) => r.status)).toEqual(['applied', 'applied'])
+  expect(server.days[0]).toMatchObject({ lodging_id: 'l1' })
+})
+
+test('soft-deletes a lodging that loses its last live day', () => {
+  const server = lodgingServer()
+  server.addLodging('l1', TRIP_ID, 'p1')
+  server.days[0].lodging_id = 'l1'
+  server.days[1].lodging_id = 'l1'
+
+  server.push([ch('days', 'd1', { lodging_id: null })])
+  expect(server.lodgings[0].deleted_at).toBeNull()
+  server.push([ch('days', 'd2', {}, true)])
+  expect(server.lodgings[0].deleted_at).not.toBeNull()
+})
+
+test('stores null for a day pointing at a deleted lodging and rejects an unknown one', () => {
+  const server = lodgingServer()
+  server.addLodging('l1', TRIP_ID, 'p1', { deleted_at: NOW })
+  expect(server.push([ch('days', 'd1', { lodging_id: 'l1' })]).results[0].status).toBe('applied')
+  expect(server.days[0].lodging_id).toBeNull()
+  expect(server.push([ch('days', 'd2', { lodging_id: 'missing' })]).results[0].status).toBe('rejected')
+  expect(server.days[1].lodging_id).toBeNull()
+})
+
+test('clears booking_id on lodgings of a deleted booking', () => {
+  const server = lodgingServer()
+  server.addLodging('l1', TRIP_ID, 'p1', { booking_id: 'b1' })
+  server.push([ch('bookings', 'b1', {}, true)])
+  expect(server.lodgings[0].booking_id).toBeNull()
+})
