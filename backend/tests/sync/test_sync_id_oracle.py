@@ -181,9 +181,9 @@ async def test_same_trip_retry_stays_idempotent(make_actor, db_session) -> None:
     assert retry["row"]["version"] == first["row"]["version"]
 
 
-async def test_every_synced_table_is_covered_or_excluded_with_a_reason(
+async def test_every_synced_table_is_covered_or_excluded_with_a_reason(  # type: ignore[no-untyped-def]
     make_actor, db_session
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """A new synced table must get a foreign-create case here (or a named exclusion), so a table
     that leaks id existence cannot slip in unchecked."""
     _, _, ctx, foreign = await _setup(make_actor, db_session)
