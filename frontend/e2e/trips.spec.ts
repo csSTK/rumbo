@@ -102,7 +102,7 @@ test('create a city trip: labelled City trip', async ({ page, api }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Plan a new trip' }).click()
   const dialog = page.getByRole('dialog', { name: 'Where to?' })
-  await dialog.getByRole('radio', { name: 'City trip' }).click({ force: true })
+  await dialog.getByRole('radio', { name: 'City trip' }).click()
   await dialog.getByRole('button', { name: 'Create trip' }).click()
 
   await expect.poll(() => server.pushes.flat().map((c) => c.table)).toContain('trips')
