@@ -142,6 +142,7 @@ const lightExpected: Record<string, string> = {
   '--color-ink': '#0f2530',
   '--color-ink-muted': '#4a6470',
   '--color-ink-inverse-muted': '#a9bec7',
+  '--color-ink-inverse': '#ffffff',
   '--color-accent': '#0b6e8f',
   '--color-pop': '#ff6b4a',
   '--color-surface-glass': 'rgb(255 255 255 / 86%)',
@@ -195,6 +196,7 @@ const lightExpected: Record<string, string> = {
 const darkExpected: Record<string, string> = {
   '--color-ink': '#e8f1f4',
   '--color-ink-muted': '#9db3bc',
+  '--color-ink-inverse': '#e8f1f4',
   '--color-accent': '#4fb3d4',
   '--color-pop': '#ff8466',
   '--color-surface-glass': 'rgb(16 30 38 / 82%)',
@@ -209,6 +211,16 @@ const darkExpected: Record<string, string> = {
 }
 
 describe('design token values (docs/DESIGN.md)', () => {
+  it('tab bar height token --size-bar matches docs/DESIGN.md', () => {
+    expect(root['--size-bar']).toBe('4rem')
+  })
+
+  it('tab bar clearance token --size-bar-clearance matches docs/DESIGN.md', () => {
+    expect(root['--size-bar-clearance']).toBe(
+      'calc(var(--size-bar) + var(--space-5) * 2 + env(safe-area-inset-bottom))',
+    )
+  })
+
   it('light values match', () => {
     for (const [name, value] of Object.entries(lightExpected)) expect(light[name], name).toBe(value)
   })

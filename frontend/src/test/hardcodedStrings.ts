@@ -5,7 +5,7 @@ import { join } from 'node:path'
  * Shared check for "no hard-coded user-visible strings" in the translated folders.
  *
  * `findHardcodedStrings(dirs, allow?)` walks the given directories (paths relative to `frontend/`,
- * e.g. 'src/features/home'), reads every non-test .tsx file and returns one `file:line: text` entry
+ * e.g. 'src/features/home'), reads every non-test .ts and .tsx file and returns one `file:line: text` entry
  * per finding; a test asserts the result is `[]`. It flags
  *   (a) JSX text nodes with 3+ consecutive letters (single- and multi-line), and
  *   (b) aria-label | aria-description | title | placeholder | alt attributes holding a string
@@ -13,24 +13,31 @@ import { join } from 'node:path'
  * Comments, string and template literals are blanked before the JSX text scan; class names, test
  * ids, imports and identifiers are never looked at. `allow` entries (string = exact match after
  * trim, RegExp = test) skip a finding; the brand "Rumbo" and URL-looking values are always allowed.
- * Known limits: only .tsx is scanned (strings in .ts helpers are not); string props such as
- * `label="..."` or `text="..."` are not checked (only the attributes above); literals inside
- * ternaries or expressions (`{a ? 'Yes' : 'No'}`) are not checked; words under 3 letters ("OK") are
- * ignored; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
+ * Also flagged: string props label|text|message|hint|description|caption|tooltip|heading (same forms as above);
+ * English copy in the literals of a JSX child ternary or fallback ({a ? 'Yes' : 'No'}, {x ?? 'None'}); and, in
+ * .ts and .tsx files, literals handed to user-facing sinks: the fallback of apiErrorFromResponse, new Error('...'),
+ * and label|title|message|hint|text|description|placeholder|heading|subtitle|caption|tooltip|error: '...' values.
+ * Ternary and sink literals only count when they read as copy (capitalised word or two words with a space), so
+ * i18n keys, class names and ids pass; calls like t(a ? 'x.y' : 'x.z') and attribute expressions are skipped.
+ * testUtil.ts and test seed helpers (testSeed.ts, *TestSeed.ts) and INTERNAL_ERRORS (invariant messages never rendered)
+ * are skipped.
+ * Known limits: template-literal copy (new Error(`Failed ${x}`)), `cond && 'Text'`, lowercase single words and
+ * words under 3 letters ("OK") are not detected; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
  * `=>`, `;`, `&&`, `||`, a call like `fn(` or an assignment is treated as code; a lowercase "key:" directly before a
  * tag is treated as an object key. Use it from your own test, e.g.
  * `expect(findHardcodedStrings(['src/features/home'])).toEqual([])`
  * (see noHardcodedStrings.home.test.ts).
  */
 export function findHardcodedStrings(dirs: string[], allow: (string | RegExp)[] = []): string[] {
-  const allowed = ['Rumbo', /^https?:\/\//, ...allow]
+  const allowed = ['Rumbo', /^https?:\/\//, ...INTERNAL_ERRORS, ...allow]
   const isAllowed = (text: string) =>
     allowed.some((a) => (typeof a === 'string' ? a === text.trim() : a.test(text.trim())))
   const out: string[] = []
   for (const dir of dirs) {
     for (const file of sourceFiles(dir)) {
       const source = readFileSync(file, 'utf8')
-      for (const { line, text } of scan(source)) {
+      const jsx = file.endsWith('.tsx') ? [...scan(source), ...scanTernaries(source)] : []
+      for (const { line, text } of [...jsx, ...scanSinks(source)]) {
         if (!isAllowed(text)) out.push(`${file}:${line}: ${text.trim()}`)
       }
     }
@@ -38,18 +45,33 @@ export function findHardcodedStrings(dirs: string[], allow: (string | RegExp)[] 
   return out
 }
 
+/**
+ * Messages of thrown errors that are invariants or logs and never reach the UI (checked: no component renders
+ * `error.message` for them). Anything user-visible goes through t() instead, so keep this list short.
+ */
+const INTERNAL_ERRORS = [
+  "Map style has no tile URL",
+  "Sync push failed",
+  /^sync pull: /,
+  // RangeError guards in trips/local.ts; the forms validate first
+  "A multi-city trip needs at least one city.",
+  "A lodging's days must be days of the trip.",
+  "A lodging needs at least one day.",
+]
+
 function sourceFiles(dir: string): string[] {
   const files: string[] = []
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) files.push(...sourceFiles(path))
-    else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx')) files.push(path)
+    else if (/\.tsx?$/.test(name) && !/\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/.test(name)) files.push(path)
   }
   return files
 }
 
 const LETTERS = /\p{L}{3,}/u
-const ATTR = /\b(?:aria-label|aria-description|title|placeholder|alt)=(?:"([^"]*)"|\{\s*(?:'([^']*)'|"([^"]*)")\s*\})/g
+const COPY_ATTRS = 'aria-label|aria-description|title|placeholder|alt|label|text|message|hint|description|caption|tooltip|heading'
+const ATTR = new RegExp(String.raw`\b(?:${COPY_ATTRS})=(?:"([^"]*)"|\{\s*(?:'([^']*)'|"([^"]*)")\s*\})`, 'g')
 
 function lineOf(source: string, index: number): number {
   return source.slice(0, index).split('\n').length
@@ -80,6 +102,86 @@ function scan(source: string): { line: number; text: string }[] {
     const text = m[2]
     if (!LETTERS.test(text) || looksLikeCode(text, m[3])) continue
     found.push({ line: lineOf(code, m.index + 1 + (text.length - text.trimStart().length)), text })
+  }
+  return found
+}
+
+/** Replace comments only (strings stay, but are skipped so "//" inside a URL string is not a comment). */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\[\s\S])*`/g, (m) =>
+    m.startsWith('/') ? m.replace(/[^\n]/g, ' ') : m,
+  )
+}
+
+/** Looks like English copy, not a key, class name or id: starts upper-case or has a space between words. */
+const COPY = /^\p{Lu}\p{L}{2,}|\p{L}{2,} \p{L}{2,}/u
+
+const STR = String.raw`(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")`
+
+/**
+ * String literals in a JSX child expression after "?", ":", "??" or "||" ({a ? 'Yes' : 'No'}). Literals inside
+ * attribute expressions of non-copy attributes (className={a ? 'x y' : 'z'}) or call arguments (t(a ? 'k.a' : 'k.b')) are skipped.
+ */
+function scanTernaries(source: string): { line: number; text: string }[] {
+  const text = stripComments(source)
+  const code = blank(source)
+  const opens = matchingOpeners(code)
+  const found: { line: number; text: string }[] = []
+  for (const m of text.matchAll(new RegExp(String.raw`(?:\?\?|\|\||[?:])\s*${STR}`, 'g'))) {
+    const value = m[1] ?? m[2] ?? ''
+    if (!COPY.test(value)) continue
+    const open = enclosingBrace(m.index, opens)
+    if (open < 0 || insideCall(code, open, m.index)) continue
+    if (!closesJsxExpression(code, open) && !copyAttribute(code, open)) continue
+    found.push({ line: lineOf(source, m.index), text: value })
+  }
+  return found
+}
+
+/** True when the "{" opens the value of a copy-bearing attribute (title={...}), not className or href. */
+function copyAttribute(code: string, open: number): boolean {
+  return new RegExp(String.raw`(?:^|\s)(?:${COPY_ATTRS})=$`).test(code.slice(Math.max(0, open - 30), open))
+}
+
+/** Innermost "{" that contains `pos`. */
+function enclosingBrace(pos: number, opens: Map<number, number>): number {
+  let best = -1
+  for (const [close, open] of opens) if (open < pos && close > pos && open > best) best = open
+  return best
+}
+
+/** True when an unmatched "(" sits between the brace and `pos` (the literal is a call argument). */
+function insideCall(code: string, open: number, pos: number): boolean {
+  let depth = 0
+  for (let i = pos - 1; i > open; i--) {
+    if (code[i] === ')') depth++
+    else if (code[i] === '(') {
+      if (depth === 0) return true
+      depth--
+    }
+  }
+  return false
+}
+
+const SINK_KEYS = 'label|title|message|hint|text|description|placeholder|heading|subtitle|caption|tooltip|error'
+const SINKS: RegExp[] = [
+  // apiErrorFromResponse(response, path, 'fallback shown to the user')
+  new RegExp(String.raw`\bapiErrorFromResponse\(\s*[^,()]+,\s*[^,()]+,\s*${STR}`, 'g'),
+  // new Error('message') shown to the user
+  new RegExp(String.raw`\bnew \w*Error\(\s*${STR}`, 'g'),
+  // { label: 'Copy', title: 'Copy' } object values
+  new RegExp(String.raw`\b(?:${SINK_KEYS}):\s*${STR}`, 'g'),
+]
+
+/** String literals handed to user-facing sinks in .ts/.tsx code (error fallbacks, thrown messages, label/text values). */
+function scanSinks(source: string): { line: number; text: string }[] {
+  const text = stripComments(source)
+  const found: { line: number; text: string }[] = []
+  for (const re of SINKS) {
+    for (const m of text.matchAll(re)) {
+      const value = m[1] ?? m[2] ?? ''
+      if (COPY.test(value)) found.push({ line: lineOf(source, m.index), text: value })
+    }
   }
   return found
 }

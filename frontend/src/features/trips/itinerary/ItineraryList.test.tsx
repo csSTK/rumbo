@@ -359,7 +359,7 @@ describe("trip origin in the itinerary", () => {
     await setup("viewer");
     const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
     expect(bar).toHaveTextContent("No transport booked");
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /Transfer from .* to Hamburg/ })).not.toBeInTheDocument();
   });
 

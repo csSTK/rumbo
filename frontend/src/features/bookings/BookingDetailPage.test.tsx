@@ -102,7 +102,7 @@ describe('use as lodging', () => {
     await db.places.put({ id: 'p-old', version: 1, deleted_at: null, name: 'Old Hotel', longitude: 1, latitude: 2, address: null, country_code: 'PT', timezone: null, category: 'hotel' } as never)
     if (lodging) await db.lodgings.put({ id: 'L1', version: 1, deleted_at: null, trip_id: TRIP, place_id: 'p-old', booking_id: null, notes: null, ...lodging } as never)
   }
-  const button = () => screen.findByRole('button', { name: /Use as lodging|Update lodging/ })
+  const button = () => screen.findByRole('button', { name: /^(?:Use as lodging|Update lodging)$/ })
 
   it('creates a lodging for the nights between check-in and check-out', async () => {
     await renderDetail(hotel(), { role: 'owner', extra: seed() })

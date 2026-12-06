@@ -422,7 +422,7 @@ describe('SharedTripPage origin', () => {
       renderPage()
       const porto = await screen.findByRole('group', { name: 'Porto' })
       expect(within(porto).queryByRole('region', { name: 'Day 3' })).not.toBeInTheDocument()
-      const toggle = within(porto).getByRole('button', { name: /2 free days/ })
+      const toggle = within(porto).getByRole('button', { name: /^2 free days$/ })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'true')

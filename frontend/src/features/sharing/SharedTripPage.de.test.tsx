@@ -87,6 +87,6 @@ describe('SharedTripPage in German', () => {
     )
     const group = await screen.findByRole('group', { name: 'Porto' })
     expect(within(group).getByText(/3 Nächte/)).toBeInTheDocument()
-    expect(within(group).getByRole('button', { name: /3 freie Tage/ })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: /^3 freie Tage$/ })).toBeInTheDocument()
   })
 })
