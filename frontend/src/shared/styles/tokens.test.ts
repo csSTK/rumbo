@@ -57,23 +57,30 @@ describe('design tokens', () => {
 
   it('feature, app and shared CSS set z-index only from the layer scale', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
+    // Collect every offender before asserting, so one run lists all of them (not just the first file).
+    const offenders: string[] = []
     for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
       const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
-      for (const m of stripped.matchAll(/z-index:\s*([^;]+);/g)) expect(m[1].trim(), path).toMatch(/^var\(--z-[\w-]+\)$/)
+      for (const m of stripped.matchAll(/z-index:\s*([^;]+);/g)) {
+        if (!/^var\(--z-[\w-]+\)$/.test(m[1].trim())) offenders.push(`${path}: z-index: ${m[1].trim()}`)
+      }
     }
+    expect(offenders).toEqual([])
   })
 
   it('fixed-position backdrops declare a z-index from the scale', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
     let found = 0
+    const offenders: string[] = []
     for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
       const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
       for (const m of stripped.matchAll(/([^{};]*backdrop[^{};]*)\{([^{}]*)\}/g)) {
         if (!/position:\s*fixed/.test(m[2])) continue
         found++
-        expect(m[2], `${path} ${m[1].trim()}`).toMatch(/z-index:\s*var\(--z-[\w-]+\)/)
+        if (!/z-index:\s*var\(--z-[\w-]+\)/.test(m[2])) offenders.push(`${path} ${m[1].trim()}`)
       }
     }
+    expect(offenders).toEqual([])
     expect(found).toBeGreaterThanOrEqual(4)
   })
 
@@ -87,14 +94,16 @@ describe('design tokens', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
     const files = [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]
     expect(files.length).toBeGreaterThan(0)
+    // Every file is checked and every hit listed (one "path: value" line each), not just the first file.
+    const patterns = [/#[0-9a-fA-F]{3,8}\b/, /\b(rgb|rgba|hsl|hsla|oklch|color-mix)\(/, /\d(px|rem|em|ms)\b/, /cubic-bezier\(/]
+    const offenders: string[] = []
     for (const path of files) {
-      const css = read(path)
-      const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
-      expect(stripped, path).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
-      expect(stripped, path).not.toMatch(/\b(rgb|rgba|hsl|hsla|oklch|color-mix)\(/)
-      expect(stripped, path).not.toMatch(/\d(px|rem|em|ms)\b/)
-      expect(stripped, path).not.toMatch(/cubic-bezier\(/)
+      const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const pattern of patterns) {
+        for (const m of stripped.matchAll(new RegExp(pattern.source, 'g'))) offenders.push(`${path}: ${m[0]}`)
+      }
     }
+    expect(offenders).toEqual([])
   })
 })
 
