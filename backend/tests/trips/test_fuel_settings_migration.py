@@ -48,7 +48,7 @@ def _insert_trip(url: str, extra_columns: str = "", extra_values: str = "") -> N
 def test_fuel_columns_are_added_nullable_and_existing_trips_get_null(
     database_url: str,
 ) -> None:
-    config, url = _migrated_url(database_url, "0056")
+    config, url = _migrated_url(database_url, "0065")
     _insert_trip(url)
 
     command.upgrade(config, "head")
@@ -69,7 +69,7 @@ def test_fuel_columns_are_dropped_on_downgrade(database_url: str) -> None:
     config, url = _migrated_url(database_url, "head")
     assert len(asyncio.run(_run(url, COLUMN_SQL))) == len(FUEL_COLUMNS)
 
-    command.downgrade(config, "0056")
+    command.downgrade(config, "0065")
 
     assert asyncio.run(_run(url, COLUMN_SQL)) == []
 

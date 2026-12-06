@@ -5,7 +5,7 @@ currency are set together (CHECK). `fuel_price_trip` and `fuel_price_rate_date` 
 the price converted into the trip currency at the ECB rate of `fuel_price_rate_date`.
 
 Revision ID: 0066
-Revises: 0056
+Revises: 0065
 Create Date: 2026-12-02
 """
 
