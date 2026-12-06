@@ -2,10 +2,12 @@
 
 import asyncio
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from rumbo.ai_settings.models import AiUsage
+from rumbo.assistant.models import ChatSession
 from rumbo.config import get_settings
 from rumbo.integrations.llm.types import LlmConnectionError
 from tests.assistant.conftest import reply
@@ -188,14 +190,25 @@ async def test_a_failed_stream_releases_the_slot(make_actor, db_session, llm) ->
 async def test_a_cancelled_stream_releases_the_lease(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
     llm.script = [reply("never"), reply("after")]
-    entered, _release = _gate(llm)
+    entered, release = _gate(llm)
     first = asyncio.create_task(send_message(a, sid, "one"))
     await asyncio.wait_for(entered.wait(), 5)
     first.cancel()  # client disconnect
     await asyncio.gather(first, return_exceptions=True)
-    await asyncio.sleep(0.1)  # let the shielded release finish
-    llm._stream = llm._stream  # gate stays; the next turn is rejected only if the lease leaked
-    _release.set()
+    # The gate is still closed, so a lease that is still held cannot be a turn that finished.
+    lease: object = "unset"
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5
+    while loop.time() < deadline:
+        db_session.expire_all()
+        lease = await db_session.scalar(
+            select(ChatSession.turn_token).where(ChatSession.id == UUID(sid))
+        )
+        if lease is None:
+            break
+        await asyncio.sleep(0.02)
+    assert lease is None, "the cancelled turn kept its lease"
+    release.set()
     assert (await send_message(a, sid, "two")).status_code == 200
 
 
