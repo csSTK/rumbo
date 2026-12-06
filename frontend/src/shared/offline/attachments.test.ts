@@ -27,7 +27,6 @@ beforeEach(async () => {
   await db.clearAll()
   fetched = []
   fail = false
-  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   await db.trips.put({ id: TRIP, version: 1, deleted_at: null })
   await db.memberships.put({ trip_id: TRIP, role: 'owner' })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {

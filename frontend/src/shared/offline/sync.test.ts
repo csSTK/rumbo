@@ -1530,9 +1530,6 @@ describe('navigator offline', () => {
   beforeEach(() => {
     online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   })
-  afterEach(() => {
-    online.mockRestore()
-  })
 
   it('skips sync runs while navigator is offline and keeps the outbox', async () => {
     await enqueueChange(db, 'trips', T1, { title: 'x' })
