@@ -37,14 +37,12 @@ function useSnapshot(input: SnapshotInput): { image: string | null; pending: boo
   const key = JSON.stringify(input)
   const wanted = input.points.length > 0 || input.lines.length > 0
   useEffect(() => {
-    let live = true
     if (!wanted) return
-    void snapshotRoute(input).then((url) => {
-      if (live) setResult({ key, image: url })
+    const abort = new AbortController()
+    void snapshotRoute(input, abort.signal).then((url) => {
+      if (!abort.signal.aborted) setResult({ key, image: url })
     })
-    return () => {
-      live = false
-    }
+    return () => abort.abort()
     // `key` stands for the input's content (a new array of equal data must not re-render the map).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
