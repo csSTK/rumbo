@@ -166,6 +166,42 @@ async def test_unknown_issue_is_404_without_call(make_actor, db_session, llm) ->
     assert r.status_code == 404 and llm.requests == []
 
 
+async def test_fix_with_foreign_trip_ids_is_404_without_call(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t, d0, d1, s0, s1 = await _setup(a, db_session)
+    other = await _trip(a, start_date="2026-12-01")
+    other_day = await _day(a, other, title="Elsewhere")
+    other_stop = await _stop(a, other, other_day["id"], await _place(db_session), kind="sight")
+    issue = await _issue(a, t)
+    assert issue["day_id"] and issue["stop_id"] is None
+    url = f"/api/trips/{t}/feasibility/fix"
+    code = issue["code"]
+    foreign_day = {"code": code, "day_id": other_day["id"], "stop_id": None}
+    foreign_stop = {"code": code, "day_id": issue["day_id"], "stop_id": other_stop["id"]}
+    both = {"code": code, "day_id": other_day["id"], "stop_id": other_stop["id"]}
+    for body in (foreign_day, foreign_stop, both):
+        r = await a.post(url, body)
+        assert r.status_code == 404, r.text
+    assert llm.requests == []
+    runs = await db_session.scalar(select(func.count()).select_from(PlannerRun))
+    assert runs == 0
+
+
+async def test_viewer_cannot_apply_a_feasibility_fix(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    viewer = await make_actor("v@example.com")
+    t, d0, d1, s0, s1 = await _setup(a, db_session)
+    run = (await _propose(a, t, llm, [{"op": "move", "stop": 1, "day": 1, "position": 0}])).json()
+    assert (await a.invite(t, "v@example.com", "viewer")).status_code == 201
+    r = await viewer.post(f"/api/trips/{t}/planner-runs/{run['id']}/apply", {})
+    assert r.status_code == 403, r.text
+    days = await _days(a, t)
+    assert [s["id"] for s in days[0]["stops"]] == [s0["id"], s1["id"]]
+    assert days[1]["stops"] == []
+    stored = (await a.get(f"/api/trips/{t}/planner-runs/{run['id']}")).json()
+    assert stored["status"] == "proposed"
+
+
 async def test_needs_key_editor_and_limit(make_actor, db_session, llm, settings) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     viewer = await make_actor("v@example.com")
