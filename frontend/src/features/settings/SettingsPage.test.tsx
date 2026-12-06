@@ -78,6 +78,17 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
   })
 
+  it('puts a back link to the trip list before the first card', async () => {
+    stubApi()
+    renderPage()
+    await screen.findByLabelText('Name')
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveAccessibleName('Back')
+    expect(links[0]).toHaveAttribute('href', '/')
+    const profile = screen.getByRole('heading', { name: 'Profile' })
+    expect(links[0].compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('switches the theme immediately and persists it', async () => {
     const fn = stubApi()
     renderPage()

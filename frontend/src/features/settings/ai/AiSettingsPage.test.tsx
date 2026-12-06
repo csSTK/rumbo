@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -83,9 +84,16 @@ function calls(fn: ReturnType<typeof stubApi>, method: string, path: string) {
 }
 
 function renderPage() {
+  const root = createRootRoute()
+  const page = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: AiSettingsPage })
+  const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: () => null })
+  const router = createRouter({
+    routeTree: root.addChildren([page, settings]),
+    history: createMemoryHistory({ initialEntries: ['/settings/ai'] }),
+  })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AiSettingsPage />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
@@ -96,7 +104,7 @@ describe('AiSettingsPage', () => {
   it('lists the three providers with their status and the strong-model hint', async () => {
     stubApi()
     renderPage()
-    expect(screen.getByRole('heading', { level: 1, name: 'AI settings' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'AI settings' })).toBeInTheDocument()
     expect(await screen.findByRole('group', { name: 'Anthropic' })).toBeInTheDocument()
     expect(card('OpenAI-compatible')).toBeInTheDocument()
     expect(card('Google Gemini')).toBeInTheDocument()
@@ -311,7 +319,7 @@ describe('AiSettingsPage', () => {
   it('labels the loading state for assistive technology', async () => {
     stubApi()
     renderPage()
-    expect(screen.getByRole('status')).toHaveTextContent(/loading ai settings/i)
+    expect(await screen.findByRole('status')).toHaveTextContent(/loading ai settings/i)
     expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument()
     await screen.findByRole('group', { name: 'Anthropic' })
   })
@@ -324,10 +332,10 @@ describe('AiSettingsPage', () => {
 })
 
 describe('AI settings offline', () => {
-  it('explains that AI settings need a connection when nothing is cached', () => {
+  it('explains that AI settings need a connection when nothing is cached', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderPage()
-    expect(screen.getByRole('status')).toHaveTextContent(/need a connection/i)
+    expect(await screen.findByRole('status')).toHaveTextContent(/need a connection/i)
     vi.restoreAllMocks()
   })
 
@@ -342,5 +350,18 @@ describe('AI settings offline', () => {
     expect(within(card).getByRole('button', { name: 'Remove key' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Turn AI off' })).toBeDisabled()
     vi.restoreAllMocks()
+  })
+})
+
+describe('AI settings back link', () => {
+  it('puts a back link to settings before the first provider card', async () => {
+    stubApi()
+    renderPage()
+    await screen.findByRole('group', { name: 'Anthropic' })
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveAccessibleName('Back')
+    expect(links[0]).toHaveAttribute('href', '/settings')
+    const card = screen.getByRole('group', { name: 'Anthropic' })
+    expect(links[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

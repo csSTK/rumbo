@@ -6,6 +6,7 @@ import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
+import { BackLink } from '../../app/RouteLinks'
 import { NotificationsCard } from './NotificationsCard'
 import { SignOutEverywhereCard } from './SignOutEverywhereCard'
 import { applyTheme, type Theme } from './theme'
@@ -16,10 +17,17 @@ const THEMES: Theme[] = ['system', 'light', 'dark']
 export function SettingsPage() {
   const { t } = useTranslation('settings')
   const { data, isPending, isError } = useQuery(meQuery)
-  if (isPending) return <section className="settings" aria-busy="true" />
+  if (isPending) {
+    return (
+      <section className="settings" aria-busy="true">
+        <BackLink to="/" placement="top" />
+      </section>
+    )
+  }
   if (isError) {
     return (
       <section className="settings">
+        <BackLink to="/" placement="top" />
         <h1 className="settings__title">{t('title')}</h1>
         <p role="alert" className="settings__notice">
           {t('loadError')}
@@ -66,6 +74,7 @@ function SettingsForm({ user }: { user: CurrentUser }) {
 
   return (
     <section className="settings">
+      <BackLink to="/" placement="top" />
       <h1 className="settings__title">{t('title')}</h1>
 
       {!online && (

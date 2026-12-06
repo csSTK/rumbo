@@ -33,7 +33,7 @@ import { MembersPage } from '../features/trips/members/MembersPage'
 import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
 import { TripShell } from '../features/trips/TripShell'
-import { BackLink, SettingsLink } from './RouteLinks'
+import { SettingsLink } from './RouteLinks'
 import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -196,36 +196,21 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     getParentRoute: () => rootRoute,
     path: '/settings',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <SettingsPage />
-        <BackLink to="/" />
-      </>
-    ),
+    component: () => <SettingsPage />,
   })
 
   const aiSettingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/ai',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <AiSettingsPage />
-        <BackLink to="/settings" />
-      </>
-    ),
+    component: () => <AiSettingsPage />,
   })
 
   const documentsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/documents',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <DocumentsPage />
-        <BackLink to="/settings" />
-      </>
-    ),
+    component: () => <DocumentsPage />,
   })
 
   // Public: no session guard, and nothing here touches the sync engine or the local store.

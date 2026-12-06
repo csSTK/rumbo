@@ -33,6 +33,17 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
+test('settings: the back link at the top of the page returns to the trip list', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/trips', { body: [] })
+  await page.goto('/settings')
+  const back = page.getByRole('link', { name: 'Back' })
+  await expect(back).toBeVisible()
+  await back.click()
+  await expect(page).toHaveURL(/\/$/)
+})
+
 test('settings: AI settings entry point opens /settings/ai', async ({ page, api }) => {
   api.signedIn()
   api.mock('GET', '/api/auth/me', { body: me })
