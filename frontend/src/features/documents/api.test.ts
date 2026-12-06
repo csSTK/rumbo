@@ -64,6 +64,24 @@ describe('uploadDocument', () => {
   })
 })
 
+describe('uploadDocument unauthorized', () => {
+  it('reports a 401 to the unauthorized handler with the documents path', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized', message: 'Sign in' }, { status: 401 })),
+    )
+    const handler = vi.fn()
+    const unregister = onUnauthorized(handler)
+    try {
+      const file = new File(['x'], 'visa.pdf', { type: 'application/pdf' })
+      await expect(uploadDocument({ file, title: 'Visa', kind: 'visa' })).rejects.toMatchObject({ status: 401 })
+      expect(handler).toHaveBeenCalledWith('/documents')
+    } finally {
+      unregister()
+    }
+  })
+})
+
 describe('fetchDocumentFile', () => {
   it('returns the decrypted bytes from /api/documents/:id/file', async () => {
     const fn = vi.fn().mockResolvedValue(new Response(new Uint8Array([37, 80, 68, 70])))
