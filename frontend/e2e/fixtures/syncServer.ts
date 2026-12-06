@@ -204,12 +204,19 @@ export class FakeSyncServer {
         }))
       }
       if (c.table === 'checklist_items') {
-        // Appends to its position space (shared items, or the caller's private ones); the server
+        // Like the server: inserts at min(position, live count) of its position space (shared items,
+        // or the caller's private ones) and shifts the later rows; no position appends. The server
         // stamps the checker of a checked item.
         const priv = row.private === true
-        row.position = this.checklist_items.filter(
-          (r) => !r.deleted_at && (r.private_user_id != null) === priv,
-        ).length
+        const space = this.checklist_items
+          .filter((r) => !r.deleted_at && (priv ? r.private_user_id === 'u1' : r.private_user_id == null))
+          .sort((a, b) => (a.position as number) - (b.position as number))
+        space.splice(position == null ? space.length : Math.min(Number(position), space.length), 0, row)
+        space.forEach((r, i) => {
+          if (r.position === i) return
+          r.position = i
+          if (r !== row) r.version += 1
+        })
         row.checked_by_user_id = row.checked_at ? 'u1' : null
         // `private: true` makes it private to the caller, who is also its assignee.
         row.private_user_id = priv ? 'u1' : null
