@@ -1,6 +1,8 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+
 from rumbo.trips.models import Place, Stay
 from tests.helpers.sync import _id, change, ids, pull, push, trip_change
 
@@ -221,3 +223,109 @@ async def test_day_stay_change_over_sync_adjusts_both_stays_nights(  # type: ign
     stays = {x["id"]: x for x in (await pull(a))["stays"]}
     assert stays[s2]["nights"] == 2
     assert stays[s1]["nights"] == 1 and stays[s1]["deleted_at"] is None
+
+
+async def _seed_three_stays(a, db_session):  # type: ignore[no-untyped-def]
+    """s1 (d1), s2 (d2, d3), s3 (d4) on one trip."""
+    place = await _cached(db_session)
+    t, s1, s2, s3 = _id(), _id(), _id(), _id()
+    d1, d2, d3, d4 = _id(), _id(), _id(), _id()
+    r = await push(
+        a,
+        trip_change(t),
+        _stay_change(s1, t, place, nights=1, position=0),
+        _stay_change(s2, t, place, nights=2, position=1),
+        _stay_change(s3, t, place, nights=1, position=2),
+        change("days", d1, {"trip_id": t, "stay_id": s1, "position": 0}),
+        change("days", d2, {"trip_id": t, "stay_id": s2, "position": 1}),
+        change("days", d3, {"trip_id": t, "stay_id": s2, "position": 2}),
+        change("days", d4, {"trip_id": t, "stay_id": s3, "position": 3}),
+    )
+    assert {x["status"] for x in r.json()["results"]} == {"applied"}, r.text
+    return t, (s1, s2, s3), (d1, d2, d3, d4)
+
+
+async def test_offline_delete_day_that_shrinks_a_stay_replays_without_conflicts(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """writeDeleteDay of d2 (stay s2 keeps one night): the client queues the nights update and the
+    day delete plus the position writes of the days after it, in the engine's push order (stay
+    updates, day deletes, day positions ascending). The server's own shrink on the day delete
+    must agree with the queued nights update."""
+    a = await make_actor("a@example.com")
+    t, (_s1, s2, _s3), (_d1, d2, d3, d4) = await _seed_three_stays(a, db_session)
+    r = await push(
+        a,
+        change("stays", s2, {"nights": 1}, base=1),
+        change("days", d2, base=1, deleted=True),
+        change("days", d3, {"position": 1}, base=1),
+        change("days", d4, {"position": 2}, base=1),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 4, r.text
+    body = await pull(a)
+    stays = {x["id"]: x for x in body["stays"]}
+    assert (stays[s2]["nights"], stays[s2]["deleted_at"]) == (1, None)
+    days = sorted(_live_days(body, t), key=lambda x: x["position"])
+    assert [(x["position"], x["stay_id"] == s2) for x in days] == [
+        (0, False),
+        (1, True),
+        (2, False),
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "rumbo-5i5 finding: the server sorts a push by table (stays before days), so s2's "
+        "position write bumps s1's version and the later s1 delete (base 1) conflicts, while "
+        "the client sends the stay delete after the days"
+    ),
+)
+async def test_offline_delete_day_that_empties_a_stay_replays_without_conflicts(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """writeDeleteDay of d1, the only day of s1: the client queues the day delete, the stay delete
+    (after the days, see tableRank in sync.ts), the later stays' position writes and the day
+    positions. The server already deleted s1 and renumbered the stays on the day delete, so the
+    queued stay delete is idempotent and the position writes ask for what the rows already are."""
+    a = await make_actor("a@example.com")
+    t, (s1, s2, s3), (d1, d2, d3, d4) = await _seed_three_stays(a, db_session)
+    r = await push(
+        a,
+        change("stays", s2, {"position": 0}, base=1),
+        change("stays", s3, {"position": 1}, base=1),
+        change("days", d1, base=1, deleted=True),
+        change("days", d2, {"position": 0}, base=1),
+        change("days", d3, {"position": 1}, base=1),
+        change("days", d4, {"position": 2}, base=1),
+        change("stays", s1, base=1, deleted=True),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 7, r.text
+    body = await pull(a)
+    stays = {x["id"]: x for x in body["stays"]}
+    assert stays[s1]["deleted_at"] is not None
+    assert [
+        (stays[s]["position"], stays[s]["nights"], stays[s]["deleted_at"]) for s in (s2, s3)
+    ] == [
+        (0, 2, None),
+        (1, 1, None),
+    ]
+    days = sorted(_live_days(body, t), key=lambda x: x["position"])
+    assert [(x["id"], x["position"]) for x in days] == [(d2, 0), (d3, 1), (d4, 2)]
+
+
+async def test_queued_stay_delete_after_the_servers_own_delete_is_idempotent(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """The day delete already deleted the emptied stay; the client's stay delete, pushed on its
+    own afterwards, applies as a no-op."""
+    a = await make_actor("a@example.com")
+    t, (s1, s2, _s3), (d1, _d2, _d3, _d4) = await _seed_three_stays(a, db_session)
+    r = await push(a, change("days", d1, base=1, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    r = await push(a, change("stays", s1, base=1, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
+    stays = {x["id"]: x for x in (await pull(a))["stays"]}
+    assert stays[s1]["deleted_at"] is not None
+    assert (stays[s2]["position"], stays[s2]["nights"]) == (0, 2)
