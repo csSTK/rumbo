@@ -96,6 +96,7 @@
 }
 
 .checklist__option-chip {
+  pointer-events: none; /* clicks land on the radio overlay */
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);

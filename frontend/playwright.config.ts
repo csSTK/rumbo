@@ -3,17 +3,21 @@ import { readdirSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { e2ePort } from './e2e-config/port'
 import { needsPreview } from './e2e-config/servers'
+import { skipsPreviewBuild } from './e2e-config/skipBuild'
 
-const port = e2ePort(import.meta.dirname)
+// One port per run (random unless E2E_PORT is set), written back so the workers and globalSetup
+// read the same value. Concurrent runs in one checkout therefore get different dev/preview ports.
+if (!process.env.E2E_PORT) process.env.E2E_PORT = String(e2ePort())
+const port = e2ePort()
 const baseURL = `http://localhost:${port}`
-// The PWA project needs a built app with a service worker, served by `vite preview`.
-const previewPort = process.env.E2E_PORT ? port + 1 : e2ePort(`${import.meta.dirname}#preview`)
+// The PWA project needs a built app with a service worker, served by `vite preview` on the port after the dev one.
+const previewPort = port + 1
 const previewURL = `http://localhost:${previewPort}`
 // Build + preview only when the run can include the pwa project (focused chromium runs skip it).
-// Set E2E_SKIP_BUILD=1 when dist/ is already built (CI does).
+// Set E2E_SKIP_BUILD=1 (or true) when dist/ is already built (CI does); 0 or empty still builds.
 const pwaSpecs = readdirSync(`${import.meta.dirname}/e2e`).filter((f) => /^pwa.*\.spec\.ts$/.test(f))
 const withPreview = needsPreview(process.argv, pwaSpecs)
-const previewBuild = process.env.E2E_SKIP_BUILD ? '' : 'pnpm build && '
+const previewBuild = skipsPreviewBuild() ? '' : 'pnpm build && '
 
 const visualProjects: PlaywrightTestConfig['projects'] = [
     {
@@ -83,7 +87,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm exec vite --port ${port} --strictPort`,
+      // --bypass-lock: Vite refuses a second dev server for the same project (its command lock ignores
+      // the port). Each run has its own port, so concurrent runs in one checkout need it.
+      command: `pnpm exec vite --port ${port} --strictPort --bypass-lock`,
       // No file watcher: an edit while the suite runs (another agent, an editor) would invalidate
       // modules or reload pages mid-test; specs always run against the code present at start-up.
       env: { E2E_NO_WATCH: '1' },
@@ -93,7 +99,7 @@ export default defineConfig({
     ...(withPreview
       ? [
           {
-            command: `${previewBuild}pnpm exec vite preview --port ${previewPort} --strictPort`,
+            command: `${previewBuild}pnpm exec vite preview --port ${previewPort} --strictPort --bypass-lock`,
             url: previewURL,
             reuseExistingServer: false,
             timeout: 120_000,

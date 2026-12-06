@@ -20,7 +20,7 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   await expect(page.getByLabel('Name')).toHaveValue('Ada')
 
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/me'))
-  await page.getByRole('radio', { name: 'Dark' }).click({ force: true })
+  await page.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
   const request = await patch

@@ -1,5 +1,6 @@
 import type { BrowserContext } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { countDexieRows } from './fixtures/dexie'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 // Built app + service worker. /api is never cached by the worker, so the tickets of a trip
@@ -128,35 +129,7 @@ test('tickets of a trip marked offline open offline: image inline, PDF from a bl
   await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('2 tickets')).toHaveCount(0, { timeout: 30_000 })
   // The ticket copies are deleted after the label disappears: wait for the store to be empty.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            new Promise<number>((resolve) => {
-              const dbs = indexedDB.databases ? indexedDB.databases() : Promise.resolve([])
-              void dbs.then((list) => {
-                const info = list.find((d) => d.name && d.name !== 'rumbo-tile-index')
-                if (!info?.name) return resolve(-1)
-                const open = indexedDB.open(info.name)
-                open.onsuccess = () => {
-                  const db = open.result
-                  if (!db.objectStoreNames.contains('attachments')) {
-                    db.close()
-                    return resolve(-1)
-                  }
-                  const req = db.transaction('attachments').objectStore('attachments').count()
-                  req.onsuccess = () => {
-                    db.close()
-                    resolve(req.result)
-                  }
-                }
-              })
-            }),
-        ),
-      { timeout: 30_000 },
-    )
-    .toBe(0)
+  await expect.poll(() => countDexieRows(page, 'attachments'), { timeout: 30_000 }).toBe(0)
   await page.goto(`/trips/${TRIP_ID}/bookings/b-img`)
   await expect(page.getByText(/not stored on this device/)).toBeVisible()
 })
