@@ -1,6 +1,7 @@
 {
   "percent": "{{percent}}% planned",
   "setUp": "Set up your route",
+  "noRoute": "No route yet",
   "nightsOpen_one": "{{count}} night without a bed",
   "nightsOpen_other": "{{count}} nights without a bed",
   "transfersOpen_one": "{{count}} transfer open",

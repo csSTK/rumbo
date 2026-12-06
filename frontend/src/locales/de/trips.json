@@ -21,6 +21,7 @@
     "cancel": "Abbrechen"
   },
   "page": {
+    "quickSetup": "Orte & Nächte",
     "collapsePanel": "Bereich verkleinern",
     "expandPanel": "Bereich erweitern",
     "allTrips": "Alle Reisen",
@@ -156,7 +157,7 @@
     "export": "Exportieren"
   },
   "quickSetup": {
-    "title": "Schnelleinrichtung",
+    "title": "Orte & Nächte",
     "intro": "Füge die Orte hinzu, an denen du übernachtest, und wie viele Nächte jeweils. Alles andere hat Zeit.",
     "empty": "Noch keine Orte. Suche unten eine Stadt oder Region.",
     "nights_one": "{{count}} Nacht",

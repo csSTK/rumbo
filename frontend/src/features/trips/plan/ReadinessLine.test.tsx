@@ -48,6 +48,12 @@ describe('ReadinessLine', () => {
     expect(screen.getByText(/3 transfers open/)).toBeInTheDocument()
   })
 
+  it('shows viewers a neutral text instead of the set-up prompt', () => {
+    renderWithI18n(<ReadinessLine readiness={{ ...base, hasStays: false, percent: null }} canEdit={false} onSetUp={vi.fn()} />)
+    expect(screen.getByText('No route yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('prompts to set up the route when there are no stays', () => {
     renderWithI18n(<ReadinessLine readiness={{ ...base, hasStays: false, percent: null }} canEdit />)
     expect(screen.getByText('Set up your route')).toBeInTheDocument()

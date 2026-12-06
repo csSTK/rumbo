@@ -33,6 +33,7 @@ import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreateTripSheet } from "./CreateTripSheet";
+import { QuickSetupSheet } from "./QuickSetupSheet";
 import { readLodgings, writeDeleteTrip } from "./local";
 import { db } from "../../shared/offline/db";
 import { useLive } from "../../shared/offline/useLive";
@@ -53,6 +54,8 @@ export function TripPage({
   onOpenToday,
   overview = false,
   view,
+  setup = false,
+  onSetupSeen,
 }: {
   tripId: string;
   /** Called once when today falls within the trip dates (the router opens Today). */
@@ -61,6 +64,10 @@ export function TripPage({
   overview?: boolean;
   /** Set when arriving from another tab-bar screen's Map tab: start with the sheet at its peek. */
   view?: "map";
+  /** Set right after the trip was created: open Quick setup. */
+  setup?: boolean;
+  /** Called once when `setup` was taken over, so the caller can drop it from the address. */
+  onSetupSeen?: () => void;
 }) {
   const { t, i18n } = useTranslation("trips");
   const { data, isPending, missing } = useTrip(tripId);
@@ -100,6 +107,14 @@ export function TripPage({
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(setup);
+  const seenSetup = useRef(false);
+  useEffect(() => {
+    if (!setup || seenSetup.current) return;
+    seenSetup.current = true;
+    setQuickOpen(true);
+    onSetupSeen?.();
+  }, [setup, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
@@ -242,6 +257,7 @@ export function TripPage({
                   onShare={() => setShareOpen(true)}
                   sections
                   onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
+                  onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
                   onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
                 >
                   {offlineMap}
@@ -276,6 +292,7 @@ export function TripPage({
                 isOwner={data.role === "owner"}
                 online={online}
                 onShare={() => setShareOpen(true)}
+                onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
               >
                 {offlineMap}
               </TripOverflowMenu>
@@ -314,6 +331,17 @@ export function TripPage({
         )}
       </div>
       {editOpen && data && <CreateTripSheet trip={data} onClose={() => setEditOpen(false)} />}
+      {quickOpen && data && canEditTrip(data) && (
+        <QuickSetupSheet
+          tripId={tripId}
+          onClose={() => setQuickOpen(false)}
+          onDone={() => {
+            // Back on the Plan tab with the first day open.
+            setSheetSnap("half");
+            setSelectedId(dayList?.[0]?.id ?? null);
+          }}
+        />
+      )}
       {deleteOpen && (
         <ConfirmDialog
           title={t("page.deleteTitle")}
@@ -391,6 +419,7 @@ export function TripPage({
           onOpenStopHandled={clearStopRequest}
           onOpenStopChange={setOpenStopId}
           onStayInView={setActiveStayId}
+          onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
           expanded={panelExpanded}
           aboveBar
         />

@@ -31,6 +31,7 @@ async function renderMenu(
     onShare?: () => void
     sections?: boolean
     onEdit?: () => void
+    onQuickSetup?: () => void
     onDelete?: () => void
   } = {},
 ) {
@@ -44,20 +45,21 @@ async function renderMenu(
       onShare={props.onShare ?? (() => {})}
       sections={props.sections}
       onEdit={props.onEdit}
+      onQuickSetup={props.onQuickSetup}
       onDelete={props.onDelete}
     >
       <p>offline-map-slot</p>
     </TripOverflowMenu>,
     { language: props.language ?? 'en' },
   )
-  return screen.getByRole('button', { name: 'More' })
+  return screen.getByRole('button', { name: props.language === 'de' ? 'Mehr' : 'More' })
 }
 
 describe('TripOverflowMenu phone sections', () => {
   it('lists the destinations in order with the offline map before Delete', async () => {
-    await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onDelete: () => {} }))
+    await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onQuickSetup: () => {}, onDelete: () => {} }))
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items.slice(0, 7)).toEqual(['Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
+    expect(items.slice(0, 8)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
     expect(items.at(-1)).toBe('Delete trip')
     const slot = screen.getByText('offline-map-slot')
     const del = screen.getByRole('menuitem', { name: 'Delete trip' })
@@ -184,5 +186,28 @@ describe('TripOverflowMenu', () => {
     })())
     expect(screen.getByRole('menuitem', { name: 'Mitglieder' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Teilen' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu Quick setup', () => {
+  it('runs Quick setup and closes the menu, on phone and desktop', async () => {
+    for (const sections of [true, false]) {
+      const onQuickSetup = vi.fn()
+      await userEvent.click(await renderMenu({ sections, onQuickSetup }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Quick setup' }))
+      expect(onQuickSetup).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menuitem', { name: 'Quick setup' })).not.toBeInTheDocument()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('leaves it out without a handler', async () => {
+    await userEvent.click(await renderMenu({ sections: true }))
+    expect(screen.queryByRole('menuitem', { name: 'Quick setup' })).not.toBeInTheDocument()
+  })
+
+  it('names it Orte & Nächte in German', async () => {
+    await userEvent.click(await renderMenu({ onQuickSetup: () => {}, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Orte & Nächte' })).toBeInTheDocument()
   })
 })

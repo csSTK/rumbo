@@ -375,7 +375,7 @@ describe('TripPage phone header', () => {
     await openMenu()
     const items = within(await screen.findByRole('menu', { name: 'Trip actions' })).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual([
-      'Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
+      'Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
       expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
       expect.stringContaining('Subscribe'), 'Delete trip',
     ])

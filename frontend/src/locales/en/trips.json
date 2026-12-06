@@ -21,6 +21,7 @@
     "cancel": "Cancel"
   },
   "page": {
+    "quickSetup": "Quick setup",
     "collapsePanel": "Collapse panel",
     "expandPanel": "Expand panel",
     "allTrips": "All trips",

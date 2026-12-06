@@ -17,8 +17,8 @@ const ROUTES = {
 const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
- * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Members, Share (owner),
- * Export and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Share,
+ * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner),
+ * Export and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
  * Members, Packing, Wishlist, Story, Export, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
@@ -29,6 +29,7 @@ export function TripOverflowMenu({
   onShare,
   sections = false,
   onEdit,
+  onQuickSetup,
   onDelete,
   children,
 }: {
@@ -41,6 +42,8 @@ export function TripOverflowMenu({
   sections?: boolean
   /** Shown when set (editors and owners). */
   onEdit?: () => void
+  /** Opens Quick setup (places and nights); shown when set (editors and owners). */
+  onQuickSetup?: () => void
   /** Shown when set (owner); the caller confirms. */
   onDelete?: () => void
   /** The offline map control; shown below the items. */
@@ -143,6 +146,11 @@ export function TripOverflowMenu({
               {onEdit && (
                 <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onEdit)}>
                   {t('page.edit')}
+                </button>
+              )}
+              {onQuickSetup && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onQuickSetup)}>
+                  {t('page.quickSetup')}
                 </button>
               )}
               {sections && shareItem}

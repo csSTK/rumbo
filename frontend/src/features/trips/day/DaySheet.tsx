@@ -34,6 +34,8 @@ import { DayHeaderSection, DayWarningsSection, OverviewHint, PrivateNoteSection,
 
 interface Props {
   tripId: string;
+  /** Opens Quick setup from the Plan tab (editors only; none: no entry). */
+  onQuickSetup?: () => void;
   days: Day[];
   selectedId: string | null;
   onSelect: (dayId: string | null) => void;
@@ -134,6 +136,7 @@ export function DaySheet({
   onOpenStopHandled,
   onOpenStopChange,
   onStayInView,
+  onQuickSetup,
   expanded = false,
 }: Props) {
   const { t } = useTranslation("day");
@@ -389,6 +392,7 @@ export function DaySheet({
           onAddTransport={canEdit ? setAddingTransport : undefined}
           renderOpenDay={expanded ? undefined : (day) => (day.id === selected?.id ? openDay(day) : null)}
           onStayInView={onStayInView}
+          onQuickSetup={canEdit ? onQuickSetup : undefined}
         />
       )}
     </>

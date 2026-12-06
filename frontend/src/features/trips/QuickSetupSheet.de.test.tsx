@@ -14,7 +14,7 @@ describe("QuickSetupSheet (de)", () => {
       </QueryClientProvider>,
       { language: "de" },
     );
-    expect(await screen.findByText("Schnelleinrichtung")).toBeInTheDocument();
+    expect(await screen.findByText("Orte & Nächte")).toBeInTheDocument();
     const lisbon = (await screen.findByText("Lisbon")).closest("li") as HTMLElement;
     expect(lisbon).toHaveTextContent(/Dez/);
     expect(screen.getByRole("button", { name: "Mehr Nächte in Lisbon" })).toBeInTheDocument();
