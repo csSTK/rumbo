@@ -48,6 +48,7 @@ def backend(tmp_path: Path) -> Path:
         "budget",
         "pois",
         "ci",
+        "deploy",
     ):
         (tmp_path / "tests" / pkg).mkdir(parents=True)
     (tmp_path / "tests" / "bookings" / "test_jobs.py").write_text(
@@ -163,3 +164,14 @@ def test_multi_name_and_parenthesised_from_rumbo_import(backend: Path) -> None:
 )
 def test_runtime_defining_backend_files_trigger_full(backend: Path, path: str) -> None:
     assert run(backend, "backend/src/rumbo/pois/service.py", path) == "FULL"
+
+
+def test_prod_compose_change_selects_tests_deploy(backend: Path) -> None:
+    assert run(backend, "docker-compose.prod.yml") == ["tests/deploy"]
+
+
+def test_prod_compose_change_with_backend_change_selects_both(backend: Path) -> None:
+    assert run(backend, "backend/src/rumbo/pois/service.py", "docker-compose.prod.yml") == [
+        "tests/deploy",
+        "tests/pois",
+    ]
