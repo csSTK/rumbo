@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
+import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
 import { SharedTripPage } from './SharedTripPage'
 import { rememberReturnTo, takeReturnTo } from './returnTo'
 
@@ -92,7 +93,8 @@ describe('SharedTripPage', () => {
     )
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
       [9.7, 53.4],
       [10.3, 53.7],
@@ -112,7 +114,8 @@ describe('SharedTripPage', () => {
     )
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w], [e]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(e)
     expect(w).toBeLessThan(178.4)
@@ -133,7 +136,8 @@ describe('SharedTripPage', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.getByText(/Hamburg/)).toBeInTheDocument()
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(10)
     expect(e).toBeGreaterThan(10)
@@ -147,7 +151,8 @@ describe('SharedTripPage', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.queryByText(/Hamburg/)).not.toBeInTheDocument()
-    await waitFor(() => expect(MockMap.instances.length).toBeGreaterThan(0))
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances.length).toBeGreaterThan(0), { timeout: LAZY_CHUNK_TIMEOUT })
     expect(MockMap.instances[0].fitBounds).not.toHaveBeenCalled()
   })
 
@@ -337,6 +342,8 @@ describe('SharedTripPage origin', () => {
     expect(within(first).queryByText('Back to Hamburg')).not.toBeInTheDocument()
     expect(within(last).getByText('Back to Hamburg')).toBeInTheDocument()
     await waitFor(() => expect(document.querySelector('[data-home]')).not.toBeNull())
+    // The map chunk is lazy: wait for the instance before reading its sources.
+    await waitFor(() => expect(MockMap.instances[0]).toBeDefined(), { timeout: LAZY_CHUNK_TIMEOUT })
     const lines = JSON.stringify(MockMap.instances[0].sources)
     expect(lines).toContain('"computed":true')
     expect(lines).toContain('"computed":false')
@@ -356,7 +363,8 @@ describe('SharedTripPage origin', () => {
     stubApi({}, { ...shared, trip: { ...shared.trip, origin: home }, days: [{ position: 0, title: null, stops: [] }], legs: [], origin_legs: [] })
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(10)
     expect(e).toBeGreaterThan(10)
