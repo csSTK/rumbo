@@ -27,7 +27,7 @@ const TILE = Buffer.concat(Array.from({ length: 40 }, () => LAYER))
 
 /** Answers the tile host; `online` false makes it fail like a dead network. Returns request URLs. */
 async function fakeTileHost(context: BrowserContext) {
-  const state = { online: true, tilejsonStatus: 200, tilejsonGate: null as Promise<void> | null, requests: [] as string[] }
+  const state = { online: true, tilejsonStatus: 200, tilejsonGate: null as Promise<void> | null, tilePath: 'test', requests: [] as string[] }
   await context.route(`${HOST}/**`, async (route) => {
     const url = route.request().url()
     if (!state.online) return route.abort('internetdisconnected')
@@ -37,7 +37,7 @@ async function fakeTileHost(context: BrowserContext) {
       if (state.tilejsonGate) await state.tilejsonGate
       if (state.tilejsonStatus !== 200) return route.fulfill({ status: state.tilejsonStatus, headers: { 'access-control-allow-origin': '*' } })
       return route.fulfill({
-        json: { tilejson: '3.0.0', tiles: [`${HOST}/planet/test/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 },
+        json: { tilejson: '3.0.0', tiles: [`${HOST}/planet/${state.tilePath}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 },
         headers: { 'access-control-allow-origin': '*' },
       })
     }
@@ -243,4 +243,48 @@ test('a TileJSON answer in flight does not recreate the entry after the offline 
   expect(await inFlight).toBe(200)
   await expect.poll(() => tilejsonEntry(page)).toBeNull()
   expect(await cachedTiles(page)).toBe(0)
+})
+
+test('a corridor downloaded under an old tile template offers Resume after the template changes and then renders offline from the new tile path', async ({
+  page,
+  context,
+  api,
+}) => {
+  const host = await fakeTileHost(context)
+  await openTripWithWorker(page, api)
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Make available offline' }).click()
+  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 30_000 })
+  expect(host.requests.some((u) => u.startsWith(`${HOST}/planet/test/`) && u.endsWith('.pbf'))).toBe(true)
+
+  // The tile host moves its tiles: a reload online sees the new template and the trip is incomplete.
+  host.tilePath = 'moved'
+  host.requests.length = 0
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await page.getByRole('button', { name: 'More' }).click()
+  const resume = page.getByRole('button', { name: 'Resume download' })
+  await expect(resume).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Available offline/)).toHaveCount(0)
+
+  // Resume fetches the corridor under the new tile URLs.
+  host.requests.length = 0
+  await resume.click()
+  await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 30_000 })
+  expect(host.requests.filter((u) => u.startsWith(`${HOST}/planet/moved/`) && u.endsWith('.pbf')).length).toBeGreaterThan(50)
+
+  // Offline cold start: the map's tiles come from the cache under the new path.
+  host.online = false
+  await context.setOffline(true)
+  const served: Response[] = []
+  page.on('response', (r) => {
+    if (r.url().startsWith(`${HOST}/planet/`) && r.url().endsWith('.pbf')) served.push(r)
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
+  await expect.poll(() => served.filter((r) => r.ok()).length, { timeout: 15_000 }).toBeGreaterThan(0)
+  expect(served.every((r) => r.fromServiceWorker())).toBe(true)
+  expect(served.filter((r) => r.ok()).every((r) => r.url().startsWith(`${HOST}/planet/moved/`))).toBe(true)
 })
