@@ -28,8 +28,8 @@ from rumbo.journal.router import router as journal_router
 from rumbo.notifications.router import push_router
 from rumbo.notifications.router import router as notifications_router
 from rumbo.planner.router import router as planner_router
+from rumbo.pois.router import low_emission_router, tolls_router
 from rumbo.pois.router import router as places_router
-from rumbo.pois.router import tolls_router
 from rumbo.pois.router import trip_router as trip_pois_router
 from rumbo.polls.router import router as polls_router
 from rumbo.sync.router import router as sync_router
@@ -95,6 +95,7 @@ def create_app() -> FastAPI:
     api.include_router(ai_settings_router)
     api.include_router(places_router)
     api.include_router(tolls_router)
+    api.include_router(low_emission_router)
     api.include_router(trip_pois_router)
     api.include_router(trips_router)
     api.include_router(invitations_router)
