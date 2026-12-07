@@ -54,7 +54,11 @@ export default defineConfig({
   ...(process.env.E2E_VISUAL ? { timeout: 120_000 } : {}),
   expect: {
     ...(process.env.E2E_VISUAL ? { timeout: 30_000 } : {}),
-    toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' },
+    // Tolerance: the old ratio 0.01 hid a lost 44px button (two are ~0.75% of a 1280x800 shot).
+    // 0.001 (~1000 px desktop, ~330 px phone) fails on a missing or moved 44px control (~1900 px);
+    // visual.spec.ts also asserts the key controls are visible. Baselines come from one Docker
+    // image, so only small anti-aliasing noise is left to absorb.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.001, animations: 'disabled', caret: 'hide' },
   },
   projects: [
     { name: 'chromium', testIgnore: /(pwa|visual|phone).*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },

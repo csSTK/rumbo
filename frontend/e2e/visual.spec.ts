@@ -152,6 +152,19 @@ async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = [], r
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: feasibility })
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
+  await expectTripControls(page, locale)
+}
+
+/**
+ * The header controls must be on screen before any trip shot: a lost 44px button is below the pixel
+ * tolerance of a 1280x800 shot, so presence is asserted explicitly (rumbo-3aq.25).
+ */
+async function expectTripControls(page: Page, locale: string) {
+  const de = locale === 'de'
+  await expect(page.getByRole('button', { name: de ? 'Mehr' : 'More', exact: true })).toBeVisible()
+  const phone = (page.viewportSize()?.width ?? 1280) < 768
+  if (phone) await expect(page.getByRole('link', { name: de ? 'Alle Reisen' : 'All trips', exact: true })).toBeVisible()
+  else await expect(page.getByRole('button', { name: de ? 'Bereich erweitern' : 'Expand panel', exact: true })).toBeVisible()
 }
 
 test.describe('login', () => {
@@ -213,6 +226,7 @@ test.describe('trip', () => {
     api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
     await openTrip(page, api)
     await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ask the assistant' })).toBeVisible()
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(3)
