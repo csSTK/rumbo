@@ -490,3 +490,54 @@ test.describe('story', () => {
     await expect(page.locator('.story__page[data-layout="one-two"]')).toHaveScreenshot('story-day-page.png', { stylePath: STYLE })
   })
 })
+
+// Today (on-trip screen): the clock sits inside the trip dates, so the trip opens on Today. Lisbon zone pinned for the times.
+test.describe('today', () => {
+  test.use({ timezoneId: 'Europe/Lisbon' })
+
+  function todayServer() {
+    const server = tripServer()
+    server.addStay('st1', TRIP_ID, 0, 'p-sintra', 2)
+    for (const d of server.days) d.stay_id = 'st1'
+    server.addBooking('b-hotel', TRIP_ID, {
+      type: 'accommodation', provider: 'Hotel Sol', starts_at: '2027-05-03T14:00:00Z', ends_at: '2027-05-05T10:00:00Z',
+      details: { check_in_time: '15:00' },
+    })
+    server.addBooking('b-train', TRIP_ID, {
+      type: 'train', provider: 'CP', starts_at: '2027-05-04T14:30:00Z', ends_at: '2027-05-04T16:10:00Z',
+      start_place_id: 'p-lisbon', end_place_id: 'p-porto', details: { service_number: 'IC 521' },
+    })
+    server.addLodging('l1', TRIP_ID, 'p-sintra', { booking_id: 'b-hotel' })
+    for (const d of server.days) d.lodging_id = 'l1'
+    return server
+  }
+
+  test('today view during the trip', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, todayServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    api.mock('GET', '/api/documents', { body: [] })
+    await page.clock.setFixedTime('2027-05-04T08:00:00Z') // Lisbon 09:00, day 2
+    await page.goto(`/trips/${TRIP_ID}`)
+    await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
+    await expect(page.getByRole('heading', { name: /Day 2/ })).toBeVisible()
+    await expect(page.getByRole('list', { name: "Today's stops" }).getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('region', { name: "Tonight's lodging" })).toContainText('Sintra')
+    await expect(page.getByRole('list', { name: "Today's bookings" })).toContainText('Lisbon')
+    await expect(page.getByText(/^Sunrise .* · Sunset .*$/)).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'today')
+  })
+
+  test('today view before the trip starts', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, todayServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    api.mock('GET', '/api/documents', { body: [] })
+    await page.clock.setFixedTime('2027-04-20T10:00:00Z')
+    await page.goto(`/trips/${TRIP_ID}/today`)
+    await expect(page.getByText(/starts in 13 days/)).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'today-pre-trip')
+  })
+})
