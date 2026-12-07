@@ -40,6 +40,40 @@ export function useTolls() {
   return useQuery(tollsQuery);
 }
 
+/** One country's low-emission sticker rule (curated table, served by the backend). */
+export interface StickerInfo {
+  country_code: string;
+  sticker: string;
+  requirement: "sticker" | "registration";
+  info_url: string | null;
+  /** Date the entry was last checked (YYYY-MM-DD). */
+  as_of: string;
+}
+
+const STICKERS_META_KEY = "emissionStickers";
+
+/** The sticker table, kept in the Dexie `meta` table like the toll table; the stored copy answers when the request fails. */
+export const stickersQuery = queryOptions({
+  queryKey: ["emission-stickers"],
+  queryFn: async (): Promise<StickerInfo[]> => {
+    try {
+      const table = await apiFetch<StickerInfo[]>("/low-emission-zones/stickers");
+      await db.setMeta(STICKERS_META_KEY, table).catch(() => undefined);
+      return table;
+    } catch (error) {
+      const stored = await db.getMeta<StickerInfo[]>(STICKERS_META_KEY).catch(() => undefined);
+      if (stored) return stored;
+      throw error;
+    }
+  },
+  staleTime: 24 * 60 * 60 * 1000,
+  networkMode: "always",
+});
+
+export function useEmissionStickers() {
+  return useQuery(stickersQuery);
+}
+
 /** Locale-aware labels (read on render; the component must use useTranslation). */
 export const TOLL_TYPE_LABEL = {} as Record<TollType, string>;
 for (const type of ["vignette", "distance", "none"] as const) {

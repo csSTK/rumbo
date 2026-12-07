@@ -128,8 +128,8 @@ export function TripPage({
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
   const wishlist = useWishlist(tripId);
   const [wishId, setWishId] = useState<string | null>(null);
-  // Warnings are computed by the server, so they are fetched online only (offline: last result).
-  const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
+  // Warnings are computed by the server; offline the query answers with the last stored result.
+  const issuesResult = useQuery(feasibilityQuery(tripId));
   const syncedLegs = useLegs(tripId);
   const originLegs = useOriginLegs(tripId);
   const legs = useMemo(

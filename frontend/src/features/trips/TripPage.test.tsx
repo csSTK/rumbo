@@ -811,12 +811,16 @@ describe('day sheet', () => {
     expect(screen.getByText(/can only be refreshed online/)).toBeInTheDocument()
   })
 
-  it('does not ask the server for warnings while offline', async () => {
+  it('shows the last stored warnings while offline', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
     setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
     renderPage()
     await screen.findByRole('region', { name: 'Day plan' })
-    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(false)
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(true),
+    )
   })
 
   it('hints that warnings may be out of date while offline with pending edits', async () => {
