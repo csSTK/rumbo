@@ -337,6 +337,25 @@ test.describe('trip', () => {
     await shot(page, 'chat-sheet')
   })
 
+  test('chat sheet empty with starters and context chip', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, tripServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    aiConfig(api, 'valid')
+    api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+    await page.goto(`/trips/${TRIP_ID}`)
+    // An open day gives the chat its context chip.
+    const plan = page.getByRole('region', { name: 'Day plan' })
+    await plan.getByRole('button', { name: 'Day 1', exact: true }).click()
+    await expect(plan.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible()
+    await page.getByRole('button', { name: 'Ask the assistant' }).click()
+    const chat = page.getByRole('region', { name: 'Assistant' })
+    await expect(chat.getByRole('group', { name: 'Suggestions' })).toBeVisible()
+    await expect(chat.getByRole('group', { name: 'Open in the chat: Day 1' })).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'chat-sheet-empty')
+  })
+
   test('draft review', async ({ page, api }) => {
     api.signedIn()
     serveSync(api, tripServer())
