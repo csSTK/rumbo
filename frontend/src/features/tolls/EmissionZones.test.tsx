@@ -52,6 +52,12 @@ describe('lezRows', () => {
     expect(rows.find((r) => r.code === 'AT')!.zones[0].days).toEqual([3])
   })
 
+  it('keeps zones without a name (null from the sync schema) and sorts them first', () => {
+    const nameless = { osm_ref: '', name: null, country_code: 'FR', website: null } as LezZone
+    const rows = lezRows(DAYS, [leg('a', 'b', [zone('Paris', 'FR'), nameless, { ...nameless, osm_ref: 'FR-2' }])])
+    expect(rows[0].zones.map((z) => z.name)).toEqual(['', '', 'Paris'])
+  })
+
   it('is empty when every snapshot is null or empty', () => {
     expect(lezRows(DAYS, [leg('a', 'b', null), leg('b', 'c', []), leg('c', 'd', undefined)])).toEqual([])
   })

@@ -51,6 +51,8 @@ export const test = base.extend<{ api: ApiMock }>({
     mocks.set('GET /api/tolls', { body: [] })
     // The toll card asks for the low-emission sticker table; by default it is empty.
     mocks.set('GET /api/low-emission-zones/stickers', { body: [] })
+    // Where to? and the templates links ask for the user's templates; by default there are none.
+    mocks.set('GET /api/templates', { body: [] })
     // The home screen bell asks for notifications; by default there are none.
     mocks.set('GET /api/notifications', { body: { items: [], unread_count: 0, has_more: false } })
     // Settings asks whether push is set up; by default it is not.

@@ -130,6 +130,12 @@ describe('useIssueText', () => {
       expect(renderHook(() => useIssueText()(issue)).result.current).toBe('Day 2: your drive crosses a low-emission zone. In France, check local rules.')
     })
 
+    it('treats a null zone name like a missing one', () => {
+      void i18n.changeLanguage('en')
+      const issue = lez([{ name: null as unknown as string, country_code: 'FR' }])
+      expect(renderHook(() => useIssueText()(issue)).result.current).toBe('Day 2: your drive crosses a low-emission zone. In France, check local rules.')
+    })
+
     it('falls back to the server message without params', () => {
       expect(text(make('low_emission_zone', undefined, 'LEZ ahead.'), 'de')).toBe('LEZ ahead.')
     })

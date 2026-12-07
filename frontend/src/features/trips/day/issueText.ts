@@ -7,7 +7,7 @@ import { fromMinor } from "../../../shared/money";
 
 /** A zone in a low_emission_zone issue. */
 export interface IssueZone {
-  name: string;
+  name: string | null;
   country_code: string;
 }
 

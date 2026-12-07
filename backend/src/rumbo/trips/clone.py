@@ -245,17 +245,12 @@ async def duplicate_trip(
     rates: RateSource | None = None,
 ) -> TripOut:
     """A new trip owned by the caller from the 'member' snapshot of the source (any member role).
-    With `start_date` the copy spans the source's date range (else its day count); without, it is
+    With `start_date` the copy spans the day count (end = start + days - 1); without, it is
     undated. Legs are routed after the commit."""
     source = access.trip
     snapshot = await build_snapshot(db, source, "member")
-    span = (
-        source.end_date - source.start_date
-        if source.start_date is not None and source.end_date is not None
-        else None
-    )
     trip, pairs = await create_trip_from_snapshot(
-        db, access.user, snapshot, title or source.title, start_date, span=span, rates=rates
+        db, access.user, snapshot, title or source.title, start_date, rates=rates
     )
     await compute_clone_legs(db, trip, routing, pairs)
     return await _out(db, trip, "owner")

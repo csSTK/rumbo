@@ -280,7 +280,7 @@ export interface Leg {
 /** A low-emission zone on a driving leg, as stored when the leg was computed. */
 export interface LezZone {
   osm_ref: string;
-  name: string;
+  name: string | null;
   country_code: string;
   website: string | null;
 }

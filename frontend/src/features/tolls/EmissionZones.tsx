@@ -17,8 +17,9 @@ export function lezRows(days: Day[], legs: Leg[]): LezRow[] {
     for (const leg of legsForDay(days, d, legs)) {
       for (const z of leg.low_emission_zones ?? []) {
         const zones = byCountry.get(z.country_code) ?? new Map();
-        const key = z.osm_ref || `${z.name}`;
-        const zone = zones.get(key) ?? { key, name: z.name, website: z.website, days: [] };
+        const name = z.name ?? "";
+        const key = z.osm_ref || name;
+        const zone = zones.get(key) ?? { key, name, website: z.website, days: [] };
         if (!zone.days.includes(i + 1)) zone.days.push(i + 1);
         zones.set(key, zone);
         byCountry.set(z.country_code, zones);

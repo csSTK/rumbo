@@ -197,7 +197,7 @@ async def test_unknown_field_and_bad_date_are_422(make_actor, db_session) -> Non
     assert (await _post(owner, t, {"start_date": "not-a-date"})).status_code == 422
 
 
-async def test_start_date_shifts_dates_by_the_source_span_and_unset_is_undated(  # type: ignore[no-untyped-def]
+async def test_start_date_spans_the_day_count_not_the_source_span_and_unset_is_undated(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
     owner = await _as(make_actor, OWNER)
@@ -205,7 +205,8 @@ async def test_start_date_shifts_dates_by_the_source_span_and_unset_is_undated( 
     await owner.post(f"/api/trips/{t}/days", {})
     await owner.post(f"/api/trips/{t}/days", {})
     dated = (await _post(owner, t, {"start_date": "2028-01-10"})).json()
-    assert (dated["start_date"], dated["end_date"]) == ("2028-01-10", "2028-01-13")
+    # source dates span 4 days but it has 2 days: the copy spans the day count (start + days - 1)
+    assert (dated["start_date"], dated["end_date"]) == ("2028-01-10", "2028-01-11")
     undated = (await _post(owner, t)).json()
     assert undated["start_date"] is None and undated["end_date"] is None
     days = await _rows(db_session, Day, uuid.UUID(undated["id"]))
