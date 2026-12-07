@@ -1,5 +1,8 @@
 {
   "codes": {
+    "template_limit_reached": "You have reached the template limit. Delete one to save another.",
+    "template_too_large": "This trip is too large to save as a template.",
+    "template_unsupported": "This trip can't be saved as a template.",
     "poll_option_unavailable": "This option's place is no longer in the trip.",
     "AI_KEY_REQUIRED": "Add your API key in the AI settings to use this feature.",
     "AI_DAILY_LIMIT": "Daily limit for this AI feature reached. Try again tomorrow.",

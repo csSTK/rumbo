@@ -1,0 +1,45 @@
+{
+  "menu": {
+    "duplicate": "Reise duplizieren",
+    "saveAsTemplate": "Als Vorlage speichern",
+    "myTemplates": "Meine Vorlagen"
+  },
+  "duplicate": {
+    "title": "Reise duplizieren",
+    "titleLabel": "Titel",
+    "startDateLabel": "Startdatum",
+    "startDateHint": "Leer lassen für eine Reise ohne Datum.",
+    "submit": "Duplizieren",
+    "copies": "Kopiert den Plan, aber keine Buchungen, Ausgaben, Fotos oder privaten Notizen."
+  },
+  "save": {
+    "title": "Als Vorlage speichern",
+    "titleLabel": "Name der Vorlage",
+    "descriptionLabel": "Beschreibung",
+    "submit": "Vorlage speichern",
+    "saved": "Vorlage gespeichert.",
+    "copies": "Kopiert den Plan, aber keine Buchungen, Ausgaben, Fotos oder privaten Notizen.",
+    "copiesShared": "Kopiert den Plan ohne Notizen."
+  },
+  "use": {
+    "title": "Reise aus dieser Vorlage starten",
+    "titleLabel": "Titel der Reise",
+    "startDateLabel": "Startdatum",
+    "startDateHint": "Leer lassen für eine Reise ohne Datum.",
+    "submit": "Reise erstellen"
+  },
+  "page": {
+    "title": "Meine Vorlagen",
+    "empty": "Noch keine Vorlagen. Speichere eine Reise als Vorlage, um ihren Plan wiederzuverwenden.",
+    "useTemplate": "Vorlage verwenden",
+    "rename": "Umbenennen",
+    "editDescription": "Beschreibung bearbeiten",
+    "delete": "Löschen",
+    "deleteConfirm": "Diese Vorlage löschen? Reisen, die daraus entstanden sind, bleiben unverändert.",
+    "days_one": "{{count}} Tag",
+    "days_other": "{{count}} Tage"
+  },
+  "offline": {
+    "notice": "Du bist offline. Deine gespeicherte Liste wird angezeigt. Vorlagen kannst du erst wieder speichern, ändern oder verwenden, wenn du online bist."
+  }
+}
