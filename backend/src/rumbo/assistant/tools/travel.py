@@ -11,17 +11,17 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from pydantic import ValidationError, model_validator
+from pydantic import ValidationError, field_validator, model_validator
 
 from rumbo.assistant import travel_search as ts
 from rumbo.assistant.models import ChatMessage
+from rumbo.assistant.prompts import MAX_WEB_SEARCHES
 from rumbo.assistant.schemas import TravelResultOut, TravelSearchOut
 from rumbo.assistant.tools.base import Output, Tool, ToolContext
 
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "search_travel"
-MAX_WEB_SEARCHES = 2  # billed provider searches per chat turn (all sub-calls together)
 ERR_SEARCH_FAILED = "search_failed"
 ERR_SEARCH_LIMIT = "search_limit"
 LANGUAGES = ("en", "de")  # the only values that reach the sub-call prompt
@@ -30,8 +30,35 @@ MAX_AHEAD_DAYS = 3 * 365
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
 
 
+_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _valid_site(site: str) -> str:
+    """A plain public hostname: lowercase, dotted, no scheme, port, path, userinfo, IP or
+    localhost (it only narrows a web search, but stays strict)."""
+    labels = site.split(".")
+    if (
+        len(site) > 253
+        or len(labels) < 2
+        or not site.isascii()
+        or not all(_LABEL.fullmatch(label) for label in labels)
+        or not re.fullmatch(r"[a-z]{2,}", labels[-1])
+        or site == "localhost"
+        or labels[-1] == "localhost"
+    ):
+        raise ValueError("site must be a plain public hostname such as booking.com")
+    return site
+
+
 class SearchTravelArgs(ts.TravelQuery):
-    """The model's input: a `TravelQuery` with dates within reason."""
+    """The model's input: a `TravelQuery` with dates within reason and an optional `site`."""
+
+    site: str | None = None
+
+    @field_validator("site")
+    @classmethod
+    def _site(cls, value: str | None) -> str | None:
+        return None if value is None else _valid_site(value)
 
     @model_validator(mode="after")
     def _dates(self) -> SearchTravelArgs:
@@ -88,8 +115,10 @@ def _out(
 
 
 async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
-    query = ts.TravelQuery.model_validate(args.model_dump(by_alias=True))
+    query = ts.TravelQuery.model_validate(args.model_dump(by_alias=True, exclude={"site"}))
+    site = args.site
     client = ctx.search_client
+    filter_applied: bool | None = None
     if client is None or not client.supports_web_search:
         out = _out(query, mode="links", reason="unsupported")
     elif not ctx.web_search_enabled:
@@ -97,16 +126,27 @@ async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
     elif ctx.web_searches_used >= MAX_WEB_SEARCHES:
         out = _out(query, mode="links", error=ERR_SEARCH_LIMIT)
     else:
-        context = await ts.build_travel_context(ctx.db, ctx.trip.id)  # access: ctx.access
+        budget = MAX_WEB_SEARCHES - ctx.web_searches_used
+        # Reserve the whole remaining budget before any await: a concurrent call sees none left.
+        ctx.web_searches_used += budget
+        try:
+            context = await ts.build_travel_context(ctx.db, ctx.trip.id)  # access: ctx.access
+        except BaseException:
+            ctx.web_searches_used -= budget  # nothing was sent to the provider: refund all
+            raise
         language = ctx.locale if ctx.locale in LANGUAGES else "en"
+        # From here the provider may bill even when the call raises or is cancelled, so the full
+        # reservation stays charged on an exception.
         outcome = await ts.search_travel_options(
             client,
             query,
             language=language,
             context=context,
-            max_searches=MAX_WEB_SEARCHES - ctx.web_searches_used,
+            max_searches=budget,
+            site=site,
         )
-        ctx.web_searches_used += outcome.searches
+        ctx.web_searches_used += max(1, min(outcome.searches, budget)) - budget
+        filter_applied = outcome.filter_applied
         if outcome.error is not None:
             logger.info("chat travel search failed: %s", outcome.error)
             out = _out(query, mode="links", error=ERR_SEARCH_FAILED)
@@ -114,6 +154,11 @@ async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
             kept = [r for r in (_result_out(i) for i in outcome.results) if r is not None]
             out = _out(query, mode="web", results=kept)
     data = out.model_dump(mode="json", by_alias=True)
+    # Model-facing only (the app's TravelSearchOut ignores these keys).
+    data["searches_left"] = max(0, MAX_WEB_SEARCHES - ctx.web_searches_used)
+    if site is not None:
+        data["site"] = site
+        data["site_filter_applied"] = bool(filter_applied)
     if out.error == ERR_SEARCH_LIMIT:
         data["note"] = "Search limit for this message reached; the app shows links instead."
     return Output(data)
@@ -157,7 +202,11 @@ TRAVEL_TOOLS = [
         "kind, from and to (or place for accommodation), dates and travellers; use real place "
         "names from the trip. Returns options found on the web (prices are estimates) or none; "
         "either way the app shows booking links under your reply. You cannot book or add "
-        "anything: tell the user to open an option and book it themselves.",
+        "anything: tell the user to open an option and book it themselves. "
+        f"At most {MAX_WEB_SEARCHES} searches per message; every result says searches_left, and "
+        "at 0 do not call it again. If the user names a booking site, pass it as site (a bare "
+        "domain such as trip.com); site_filter_applied false means the provider could not limit "
+        "the search to it. One search covers one place or route.",
         SearchTravelArgs,
         search_travel,
         "viewer",

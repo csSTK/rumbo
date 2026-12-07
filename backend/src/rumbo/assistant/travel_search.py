@@ -191,6 +191,9 @@ class TravelSearchOutcome:
     # Provider searches this call counts against the turn budget (at least 1, an assumption when
     # a failed attempt reported nothing).
     searches: int = 1
+    # LlmResponse.web_search_filter_applied of the call (a filter was sent; not a provider
+    # confirmation, so results are checked against the site here regardless).
+    filter_applied: bool = False
 
 
 # --- trip context ------------------------
@@ -402,7 +405,9 @@ def _place_line(label: str, place: TravelPlace | None) -> str | None:
     return f"{label}: {untrusted(place.name)}{where}"
 
 
-def build_request_text(query: TravelQuery, language: str, context: TravelContext | None) -> str:
+def build_request_text(
+    query: TravelQuery, language: str, context: TravelContext | None, site: str | None = None
+) -> str:
     travellers = query.travellers or (context.travellers if context else None)
     parts = [
         f"Find {query.kind} options.",
@@ -415,6 +420,7 @@ def build_request_text(query: TravelQuery, language: str, context: TravelContext
         f"Check-in: {query.check_in}" if query.check_in else None,
         f"Check-out: {query.check_out}" if query.check_out else None,
         f"Travellers: {travellers}" if travellers else None,
+        f"Only use pages of this site: {site}" if site else None,
     ]
     text = "\n".join(p for p in parts if p)
     if context is not None:
@@ -467,10 +473,17 @@ def match_citation(url: str, citations: list[Citation]) -> str | None:
     return None
 
 
+def on_site(url: str, site: str) -> bool:
+    """True when the URL's host is `site` or one of its subdomains."""
+    host = _https_host(url)
+    return host is not None and (host == site or host.endswith("." + site))
+
+
 def validate_results(
-    raw: list[Any], kind: str, citations: list[Citation]
+    raw: list[Any], kind: str, citations: list[Citation], site: str | None = None
 ) -> tuple[list[TravelResult], int]:
-    """Validate entries one by one; return (kept up to MAX_RESULTS, number dropped)."""
+    """Validate entries one by one; return (kept up to MAX_RESULTS, number dropped). With `site`,
+    an entry whose own URL is not on that site (or a subdomain) is dropped."""
     kept: list[TravelResult] = []
     dropped = 0
     for entry in raw:
@@ -485,6 +498,9 @@ def validate_results(
             dropped += 1
             continue
         if (item.kind == "accommodation") != (kind == "accommodation"):
+            dropped += 1
+            continue
+        if site is not None and not on_site(item.url, site):
             dropped += 1
             continue
         url = match_citation(item.url, citations)
@@ -521,6 +537,7 @@ async def search_travel_options(
     language: str = "en",
     context: TravelContext | None = None,
     max_searches: int = MAX_SEARCHES,
+    site: str | None = None,
 ) -> TravelSearchOutcome:
     """Run the web-search sub-call and return validated options.
 
@@ -531,13 +548,17 @@ async def search_travel_options(
     rate-limit and connection errors propagate for the caller's usual handling.
 
     `max_searches` is the provider-search budget left (at least 1): it caps the request, and a
-    failed first attempt counts as one search, so the text retry runs only while budget remains."""
+    failed first attempt counts as one search, so the text retry runs only while budget remains.
+    `site` (a validated bare hostname) limits the provider search where it can and always drops
+    results from other hosts; a filtered search without matching citations is empty, never
+    retried unfiltered."""
     max_searches = max(1, max_searches)
     request = LlmRequest(
         system=TRAVEL_SEARCH_SYSTEM_PROMPT,
-        messages=[Message(role="user", content=build_request_text(query, language, context))],
+        messages=[Message(role="user", content=build_request_text(query, language, context, site))],
         web_search=True,
         web_search_max_uses=max_searches,
+        web_search_allowed_domains=[site] if site else None,
         response_schema=RawTravelResults,
         max_tokens=3000,
     )
@@ -568,10 +589,13 @@ async def search_travel_options(
         citations=list(response.citations),
         usage=response.usage,
         searches=max(1, spent + response.usage.web_searches),
+        filter_applied=response.web_search_filter_applied,
     )
     entries = _entries(response)
     if entries is None:
         outcome.error = ERR_MALFORMED
         return outcome
-    outcome.results, outcome.dropped = validate_results(entries, query.kind, response.citations)
+    outcome.results, outcome.dropped = validate_results(
+        entries, query.kind, response.citations, site
+    )
     return outcome
