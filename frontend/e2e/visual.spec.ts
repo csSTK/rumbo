@@ -108,6 +108,13 @@ async function expectNoOverflow(page: Page) {
         }
       }
     }
+    // The floating buttons clear the whole header bar box (not only its title and menu button).
+    const header = document.querySelector('.trip-page__header')?.getBoundingClientRect()
+    if (header) {
+      for (const btn of document.querySelectorAll('.sparkle-button, .planner-button')) {
+        if (hit(header, btn.getBoundingClientRect())) out.push(`${btn.className} overlaps the header bar box`)
+      }
+    }
     // Phone tab bar: inside the viewport, clear of the sheet and of the floating buttons.
     const bar = document.querySelector('.tab-bar')?.getBoundingClientRect()
     if (bar) {

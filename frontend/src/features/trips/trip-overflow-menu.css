@@ -143,7 +143,10 @@
   position: static;
 }
 
+/* The phone header ends before the floating buttons (trips.css), so the panel is narrower than --content-narrow
+   allows and stays inside the header. */
 .trip-page[data-layout='phone'] .trip-overflow__panel {
   right: 0;
+  min-width: 0;
   max-width: 100%;
 }
