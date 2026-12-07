@@ -441,7 +441,9 @@ class RouteLeg(SyncMixin, Base):
     unpaved_m: Mapped[int | None] = mapped_column(default=None)
     has_ferry: Mapped[bool | None] = mapped_column(Boolean, default=None)
     # Low-emission zones the leg crosses (snapshot); NULL = not checked yet, [] = none.
-    low_emission_zones: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, default=None)
+    low_emission_zones: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB(none_as_null=True), default=None
+    )
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
