@@ -592,89 +592,91 @@ export function ChatSheet({
             </div>
           </div>
         )}
-        <MessageList
-          items={items}
-          tool={tool}
-          working={waiting}
-          workingLabel={recovering ? t('recovering') : undefined}
-          canConfirm={canConfirm}
-          busyId={busyId}
-          onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
-          onReject={(id) => void answer(id, 'reject')}
-          tripId={tripId}
-          onOpenDay={onOpenDay}
-          openDayId={view?.day_id}
-          onAddPlaces={addPlacesToDay}
-          onCopy={(key, reply) => void copyReply(key, reply)}
-          copiedKey={copiedKey}
-          onRetry={error ? undefined : retry}
-          retryDisabled={!online}
-        />
-        {streaming && (
-          <button type="button" className="chat__button chat__stop" onClick={stop}>
-            {t('stop')}
-          </button>
-        )}
-        {limitReached && !streaming && (
-          <button
-            type="button"
-            disabled={!online}
-            className="chat__button chat__button--primary chat__continue"
-            onClick={() => void send(t('continuePrompt'))}
-          >
-            {t('continue')}
-          </button>
-        )}
-        {items.length === 0 && ready && trip && days && stays && (
-          <TripStatusCard
-            days={days}
-            stays={stays}
-            transport={transport}
-            origin={trip.origin}
-            startDate={trip.start_date}
-            holidays={holidays ?? EMPTY_DAYS}
-            canEdit={canConfirm}
-            disabled={streaming || recovering || !online}
+        <div className="chat__scroll">
+          <MessageList
+            items={items}
+            tool={tool}
+            working={waiting}
+            workingLabel={recovering ? t('recovering') : undefined}
+            canConfirm={canConfirm}
+            busyId={busyId}
+            onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
+            onReject={(id) => void answer(id, 'reject')}
+            tripId={tripId}
             onOpenDay={onOpenDay}
-            onSend={(message) => {
-              input.current?.focus()
-              void send(message)
-            }}
+            openDayId={view?.day_id}
+            onAddPlaces={addPlacesToDay}
+            onCopy={(key, reply) => void copyReply(key, reply)}
+            copiedKey={copiedKey}
+            onRetry={error ? undefined : retry}
+            retryDisabled={!online}
           />
-        )}
-        {items.length === 0 && ready && trip && (
-          <Starters
-            starters={pickStarters({
-              style: trip.travel_style,
-              issues: issues ?? [],
-              openDay: openDay && { id: openDay.id, number: openDay.number },
-              days: dayInfo,
-              budgetSet: trip.daily_budget_minor != null,
-              bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
-            })}
-            disabled={streaming || recovering || !online}
-            onPick={(message) => {
-              input.current?.focus() // the tapped starter unmounts
-              void send(message)
-            }}
-          />
-        )}
-        {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
-        <div role="status" aria-live="polite" className="chat__sr">
-          {announce}
-        </div>
-        {error && (
-          <div className="chat__error-row">
-            <p role="alert" className="chat__error">
-              {error}
-            </p>
-            {retry && (
-              <button type="button" className="chat__button" disabled={!online} onClick={retry}>
-                {t('retry')}
-              </button>
-            )}
+          {streaming && (
+            <button type="button" className="chat__button chat__stop" onClick={stop}>
+              {t('stop')}
+            </button>
+          )}
+          {limitReached && !streaming && (
+            <button
+              type="button"
+              disabled={!online}
+              className="chat__button chat__button--primary chat__continue"
+              onClick={() => void send(t('continuePrompt'))}
+            >
+              {t('continue')}
+            </button>
+          )}
+          {items.length === 0 && ready && trip && days && stays && (
+            <TripStatusCard
+              days={days}
+              stays={stays}
+              transport={transport}
+              origin={trip.origin}
+              startDate={trip.start_date}
+              holidays={holidays ?? EMPTY_DAYS}
+              canEdit={canConfirm}
+              disabled={streaming || recovering || !online}
+              onOpenDay={onOpenDay}
+              onSend={(message) => {
+                input.current?.focus()
+                void send(message)
+              }}
+            />
+          )}
+          {items.length === 0 && ready && trip && (
+            <Starters
+              starters={pickStarters({
+                style: trip.travel_style,
+                issues: issues ?? [],
+                openDay: openDay && { id: openDay.id, number: openDay.number },
+                days: dayInfo,
+                budgetSet: trip.daily_budget_minor != null,
+                bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
+              })}
+              disabled={streaming || recovering || !online}
+              onPick={(message) => {
+                input.current?.focus() // the tapped starter unmounts
+                void send(message)
+              }}
+            />
+          )}
+          {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
+          <div role="status" aria-live="polite" className="chat__sr">
+            {announce}
           </div>
-        )}
+          {error && (
+            <div className="chat__error-row">
+              <p role="alert" className="chat__error">
+                {error}
+              </p>
+              {retry && (
+                <button type="button" className="chat__button" disabled={!online} onClick={retry}>
+                  {t('retry')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {chipName && <ContextChip name={chipName} onRemove={() => {
             setRemovedKey(viewKey)
             input.current?.focus() // the focused remove button unmounts

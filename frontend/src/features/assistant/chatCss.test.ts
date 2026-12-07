@@ -13,3 +13,10 @@ it('uses no hardcoded durations or colors in the working indicator', () => {
   const block = css.slice(css.indexOf('.chat__working'))
   expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|\b\d+m?s\b/i)
 })
+
+it('keeps the composer a normal row below a scrolling message area instead of an overlay', () => {
+  const composer = css.slice(css.indexOf('.chat__composer {'), css.indexOf('}', css.indexOf('.chat__composer {')))
+  expect(composer).not.toMatch(/position:\s*sticky/)
+  const scroll = css.slice(css.indexOf('.chat__scroll {'), css.indexOf('}', css.indexOf('.chat__scroll {')))
+  expect(scroll).toMatch(/overflow-y:\s*auto/)
+})
