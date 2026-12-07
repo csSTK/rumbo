@@ -14,6 +14,7 @@
   "assistant": "Assistant",
   "aiSettings": "AI settings",
   "documents": "Documents",
+  "myTemplates": "My templates",
   "signOutAll": {
     "heading": "Sessions",
     "text": "Signed in on other devices, or lost one? End every session of your account at once.",

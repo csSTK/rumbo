@@ -35,6 +35,9 @@
     "rename": "Rename",
     "editDescription": "Edit description",
     "delete": "Delete",
+    "loading": "Loading…",
+    "save": "Save",
+    "counter": "{{count}} / {{max}}",
     "deleteConfirm": "Delete this template? Trips created from it stay as they are.",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days"

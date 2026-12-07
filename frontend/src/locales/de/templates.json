@@ -35,6 +35,9 @@
     "rename": "Umbenennen",
     "editDescription": "Beschreibung bearbeiten",
     "delete": "Löschen",
+    "loading": "Wird geladen …",
+    "save": "Speichern",
+    "counter": "{{count}} / {{max}}",
     "deleteConfirm": "Diese Vorlage löschen? Reisen, die daraus entstanden sind, bleiben unverändert.",
     "days_one": "{{count}} Tag",
     "days_other": "{{count}} Tage"

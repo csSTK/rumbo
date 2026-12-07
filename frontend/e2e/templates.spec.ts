@@ -96,3 +96,35 @@ test('save a trip as a template and see the confirmation link', async ({ page, a
   await expect(dialog.getByRole('link', { name: 'My templates' })).toBeVisible()
   expect(body).toEqual({ title: 'Portugal', description: 'Coast' })
 })
+
+test('start a trip from My templates', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  backend(api)
+  const template = {
+    id: 'tpl-1', title: 'Portugal coast', description: 'Ten relaxed days', travel_style: 'road_trip', day_count: 10,
+    stay_names: ['Lisboa', 'Porto'], preview_points: [[-9.1, 38.7], [-8.6, 41.1]],
+    created_at: trip.created_at, updated_at: trip.updated_at,
+  }
+  api.mock('GET', '/api/templates', { body: [template] })
+  let body: unknown = null
+  api.mock('POST', '/api/templates/tpl-1/trips', {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return { ...trip, id: NEW_ID, title: 'Portugal coast' }
+    },
+  })
+  api.mock('GET', `/api/trips/${NEW_ID}/feasibility`, { body: [] })
+  await page.goto('/templates')
+
+  await expect(page.getByRole('heading', { name: 'My templates', level: 1 })).toBeVisible()
+  await expect(page.getByText('Ten relaxed days')).toBeVisible()
+  await expect(page.getByText('Lisboa, Porto')).toBeVisible()
+  await page.getByRole('button', { name: 'Use template' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Start a trip from this template' })
+  await dialog.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/trips/${NEW_ID}`))
+  expect(body).toEqual({ title: 'Portugal coast', start_date: null })
+})

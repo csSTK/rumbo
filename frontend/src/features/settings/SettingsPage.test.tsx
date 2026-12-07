@@ -56,8 +56,9 @@ function renderPage() {
     </>
   ) })
   const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
+  const templates = createRoute({ getParentRoute: () => root, path: '/templates', component: () => null })
   const router = createRouter({
-    routeTree: root.addChildren([page, ai]),
+    routeTree: root.addChildren([page, ai, templates]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -162,6 +163,12 @@ describe('SettingsPage', () => {
     stubApi()
     renderPage()
     expect(await screen.findByRole('link', { name: 'Documents' })).toHaveAttribute('href', '/documents')
+  })
+
+  it('links to My templates', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
   })
 
   describe('offline', () => {
