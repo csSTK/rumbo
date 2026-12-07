@@ -167,3 +167,37 @@ test('already in the best order shows the message and no Apply button', async ({
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(server.liveStops('d1').map((s) => s.id)).toEqual(['s1', 's2', 's3'])
 })
+
+test("the preview starts at the previous night's lodging, not at the stay, and the matrix request carries it", async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  // Day 1 sleeps in a Cascais lodging (next to Lisbon) although its stay is Porto; the stops are on day 2.
+  // From the lodging the shortest order is Sintra, Lisbon, Porto; from the stay (Porto) it would be Porto, Lisbon, Sintra.
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  server.addPlace('p-sintra', 'Sintra', -9.38, 38.8)
+  server.addPlace('p-cascais', 'Hotel Cascais', -9.42, 38.7)
+  server.addStay('st1', TRIP_ID, 0, 'p-porto', 1)
+  server.addLodging('l1', TRIP_ID, 'p-cascais')
+  server.addDay('d1', TRIP_ID, 0, 'st1', 'l1')
+  server.addDay('d2', TRIP_ID, 1)
+  server.addStop('s1', 'd2', 0, 'p-porto')
+  server.addStop('s2', 'd2', 1, 'p-lisbon')
+  server.addStop('s3', 'd2', 2, 'p-sintra')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  api.mock('POST', `/api/trips/${TRIP_ID}/days/d2/travel-matrix`, { status: 503, body: { code: 'routing_unavailable', message: 'x' } })
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 2, no stay' }).click()
+  await sheet.getByRole('button', { name: 'More for this day' }).click()
+  const matrixRequest = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/d2/travel-matrix'))
+  await sheet.getByRole('button', { name: 'Optimise order' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
+  await expect(dialog.getByText('Start: Hotel Cascais')).toBeVisible()
+  await expect(dialog.getByRole('list', { name: 'Proposed order' }).getByRole('listitem')).toHaveText([/Sintra/, /Lisbon/, /Porto/])
+  expect((await matrixRequest).postDataJSON()).toEqual({ stop_ids: ['s1', 's2', 's3'], start_place_id: 'p-cascais' })
+})
