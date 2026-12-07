@@ -41,6 +41,8 @@ import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { withPlaceholderLegs } from "./day/stats";
 import { TripOverflowMenu } from "./TripOverflowMenu";
+import { NewTripFromSourceSheet } from "../templates/NewTripFromSourceSheet";
+import { SaveTemplateSheet } from "../templates/SaveTemplateSheet";
 import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
@@ -116,6 +118,8 @@ export function TripPage({
     onSetupSeen?.();
   }, [setup, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
@@ -255,6 +259,8 @@ export function TripPage({
                   isOwner={data.role === "owner"}
                   online={online}
                   onShare={() => setShareOpen(true)}
+                  onDuplicate={() => setDuplicateOpen(true)}
+                  onSaveTemplate={() => setTemplateOpen(true)}
                   sections
                   onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
                   onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
@@ -292,6 +298,8 @@ export function TripPage({
                 isOwner={data.role === "owner"}
                 online={online}
                 onShare={() => setShareOpen(true)}
+                onDuplicate={() => setDuplicateOpen(true)}
+                onSaveTemplate={() => setTemplateOpen(true)}
                 onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
               >
                 {offlineMap}
@@ -353,6 +361,12 @@ export function TripPage({
             void writeDeleteTrip(db, tripId).then(() => navigate({ to: "/" }), () => undefined);
           }}
         />
+      )}
+      {duplicateOpen && data && (
+        <NewTripFromSourceSheet source={{ kind: "trip", id: tripId, title: data.title }} onClose={() => setDuplicateOpen(false)} />
+      )}
+      {templateOpen && data && (
+        <SaveTemplateSheet tripId={tripId} tripTitle={data.title} onClose={() => setTemplateOpen(false)} />
       )}
       {shareOpen && <ShareDialog tripId={tripId} hasOrigin={data?.origin_place_id != null} onClose={() => setShareOpen(false)} />}
       {data && (

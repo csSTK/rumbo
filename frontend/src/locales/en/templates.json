@@ -41,5 +41,11 @@
   },
   "offline": {
     "notice": "You are offline. Your saved list is shown, and you can't save, change or use templates until you are back online."
+  },
+  "sheet": {
+    "offline": "You are offline. Connect to the internet to copy or save a plan.",
+    "cancel": "Cancel",
+    "close": "Close",
+    "working": "Working…"
   }
 }

@@ -1,0 +1,16 @@
+/* Additions to the shared sheet styles (trips/create-trip-sheet.css) used by the template sheets. */
+.sheet__button--link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.sheet__input--multiline {
+  padding-block: var(--space-5);
+  resize: vertical;
+}
+
+.sheet__success-title:focus-visible {
+  outline: none;
+}

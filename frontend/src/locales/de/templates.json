@@ -41,5 +41,11 @@
   },
   "offline": {
     "notice": "Du bist offline. Deine gespeicherte Liste wird angezeigt. Vorlagen kannst du erst wieder speichern, ändern oder verwenden, wenn du online bist."
+  },
+  "sheet": {
+    "offline": "Du bist offline. Verbinde dich mit dem Internet, um einen Plan zu kopieren oder zu speichern.",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "working": "Einen Moment …"
   }
 }

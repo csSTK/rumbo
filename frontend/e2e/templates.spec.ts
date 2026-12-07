@@ -1,0 +1,98 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const NEW_ID = '22222222-2222-4222-8222-222222222222'
+
+const trip = {
+  id: TRIP_ID,
+  title: 'Portugal',
+  start_date: null,
+  end_date: null,
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: '2026-11-09T10:00:00Z',
+  updated_at: '2026-11-09T10:00:00Z',
+  role: 'owner',
+}
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({
+          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
+        })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+}
+
+function backend(api: Parameters<typeof serveSync>[0]) {
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p1', 'Lisbon', -9.14, 38.72)
+  server.addStop('s1', 'd1', 0, 'p1')
+  serveSync(api, server)
+}
+
+test('duplicate a trip and land in the new trip', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  backend(api)
+  let body: unknown = null
+  api.mock('POST', `/api/trips/${TRIP_ID}/duplicate`, {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return { ...trip, id: NEW_ID, title: 'Portugal (copy)' }
+    },
+  })
+  api.mock('GET', `/api/trips/${NEW_ID}/feasibility`, { body: [] })
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Duplicate trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Duplicate trip' })
+  await expect(dialog.getByLabel('Title')).toHaveValue('Portugal')
+  await dialog.getByLabel('Title').fill('Portugal (copy)')
+  await dialog.getByRole('button', { name: 'Duplicate' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/trips/${NEW_ID}`))
+  await expect(page.getByRole('dialog', { name: 'Duplicate trip' })).toHaveCount(0)
+  expect(body).toEqual({ title: 'Portugal (copy)', start_date: null })
+})
+
+test('save a trip as a template and see the confirmation link', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  backend(api)
+  let body: unknown = null
+  api.mock('POST', `/api/trips/${TRIP_ID}/templates`, {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return {
+        id: 'tpl-1', title: 'Portugal', description: 'Coast', travel_style: 'road_trip', day_count: 1,
+        stay_names: [], preview_points: [], created_at: trip.created_at, updated_at: trip.updated_at,
+      }
+    },
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Save as template' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as template' })
+  await dialog.getByLabel('Description').fill('Coast')
+  await dialog.getByRole('button', { name: 'Save template' }).click()
+
+  await expect(dialog.getByText('Template saved.')).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'My templates' })).toBeVisible()
+  expect(body).toEqual({ title: 'Portugal', description: 'Coast' })
+})
