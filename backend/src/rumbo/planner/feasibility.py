@@ -58,7 +58,7 @@ from rumbo.planner.transport import DayTransport
 
 Severity = Literal["error", "warning"]
 # Structured values behind an issue's English message, so a client can word it in its own language.
-Params = dict[str, str | int | float]
+Params = dict[str, str | int | float | list[str] | list[dict[str, str]]]
 Code = Literal[
     "drive_time_exceeded",
     "day_overfull",
@@ -72,6 +72,7 @@ Code = Literal[
     "unresolved_place",
     "weather",
     "driving_after_dark",
+    "low_emission_zone",
 ]
 
 DEFAULT_MAX_DRIVE_MINUTES = 480
@@ -151,6 +152,8 @@ class LegData:
     # Metres on unpaved roads and whether the leg takes a ferry; None = not known.
     unpaved_m: int | None = None
     has_ferry: bool | None = None
+    # Stored low-emission zone snapshot: dicts with name/country_code (None = not known, [] = none).
+    low_emission_zones: list[dict[str, str | None]] | None = None
 
     @property
     def stop_id(self) -> uuid.UUID | None:
@@ -503,6 +506,47 @@ def check_leg_hazards(
     return issues
 
 
+def check_low_emission_zone(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    """low_emission_zone: one warning per day whose driving legs cross a stored zone (origin legs
+    count toward their stop's day like check_leg_hazards; walk legs and unknown snapshots never).
+    Draft and reflow legs are in-memory and carry no snapshot, so they are not checked."""
+    by_id = {s.id: s for s in stops}
+    day_no = {d.id: _day_no(d) for d in days}
+    per_day: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for leg in legs:
+        stop = by_id.get(leg.stop_id) if leg.stop_id else None
+        if leg.mode != "drive" or not leg.low_emission_zones or stop is None:
+            continue
+        if stop.day_id not in day_no:
+            continue
+        found = per_day.setdefault(stop.day_id, [])
+        for z in leg.low_emission_zones:
+            entry = {"name": z.get("name") or "", "country_code": z.get("country_code") or ""}
+            if entry not in found:
+                found.append(entry)
+    issues: list[Issue] = []
+    for day in days:
+        zones = per_day.get(day.id)
+        if not zones:
+            continue
+        names = ", ".join(z["name"] for z in zones if z["name"])
+        countries = sorted({z["country_code"] for z in zones if z["country_code"]})
+        issues.append(
+            Issue(
+                "warning",
+                "low_emission_zone",
+                "Your drive crosses a low-emission zone"
+                + (f" ({names})" if names else "")
+                + "; check the entry rules for your vehicle.",
+                day_id=day.id,
+                params={"day": day_no[day.id], "zones": zones, "countries": countries},
+            )
+        )
+    return issues
+
+
 def check_budget(
     trip: TripData,
     days: Sequence[DayData],
@@ -704,6 +748,7 @@ def run_checks(
         *([] if city else check_ev_range(trip, stops, legs)),
         *([] if city else check_leg_hazards(trip, days, stops, legs)),
         *([] if city else check_driving_after_dark(trip, days, stops, legs)),
+        *([] if city else check_low_emission_zone(trip, days, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
         *check_weather(days, forecasts),
