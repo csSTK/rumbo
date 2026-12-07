@@ -351,3 +351,70 @@ test('suggestions with an occasion from the Mine view are added private and assi
   await expect.poll(() => server.checklist_items.find((i) => i.title === 'Party dress')?.private_user_id).toBe('u1')
   expect(body).toEqual({ party: 'couple', occasion: "New Year's Eve party", for_me: true })
 })
+
+test('lists shared items before my private ones, reorders within the group and moves toggled items to the end of the other group', async ({ page, context, api }) => {
+  test.setTimeout(90_000)
+  api.signedIn()
+  const server = backend(api)
+  server.checklist_items[0].assignee_user_id = null
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+  const gear = page.getByRole('region', { name: 'Gear' })
+  const order = () => gear.getByRole('checkbox').evaluateAll((boxes) => boxes.map((b) => b.getAttribute('aria-label') ?? (b as HTMLInputElement).labels?.[0]?.textContent ?? ''))
+  const shared = () =>
+    server.checklist_items.filter((i) => !i.deleted_at && i.private_user_id == null).sort((a, b) => (a.position as number) - (b.position as number)).map((i) => i.title)
+  const priv = () =>
+    server.checklist_items.filter((i) => !i.deleted_at && i.private_user_id === 'u1').sort((a, b) => (a.position as number) - (b.position as number)).map((i) => i.title)
+
+  await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
+
+  // A private item is added first, a shared one after it: the list still shows the shared item first.
+  await page.getByLabel('New item').fill('Pegs')
+  await page.getByRole('radio', { name: 'Gear' }).check()
+  await page.getByRole('switch', { name: 'Private' }).check()
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await expect(page.getByLabel('Private item: Pegs')).toBeVisible()
+  await expect.poll(priv).toEqual(['Pegs'])
+  await page.getByLabel('New item').fill('Pole')
+  await page.getByRole('switch', { name: 'Private' }).uncheck()
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await expect.poll(shared).toEqual(['Tent', 'Pole'])
+  await expect.poll(order).toEqual(['Tent', 'Pole', 'Pegs'])
+
+  // Reorder inside the shared group; the private row is not a drop target past the group.
+  await page.getByRole('button', { name: 'Reorder Pole' }).focus()
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+  await expect.poll(shared).toEqual(['Pole', 'Tent'])
+  await page.getByRole('button', { name: 'Reorder Tent' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+  expect(priv()).toEqual(['Pegs'])
+  // The order survives a reload (sync round trip).
+  await page.reload()
+  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+
+  // Online: private moves to the end of the private group, shared again to the end of the shared one.
+  await page.getByRole('button', { name: 'Make private, Pole' }).click()
+  await expect.poll(order).toEqual(['Tent', 'Pegs', 'Pole'])
+  await expect.poll(priv).toEqual(['Pegs', 'Pole'])
+  await page.getByRole('button', { name: 'Share with the trip, Pole' }).click()
+  await expect.poll(order).toEqual(['Tent', 'Pole', 'Pegs'])
+  await expect.poll(shared).toEqual(['Tent', 'Pole'])
+
+  // Offline: the same moves happen locally and reach the server afterwards.
+  offline = true
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Make private, Tent' }).click()
+  await expect.poll(order).toEqual(['Pole', 'Pegs', 'Tent'])
+  await page.getByRole('button', { name: 'Share with the trip, Tent' }).click()
+  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+  await page.getByRole('button', { name: 'Make private, Pole' }).click()
+  await expect.poll(order).toEqual(['Tent', 'Pegs', 'Pole'])
+  offline = false
+  await context.setOffline(false)
+  await expect.poll(shared).toEqual(['Tent'])
+  await expect.poll(priv).toEqual(['Pegs', 'Pole'])
+  await expect.poll(order).toEqual(['Tent', 'Pegs', 'Pole'])
+})
