@@ -373,6 +373,35 @@ test.describe('trip', () => {
   })
 })
 
+// Document vault: the list with one document expiring soon (the clock is pinned in beforeEach) and the add sheet.
+test.describe('documents', () => {
+  const documents = [
+    { id: 'doc-passport', kind: 'passport', title: 'Passport Ada', expires_on: '2026-11-25', trip_id: null, content_type: 'image/png', size: 2048, created_at: NOW },
+    { id: 'doc-insurance', kind: 'insurance', title: 'Travel insurance', expires_on: '2027-08-01', trip_id: TRIP_ID, content_type: 'application/pdf', size: 40960, created_at: NOW },
+  ]
+
+  test('documents list with an expiring document', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/documents', { body: documents })
+    await page.goto('/documents')
+    await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ hasText: 'Passport Ada' })).toBeVisible()
+    await expect(page.getByText('Expires in 16 days')).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'documents')
+  })
+
+  test('documents add sheet', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/documents', { body: documents })
+    await page.goto('/documents')
+    await page.getByRole('button', { name: 'Add document' }).click()
+    await expect(page.getByRole('dialog', { name: 'Add document' })).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'documents-add-sheet')
+  })
+})
+
 test.describe('settings', () => {
   test('settings', async ({ page, api }) => {
     api.signedIn()
