@@ -161,3 +161,120 @@ test('camper trip finds overnight parking, shows its services and adds a sleep s
   await sheet.getByRole('button', { name: 'Use as lodging' }).click()
   await expect(sheet.getByRole('status').filter({ hasText: 'is now where you sleep on Day 1' })).toBeVisible()
 })
+
+const parking = {
+  id: 'poi-parking',
+  name: 'Stellplatz Seeblick',
+  longitude: -9.2,
+  latitude: 38.75,
+  address: null,
+  country_code: 'PT',
+  timezone: 'Europe/Lisbon',
+  category: 'overnight_parking',
+  opening_hours: null,
+  details: {},
+  services: {},
+}
+
+test('camper trip searches dump stations along a leg and adds one as an other stop', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: { ...trip, vehicle_profile: 'camper' }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-s2', 'Sintra', -9.38, 38.8)
+  server.addPlace('poi-dump', 'Entsorgung Sintra', -9.25, 38.76)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  let poiUrl = ''
+  await page.route(`**/api/trips/${TRIP_ID}/pois*`, (route) => {
+    poiUrl = route.request().url()
+    return route.fulfill({
+      json: [
+        {
+          ...charger,
+          id: 'poi-dump',
+          name: 'Entsorgung Sintra',
+          category: 'dump_station',
+          opening_hours: null,
+          details: {},
+          services: {},
+        },
+      ],
+    })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('radio', { name: 'Along a leg' }).check()
+  await sheet.getByRole('combobox').selectOption({ label: 'Lisbon to Sintra' })
+  await sheet.getByRole('button', { name: 'Dump station' }).click()
+
+  await expect.poll(() => poiUrl).toContain('category=dump_station')
+  expect(poiUrl).toContain('leg_id=leg-s1-s2')
+  await sheet.getByRole('button', { name: 'Details for Entsorgung Sintra' }).click()
+  await sheet.getByRole('button', { name: 'Add as stop' }).click()
+
+  await expect(sheet.getByRole('status')).toHaveText('Added Entsorgung Sintra to Day 1.')
+  await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight', 'other'])
+})
+
+test('using overnight parking as lodging asks before replacing the existing lodging', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: { ...trip, vehicle_profile: 'camper' }, role: 'owner' })
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-hotel', 'Hotel Sol', -9.15, 38.73)
+  server.addPlace('poi-parking', 'Stellplatz Seeblick', -9.2, 38.75)
+  server.addLodging('l1', TRIP_ID, 'p-hotel')
+  server.addDay('d1', TRIP_ID, 0, null, 'l1')
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/places/nearby*', (route) => route.fulfill({ json: [parking] }))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Overnight parking' }).click()
+  await sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' }).click()
+  await sheet.getByRole('button', { name: 'Use as lodging' }).click()
+
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Replace the lodging?' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Day 1 already sleeps at Hotel Sol. This place replaces it.')).toBeVisible()
+
+  // Cancel keeps the hotel.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(server.days[0].lodging_id).toBe('l1')
+
+  await sheet.getByRole('button', { name: 'Use as lodging' }).click()
+  await dialog.getByRole('button', { name: 'Replace lodging' }).click()
+  await expect(sheet.getByRole('status').filter({ hasText: 'is now where you sleep on Day 1' })).toBeVisible()
+  await expect.poll(() => server.days[0].lodging_id).not.toBe('l1')
+  expect(server.days[0].lodging_id).not.toBeNull()
+})
+
+test('car trip keeps the old chips without camper ones', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: { ...trip, vehicle_profile: 'car' }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Lisbon', -9.14, 38.72)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Campsites' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Fuel' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Chargers' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Overnight parking' })).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: 'Dump station' })).toHaveCount(0)
+})

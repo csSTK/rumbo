@@ -102,3 +102,50 @@ test('use a hotel booking as lodging from its detail page', async ({ page, api }
   await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).map((l) => l.booking_id)).toEqual(['b-hotel'])
   await expect.poll(() => server.days.map((d) => d.lodging_id !== null)).toEqual([true, true, false])
 })
+
+test('the hotel search shows a spinner while Overpass is slow, an error with Retry when it fails, and recovers', async ({ page, api }) => {
+  test.setTimeout(90_000)
+  await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addStay('A', TRIP_ID, 0, 'p-lisbon', 3)
+  server.addDay('d1', TRIP_ID, 0, 'A')
+  server.addDay('d2', TRIP_ID, 1, 'A')
+  server.addDay('d3', TRIP_ID, 2, 'A')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  // The first search hangs until released, then fails (429 is not retried by the query client); the second succeeds.
+  let calls = 0
+  let release: () => void = () => {}
+  const slow = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/places/accommodation**', async (route) => {
+    calls += 1
+    if (calls === 1) {
+      await slow
+      await route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Too many requests' } })
+    } else {
+      await route.fulfill({ json: [result('p-alfama', 'Hotel Alfama', 'hotel')] })
+    }
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const stay = page.getByRole('region', { name: 'Day plan' }).getByRole('group', { name: 'Stay Lisbon' })
+  await stay.getByRole('button', { name: 'Add hotel' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Place to sleep' })
+  await dialog.getByRole('searchbox', { name: 'Search by name' }).fill('Alf')
+
+  await expect(dialog.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  release()
+  const error = dialog.getByRole('alert')
+  await expect(error).toContainText('Too many searches. Try again in a minute.')
+  await expect(dialog.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /Hotel Alfama/ })).toHaveCount(0)
+
+  await error.getByRole('button', { name: 'Retry' }).click()
+  await expect(dialog.getByRole('button', { name: /Hotel Alfama/ })).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  expect(calls).toBe(2)
+})

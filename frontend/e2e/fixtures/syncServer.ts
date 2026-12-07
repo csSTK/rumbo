@@ -325,6 +325,7 @@ export class FakeSyncServer {
     }
     if (c.table === 'days' && fields.lodging_id != null) fields.lodging_id = this.resolveDayLodging(row.trip_id, fields.lodging_id)
     const oldLodging = row.lodging_id
+    const oldChecklistOwner = row.private_user_id ?? null
     Object.assign(row, fields)
     if (c.table === 'days' && oldLodging != null && row.lodging_id !== oldLodging) this.dropIfEmpty(oldLodging)
     // The server converts the fuel price into the trip currency; the fake only handles the same currency.
@@ -340,6 +341,24 @@ export class FakeSyncServer {
       if (fields.private) row.assignee_user_id = 'u1'
     }
     if (c.table === 'checklist_items') row.private = row.private_user_id != null
+    if (c.table === 'checklist_items' && (position !== undefined || (row.private_user_id ?? null) !== oldChecklistOwner)) {
+      // Like the server: a move between the shared and my private position space closes the old one up
+      // and appends to the new one; a position inserts there; each space stays 0..n-1.
+      const space = (owner: unknown) =>
+        this.checklist_items
+          .filter((r) => !r.deleted_at && r !== row && (r.private_user_id ?? null) === owner && r.trip_id === row.trip_id)
+          .sort((a, b) => (a.position as number) - (b.position as number))
+      const renumber = (list: Row[]) =>
+        list.forEach((r, i) => {
+          if (r.position === i) return
+          r.position = i
+          if (r !== row) r.version += 1
+        })
+      if ((row.private_user_id ?? null) !== oldChecklistOwner) renumber(space(oldChecklistOwner))
+      const order = space(row.private_user_id ?? null)
+      order.splice(position === undefined ? order.length : Math.min(Number(position), order.length), 0, row)
+      renumber(order)
+    }
     if (position !== undefined && c.table === 'stops') {
       const order = this.liveStops(row.day_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)
@@ -348,6 +367,18 @@ export class FakeSyncServer {
           s.position = i
           if (s !== row) s.version += 1
         }
+      })
+    }
+    if (position !== undefined && c.table === 'wishlist_items') {
+      // Like the server: the moved item lands at `position` and the others close up (0..n-1).
+      const order = this.wishlist_items
+        .filter((r) => !r.deleted_at && r !== row && r.trip_id === row.trip_id)
+        .sort((a, b) => (a.position as number) - (b.position as number))
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((r, i) => {
+        if (r.position === i) return
+        r.position = i
+        if (r !== row) r.version += 1
       })
     }
     if (position !== undefined && c.table === 'stays') {
