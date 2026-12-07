@@ -215,3 +215,32 @@ test('Today says routing is unavailable and Retry asks the server again', async 
   await retry.click()
   await expect.poll(() => recomputes).toBeGreaterThan(before)
 })
+
+const expense = (id: string, spent_on: string, amount_minor: number, note: string) => ({
+  id, version: 1, trip_id: TRIP_ID, day_id: null, booking_id: null, paid_by_user_id: 'u1', category: 'food',
+  amount_minor, currency: 'EUR', amount_trip_minor: amount_minor, fx_rate: '1', spent_on, note,
+  split_method: 'none', shares: [], created_at: NOW, updated_at: NOW, deleted_at: null,
+})
+
+test('Today on a day without stops still shows its bookings and what was spent against the budget', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  Object.assign(server.trips[0], { daily_budget_minor: 10000, daily_budget_currency: 'EUR' })
+  server.addDay('d3', TRIP_ID, 2) // 2027-07-14, no stops
+  server.addBooking('b2', TRIP_ID, { type: 'other', provider: 'Casa da Musica', starts_at: '2027-07-14T10:00:00Z', ends_at: '2027-07-14T12:00:00Z' })
+  server.expenses.push(expense('x-today', '2027-07-14', 4200, 'Lunch'), expense('x-other', '2027-07-13', 9900, 'Dinner'))
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-14T08:00:00Z')
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  await expect(page.getByRole('heading', { name: /Day 3/ })).toBeVisible()
+  await expect(page.getByText('Nothing planned for today')).toBeVisible()
+  await expect(page.getByRole('list', { name: "Today's stops" })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Next leg' })).toHaveCount(0)
+  const bookings = page.getByRole('list', { name: "Today's bookings" })
+  await expect(bookings).toContainText('Casa da Musica')
+  await expect(bookings).toContainText('Hotel Sol')
+  const spending = page.getByRole('region', { name: "Today's spending" })
+  await expect(spending).toContainText('€42.00 of €100.00') // only today's expense counts
+  await expect(spending).not.toContainText('Over budget')
+  await expect(spending.getByRole('button', { name: 'Add expense' })).toBeVisible()
+})
