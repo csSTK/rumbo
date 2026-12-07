@@ -22,6 +22,7 @@ from rumbo.notes import models as _notes_models  # noqa: F401  (registers tables
 from rumbo.notifications import models as _notifications_models  # noqa: F401  (registers tables)
 from rumbo.planner import models as _planner_models  # noqa: F401  (registers tables)
 from rumbo.polls import models as _polls_models  # noqa: F401  (registers tables)
+from rumbo.templates import models as _templates_models  # noqa: F401  (registers tables)
 from rumbo.trips import models as _trips_models  # noqa: F401  (registers tables)
 from rumbo.wishlist import models as _wishlist_models  # noqa: F401  (registers tables)
 
