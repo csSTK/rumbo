@@ -24,7 +24,13 @@ async function blockTiles(page: Page) {
   )
 }
 
-async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api'], travel: unknown) {
+async function setup(
+  page: Page,
+  api: Parameters<Parameters<typeof test>[2]>[0]['api'],
+  travel: unknown | unknown[],
+  text = 'Here are some options.',
+) {
+  const travels = Array.isArray(travel) ? travel : [travel]
   api.signedIn()
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
@@ -47,8 +53,8 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
       status: 200,
       contentType: 'text/event-stream',
       body:
-        sse('text', { delta: 'Here are some options.' }) +
-        sse('done', { message_id: 'm1', limit_reached: false, places: [], travel_results: [travel] }),
+        sse('text', { delta: text }) +
+        sse('done', { message_id: 'm1', limit_reached: false, places: [], travel_results: travels }),
     })
   })
 }
@@ -105,4 +111,36 @@ test('travel search: a failed search says so and keeps the links', async ({ page
   const cards = chat.getByRole('region', { name: 'Travel options' })
   await expect(cards.getByText(/did not work this time/)).toBeVisible()
   await expect(cards.getByRole('link', { name: /^Google Flights/ })).toBeVisible()
+})
+
+test('travel search: three stays in one reply show three headings, one limit note and no markdown link text', async ({ page, api }) => {
+  const stay = (place: string, checkIn: string, checkOut: string) => ({
+    query: {
+      kind: 'accommodation', from: null, to: null, place: { name: place, lat: 38.7, lon: -9.1 }, depart_date: null,
+      return_date: null, check_in: checkIn, check_out: checkOut, travellers: 2,
+    },
+  })
+  const found = {
+    ...stay('Porto', '2027-05-01', '2027-05-03'), mode: 'web', reason: null, error: null,
+    results: [{
+      kind: 'accommodation', title: 'Hotel Aliados', provider: 'Booking.com', depart_at: null, arrive_at: null,
+      check_in: '2027-05-01', check_out: '2027-05-03', price: 239.6, currency: 'EUR', price_basis: 'per_night',
+      note: 'Breakfast included', price_is_estimate: true, url: 'https://www.booking.com/hotel/pt/aliados.html',
+    }],
+  }
+  const lisbon = { ...stay('Lisbon', '2027-05-03', '2027-05-05'), mode: 'links', reason: null, error: 'search_limit', results: [] }
+  const faro = { ...stay('Faro', '2027-05-05', '2027-05-07'), mode: 'links', reason: null, error: 'search_limit', results: [] }
+  await setup(page, api, [found, lisbon, faro], 'See [the Aliados page](https://www.booking.com/hotel/pt/aliados.html) first.')
+  const chat = await ask(page)
+  const cards = chat.getByRole('region', { name: 'Travel options' })
+  const headings = cards.getByRole('heading', { level: 3 })
+  await expect(headings).toHaveCount(3)
+  await expect(headings.nth(0)).toContainText('Porto')
+  await expect(headings.nth(1)).toContainText('Lisbon')
+  await expect(headings.nth(2)).toContainText('Faro')
+  await expect(cards.getByText(/That is the most travel searches for one message/)).toHaveCount(1)
+  await expect(cards.getByText(/per night/)).toBeVisible()
+  await expect(cards.getByRole('link', { name: /^Trip\.com/ })).toHaveCount(3)
+  await expect(chat.getByText('See the Aliados page first.')).toBeVisible()
+  await expect(chat.getByRole('link', { name: 'the Aliados page' })).toHaveCount(0)
 })
