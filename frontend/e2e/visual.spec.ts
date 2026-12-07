@@ -131,7 +131,7 @@ function tripServer(role = 'owner', title = trip.title) {
   server.addPlace('p-faro', 'Faro', -7.93, 37.02)
   server.addStop('s1', 'd1', 0, 'p-lisbon')
   server.addStop('s2', 'd1', 1, 'p-sintra')
-  server.addStop('s3', 'd1', 2, 'p-porto', { kind: 'campsite' })
+  server.addStop('s3', 'd1', 2, 'p-porto', { kind: 'sleep' })
   server.addStop('s4', 'd2', 0, 'p-faro')
   return server
 }
