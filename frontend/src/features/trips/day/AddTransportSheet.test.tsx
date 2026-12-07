@@ -146,9 +146,17 @@ describe("transport defaults", () => {
   const stays = [stay("a", brief("p-a", "Lisbon", null), [0, 1]), stay("b", brief("p-b", "Porto", null), [3, 4])];
 
   it("gap: previous stay to the next stay, first gap from the origin, last gap back to it", () => {
-    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01")).toMatchObject({ from: { name: "Lisbon" }, to: { name: "Porto" }, date: "2027-06-04" });
-    expect(gapDefaults(stays, stays[0], HAM, "2027-06-01")).toMatchObject({ from: { name: "Hamburg" }, to: { name: "Lisbon" } });
-    expect(gapDefaults(stays, null, HAM, "2027-06-01")).toMatchObject({ from: { name: "Porto" }, to: { name: "Hamburg" }, date: "2027-06-06" });
+    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01")).toMatchObject({ from: { name: "Lisbon" }, to: { name: "Porto" }, date: "2027-06-02" });
+    expect(gapDefaults(stays, stays[0], HAM, "2027-06-01")).toMatchObject({ from: { name: "Hamburg" }, to: { name: "Lisbon" }, date: "2027-06-01" });
+    expect(gapDefaults(stays, null, HAM, "2027-06-01")).toMatchObject({ from: { name: "Porto" }, to: { name: "Hamburg" }, date: "2027-06-05" });
+  });
+
+  it("gap: never departs after the arrival, also when the first stay starts on a later day", () => {
+    const late = [stay("c", brief("p-c", "Beijing", null), [1, 2])];
+    expect(gapDefaults(late, late[0], HAM, "2027-06-01")).toMatchObject({ date: "2027-06-01" });
+    const first = [stay("d", brief("p-d", "Beijing", null), [0, 1])];
+    expect(gapDefaults(first, first[0], HAM, "2027-06-01")).toMatchObject({ date: "2027-06-01" });
+    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01").date! <= "2027-06-04").toBe(true);
   });
 
   it("day: a travel day between stays, and no origin means search", () => {
