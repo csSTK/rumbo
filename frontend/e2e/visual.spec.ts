@@ -7,6 +7,7 @@
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { type ApiMock, expect, test } from './fixtures/api'
+import { sheetClipping } from './fixtures/overflow'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const STYLE = fileURLToPath(new URL('./fixtures/visual.css', import.meta.url))
@@ -118,7 +119,8 @@ async function expectNoOverflow(page: Page) {
     }
     return out
   })
-  expect(bad).toEqual([])
+  // .glass-sheet is overflow:hidden, so the checks above never see content clipped inside it.
+  expect([...bad, ...(await sheetClipping(page))]).toEqual([])
 }
 
 function tripServer(role = 'owner', title = trip.title) {
