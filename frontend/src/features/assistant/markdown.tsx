@@ -15,6 +15,15 @@ function matchingParen(src: string, open: number): number {
   return -1
 }
 
+/** A `[label](url)` starting at `i`: its label and the index after it; null when the link is not closed. */
+function linkAt(src: string, i: number): { label: string; next: number } | null {
+  const close = src.indexOf(']', i + 1)
+  if (!(i + 1 < close) || src[close + 1] !== '(') return null
+  const end = matchingParen(src, close + 1)
+  if (!(close + 1 < end)) return null
+  return { label: src.slice(i + 1, close), next: end + 1 }
+}
+
 /**
  * Inline markers: `code`, **bold**, *italic*, and [label](url) which shows only the label (links are not
  * clickable and the URL is never shown). A marker without its closing partner (a reply that is still
@@ -41,12 +50,11 @@ function inline(src: string, render: TextRenderer, key = ''): ReactNode[] {
       }
     } else if (rest.startsWith('[')) {
       // Links are not clickable: only the label is shown, the URL never appears. Unclosed syntax stays literal.
-      const close = src.indexOf(']', i + 1)
-      const end = close > i + 1 && src[close + 1] === '(' ? matchingParen(src, close + 1) : -1
-      if (end > close + 1) {
+      const link = linkAt(src, i)
+      if (link) {
         flush()
-        out.push(<Fragment key={`${key}l${n++}`}>{inline(src.slice(i + 1, close), render, `${key}l${n}-`)}</Fragment>)
-        i = end + 1
+        out.push(<Fragment key={`${key}l${n++}`}>{inline(link.label, render, `${key}l${n}-`)}</Fragment>)
+        i = link.next
         continue
       }
     } else if (rest.startsWith('**')) {
