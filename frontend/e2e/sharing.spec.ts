@@ -266,3 +266,118 @@ test('the shared page groups days under stays and expands collapsed free days', 
   await toggle.click()
   await expect(stay.getByRole('region', { name: 'Day 2' })).toBeVisible()
 })
+
+/** A stateful share-link backend: the link keeps the flags it was created with, like the server. */
+function mockShareLinkServer(api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
+  const state = { active: false, include_wishlist: false, creates: [] as unknown[], copies: [] as unknown[], copiedWithWishlist: [] as boolean[] }
+  const status = () => ({
+    active: state.active,
+    created_at: state.active ? '2026-11-09T10:00:00Z' : null,
+    include_origin: false,
+    include_wishlist: state.active && state.include_wishlist,
+  })
+  api.mock('GET', `/api/trips/${id}/share-link`, { respond: status })
+  api.mock('POST', `/api/trips/${id}/share-link`, {
+    status: 201,
+    respond: (req) => {
+      const body = JSON.parse(req.postData() ?? '{}')
+      state.creates.push(body)
+      state.active = true
+      state.include_wishlist = body.include_wishlist === true
+      return { token: TOKEN, created_at: '2026-11-09T10:00:00Z' }
+    },
+  })
+  api.mock('DELETE', `/api/trips/${id}/share-link`, {
+    status: 204,
+    respond: () => {
+      state.active = false
+      state.include_wishlist = false
+      return null
+    },
+  })
+  return state
+}
+
+async function openShareDialog(page: Page) {
+  await page.goto(`/trips/${id}`)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Share' }).click()
+  return page.getByRole('dialog', { name: 'Share this trip' })
+}
+
+test('turning on Copy wishlist before creating a link sends include_wishlist with the create call', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  const server = mockShareLinkServer(api)
+
+  const dialog = await openShareDialog(page)
+  const sw = dialog.getByRole('switch', { name: 'Copy wishlist' })
+  await expect(sw).not.toBeChecked()
+  await sw.click()
+  await expect(sw).toBeChecked()
+  expect(server.creates).toEqual([])
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  await expect(dialog.getByLabel('Share link')).toHaveValue(/\/shared\/tok_AbC-123$/)
+  expect(server.creates).toEqual([{ include_origin: false, include_wishlist: true }])
+  await expect(sw).toBeChecked()
+})
+
+test('revoking and recreating a link starts with Copy wishlist off again', async ({ page, api }) => {
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  const server = mockShareLinkServer(api)
+
+  const dialog = await openShareDialog(page)
+  const sw = dialog.getByRole('switch', { name: 'Copy wishlist' })
+  await sw.click()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  await expect(dialog.getByLabel('Share link')).toBeVisible()
+  await expect(sw).toBeChecked()
+
+  await dialog.getByRole('button', { name: 'Revoke link' }).click()
+  await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible()
+  await expect(sw).not.toBeChecked()
+
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  await expect(dialog.getByLabel('Share link')).toBeVisible()
+  await expect(sw).not.toBeChecked()
+  expect(server.creates).toEqual([
+    { include_origin: false, include_wishlist: true },
+    { include_origin: false, include_wishlist: false },
+  ])
+})
+
+test('a signed-in visitor copies a trip from a link created with Copy wishlist on', async ({ page, api }) => {
+  const copyId = '22222222-2222-4222-8222-222222222222'
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
+  api.mock('GET', `/api/trips/${copyId}/feasibility`, { body: [] })
+  const server = mockShareLinkServer(api)
+  api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
+  api.mock('POST', `/api/shared/${TOKEN}/copy`, {
+    status: 201,
+    respond: (req) => {
+      server.copies.push(req.postDataJSON())
+      // The server decides from the link's stored flag; the client sends only the start date.
+      server.copiedWithWishlist.push(server.include_wishlist)
+      return { ...trip, id: copyId, role: 'owner' }
+    },
+  })
+
+  const dialog = await openShareDialog(page)
+  await dialog.getByRole('switch', { name: 'Copy wishlist' }).click()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  const url = await dialog.getByLabel('Share link').inputValue()
+
+  await page.goto(new URL(url).pathname)
+  await page.getByRole('button', { name: 'Copy to my trips' }).click()
+  const copy = page.getByRole('dialog', { name: 'Copy to my trips' })
+  await copy.getByLabel('Start date').fill('2027-08-01')
+  await copy.getByRole('button', { name: 'Copy trip' }).click()
+  await expect(page).toHaveURL(new RegExp(`/trips/${copyId}$`))
+  expect(server.copies).toEqual([{ start_date: '2027-08-01' }])
+  expect(server.copiedWithWishlist).toEqual([true])
+})
