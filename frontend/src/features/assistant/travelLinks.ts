@@ -24,7 +24,7 @@ export interface TravelQuery {
 }
 
 export interface TravelLink {
-  site: "google_flights" | "booking" | "google_hotels" | "rome2rio" | "google_maps";
+  site: "google_flights" | "booking" | "google_hotels" | "trip_com" | "rome2rio" | "google_maps";
   labelKey: string;
   url: string;
 }
@@ -94,9 +94,18 @@ function accommodation(q: TravelQuery): TravelLink[] {
   if (checkIn && checkOut) text += ` from ${checkIn} to ${checkOut}`;
   if (guests) text += ` for ${guests} guests`;
 
+  const trip: Record<string, string> = { destName: place };
+  if (checkIn) trip.checkin = checkIn;
+  if (checkOut) trip.checkout = checkOut;
+  if (guests) {
+    trip.adult = String(guests);
+    trip.crn = "1";
+  }
+
   return [
     link("booking", `https://www.booking.com/searchresults.html?${query(booking)}`),
     link("google_hotels", `https://www.google.com/travel/search?${query({ q: text })}`),
+    link("trip_com", `https://www.trip.com/hotels/list?${query(trip)}`),
   ];
 }
 
@@ -116,8 +125,9 @@ function ground(q: TravelQuery): TravelLink[] {
 
 /**
  * Prefilled search links on booking sites for a travel query. Pure and offline: no affiliate or
- * tracking parameters, only places, dates and the traveller count. Sites that need station or IATA
- * codes (Trainline, Omio, trip.com) are left out. Returns [] when a required place is missing.
+ * tracking parameters, only places, dates and the traveller count. Trip.com is used for hotels
+ * (destName search); Trainline and Omio (and Trip.com for flights and trains) are left out because
+ * they need station or IATA codes. Returns [] when a required place is missing.
  */
 export function travelLinks(q: TravelQuery): TravelLink[] {
   if (q.kind === "flight") return flights(q);

@@ -40,6 +40,7 @@ describe("travelLinks", () => {
     expect(urls(stay)).toEqual([
       "https://www.booking.com/searchresults.html?ss=K%C3%B6ln+Altstadt&checkin=2026-05-01&checkout=2026-05-03&group_adults=3&no_rooms=1",
       "https://www.google.com/travel/search?q=Hotels+in+K%C3%B6ln+Altstadt+from+2026-05-01+to+2026-05-03+for+3+guests",
+      "https://www.trip.com/hotels/list?destName=K%C3%B6ln+Altstadt&checkin=2026-05-01&checkout=2026-05-03&adult=3&crn=1",
     ]);
   });
 
@@ -69,6 +70,7 @@ describe("travelLinks", () => {
     expect(urls({ kind: "accommodation", place: { name: "Lisbon" } })).toEqual([
       "https://www.booking.com/searchresults.html?ss=Lisbon",
       "https://www.google.com/travel/search?q=Hotels+in+Lisbon",
+      "https://www.trip.com/hotels/list?destName=Lisbon",
     ]);
   });
 
@@ -100,14 +102,21 @@ describe("travelLinks", () => {
   });
 
   it("drops invalid dates and traveller counts", () => {
-    const [url] = urls({
+    const all = urls({
       kind: "accommodation",
       place: { name: "Lisbon" },
       check_in: "05/01/2026",
       check_out: "2026-13-40",
       travellers: 0,
     });
-    expect(url).toBe("https://www.booking.com/searchresults.html?ss=Lisbon");
+    expect(all[0]).toBe("https://www.booking.com/searchresults.html?ss=Lisbon");
+    expect(all[2]).toBe("https://www.trip.com/hotels/list?destName=Lisbon");
+  });
+
+  it("puts Trip.com third with only place, dates, adults and rooms", () => {
+    const u = new URL(urls(stay)[2]);
+    expect(u.origin + u.pathname).toBe("https://www.trip.com/hotels/list");
+    expect([...u.searchParams.keys()].sort()).toEqual(["adult", "checkin", "checkout", "crn", "destName"]);
   });
 
   it("uses https only and no affiliate or tracking parameters", () => {
