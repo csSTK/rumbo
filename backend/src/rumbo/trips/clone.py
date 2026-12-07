@@ -1,4 +1,4 @@
-"""Create a new trip from a TripSnapshot (share-link copy; later duplicate and templates).
+"""Create a new trip from a TripSnapshot (share-link copy, duplicate; later templates).
 
 The trip, its owner membership, places, stays, lodgings, days, stops, packing items and wishlist
 are written in ONE transaction through the itinerary and checklist services with `commit=False`;
@@ -28,7 +28,9 @@ from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import DayCreate, DayUpdate, StopCreate, StopKind
 from rumbo.trips.models import Lodging, Place, Stay, Trip, TripMember
-from rumbo.trips.service import _apply_fuel
+from rumbo.trips.schemas import TripOut
+from rumbo.trips.service import _apply_fuel, _out
+from rumbo.trips.snapshot import build_snapshot
 from rumbo.trips.snapshot_schemas import SnapshotPlace, TripSnapshot
 from rumbo.wishlist.models import WishlistItem
 
@@ -232,3 +234,28 @@ async def compute_clone_legs(
         await legs.compute(db, trip, routing, pairs)
     except Exception as exc:  # derived data; the clone is already saved
         logger.warning("Leg routing after trip clone failed: %s", type(exc).__name__)
+
+
+async def duplicate_trip(
+    db: AsyncSession,
+    access: TripAccess,
+    routing: Router,
+    title: str | None,
+    start_date: date | None,
+    rates: RateSource | None = None,
+) -> TripOut:
+    """A new trip owned by the caller from the 'member' snapshot of the source (any member role).
+    With `start_date` the copy spans the source's date range (else its day count); without, it is
+    undated. Legs are routed after the commit."""
+    source = access.trip
+    snapshot = await build_snapshot(db, source, "member")
+    span = (
+        source.end_date - source.start_date
+        if source.start_date is not None and source.end_date is not None
+        else None
+    )
+    trip, pairs = await create_trip_from_snapshot(
+        db, access.user, snapshot, title or source.title, start_date, span=span, rates=rates
+    )
+    await compute_clone_legs(db, trip, routing, pairs)
+    return await _out(db, trip, "owner")

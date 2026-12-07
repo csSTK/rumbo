@@ -185,6 +185,8 @@ class Settings(BaseSettings):
         default=60, gt=0, validation_alias="PLACE_SEARCH_RATE_LIMIT"
     )
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
+    # Trip duplicates and template saves/uses per user per minute (each writes a whole trip).
+    template_rate_limit: int = Field(default=20, gt=0, validation_alias="TEMPLATE_RATE_LIMIT")
     # Public calendar-feed requests per client IP per minute (unknown tokens count too).
     calendar_feed_rate_limit: int = Field(
         default=60, gt=0, validation_alias="CALENDAR_FEED_RATE_LIMIT"
