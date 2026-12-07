@@ -6,18 +6,26 @@ import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { Sheet } from '../../shared/ui/Sheet'
-import { saveTripAsTemplate, templatesKey } from './api'
+import { saveSharedAsTemplate, saveTripAsTemplate, templatesKey } from './api'
 import '../trips/create-trip-sheet.css'
 import './templates.css'
 
 const MAX_TITLE = 200
 const MAX_DESCRIPTION = 2000
 
+/** The trip to save: one of the user's own (`tripId`) or a shared page's trip (`token`, plan without notes). */
+export type SaveTemplateSource = { tripId: string; token?: undefined } | { token: string; tripId?: undefined }
+
 /**
  * Saves a trip's plan as a template: name (prefilled with the trip title) and an optional description.
  * Needs a connection. After saving the sheet confirms and links to My templates.
  */
-export function SaveTemplateSheet({ tripId, tripTitle, onClose }: { tripId: string; tripTitle: string; onClose: () => void }) {
+export function SaveTemplateSheet({
+  tripId,
+  token,
+  tripTitle,
+  onClose,
+}: SaveTemplateSource & { tripTitle: string; onClose: () => void }) {
   const { t } = useTranslation('templates')
   const online = useOnlineStatus()
   const client = useQueryClient()
@@ -41,7 +49,9 @@ export function SaveTemplateSheet({ tripId, tripTitle, onClose }: { tripId: stri
     setSaving(true)
     setError(null)
     try {
-      await saveTripAsTemplate(tripId, { title: title.trim(), description: description.trim() || null })
+      const body = { title: title.trim(), description: description.trim() || null }
+      if (token !== undefined) await saveSharedAsTemplate(token, body)
+      else await saveTripAsTemplate(tripId, body)
       await client.invalidateQueries({ queryKey: templatesKey })
       setSaved(true)
     } catch (e) {
@@ -99,7 +109,7 @@ export function SaveTemplateSheet({ tripId, tripTitle, onClose }: { tripId: stri
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
-          <p className="sheet__text">{t('save.copies')}</p>
+          <p className="sheet__text">{token !== undefined ? t('save.copiesShared') : t('save.copies')}</p>
           {!online && (
             <p id={offlineId} className="sheet__text">
               {t('sheet.offline')}

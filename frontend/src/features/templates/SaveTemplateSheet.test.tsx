@@ -82,6 +82,24 @@ describe('SaveTemplateSheet', () => {
     expect(screen.getByText('You are offline. Connect to the internet to copy or save a plan.')).toBeInTheDocument()
   })
 
+  it('saves a shared trip through its token and says the notes are left out', async () => {
+    apiFetch.mockResolvedValue(SAVED)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await renderWithI18n(
+      <QueryClientProvider client={client}>
+        <SaveTemplateSheet token="tok/1" tripTitle="Portugal" onClose={() => {}} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByText('Copies the plan without notes.')).toBeInTheDocument()
+    expect(screen.queryByText('Copies the plan, not bookings, expenses, photos or private notes.')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }))
+    expect(await screen.findByText('Template saved.')).toBeInTheDocument()
+    expect(apiFetch).toHaveBeenCalledWith('/shared/tok%2F1/templates', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Portugal', description: null }),
+    })
+  })
+
   it('shows German texts', async () => {
     await renderSheet('de')
     expect(screen.getByRole('dialog', { name: 'Als Vorlage speichern' })).toBeInTheDocument()
