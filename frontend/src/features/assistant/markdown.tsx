@@ -5,8 +5,19 @@ export type TextRenderer = (text: string) => ReactNode
 
 const plain: TextRenderer = (text) => text
 
+/** Index of the `)` closing the `(` at `open`, honouring nested parentheses in the URL; -1 when unclosed. */
+function matchingParen(src: string, open: number): number {
+  let depth = 0
+  for (let k = open; k < src.length; k++) {
+    if (src[k] === '(') depth++
+    else if (src[k] === ')' && --depth === 0) return k
+  }
+  return -1
+}
+
 /**
- * Inline markers: `code`, **bold**, *italic*. A marker without its closing partner (a reply that is still
+ * Inline markers: `code`, **bold**, *italic*, and [label](url) which shows only the label (links are not
+ * clickable and the URL is never shown). A marker without its closing partner (a reply that is still
  * streaming) stays literal text. Output is React elements only, no HTML is ever parsed.
  */
 function inline(src: string, render: TextRenderer, key = ''): ReactNode[] {
@@ -25,6 +36,16 @@ function inline(src: string, render: TextRenderer, key = ''): ReactNode[] {
       if (end > i + 1) {
         flush()
         out.push(<code key={`${key}c${n++}`}>{src.slice(i + 1, end)}</code>)
+        i = end + 1
+        continue
+      }
+    } else if (rest.startsWith('[')) {
+      // Links are not clickable: only the label is shown, the URL never appears. Unclosed syntax stays literal.
+      const close = src.indexOf(']', i + 1)
+      const end = close > i + 1 && src[close + 1] === '(' ? matchingParen(src, close + 1) : -1
+      if (end > close + 1) {
+        flush()
+        out.push(<Fragment key={`${key}l${n++}`}>{inline(src.slice(i + 1, close), render, `${key}l${n}-`)}</Fragment>)
         i = end + 1
         continue
       }
@@ -81,7 +102,7 @@ function blocks(text: string): Block[] {
   return result.filter((b) => b.type !== 'p' || b.lines.length > 0)
 }
 
-/** A small, safe markdown subset: paragraphs, line breaks, bold, italic, inline code and lists. Everything else is text. */
+/** A small, safe markdown subset: paragraphs, line breaks, bold, italic, inline code, link labels and lists. Everything else is text. */
 export function Markdown({ text, renderText = plain }: { text: string; renderText?: TextRenderer }) {
   return (
     <>

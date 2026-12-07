@@ -27,15 +27,42 @@ describe('Markdown', () => {
     expect(c.textContent).toContain('<script>alert(1)</script>')
     expect(c.textContent).toContain('<img src=x onerror=alert(1)>')
   })
-  it('does not make links clickable', () => {
-    const c = html('[x](javascript:alert(1)) and https://example.com')
+  it('renders a link as its label text only, with no element and no URL', () => {
+    const c = html('Book [de.trip.com](https://de.trip.com/?locale=de-de) now')
+    expect(c.textContent).toBe('Book de.trip.com now')
     expect(c.querySelector('a')).toBeNull()
-    expect(c.textContent).toContain('[x](javascript:alert(1))')
+    expect(c.textContent).not.toContain('[')
+    expect(c.textContent).not.toContain('](')
+    expect(c.textContent).not.toContain('https://')
+  })
+  it('renders a link label with bold inside a list item', () => {
+    const c = html('- Book [**Lisbon** hotel](https://h.example) now\n- second')
+    const first = c.querySelector('ul > li')
+    expect(first?.textContent).toBe('Book Lisbon hotel now')
+    expect(first?.querySelector('strong')?.textContent).toBe('Lisbon')
+    expect(c.querySelector('a')).toBeNull()
+    expect(c.textContent).not.toContain('https://')
+  })
+  it('shows a javascript link as its label only, with no href', () => {
+    const c = html('x [x](javascript:alert(1))')
+    expect(c.textContent).toBe('x x')
+    expect(c.querySelector('[href]')).toBeNull()
+    expect(c.textContent).not.toContain('javascript')
+  })
+  it('keeps bare URLs as plain text', () => {
+    const c = html('see https://example.com today')
+    expect(c.querySelector('a')).toBeNull()
+    expect(c.textContent).toBe('see https://example.com today')
   })
   it('leaves unclosed markers as text while streaming', () => {
     const c = html('so **bold start and *it and `code')
     expect(c.querySelector('strong, em, code')).toBeNull()
     expect(c.textContent).toBe('so **bold start and *it and `code')
+  })
+  it('leaves an unclosed link as text while streaming', () => {
+    expect(html('see [abc](').textContent).toBe('see [abc](')
+    expect(html('see [abc](https://ex').textContent).toBe('see [abc](https://ex')
+    expect(html('see [abc] and more').textContent).toBe('see [abc] and more')
   })
   it('renders text through the text renderer', () => {
     const c = render(<Markdown text="**Day 1** ok" renderText={(t) => t.toUpperCase()} />).container
