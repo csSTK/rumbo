@@ -106,3 +106,42 @@ test('an oversized file shows the error and uploads nothing', async ({ page, api
   })
   await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('This file is too large. The limit is 2 MB.')
 })
+
+test('a place_quota answer on confirm shows the daily-limit error and saves nothing', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { body: { rows: PREVIEW, place_quota_remaining: 200 } })
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import`, {
+    status: 429, body: { code: 'place_quota', message: 'Daily place quota reached' },
+  })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Add 2 places' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The daily limit of new places is reached. Try again tomorrow.')
+  await expect(dialog.getByRole('button', { name: 'Add 2 places' })).toBeVisible()
+  expect(server.wishlist_items).toHaveLength(0)
+})
+
+test('an unreachable server on upload shows the network error', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await page.route(`**/api/trips/${TRIP_ID}/wishlist/import/preview`, (route) => route.abort('connectionrefused'))
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
+    'Could not reach the server. Check your connection and try again.',
+  )
+})
+
+test('an unknown server error on upload shows the generic import error', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { status: 500, body: { code: 'boom', message: 'x' } })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('The import failed. Try again.')
+})

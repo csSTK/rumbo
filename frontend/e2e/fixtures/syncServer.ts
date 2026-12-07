@@ -369,6 +369,18 @@ export class FakeSyncServer {
         }
       })
     }
+    if (position !== undefined && c.table === 'wishlist_items') {
+      // Like the server: the moved item lands at `position` and the others close up (0..n-1).
+      const order = this.wishlist_items
+        .filter((r) => !r.deleted_at && r !== row && r.trip_id === row.trip_id)
+        .sort((a, b) => (a.position as number) - (b.position as number))
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((r, i) => {
+        if (r.position === i) return
+        r.position = i
+        if (r !== row) r.version += 1
+      })
+    }
     if (position !== undefined && c.table === 'stays') {
       const order = this.liveStays(row.trip_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)
