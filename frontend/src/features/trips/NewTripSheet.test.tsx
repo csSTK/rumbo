@@ -6,6 +6,28 @@ import { db } from "../../shared/offline/db";
 import { readStays, readTrip } from "./local";
 import { NewTripSheet } from "./NewTripSheet";
 
+const navigate = vi.hoisted(() => vi.fn());
+const syncNow = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../shared/offline/instance", () => ({ syncEngine: { syncNow } }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), useNavigate: () => navigate }));
+
+const TEMPLATE = {
+  id: "tpl-1",
+  title: "Portugal coast",
+  description: null,
+  travel_style: "road_trip",
+  day_count: 10,
+  stay_names: ["Lisboa", "Porto"],
+  preview_points: [
+    [-9.1, 38.7],
+    [-8.6, 41.1],
+  ],
+  created_at: "2026-11-01T10:00:00Z",
+  updated_at: "2026-11-01T10:00:00Z",
+};
+let templates: unknown[] = [];
+let templateBodies: unknown[] = [];
+
 const markerSpy = vi.fn();
 vi.mock("../map/TripMap", () => ({
   default: ({ markers }: { markers: { name: string }[] }) => {
@@ -43,9 +65,17 @@ let searchStatus = 200;
 beforeEach(async () => {
   await db.clearAll();
   searchStatus = 200;
+  templates = [];
+  templateBodies = [];
+  navigate.mockReset();
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/templates") return Promise.resolve(Response.json(templates));
+      if (url === "/api/templates/tpl-1/trips") {
+        templateBodies.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(Response.json({ id: "new-trip", title: "x" }, { status: 201 }));
+      }
       if (url.startsWith("/api/places/search")) {
         const q = new URL(url, "http://x").searchParams.get("q") ?? "";
         if (q.startsWith("Zz"))
@@ -434,6 +464,46 @@ describe("NewTripSheet", () => {
       await user.type(screen.getByRole("searchbox", { name: "Where to?" }), "Lis");
       await screen.findByRole("button", { name: /Lisbon/ });
       expect(searchUrls().every((u) => !new URL(u, "http://x").searchParams.has("scope"))).toBe(true);
+    });
+  });
+
+  describe("start from a template", () => {
+    it("hides the entry when there are no templates", async () => {
+      setup();
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/templates", expect.anything()));
+      expect(screen.queryByRole("button", { name: "Start from a template" })).not.toBeInTheDocument();
+    });
+
+    it("lists templates, creates the trip with title and start date and opens it", async () => {
+      templates = [TEMPLATE];
+      const { user, onClose } = setup();
+      await user.click(await screen.findByRole("button", { name: "Start from a template" }));
+      const picker = await screen.findByRole("dialog", { name: "Start from a template" });
+      expect(within(picker).getByText("Portugal coast")).toBeInTheDocument();
+      expect(within(picker).getByText("Road trip")).toBeInTheDocument();
+      expect(within(picker).getByText("10 days")).toBeInTheDocument();
+      await user.click(within(picker).getByRole("button", { name: /Portugal coast/ }));
+      const sheet = await screen.findByRole("dialog", { name: "Start a trip from this template" });
+      expect(within(sheet).getByLabelText("Trip title")).toHaveValue("Portugal coast");
+      await user.type(within(sheet).getByLabelText("Start date"), "2027-05-01");
+      await user.click(within(sheet).getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect(templateBodies).toEqual([{ title: "Portugal coast", start_date: "2027-05-01" }]);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { tripId: "new-trip" } }));
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it("shows cached templates offline but disables creating with the explanation", async () => {
+      templates = [TEMPLATE];
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      const { user } = setup();
+      await user.click(await screen.findByRole("button", { name: "Start from a template" }));
+      const picker = await screen.findByRole("dialog", { name: "Start from a template" });
+      expect(within(picker).getByRole("status")).toHaveTextContent(/offline/i);
+      await user.click(within(picker).getByRole("button", { name: /Portugal coast/ }));
+      const sheet = await screen.findByRole("dialog", { name: "Start a trip from this template" });
+      expect(within(sheet).getByRole("button", { name: "Create trip" })).toBeDisabled();
+      expect(within(sheet).getByText(/You are offline/)).toBeInTheDocument();
     });
   });
 });

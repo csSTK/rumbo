@@ -50,5 +50,9 @@
     "cancel": "Abbrechen",
     "close": "Schließen",
     "working": "Einen Moment …"
+  },
+  "picker": {
+    "entry": "Aus Vorlage starten",
+    "title": "Aus Vorlage starten"
   }
 }

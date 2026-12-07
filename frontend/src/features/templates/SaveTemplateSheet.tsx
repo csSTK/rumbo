@@ -70,8 +70,7 @@ export function SaveTemplateSheet({
           <p role="status" className="sheet__text">
             {t('save.saved')}
           </p>
-          {/* The My templates route arrives with the templates page. */}
-          <Link to={'/templates' as '/'} className="sheet__button sheet__button--link">
+          <Link to="/templates" className="sheet__button sheet__button--link">
             {t('menu.myTemplates')}
           </Link>
           <div className="sheet__actions">

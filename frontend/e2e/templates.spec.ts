@@ -128,3 +128,41 @@ test('start a trip from My templates', async ({ page, api }) => {
   await expect(page).toHaveURL(new RegExp(`/trips/${NEW_ID}`))
   expect(body).toEqual({ title: 'Portugal coast', start_date: null })
 })
+
+test('start a trip from a template through Where to?', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.trips = []
+  server.memberships = []
+  serveSync(api, server)
+  const template = {
+    id: 'tpl-1', title: 'Portugal coast', description: null, travel_style: 'road_trip', day_count: 10,
+    stay_names: ['Lisboa', 'Porto'], preview_points: [[-9.1, 38.7], [-8.6, 41.1]],
+    created_at: trip.created_at, updated_at: trip.updated_at,
+  }
+  api.mock('GET', '/api/templates', { body: [template] })
+  let body: unknown = null
+  api.mock('POST', '/api/templates/tpl-1/trips', {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return { ...trip, id: NEW_ID, title: 'Portugal coast' }
+    },
+  })
+  api.mock('GET', `/api/trips/${NEW_ID}/feasibility`, { body: [] })
+  await page.goto('/')
+
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  await page.getByRole('dialog', { name: 'Where to?' }).getByRole('button', { name: 'Start from a template' }).click()
+  const picker = page.getByRole('dialog', { name: 'Start from a template' })
+  await expect(picker.getByText('10 days')).toBeVisible()
+  await picker.getByRole('button', { name: /Portugal coast/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Start a trip from this template' })
+  await sheet.getByLabel('Start date').fill('2027-05-01')
+  await sheet.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/trips/${NEW_ID}`))
+  await expect(page.getByRole('dialog', { name: 'Where to?' })).toHaveCount(0)
+  expect(body).toEqual({ title: 'Portugal coast', start_date: '2027-05-01' })
+})

@@ -50,5 +50,9 @@
     "cancel": "Cancel",
     "close": "Close",
     "working": "Working…"
+  },
+  "picker": {
+    "entry": "Start from a template",
+    "title": "Start from a template"
   }
 }
