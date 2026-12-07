@@ -244,13 +244,26 @@ async def test_falls_back_to_text_when_structured_output_is_rejected() -> None:
     assert len(out.results) == 1 and out.error is None
 
 
-async def test_retry_gets_the_remaining_budget_and_is_skipped_without_one() -> None:
-    client = SearchClient(LlmRequestError("schema"), _answer([_item()]))
+async def test_rejected_request_retries_as_text_with_the_same_budget() -> None:
+    # LlmRequestError: the provider refused the request, nothing was searched or billed
+    client = SearchClient(LlmRequestError("schema with web search"), _answer([_item()]))
+    out = await search_travel_options(client, _flight_query(), max_searches=1)
+    assert [r.web_search_max_uses for r in client.requests] == [1, 1]
+    assert [r.response_schema for r in client.requests] == [RawTravelResults, None]
+    assert len(out.results) == 1 and out.error is None and out.searches == 1
+
+
+async def test_unusable_structured_output_is_not_retried_when_the_budget_is_spent() -> None:
+    # LlmOutputError: the search ran, so its one search is spent
+    client = SearchClient(LlmOutputError("bad"))
+    out = await search_travel_options(client, _flight_query(), max_searches=1)
+    assert len(client.requests) == 1 and out.error == ERR_MALFORMED and out.searches == 1
+
+
+async def test_unusable_structured_output_retry_gets_the_remaining_budget() -> None:
+    client = SearchClient(LlmOutputError("bad"), _answer([_item()]))
     await search_travel_options(client, _flight_query(), max_searches=2)
     assert [r.web_search_max_uses for r in client.requests] == [2, 1]
-    client = SearchClient(LlmRequestError("schema"), _answer([_item()]))
-    out = await search_travel_options(client, _flight_query(), max_searches=1)
-    assert len(client.requests) == 1 and out.error == ERR_MALFORMED
 
 
 async def test_malformed_replies_return_an_error_code() -> None:

@@ -257,10 +257,18 @@ describe('TravelCards', () => {
     expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
   })
 
+  it('words the limit hint without a direction', async () => {
+    await show([search({ mode: 'web', error: 'search_limit' })])
+    expect(screen.getByText(/Use the search links for the other places/)).toBeInTheDocument()
+    expect(screen.queryByText(/below/)).toBeNull()
+  })
+
   it('points to the Bookings import after booking', async () => {
     await show([search({ results: [result()] })])
     expect(
-      screen.getByText('After you book, import the confirmation in Bookings or tell the assistant which one you booked.'),
+      screen.getByText(
+        'After you book, import the confirmation in Bookings, or tell the assistant which one you booked so it can propose it for your plan.',
+      ),
     ).toBeInTheDocument()
   })
 

@@ -139,7 +139,10 @@ test('travel search: three stays in one reply show three headings, one limit not
   await expect(headings.nth(1)).toContainText('Lisbon')
   await expect(headings.nth(2)).toContainText('Faro')
   await expect(cards.getByText(/That is the most travel searches for one message/)).toHaveCount(1)
-  await expect(cards.getByText(/per night/)).toBeVisible()
+  await expect(cards.getByText('approx. €240 per night')).toBeVisible()
+  // the result's domain repeats its provider (Booking.com), so no separate domain line
+  await expect(cards.getByText('booking.com', { exact: true })).toHaveCount(0)
+  await expect(cards.getByText('Booking.com', { exact: true })).toHaveCount(1)
   await expect(cards.getByRole('link', { name: /^Trip\.com/ })).toHaveCount(3)
   await expect(chat.getByText('See the Aliados page first.')).toBeVisible()
   await expect(chat.getByRole('link', { name: 'the Aliados page' })).toHaveCount(0)

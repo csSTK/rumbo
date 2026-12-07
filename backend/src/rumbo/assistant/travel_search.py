@@ -548,7 +548,8 @@ async def search_travel_options(
     rate-limit and connection errors propagate for the caller's usual handling.
 
     `max_searches` is the provider-search budget left (at least 1): it caps the request, and a
-    failed first attempt counts as one search, so the text retry runs only while budget remains.
+    rejected first attempt (`LlmRequestError`) counts as none and an unusable one
+    (`LlmOutputError`) as one search, so the text retry runs only while budget remains.
     `site` (a validated bare hostname) limits the provider search where it can and always drops
     results from other hosts; a filtered search without matching citations is empty, never
     retried unfiltered."""
@@ -566,8 +567,11 @@ async def search_travel_options(
     try:
         try:
             response = await client.complete(request)
-        except LlmRequestError, LlmOutputError:
-            spent = 1
+        except (LlmRequestError, LlmOutputError) as exc:
+            # A rejected request (LlmRequestError, e.g. a Gemini model refusing search together
+            # with a response schema) never searched or billed: the text retry keeps the whole
+            # budget. Unusable output (LlmOutputError) means the search ran: it is spent.
+            spent = 0 if isinstance(exc, LlmRequestError) else 1
             if max_searches - spent < 1:
                 return TravelSearchOutcome(error=ERR_MALFORMED, searches=spent)
             logger.info("travel search: structured output failed, retrying as text")

@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 TOOL_NAME = "search_travel"
 ERR_SEARCH_FAILED = "search_failed"
 ERR_SEARCH_LIMIT = "search_limit"
+CALL_SEARCHES = 1  # provider searches one search_travel call may spend
 LANGUAGES = ("en", "de")  # the only values that reach the sub-call prompt
 MAX_PAST_DAYS = 1
 MAX_AHEAD_DAYS = 3 * 365
@@ -126,13 +127,14 @@ async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
     elif ctx.web_searches_used >= MAX_WEB_SEARCHES:
         out = _out(query, mode="links", error=ERR_SEARCH_LIMIT)
     else:
-        budget = MAX_WEB_SEARCHES - ctx.web_searches_used
-        # Reserve the whole remaining budget before any await: a concurrent call sees none left.
+        # One call may spend one provider search (one place or route), so two places fit a message.
+        budget = min(CALL_SEARCHES, MAX_WEB_SEARCHES - ctx.web_searches_used)
+        # Reserve it before any await: a concurrent call sees it taken.
         ctx.web_searches_used += budget
         try:
             context = await ts.build_travel_context(ctx.db, ctx.trip.id)  # access: ctx.access
         except BaseException:
-            ctx.web_searches_used -= budget  # nothing was sent to the provider: refund all
+            ctx.web_searches_used -= budget  # nothing was sent to the provider: refund it
             raise
         language = ctx.locale if ctx.locale in LANGUAGES else "en"
         # From here the provider may bill even when the call raises or is cancelled, so the full
@@ -158,7 +160,8 @@ async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
     data["searches_left"] = max(0, MAX_WEB_SEARCHES - ctx.web_searches_used)
     if site is not None:
         data["site"] = site
-        data["site_filter_applied"] = bool(filter_applied)
+        if filter_applied is not None:  # only when the sub-call ran
+            data["site_filter_applied"] = filter_applied
     if out.error == ERR_SEARCH_LIMIT:
         data["note"] = "Search limit for this message reached; the app shows links instead."
     return Output(data)
@@ -201,12 +204,14 @@ TRAVEL_TOOLS = [
         "Look up flights, trains, buses, ferries or accommodation for the traveller. Give the "
         "kind, from and to (or place for accommodation), dates and travellers; use real place "
         "names from the trip. Returns options found on the web (prices are estimates) or none; "
-        "either way the app shows booking links under your reply. You cannot book or add "
-        "anything: tell the user to open an option and book it themselves. "
+        "either way the app shows booking links under your reply. You cannot book anything and "
+        "never add a search result to the trip yourself: tell the user to open an option and "
+        "book it themselves. "
         f"At most {MAX_WEB_SEARCHES} searches per message; every result says searches_left, and "
         "at 0 do not call it again. If the user names a booking site, pass it as site (a bare "
         "domain such as trip.com); site_filter_applied false means the provider could not limit "
-        "the search to it. One search covers one place or route.",
+        "the search to it (absent: no search ran). One call is one search for one place or "
+        "route.",
         SearchTravelArgs,
         search_travel,
         "viewer",
