@@ -106,3 +106,106 @@ test('an oversized file shows the error and uploads nothing', async ({ page, api
   })
   await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('This file is too large. The limit is 2 MB.')
 })
+
+test('a place_quota answer on confirm shows the daily-limit error and saves nothing', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { body: { rows: PREVIEW, place_quota_remaining: 200 } })
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import`, {
+    status: 429, body: { code: 'place_quota', message: 'Daily place quota reached' },
+  })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Add 2 places' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The daily limit of new places is reached. Try again tomorrow.')
+  await expect(dialog.getByRole('button', { name: 'Add 2 places' })).toBeVisible()
+  expect(server.wishlist_items).toHaveLength(0)
+})
+
+test('an unreachable server on upload shows the network error', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await page.route(`**/api/trips/${TRIP_ID}/wishlist/import/preview`, (route) => route.abort('connectionrefused'))
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
+    'Could not reach the server. Check your connection and try again.',
+  )
+})
+
+test('an unknown server error on upload shows the generic import error', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { status: 500, body: { code: 'boom', message: 'x' } })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('The import failed. Try again.')
+})
+
+test('far and unsure Takeout matches are flagged and unticked, so the import leaves them out', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  const rows = [
+    { index: 0, name: 'Pasteis de Belem', note: null, status: 'matched', flag: null, distance_km: 2,
+      candidate: { place_id: null, name: 'Pasteis de Belem', longitude: -9.2033, latitude: 38.6975, address: 'Lisbon' } },
+    { index: 1, name: 'Santa Maria', note: null, status: 'matched', flag: 'far', distance_km: 640,
+      candidate: { place_id: null, name: 'Santa Maria', longitude: 2.17, latitude: 41.39, address: 'Barcelona' } },
+    { index: 2, name: 'Cafe Central', note: null, status: 'matched', flag: 'unsure', distance_km: 3,
+      candidate: { place_id: null, name: 'Central Hotel', longitude: -9.14, latitude: 38.71, address: 'Lisbon' } },
+  ]
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { body: { rows, place_quota_remaining: 200 } })
+  let committed: { items: Record<string, unknown>[] } | null = null
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import`, {
+    respond: (request) => {
+      committed = request.postDataJSON()
+      return []
+    },
+  })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  const dialog = page.getByRole('dialog')
+  const far = dialog.getByRole('listitem', { name: 'Santa Maria' })
+  const unsure = dialog.getByRole('listitem', { name: 'Cafe Central' })
+  await expect(far.getByText('Far from your trip, 640 km')).toBeVisible()
+  await expect(far.getByRole('checkbox')).not.toBeChecked()
+  await expect(unsure.getByText('Check this match')).toBeVisible()
+  await expect(unsure.getByRole('checkbox')).not.toBeChecked()
+  await expect(dialog.getByRole('listitem', { name: 'Pasteis de Belem' }).getByRole('checkbox')).toBeChecked()
+  await expect(dialog.getByRole('listitem', { name: 'Pasteis de Belem' }).locator('[data-flag]')).toHaveCount(0)
+
+  await dialog.getByRole('button', { name: 'Add 1 place' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(committed!.items).toEqual([{ name: 'Pasteis de Belem', latitude: 38.6975, longitude: -9.2033 }])
+  expect(server.wishlist_items).toHaveLength(0)
+})
+
+test('a flagged match can still be ticked and is then imported', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  const rows = [
+    { index: 0, name: 'Santa Maria', note: null, status: 'matched', flag: 'far', distance_km: 640,
+      candidate: { place_id: null, name: 'Santa Maria', longitude: 2.17, latitude: 41.39, address: 'Barcelona' } },
+  ]
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, { body: { rows, place_quota_remaining: 200 } })
+  let committed: { items: Record<string, unknown>[] } | null = null
+  api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import`, {
+    respond: (request) => {
+      committed = request.postDataJSON()
+      return []
+    },
+  })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await page.getByRole('button', { name: 'Import from Google Maps' }).click()
+  await page.getByTestId('wishlist-import-file').setInputFiles(KML)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: /^Add/ })).toBeDisabled()
+  await dialog.getByRole('listitem', { name: 'Santa Maria' }).getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Add 1 place' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(committed!.items).toEqual([{ name: 'Santa Maria', latitude: 41.39, longitude: 2.17 }])
+})
