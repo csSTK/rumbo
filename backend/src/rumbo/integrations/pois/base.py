@@ -106,3 +106,29 @@ class PoiSource(Protocol):
     ) -> list[PoiResult]:
         """POIs within `radius_m` of a (longitude, latitude) polyline."""
         ...
+
+
+@dataclass(frozen=True)
+class EmissionZoneRing:
+    """One member line of a zone boundary. Not necessarily closed: members of a relation
+    are joined into polygons later (in PostGIS)."""
+
+    role: str  # "outer" | "inner"
+    points: list[LonLat]
+
+
+@dataclass(frozen=True)
+class EmissionZoneResult:
+    osm_ref: str  # "relation/123", "way/456"
+    kind: str  # the boundary tag: "low_emission_zone" | "limited_traffic"
+    name: str | None  # capped at 200 chars
+    website: str | None  # http(s) only, at most 500 chars
+    tags_country: str | None  # ISO alpha-2 from the OSM tags, if present
+    rings: list[EmissionZoneRing]
+
+
+class EmissionZoneSource(Protocol):
+    async def search_emission_zones(self, bbox: BBox) -> list[EmissionZoneResult]:
+        """Low-emission zones (boundary geometry) inside a (min_lon, min_lat, max_lon,
+        max_lat) box."""
+        ...

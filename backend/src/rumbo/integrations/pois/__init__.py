@@ -1,5 +1,8 @@
 from rumbo.integrations.pois.base import (
     BBox,
+    EmissionZoneResult,
+    EmissionZoneRing,
+    EmissionZoneSource,
     LonLat,
     PoiCategory,
     PoiDailyLimitError,
@@ -15,6 +18,9 @@ from rumbo.integrations.pois.overpass import LodgingResult, OverpassClient, get_
 
 __all__ = [
     "BBox",
+    "EmissionZoneResult",
+    "EmissionZoneRing",
+    "EmissionZoneSource",
     "LonLat",
     "LodgingResult",
     "OverpassClient",

@@ -564,3 +564,234 @@ async def test_services_parsed_for_camper_categories_only_and_details_unchanged(
     assert p.services == PoiServices(water=True, fee=False)
     assert p.details == {}
     assert f.services is None
+
+
+# --- emission zones -------------------------------------------------------------------
+
+_BBOX = (13.0, 52.3, 13.8, 52.7)
+
+
+def _geom(*pts: tuple[float, float]) -> list[dict[str, float]]:
+    return [{"lat": lat, "lon": lon} for lon, lat in pts]
+
+
+_SQUARE = _geom((13.3, 52.4), (13.5, 52.4), (13.5, 52.6), (13.3, 52.6), (13.3, 52.4))
+_HOLE = _geom((13.38, 52.48), (13.42, 52.48), (13.42, 52.52), (13.38, 52.48))
+
+
+def _zone_way(**tags: str) -> dict[str, object]:
+    return {
+        "type": "way",
+        "id": 7,
+        "tags": {"boundary": "low_emission_zone", **tags},
+        "geometry": _SQUARE,
+    }
+
+
+def _zone_relation(**tags: str) -> dict[str, object]:
+    return {
+        "type": "relation",
+        "id": 9,
+        "tags": {"boundary": "low_emission_zone", "name": "Umweltzone Berlin", **tags},
+        "members": [
+            {"type": "way", "ref": 1, "role": "outer", "geometry": _SQUARE},
+            {"type": "way", "ref": 2, "role": "inner", "geometry": _HOLE},
+            {"type": "node", "ref": 3, "role": "admin_centre", "lat": 1, "lon": 1},
+        ],
+    }
+
+
+async def test_emission_zone_query_has_both_selectors_and_out_geom() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_emission_zones(_BBOX)
+    q = _query(seen[0])
+    assert 'relation["boundary"="low_emission_zone"](52.3,13.0,52.7,13.8);' in q
+    assert 'way["boundary"="low_emission_zone"](52.3,13.0,52.7,13.8);' in q
+    assert '"boundary"="limited_traffic"' in q
+    assert "out geom" in q
+    assert "out center" not in q
+
+
+async def test_emission_zone_way_and_relation_rings_with_roles() -> None:
+    zones = await _client(_ok([_zone_way(name="Zone A"), _zone_relation()])).search_emission_zones(
+        _BBOX
+    )
+    way, rel = zones
+    assert (way.osm_ref, way.kind, way.name) == ("way/7", "low_emission_zone", "Zone A")
+    assert [(r.role, len(r.points)) for r in way.rings] == [("outer", 5)]
+    assert way.rings[0].points[0] == (13.3, 52.4)
+    assert rel.osm_ref == "relation/9"
+    assert [(r.role, len(r.points)) for r in rel.rings] == [("outer", 5), ("inner", 4)]
+
+
+async def test_limited_traffic_needs_an_emission_tag() -> None:
+    plain = {**_zone_way(), "id": 1, "tags": {"boundary": "limited_traffic"}}
+    flagged = {
+        **_zone_way(),
+        "id": 2,
+        "tags": {"boundary": "limited_traffic", "low_emission_zone": "yes"},
+    }
+    keyed = {
+        **_zone_way(),
+        "id": 3,
+        "tags": {"boundary": "limited_traffic", "emission_class": "euro4"},
+    }
+    zones = await _client(_ok([plain, flagged, keyed])).search_emission_zones(_BBOX)
+    assert [z.osm_ref for z in zones] == ["way/2", "way/3"]
+    assert zones[0].kind == "limited_traffic"
+
+
+def test_is_emission_zone_predicate() -> None:
+    from rumbo.integrations.pois.overpass import _is_emission_zone
+
+    assert _is_emission_zone({"boundary": "low_emission_zone"})
+    assert _is_emission_zone({"boundary": "limited_traffic", "low_emission_zone": "yes"})
+    assert _is_emission_zone({"boundary": "limited_traffic", "emission_standard": "euro5"})
+    assert not _is_emission_zone({"boundary": "limited_traffic"})
+    assert not _is_emission_zone({"boundary": "administrative", "low_emission_zone": "yes"})
+    assert not _is_emission_zone({})
+
+
+@pytest.mark.parametrize(
+    "website",
+    ["javascript:alert(1)", "ftp://x.test/", "https://x.test/" + "a" * 500, "data:text/html,x"],
+)
+async def test_emission_zone_unsafe_website_becomes_none(website: str) -> None:
+    zones = await _client(_ok([_zone_way(website=website)])).search_emission_zones(_BBOX)
+    assert zones[0].website is None
+
+
+async def test_emission_zone_website_and_name_limits() -> None:
+    ok = _zone_way(website="https://umwelt.test/lez", name="n" * 300)
+    zone = (await _client(_ok([ok])).search_emission_zones(_BBOX))[0]
+    assert zone.website == "https://umwelt.test/lez"
+    assert zone.name is not None
+    assert len(zone.name) == 200
+
+
+async def test_emission_zone_malformed_and_geometry_less_elements_are_dropped() -> None:
+    no_geom = {"type": "way", "id": 1, "tags": {"boundary": "low_emission_zone"}}
+    bad_points = {**_zone_way(), "id": 2, "geometry": [{"lat": "x", "lon": 1}]}
+    one_point = {**_zone_way(), "id": 3, "geometry": _geom((1, 1))}
+    out_of_range = {**_zone_way(), "id": 4, "geometry": _geom((500, 1), (2, 2))}
+    no_outer = {**_zone_relation(), "id": 5, "members": [_zone_relation()["members"][1]]}  # type: ignore[index]
+    no_members = {"type": "relation", "id": 6, "tags": {"boundary": "low_emission_zone"}}
+    node = {"type": "node", "id": 8, "tags": {"boundary": "low_emission_zone"}, "lat": 1, "lon": 1}
+    junk: list[object] = ["x", None, 3, {"type": "way"}, {"type": "way", "id": "z", "tags": {}}]
+    elements = [no_geom, bad_points, one_point, out_of_range, no_outer, no_members, node, *junk]
+    ok = _zone_way()
+    zones = await _client(_ok([*elements, ok])).search_emission_zones(_BBOX)  # type: ignore[list-item]
+    assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+async def test_emission_zone_errors_map_like_other_searches() -> None:
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await _client(
+            lambda r: httpx.Response(429, headers={"Retry-After": "11"})
+        ).search_emission_zones(_BBOX)
+    assert exc.value.retry_after == 11
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(slow).search_emission_zones(_BBOX)
+    with pytest.raises(PoiError):
+        await _client(lambda r: httpx.Response(500)).search_emission_zones(_BBOX)
+
+
+async def test_emission_zone_invalid_bbox_rejected_without_request() -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_emission_zones((1, 1, 1, 1))
+    assert not seen
+
+
+async def test_emission_zone_oversized_ring_or_zone_is_dropped() -> None:
+    from rumbo.integrations.pois.overpass import MAX_ZONE_POINTS
+
+    big = _geom(*[(13.0 + i * 1e-6, 52.4) for i in range(MAX_ZONE_POINTS + 1)])
+    ring_too_big = {**_zone_way(), "id": 1, "geometry": big}
+    half = _geom(*[(13.0 + i * 1e-6, 52.4) for i in range(MAX_ZONE_POINTS // 2 + 1)])
+    total_too_big = {
+        "type": "relation",
+        "id": 2,
+        "tags": {"boundary": "low_emission_zone"},
+        "members": [
+            {"type": "way", "role": "outer", "geometry": half},
+            {"type": "way", "role": "inner", "geometry": half},
+        ],
+    }
+    zones = await _client(_ok([ring_too_big, total_too_big, _zone_way()])).search_emission_zones(
+        _BBOX
+    )
+    assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+async def test_emission_zones_are_capped_without_parsing_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rumbo.integrations.pois import overpass
+
+    calls = 0
+    real = overpass._parse_emission_zone
+
+    def counting(element: object) -> object:
+        nonlocal calls
+        calls += 1
+        return real(element)
+
+    monkeypatch.setattr(overpass, "_parse_emission_zone", counting)
+    elements = [{**_zone_way(), "id": i} for i in range(1, 301)]
+    zones = await _client(_ok(elements)).search_emission_zones(_BBOX)
+    assert len(zones) == 200
+    assert calls == 200
+
+
+@pytest.mark.parametrize("bbox", [(-180, -90, 180, 90), (0, 0, 2.5, 1), (0, 0, 1, 2.5)])
+async def test_emission_zone_world_sized_bbox_rejected_without_request(
+    bbox: tuple[float, float, float, float],
+) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_emission_zones(bbox)
+    assert not seen
+
+
+async def test_emission_zone_two_degree_bbox_is_allowed() -> None:
+    assert await _client(_ok([])).search_emission_zones((10, 50, 12, 52)) == []
+
+
+async def test_emission_zone_contact_website_fallback() -> None:
+    zone = _zone_way(**{"contact:website": "https://contact.test/lez"})
+    assert (await _client(_ok([zone])).search_emission_zones(_BBOX))[0].website == (
+        "https://contact.test/lez"
+    )
+
+
+async def test_limited_traffic_emission_tag_no_is_dropped() -> None:
+    off = {
+        **_zone_way(),
+        "id": 4,
+        "tags": {"boundary": "limited_traffic", "low_emission_zone": "no"},
+    }
+    off_key = {**off, "id": 5, "tags": {"boundary": "limited_traffic", "emission_class": "no"}}
+    assert await _client(_ok([off, off_key])).search_emission_zones(_BBOX) == []
+
+
+async def test_emission_zone_overflowing_numbers_drop_only_that_element() -> None:
+    import json
+
+    huge = "9" * 400
+    ring = json.dumps(_SQUARE)
+    body = (
+        '{"elements":['
+        '{"type":"way","id":1e999,"tags":{"boundary":"low_emission_zone"},"geometry":' + ring + "},"
+        '{"type":"way","id":2,"tags":{"boundary":"low_emission_zone"},'
+        '"geometry":[{"lat":1,"lon":' + huge + '},{"lat":2,"lon":2}]},'
+        '{"type":"way","id":7,"tags":{"boundary":"low_emission_zone"},"geometry":' + ring + "}"
+        "]}"
+    )
+    c = _client(lambda r: httpx.Response(200, content=body.encode()))
+    zones = await c.search_emission_zones(_BBOX)
+    assert [z.osm_ref for z in zones] == ["way/7"]
