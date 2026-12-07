@@ -141,3 +141,20 @@ test('planner: a proposed lodging is listed under its stay', async ({ page, api 
   await expect(sheet.getByRole('list', { name: 'Lodgings' }).getByText('Hotel Ribeira')).toBeVisible()
   await expect(sheet.getByText('Night 1', { exact: true })).toBeVisible()
 })
+
+test('planner: starting a second draft while two run shows the server conflict', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', RUNS, { body: [] })
+  api.mock('POST', RUNS, {
+    status: 409,
+    body: { code: 'conflict', message: 'Two drafts are already running for this trip. Wait for one to finish.' },
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Draft an itinerary' }).click()
+  const sheet = page.getByRole('region', { name: 'AI draft' })
+  await sheet.getByRole('textbox', { name: 'What should the trip look like?' }).fill('a third try')
+  await sheet.getByRole('button', { name: 'Draft trip' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Two drafts are already running for this trip. Wait for one to finish.')
+})
