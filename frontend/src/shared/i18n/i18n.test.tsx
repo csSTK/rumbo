@@ -182,6 +182,14 @@ describe('missing key guard (test setup)', () => {
 })
 
 describe('formatters', () => {
+  it('formats currency in whole units on request, also for unknown codes', () => {
+    const f = createFormatters('en')
+    expect(f.formatCurrency(514.76, 'USD', { maximumFractionDigits: 0 })).toBe('$515')
+    expect(f.formatCurrency(89, 'EUR', { maximumFractionDigits: 0 })).toBe('€89')
+    expect(f.formatCurrency(45.5, 'EURO', { maximumFractionDigits: 0 })).toBe('46 EURO')
+    expect(f.formatCurrency(45.5, 'EURO')).toBe('45.5 EURO')
+  })
+
   it('format dates and numbers for de', () => {
     const f = createFormatters('de')
     expect(f.formatDate('2026-11-11')).toBe('11.11.2026')

@@ -111,6 +111,12 @@
     },
     "region": "Travel options",
     "approx": "approx. {{price}}",
+    "approxBasis": "approx. {{price}} {{basis}}",
+    "basis": {
+      "total": "total",
+      "per_night": "per night",
+      "per_person": "per person"
+    },
     "estimateNote": "Prices are estimates from a web search and can differ on the booking site.",
     "arrives": "arrives {{time}}",
     "stayDates": "{{checkIn}} to {{checkOut}}",
@@ -129,7 +135,7 @@
     "unsupported": "Your AI provider has no web search, so you only get search links.",
     "search_failed": "The search did not work this time. Use the links below instead.",
     "search_limit": "That is the most travel searches for one message. Use the links below, or ask again in a new message.",
-    "afterBooking": "After you book, import the confirmation in Bookings to add it to your trip."
+    "afterBooking": "After you book, import the confirmation in Bookings or tell the assistant which one you booked."
   },
   "places": {
     "day": "Day",

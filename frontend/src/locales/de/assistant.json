@@ -111,6 +111,12 @@
     },
     "region": "Reiseoptionen",
     "approx": "ca. {{price}}",
+    "approxBasis": "ca. {{price}} {{basis}}",
+    "basis": {
+      "total": "gesamt",
+      "per_night": "pro Nacht",
+      "per_person": "pro Person"
+    },
     "estimateNote": "Die Preise sind Schätzungen aus einer Websuche und können auf der Buchungsseite abweichen.",
     "arrives": "Ankunft {{time}}",
     "stayDates": "{{checkIn}} bis {{checkOut}}",
@@ -129,7 +135,7 @@
     "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
     "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
     "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Links unten oder frag in einer neuen Nachricht erneut.",
-    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen, damit sie in deine Reise kommt."
+    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen oder sagst dem Assistenten, welche du gebucht hast."
   },
   "places": {
     "day": "Tag",

@@ -1,6 +1,6 @@
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
 import type { TravelResult, TravelSearch } from './api'
 import { TravelCards } from './TravelCards'
@@ -50,7 +50,97 @@ async function show(searches: TravelSearch[], regionName = 'Travel options') {
   return view
 }
 
+const stayQuery = (name: string, checkIn: string, checkOut: string): TravelSearch['query'] => ({
+  ...search().query,
+  kind: 'accommodation',
+  from: null,
+  to: null,
+  place: place(name),
+  check_in: checkIn,
+  check_out: checkOut,
+})
+
 describe('TravelCards', () => {
+  beforeEach(() => i18n.changeLanguage('en'))
+
+  it('shows a visible heading with place and dates for every search', async () => {
+    const places = ['Faro', 'Lagos', 'Tavira', 'Porto', 'Braga']
+    await show(places.map((n, i) => search({ mode: 'links', query: stayQuery(n, `2027-05-0${i + 1}`, `2027-05-0${i + 2}`) })))
+    expect(screen.getByText('Faro · May 1 – May 2, 2027')).toBeInTheDocument()
+    expect(screen.getByText('Braga · May 5 – May 6, 2027')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(5)
+    expect(screen.getByRole('group', { name: 'Search on… Faro' })).toBeInTheDocument()
+  })
+
+  it('heads a transport search with route and date', async () => {
+    await show([search({ mode: 'links' })])
+    expect(screen.getByText('Lisbon → Porto · May 1, 2027')).toBeInTheDocument()
+  })
+
+  it('heads a search without dates by its place alone', async () => {
+    await show([search({ mode: 'links', query: { ...search().query, depart_date: null } })])
+    expect(screen.getByText('Lisbon → Porto')).toBeInTheDocument()
+  })
+
+  it('shows the limit text once for several limited searches and keeps their headings and chips', async () => {
+    const limited = (n: string) => search({ mode: 'web', error: 'search_limit', query: stayQuery(n, '2027-05-01', '2027-05-02') })
+    await show([search({ results: [result()] }), limited('Faro'), limited('Lagos'), limited('Tavira'), search({ mode: 'links' })])
+    expect(screen.getAllByText(/most travel searches for one message/)).toHaveLength(1)
+    expect(screen.getByText('Faro · May 1 – May 2, 2027')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Search on… Tavira' })).toBeInTheDocument()
+    const limit = screen.getByText(/most travel searches for one message/)
+    const footer = screen.getByText(/import the confirmation in Bookings/)
+    expect(limit.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('rounds the price and names the basis', async () => {
+    await show([
+      search({
+        results: [
+          result({ title: 'A', price: 514.76, currency: 'USD', price_basis: 'total' }),
+          result({ title: 'B', price: 120.4, currency: 'EUR', price_basis: 'per_night' }),
+          result({ title: 'C', price: 60, currency: 'EUR', price_basis: 'per_person' }),
+        ],
+      }),
+    ])
+    expect(screen.getByText('approx. $515 total')).toBeInTheDocument()
+    expect(screen.getByText('approx. €120 per night')).toBeInTheDocument()
+    expect(screen.getByText('approx. €60 per person')).toBeInTheDocument()
+  })
+
+  it('shows the German basis labels', async () => {
+    await i18n.changeLanguage('de')
+    await show(
+      [search({ results: [result({ price: 120.4, price_basis: 'per_night' }), result({ title: 'T', price: 514.76, price_basis: 'total' })] })],
+      'Reiseoptionen',
+    )
+    expect(screen.getByText(/ca\.\s120\s€\spro Nacht/)).toBeInTheDocument()
+    expect(screen.getByText(/ca\.\s515\s€\sgesamt/)).toBeInTheDocument()
+  })
+
+  it('shows the note as secondary text', async () => {
+    await show([search({ results: [result({ note: 'Free cancellation' })] })])
+    expect(screen.getByText('Free cancellation')).toBeInTheDocument()
+  })
+
+  it('renders an old result without price_basis and note', async () => {
+    await show([search({ results: [result()] })])
+    expect(screen.getByText('approx. €89')).toBeInTheDocument()
+  })
+
+  it('hides the domain when it repeats the provider and shows it otherwise', async () => {
+    await show([
+      search({
+        results: [
+          result({ title: 'Same', provider: 'Trip.com', url: 'https://uk.trip.com/h/1' }),
+          result({ title: 'Other', provider: 'Booking.com', url: 'https://agoda.com/h/2' }),
+        ],
+      }),
+    ])
+    expect(screen.queryByText('uk.trip.com')).toBeNull()
+    expect(screen.getByText('agoda.com')).toBeInTheDocument()
+  })
+
   it('renders a result with kind, title, times, estimated price, site and domain', async () => {
     await show([search({ results: [result()] })])
     const card = screen.getByRole('listitem')
@@ -58,7 +148,7 @@ describe('TravelCards', () => {
     expect(within(card).getByText('TAP TP1932 direct')).toBeInTheDocument()
     expect(within(card).getByText(/May 1, 2027/)).toBeInTheDocument()
     expect(within(card).getByText(/9:30/)).toBeInTheDocument()
-    expect(within(card).getByText('approx. €89.00')).toBeInTheDocument()
+    expect(within(card).getByText('approx. €89')).toBeInTheDocument()
     expect(within(card).getByText('TAP Air Portugal')).toBeInTheDocument()
     expect(within(card).getByText('flytap.com')).toBeInTheDocument()
   })
@@ -99,7 +189,7 @@ describe('TravelCards', () => {
   it('keeps price, date and provider in the link name and announces the new tab', async () => {
     await show([search({ results: [result()] })])
     const card = screen.getByRole('link', { name: /TAP TP1932 direct/ })
-    expect(card).toHaveAccessibleName(/approx\. €89\.00.*TAP Air Portugal.*\(opens in a new tab\)/)
+    expect(card).toHaveAccessibleName(/approx\. €89(?!\.)TAP Air Portugal.*\(opens in a new tab\)/)
     expect(screen.getByRole('link', { name: /^Google Flights/ })).toHaveAccessibleName('Google Flights (opens in a new tab)')
   })
 
@@ -169,7 +259,9 @@ describe('TravelCards', () => {
 
   it('points to the Bookings import after booking', async () => {
     await show([search({ results: [result()] })])
-    expect(screen.getByText(/import the confirmation in Bookings/)).toBeInTheDocument()
+    expect(
+      screen.getByText('After you book, import the confirmation in Bookings or tell the assistant which one you booked.'),
+    ).toBeInTheDocument()
   })
 
   it('offers no add, book or lodging control', async () => {
@@ -181,7 +273,7 @@ describe('TravelCards', () => {
     await i18n.changeLanguage('de')
     await show([search({ results: [result()] })], 'Reiseoptionen')
     expect(screen.getByText('Flug')).toBeInTheDocument()
-    expect(screen.getByText(/ca\. 89,00/)).toBeInTheDocument()
+    expect(screen.getByText(/ca\.\s89\s€/)).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Suchen auf … Lisbon → Porto' })).toBeInTheDocument()
   })
 })

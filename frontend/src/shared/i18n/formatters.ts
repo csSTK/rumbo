@@ -30,11 +30,13 @@ export function createFormatters(language: Language) {
     return f
   }
 
-  function formatCurrency(amount: number, currency: string): string {
+  function formatCurrency(amount: number, currency: string, opts?: { maximumFractionDigits?: number }): string {
+    const digits = opts?.maximumFractionDigits
+    const fraction = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits }
     try {
-      return new Intl.NumberFormat(language, { style: 'currency', currency }).format(amount)
+      return new Intl.NumberFormat(language, { style: 'currency', currency, ...fraction }).format(amount)
     } catch {
-      return `${number.format(amount)} ${currency}`
+      return `${digits === undefined ? number.format(amount) : new Intl.NumberFormat(language, fraction).format(amount)} ${currency}`
     }
   }
 
@@ -55,7 +57,7 @@ export function createFormatters(language: Language) {
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
     /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 (de), 09:17 PM (en). */
     formatTime: (instant: number | string, zone?: string | null) => timeFormat(zone ?? '').format(new Date(instant)),
-    /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". */
+    /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". `maximumFractionDigits` fixes the decimals (0 gives whole units, also in the fallback). */
     formatCurrency,
   }
 }
