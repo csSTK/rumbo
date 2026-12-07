@@ -78,6 +78,8 @@ class LlmClient(abc.ABC):
     def check_web_search(self, request: LlmRequest) -> None:
         """Reject a web-search request this client cannot serve, before any HTTP request."""
         if not request.web_search:
+            if request.web_search_allowed_domains:
+                raise LlmRequestError("Allowed domains need web search.")
             return
         if not self.supports_web_search:
             raise LlmWebSearchUnsupportedError("This AI provider has no web search.")

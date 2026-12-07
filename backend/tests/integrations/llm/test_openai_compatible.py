@@ -572,6 +572,15 @@ async def test_web_search_uses_the_responses_api_with_the_search_tool_only() -> 
     assert "text" not in body
 
 
+async def test_web_search_allowed_domains_are_sent_as_a_filter() -> None:
+    request = await _capture_search(
+        _plain(web_search=True, web_search_allowed_domains=["a.example", "b.example"])
+    )
+    assert _body(request)["tools"] == [
+        {"type": "web_search", "filters": {"allowed_domains": ["a.example", "b.example"]}}
+    ]
+
+
 async def test_web_search_structured_output_sends_strict_schema() -> None:
     body = _body(await _capture_search(_plain(web_search=True, response_schema=Answer)))
     fmt = body["text"]["format"]

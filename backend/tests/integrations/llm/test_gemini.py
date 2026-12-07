@@ -87,6 +87,7 @@ def _sse(bodies: list[dict[str, Any]]) -> httpx.Response:
 
 class GeminiHarness(AdapterHarness):
     expected_host = "generativelanguage.googleapis.com"
+    filters_search_domains = False
 
     def expected_usage(self, usage: Usage) -> Usage:
         return usage.model_copy(update={"cache_write_tokens": 0})  # Gemini reports no writes
@@ -371,6 +372,11 @@ async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureF
 
 async def test_web_search_sends_the_google_search_tool_only() -> None:
     body = _body(await _capture(_plain(web_search=True, web_search_max_uses=2)))
+    assert body["tools"] == [{"googleSearch": {}}]
+
+
+async def test_web_search_allowed_domains_are_not_sent() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_allowed_domains=["a.example"])))
     assert body["tools"] == [{"googleSearch": {}}]
 
 

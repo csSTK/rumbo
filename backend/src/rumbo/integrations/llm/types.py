@@ -129,6 +129,10 @@ class LlmRequest(BaseModel):
     web_search: bool = False
     # Upper bound of searches where the provider supports one (Anthropic); others ignore it.
     web_search_max_uses: int | None = Field(default=None, ge=1)
+    # Bare domains (no scheme) the search may use, where the provider can filter (Anthropic,
+    # OpenAI); Gemini cannot and ignores it (``LlmResponse.web_search_filter_applied``).
+    # Only with ``web_search``; an empty list means no filter.
+    web_search_allowed_domains: list[str] | None = None
 
 
 class LlmResponse(BaseModel):
@@ -140,6 +144,9 @@ class LlmResponse(BaseModel):
     parsed: BaseModel | None = None
     # Sources of a web-search call (https only, deduplicated); empty without search.
     citations: list[Citation] = Field(default_factory=list)
+    # True when an allowed-domains filter was sent to the provider; False when none was
+    # requested or the provider cannot filter.
+    web_search_filter_applied: bool = False
 
     @property
     def text(self) -> str:

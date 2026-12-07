@@ -185,7 +185,8 @@ def _params(request: LlmRequest) -> tuple[list[gt.ContentUnion], gt.GenerateCont
         ]
     if request.web_search:
         # Google Search grounding; it has no max-uses setting, so ``web_search_max_uses``
-        # is ignored here.
+        # is ignored here. It cannot filter domains either: ``web_search_allowed_domains`` is
+        # not sent and the response reports ``web_search_filter_applied=False``.
         config["tools"] = [gt.Tool(google_search=gt.GoogleSearch())]
     if request.response_schema is not None:
         config["response_mime_type"] = "application/json"

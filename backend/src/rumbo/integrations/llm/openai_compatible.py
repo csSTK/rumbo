@@ -116,7 +116,9 @@ class OpenAICompatibleClient(LlmClient):
         try:
             if request.web_search:
                 result = await self._sdk.responses.create(**self._search_params(request))
-                response = _search_response(result, self.model)
+                response = _search_response(result, self.model).model_copy(
+                    update={"web_search_filter_applied": bool(request.web_search_allowed_domains)}
+                )
             else:
                 completion = await self._sdk.chat.completions.create(**self._params(request))
                 response = _to_response(completion, self.model)
@@ -233,12 +235,15 @@ class OpenAICompatibleClient(LlmClient):
     def _search_params(self, request: LlmRequest) -> dict[str, Any]:
         """Responses API request with the built-in ``web_search`` tool (text-only input)."""
         items = [m for message in request.messages for m in _messages(message)]
+        web_tool: dict[str, Any] = {"type": "web_search"}
+        if request.web_search_allowed_domains:
+            web_tool["filters"] = {"allowed_domains": request.web_search_allowed_domains}
         params: dict[str, Any] = {
             "model": self.model,
             "instructions": request.system,
             "input": items,
             "max_output_tokens": request.max_tokens,
-            "tools": [{"type": "web_search"}],
+            "tools": [web_tool],
             "store": False,
         }
         if request.web_search_max_uses is not None:

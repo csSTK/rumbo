@@ -127,7 +127,7 @@ class AnthropicClient(LlmClient):
         except anthropic.AnthropicError as exc:
             error = _map_error(exc, request)
         else:
-            return finalize_response(_to_response(message), request)
+            return finalize_response(_to_response(message, request), request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
         raise error
@@ -150,7 +150,7 @@ class AnthropicClient(LlmClient):
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
             raise error
-        yield Completed(response=finalize_response(_to_response(message), request))
+        yield Completed(response=finalize_response(_to_response(message, request), request))
 
     async def check_connection(self) -> None:
         request = LlmRequest(
@@ -190,6 +190,8 @@ class AnthropicClient(LlmClient):
             tool: dict[str, Any] = {"type": WEB_SEARCH_TOOL, "name": "web_search"}
             if request.web_search_max_uses is not None:
                 tool["max_uses"] = request.web_search_max_uses
+            if request.web_search_allowed_domains:
+                tool["allowed_domains"] = request.web_search_allowed_domains
             params["tools"] = [tool]
         if output_config:
             params["output_config"] = output_config
@@ -238,7 +240,7 @@ def _block(part: ContentPart) -> dict[str, Any] | None:
     return None
 
 
-def _to_response(message: Any) -> LlmResponse:
+def _to_response(message: Any, request: LlmRequest) -> LlmResponse:
     content: list[ContentPart] = []
     citations: list[Citation] = []
     for block in message.content:
@@ -272,6 +274,7 @@ def _to_response(message: Any) -> LlmResponse:
         ),
         model=message.model,
         citations=citations,
+        web_search_filter_applied=bool(request.web_search_allowed_domains),
     )
 
 
