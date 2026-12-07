@@ -401,3 +401,91 @@ test('assistant: Undo offline says it syncs later and pushes the undo changes on
     .poll(() => server.pushes.flat().some((c) => c.table === 'stops' && c.id === 's2' && c.deleted === true && c.base_version === 1))
     .toBe(true)
 })
+
+const storedMessage = (id: string, role: 'user' | 'assistant', text: string) => ({
+  id, role, content: [{ type: 'text', text }], proposal: null, proposal_status: null, created_at: NOW,
+})
+
+test('assistant: a 409 keeps the working indicator and locks the input, then shows the stored reply and restores the text', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  let rejected = false
+  let polls = 0
+  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    // The other turn is still running at the first poll after the rejected send, finished at the next one.
+    const running = rejected && polls++ === 0
+    return route.fulfill({ json: [{ ...session, turn_running: running }] })
+  })
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) => {
+    if (route.request().method() === 'POST') {
+      rejected = true
+      return route.fulfill({ status: 409, json: { code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' } })
+    }
+    return route.fulfill({ json: rejected ? [storedMessage('u1', 'user', 'first'), storedMessage('a1', 'assistant', 'Stored reply')] : [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('second message')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
+  await expect(input).toBeDisabled()
+  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Stored reply' })).toBeVisible({ timeout: 15_000 })
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  await expect(input).toHaveValue('second message')
+  await expect(input).toBeEnabled()
+  await expect(input).toBeFocused()
+})
+
+test('assistant: stored history ending with the user message shows the interrupted alert and restores the text', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [{ ...session, turn_running: false }] })
+  let sent = false
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() === 'POST') {
+      sent = true
+      return route.abort('connectionreset')
+    }
+    await route.fulfill({ json: sent ? [storedMessage('u1', 'user', 'Plan day 1')] : [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('Plan day 1')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('alert')).toHaveText('The answer was interrupted. Send your message again.', { timeout: 15_000 })
+  await expect(input).toHaveValue('Plan day 1')
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  // The stored question is hidden, so the resend shows it once.
+  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(0)
+})
+
+test('assistant: a send that cannot reach the server shows unreachable and gives the text back', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) =>
+    route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback(),
+  )
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('Anything open late?')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('alert')).toHaveText('Could not reach the assistant.')
+  await expect(input).toHaveValue('Anything open late?')
+  await expect(chat.locator('.chat__bubble', { hasText: 'Anything open late?' })).toHaveCount(0)
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+})
