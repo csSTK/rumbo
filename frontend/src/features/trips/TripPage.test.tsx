@@ -823,6 +823,16 @@ describe('day sheet', () => {
     )
   })
 
+  it('hints that warnings may be out of date when they are the stored copy', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
+    setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
+    renderPage()
+    expect(await screen.findByText('Showing saved warnings. They may be out of date.')).toBeInTheDocument()
+    expect(screen.queryByText(/until your edits sync/)).not.toBeInTheDocument()
+  })
+
   it('hints that warnings may be out of date while offline with pending edits', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
     setOnline(false)

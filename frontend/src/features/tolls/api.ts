@@ -70,8 +70,9 @@ export const stickersQuery = queryOptions({
   networkMode: "always",
 });
 
-export function useEmissionStickers() {
-  return useQuery(stickersQuery);
+/** `enabled: false` only reads the cache (no request), for screens that need the table only when a zone shows. */
+export function useEmissionStickers(enabled = true) {
+  return useQuery({ ...stickersQuery, enabled });
 }
 
 /** Locale-aware labels (read on render; the component must use useTranslation). */

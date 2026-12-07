@@ -58,3 +58,44 @@ test('the trip view lists toll countries with type, days and link; the day shows
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByText('Vignette: AT')).toBeVisible()
 })
+
+test('a leg with a zone snapshot and a low_emission_zone warning show the section and the day warning', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p1', 'Lyon', 4.83, 45.76)
+  server.addPlace('p2', 'Paris', 2.35, 48.86)
+  server.addStop('s1', 'd1', 0, 'p1')
+  server.addStop('s2', 'd1', 1, 'p2')
+  ;(server.legs[0] as Record<string, unknown>).low_emission_zones = [
+    { osm_ref: 'relation/1', name: 'Paris ZFE', country_code: 'FR', website: null },
+  ]
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, {
+    body: [
+      {
+        severity: 'warning',
+        day_id: 'd1',
+        stop_id: null,
+        code: 'low_emission_zone',
+        message: 'Your drive crosses a low-emission zone (Paris ZFE); check the entry rules for your vehicle.',
+        params: { day: 1, zones: [{ name: 'Paris ZFE', country_code: 'FR' }], countries: ['FR'] },
+      },
+    ],
+  })
+  api.mock('GET', '/api/tolls', { body: [] })
+  api.mock('GET', '/api/low-emission-zones/stickers', {
+    body: [{ country_code: 'FR', sticker: 'crit_air', requirement: 'sticker', info_url: 'https://example.test/fr', as_of: '2026-12-07' }],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const section = page.getByRole('region', { name: 'Low-emission zones' })
+  const france = section.getByRole('listitem', { name: 'France' })
+  await expect(france.getByText("Crit'Air", { exact: true })).toBeVisible()
+  await expect(france.getByText('Paris ZFE · Day 1')).toBeVisible()
+  await expect(france.getByRole('link', { name: 'Official info: low-emission zone France' })).toHaveAttribute('href', 'https://example.test/fr')
+
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await expect(page.locator('.warnings__text').filter({ hasText: /Day 1: your drive crosses a low-emission zone \(Paris ZFE\)\. In France you may need a sticker \(Crit'Air\)\./ })).toBeVisible()
+})

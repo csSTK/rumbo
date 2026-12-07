@@ -150,6 +150,10 @@ export function TripPage({
   // Local edits reach the server through sync; once the syncable outbox drains (quarantined and
   // conflicting entries do not count), the warnings are stale, so refetch them once.
   const pending = useSyncablePendingChanges();
+  // The warnings may lag behind: edits wait offline for sync, or the list is the stored copy.
+  const editsPending = !online && pending !== undefined && pending > 0;
+  const warningsStale = editsPending || issuesResult.data?.fromCache === true;
+  const warningsHint = t(editsPending ? "page.warningsStale" : "page.warningsCached");
   const lastPending = useRef(pending);
   useEffect(() => {
     if (lastPending.current !== undefined && lastPending.current > 0 && pending === 0) {
@@ -275,8 +279,8 @@ export function TripPage({
         {data && !canEditTrip(data) && (
           <p className="trip-page__viewonly">{t("page.viewOnly")}</p>
         )}
-        {!desktop && data && !online && pending !== undefined && pending > 0 && (
-          <p className="trip-page__hint">{t("page.warningsStale")}</p>
+        {!desktop && data && warningsStale && (
+          <p className="trip-page__hint">{warningsHint}</p>
         )}
         {desktop && data && (
           <>
@@ -311,8 +315,8 @@ export function TripPage({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              {!online && pending !== undefined && pending > 0 && (
-                <p className="trip-page__hint">{t("page.warningsStale")}</p>
+              {warningsStale && (
+                <p className="trip-page__hint">{warningsHint}</p>
               )}
               {canEditTrip(data) && (
                 <div className="trip-page__tools">

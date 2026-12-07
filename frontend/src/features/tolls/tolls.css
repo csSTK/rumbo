@@ -78,3 +78,12 @@
     transform: none;
   }
 }
+
+.toll-card__row--lez {
+  align-items: flex-start;
+  padding: var(--space-3) 0;
+}
+
+.toll-card__zone {
+  color: var(--color-ink);
+}

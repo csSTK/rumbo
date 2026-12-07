@@ -322,7 +322,7 @@ export interface Issue {
   code: IssueCode;
   message: string;
   /** Values behind `message`; the UI words the text from code + params. */
-  params?: Record<string, string | number>;
+  params?: Record<string, string | number | string[] | { name: string; country_code: string }[]>;
 }
 
 /** The warnings as the query returns them; `fromCache` is set when it is the stored copy, not a fresh answer. */

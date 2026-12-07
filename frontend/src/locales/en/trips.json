@@ -35,6 +35,7 @@
     "wishlist": "Wishlist",
     "loadFailed": "Could not load this trip.",
     "warningsStale": "Warnings may be out of date until your edits sync.",
+    "warningsCached": "Showing saved warnings. They may be out of date.",
     "edit": "Edit trip",
     "delete": "Delete trip",
     "deleteTitle": "Delete this trip?",
