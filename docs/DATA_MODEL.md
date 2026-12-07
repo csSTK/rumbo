@@ -34,6 +34,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription, PushMute
 User ─< CalendarFeed >── Trip (one active per user and trip)
+User ─< TripTemplate (private snapshot; optional source_trip_id hint, set null on trip delete)
 User ── UserAiSettings (0..1) ─< UserAiProviderConfig
 User ─< ChatSession >── Trip
              └─< ChatMessage
@@ -556,6 +557,24 @@ Not synced (online-only).
 
 AI output is a **proposal**: it only becomes Days/Stops when the user applies it. A feasibility issue in `proposal` looks like `{severity, day_id, stop_id, code: "drive_time_exceeded" | "closed" | "weather" | "budget", message}`.
 
+### TripTemplate (`trip_templates`)
+
+A private, frozen copy of a trip's plan owned by one user (migration 0067). Not a synced table: managed through the REST API only (`/api/templates`), online to create, the list is cached on the device.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | server-generated |
+| owner_user_id | uuid | FK users, cascade (deleted with the user), indexed; every query is scoped to it, other users get 404 |
+| title | text (max 200) | CHECK `title_length` 1..200 |
+| description | text, nullable (max 2000) | CHECK `description_length` |
+| travel_style | enum | `road_trip`, `backpacking`, `city_trip` (CHECK `travel_style`); copied from the payload for the list |
+| day_count | int | CHECK `>= 0`; number of days in the payload, for the list and the new trip's span |
+| schema_version | int | version of the payload schema (currently 1); a payload that no longer validates gives `template_unsupported` (422) on use |
+| payload | jsonb | `TripSnapshot` v1 (`trips/snapshot_schemas.py`, extra keys forbidden, validated on write and read, max 1 MB checked on write): trip fields, places by local key (provider id `external_ref` plus values for shared-cache places, values only for user places), stays, days, stops, lodgings, packing items and wishlist items; no source ids, user ids, positions or timestamps |
+| source_trip_id | uuid, nullable | FK trips, `ON DELETE SET NULL`; a hint only, null for templates saved from a share page; never sent to clients |
+
+Also `created_at` and `updated_at`; no `version` or `deleted_at` (delete is a hard delete). At most 100 per user (`template_limit_reached`, counted under a lock on the user's row). The payload follows the member or the public profile (see Decisions): no members, bookings, expenses, journal, photos, tracks, polls, absences, private notes or private packing items; the public profile also has no notes and no packing items. Fuel settings are only in member payloads, camper dimensions in both, the wishlist in public payloads only with the share link's `include_wishlist`.
+
 ### Poll
 Group vote on candidate stops for a trip, optionally for one day. Online only (not in the sync registry); the status is `open` or `closed` (CHECK).
 
@@ -636,7 +655,7 @@ Unique `(country, date, local_name)` (`uq_public_holidays_country_date_local_nam
 
 ## Not in the MVP
 
-Templates and marketplace (shareable or copyable itinerary templates), live transport status for flights and for countries outside DE/CH (no free API for flights; DE/CH train status is built, see Decisions).
+A public template gallery or marketplace (private templates and Duplicate are built, see Decisions), live transport status for flights and for countries outside DE/CH (no free API for flights; DE/CH train status is built, see Decisions).
 
 ## Open questions
 
@@ -654,3 +673,4 @@ Templates and marketplace (shareable or copyable itinerary templates), live tran
 - **Calendar subscriptions (2026-11-25):** one read-only feed per member and trip; only the SHA-256 of the token is stored, shown once; rotate and revoke replace it, removal or leaving revokes it; the feed uses an allowlist of columns (no codes, prices, travellers, attachments, notes, journal, private items, AI data).
 - **Trip origin in share links (2026-11-25):** `include_origin` is an owner opt-in per link, default off; the origin is always in GPX and .ics downloads.
 - **Wishlist in share-link copies (2026-11-28, epic `rumbo-ytz`):** `include_wishlist` is an owner opt-in per link, default off (existing links off); the copy takes the live items, the public view never has them. Settles the wishlist question of rumbo-ypp.
+- **Trip templates and duplicate (2026-11-26, per-field rule 2026-12-07, epic `rumbo-8ar`):** a template is a private `trip_templates` row with a versioned `TripSnapshot` payload; Duplicate, template use and share-link copy share one clone service. Member profile: itinerary, notes, lodgings, shared packing items, camper dimensions, fuel settings, wishlist; public profile: itinerary without notes or packing items, camper dimensions, wishlist and origin only with the link's opt-ins, no fuel settings. Never copied: members, bookings, expenses, journal, photos, tracks, polls, absences, private notes, private packing items. Full rules in `HANDOFF.md`.
