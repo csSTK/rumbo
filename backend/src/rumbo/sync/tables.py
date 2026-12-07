@@ -707,7 +707,13 @@ async def _delete_settlement(ctx: Ctx, row: Settlement, access: TripAccess) -> N
 
 
 def _checklist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
-    return and_(ChecklistItem.trip_id.in_(_member_trips(uid)), checklist.visible_to(uid))
+    # a blanked row of a removed member's never-shared private item (private_user_id NULL, never
+    # ever_shared) was never on another device: it is no tombstone for anybody
+    return and_(
+        ChecklistItem.trip_id.in_(_member_trips(uid)),
+        checklist.visible_to(uid),
+        or_(ChecklistItem.ever_shared.is_(True), ChecklistItem.private_user_id.is_not(None)),
+    )
 
 
 def _checklist_changed(

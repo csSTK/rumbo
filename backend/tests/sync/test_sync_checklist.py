@@ -2,6 +2,7 @@
 
 import uuid
 
+import pytest
 from sqlalchemy import select, text
 
 from rumbo.checklist.models import ChecklistItem
@@ -441,6 +442,58 @@ async def test_removal_blanks_and_deletes_the_members_private_items(make_actor, 
         assert i.deleted_at is not None and i.private_user_id is None and i.assignee_user_id is None
         assert i.title == ""
     assert rows[shared["id"]].deleted_at is None and rows[shared["id"]].position == 0
+
+
+async def _departure_pull(make_actor, db_session, *, leave: bool, delta: bool):  # type: ignore[no-untyped-def]
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    never = await _private(b, t, title="Never shared")
+    once = await _create(b, t, title="Once shared", position=0)
+    await push(b, item_change(once["id"], t, once["version"], private=True))
+    since = (await pull(a))["cursor"] if delta else None
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    actor = b if leave else a
+    r = await actor.delete(f"/api/trips/{t}/members/{uid['b']}")
+    assert r.status_code == 204, r.text
+    await db_session.execute(  # the shared test transaction freezes now(); a real change is later
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
+    return never, once, row_ids((await pull(a, since))["checklist_items"])
+
+
+@pytest.mark.parametrize("leave", [False, True])
+@pytest.mark.parametrize("delta", [False, True])
+async def test_departure_sends_no_tombstone_for_never_shared_private_items(  # type: ignore[no-untyped-def]
+    make_actor, db_session, leave, delta
+) -> None:
+    never, once, ids = await _departure_pull(make_actor, db_session, leave=leave, delta=delta)
+    assert never["id"] not in ids
+
+
+@pytest.mark.parametrize("leave", [False, True])
+async def test_departure_still_tombstones_ever_shared_private_items(  # type: ignore[no-untyped-def]
+    make_actor, db_session, leave
+) -> None:
+    never, once, ids = await _departure_pull(make_actor, db_session, leave=leave, delta=True)
+    assert once["id"] in ids
+
+
+@pytest.mark.parametrize("delta", [False, True])
+async def test_owner_still_pulls_own_deleted_never_shared_private_item(  # type: ignore[no-untyped-def]
+    make_actor, db_session, delta
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    row = await _private(b, t, title="Mine")
+    since = (await pull(b))["cursor"] if delta else None
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    res = (
+        await push(b, change("checklist_items", row["id"], {}, row["version"], deleted=True))
+    ).json()
+    assert res["results"][0]["status"] == "applied", res
+    rows = {r["id"]: r for r in (await pull(b, since))["checklist_items"]}
+    assert rows[row["id"]]["deleted_at"]
+    assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
 
 
 async def test_leaving_deletes_the_members_private_items(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
