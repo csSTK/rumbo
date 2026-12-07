@@ -216,6 +216,60 @@ def _day_date(trip: Trip, position: int) -> date | None:
     return trip.start_date + timedelta(days=position) if trip.start_date else None
 
 
+_POSTCODE_RE = re.compile(
+    r"^\d{4,6}(?:\s+[A-Z]{2})?\s+(?P<city>[^\W\d_][^\W\d_ .'-]*(?:[ '-][^\W\d_]+)*)$"
+)
+_STREET_WORDS = frozenset(
+    "street st road rd avenue ave lane ln drive dr way boulevard blvd square sq court ct "
+    "strasse straße str platz weg allee gasse ring damm ufer chaussee "
+    "calle avenida carrer paseo plaza rue chemin place via viale piazza corso strada "
+    "rua travessa largo straat laan plein gade vej gata parkway pkwy highway hwy".split()
+)
+_SETTLEMENT_CATEGORIES = frozenset(
+    "city town village hamlet locality municipality municipal_district suburb neighbourhood "
+    "borough quarter district place joint_municipality joint_submunicipality".split()
+)
+_STREET_PREFIXES = frozenset("unter am an auf zum zur im in der den".split())
+
+
+def _is_streetish(text: str) -> bool:
+    words = [w.strip(".,").lower() for w in text.split()]
+    if len(words) > 1 and words[0] in _STREET_PREFIXES:
+        return True
+    return any(w in _STREET_WORDS or w.endswith(("strasse", "straße", "straat")) for w in words)
+
+
+def origin_locality(place: Place | None) -> str | None:
+    """The city/town of the trip origin, never a street, building or house number.
+
+    An area place (geocoder bbox and a settlement category) is a city unless its name looks like
+    a street.
+    Otherwise the locality is read from the stored address, only in an unambiguous shape both
+    geocoders produce: a "<postcode> <City>" segment (Photon "Street 5, 10115 Berlin"; MapTiler
+    "Hotel, Street 5, 10115 Berlin, Germany"). Anything else returns None and the origin is left
+    out of the context."""
+    if place is None:
+        return None
+    name = place.name.strip()
+    # The origin picker offers any place and MapTiler gives streets, POIs, landmarks and countries
+    # a bbox too: only a settlement category makes the name a locality.
+    if (
+        place.bbox is not None
+        and (place.category or "").lower() in _SETTLEMENT_CATEGORIES
+        and name
+        and not any(c.isdigit() for c in name)
+        and not _is_streetish(name)
+    ):
+        return name[:100]
+    if not place.address:
+        return None
+    for part in (p.strip() for p in place.address.split(",")):
+        m = _POSTCODE_RE.match(part)
+        if m and not _is_streetish(m["city"]):
+            return m["city"][:100]
+    return None
+
+
 async def build_travel_context(db: AsyncSession, trip_id: uuid.UUID) -> TravelContext:
     """Collect the sub-call context of a trip (the caller has already checked access).
 
@@ -256,7 +310,7 @@ async def build_travel_context(db: AsyncSession, trip_id: uuid.UUID) -> TravelCo
         start_date=trip.start_date,
         end_date=trip.end_date,
         travellers=max(int(members or 1), 1),
-        origin=places[trip.origin_place_id].name if trip.origin_place_id in places else None,
+        origin=origin_locality(places.get(trip.origin_place_id)) if trip.origin_place_id else None,
     )
     by_stay: dict[uuid.UUID, list[int]] = {}
     for d in days:

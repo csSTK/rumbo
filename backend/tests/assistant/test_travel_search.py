@@ -16,6 +16,7 @@ from rumbo.assistant.travel_search import (
     build_request_text,
     build_travel_context,
     match_citation,
+    origin_locality,
     render_context,
     search_travel_options,
     validate_results,
@@ -330,6 +331,10 @@ async def _seed(db):  # type: ignore[no-untyped-def]
         n: Place(name=n, location=(-9.0, 38.0), country_code="PT", timezone="Europe/Lisbon")
         for n in ("Lisboa", "Porto", "Berlin")
     }
+    # Berlin is an area place (a city), so its name is a locality already
+    places["Berlin"].category = "city"
+    places["Berlin"].bbox_min_lon, places["Berlin"].bbox_min_lat = -9.1, 37.9
+    places["Berlin"].bbox_max_lon, places["Berlin"].bbox_max_lat = -8.9, 38.1
     db.add_all(places.values())
     trip = Trip(
         title="Secret honeymoon",
@@ -386,6 +391,101 @@ async def test_context_has_stays_dates_travellers_origin_and_gaps(db_session) ->
         "Transfer without transport: <untrusted>Lisboa</untrusted> to "
         "<untrusted>Porto</untrusted> on 2027-05-03" in text
     )
+
+
+async def test_context_origin_is_the_locality_not_a_street_address(db_session) -> None:
+    trip, places = await _seed(db_session)
+    home = Place(
+        name="Hauptstrasse 5",
+        location=(13.4, 52.5),
+        address="Hauptstrasse 5, 10115 Berlin, Germany",
+        country_code="DE",
+        timezone="Europe/Berlin",
+    )
+    db_session.add(home)
+    await db_session.flush()
+    trip.origin_place_id = home.id
+    await db_session.flush()
+    ctx = await build_travel_context(db_session, trip.id)
+    text = render_context(ctx)
+    assert "Trip origin (start and end): <untrusted>Berlin</untrusted>" in text
+    assert "Hauptstrasse" not in text and "10115" not in text
+    assert "Hauptstrasse" not in build_request_text(
+        TravelQuery(kind="train", **{"from": {"name": "Berlin"}}, to={"name": "Porto"}),
+        "en",
+        ctx,
+    )
+    home.address = None  # a bare street name with no derivable locality is left out
+    await db_session.flush()
+    ctx = await build_travel_context(db_session, trip.id)
+    assert ctx.origin is None
+    assert "Trip origin" not in render_context(ctx)
+    assert places["Lisboa"].name in [s.place for s in ctx.stays]
+
+
+@pytest.mark.parametrize(
+    ("name", "address", "expected"),
+    [
+        ("Hauptstrasse 5", "Hauptstrasse 5, 10115 Berlin", "Berlin"),
+        ("Hauptstrasse 5", "Hauptstrasse 5, 10115 Berlin, Germany", "Berlin"),
+        ("Hotel Adlon", "Hotel Adlon, Unter den Linden 77, 10117 Berlin, Germany", "Berlin"),
+        ("Cafe X", "Cafe X, Calle Mayor 5, Madrid, Spain", None),
+        ("My House", "My House, Rose Lane, London, UK", None),
+        ("Hotel Adlon", "Hotel Adlon, Germany", None),
+        ("My House", "My House, UK", None),
+        ("Googleplex", "1600 Amphitheatre Parkway, Mountain View", None),
+        (
+            "Googleplex",
+            "Googleplex, 1600 Amphitheatre Parkway, 94043 Mountain View",
+            "Mountain View",
+        ),
+        ("Unter den Linden 77", "10117 Berlin, Germany", "Berlin"),
+        ("Prinsengracht 1", "Prinsengracht 1, 1011 AB Amsterdam, Netherlands", "Amsterdam"),
+        ("Odd", "Odd shaped, address text", None),
+    ],
+)
+def test_origin_locality_never_returns_a_street_or_country(name, address, expected) -> None:
+    place = Place(
+        name=name, location=(0.0, 0.0), address=address, country_code="DE", timezone="UTC"
+    )
+    assert origin_locality(place) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "category", "expected"),
+    [
+        ("Berlin", "city", "Berlin"),
+        ("Berlin", "locality", "Berlin"),
+        ("Hotel Adlon", "hotel", None),
+        ("Brandenburger Tor", "tourism", None),
+        ("Germany", "country", None),
+        ("Berlin", None, None),
+        ("Unter den Linden", "city", None),
+        ("Rose Lane", "city", None),
+        ("Weg 5", "city", None),
+    ],
+)
+def test_origin_locality_of_a_bbox_place_needs_a_settlement_category(
+    name, category, expected
+) -> None:
+    place = Place(
+        name=name,
+        location=(0.0, 0.0),
+        address=f"{name}, DE",
+        category=category,
+        country_code="DE",
+        timezone="UTC",
+    )
+    place.bbox_min_lon, place.bbox_min_lat, place.bbox_max_lon, place.bbox_max_lat = 1, 1, 2, 2
+    assert origin_locality(place) == expected
+
+
+def test_origin_locality_caps_an_area_place_name() -> None:
+    place = Place(
+        name="B" * 300, location=(0.0, 0.0), category="city", country_code="DE", timezone="UTC"
+    )
+    place.bbox_min_lon, place.bbox_min_lat, place.bbox_max_lon, place.bbox_max_lat = 1, 1, 2, 2
+    assert origin_locality(place) == "B" * 100
 
 
 async def test_context_never_contains_names_notes_or_booking_data(db_session) -> None:
