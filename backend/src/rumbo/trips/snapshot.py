@@ -15,8 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.checklist.models import ChecklistItem
-from rumbo.trips.models import Lodging, Place, Trip
-from rumbo.trips.sharing import _live_itinerary, _live_stays
+from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip
 from rumbo.trips.snapshot_schemas import (
     SnapshotDay,
     SnapshotLodging,
@@ -63,6 +62,39 @@ class _Places:
         return self.keys[place.id]
 
 
+async def live_itinerary(
+    db: AsyncSession, trip_id: uuid.UUID
+) -> list[tuple[Day, list[tuple[Stop, Place]]]]:
+    days = list(
+        await db.scalars(
+            select(Day)
+            .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+    )
+    rows = await db.execute(
+        select(Stop, Place)
+        .join(Place, Place.id == Stop.place_id)
+        .where(Stop.day_id.in_([d.id for d in days]), Stop.deleted_at.is_(None))
+        .order_by(Stop.day_id, Stop.position)
+    )
+    by_day: dict[uuid.UUID, list[tuple[Stop, Place]]] = {d.id: [] for d in days}
+    for stop, place in rows.all():
+        by_day[stop.day_id].append((stop, place))
+    return [(d, by_day[d.id]) for d in days]
+
+
+async def live_stays(db: AsyncSession, trip_id: uuid.UUID) -> list[tuple[Stay, Place]]:
+    """Live stays in order with their places. Notes stay behind."""
+    rows = await db.execute(
+        select(Stay, Place)
+        .join(Place, Place.id == Stay.place_id)
+        .where(Stay.trip_id == trip_id, Stay.deleted_at.is_(None), Place.deleted_at.is_(None))
+        .order_by(Stay.position)
+    )
+    return list(rows.all())
+
+
 async def _live_place(db: AsyncSession, place_id: uuid.UUID | None) -> Place | None:
     if place_id is None:
         return None
@@ -90,7 +122,7 @@ async def build_snapshot(
 
     stay_index: dict[uuid.UUID, int] = {}
     stays: list[SnapshotStay] = []
-    for stay, place in await _live_stays(db, trip.id):
+    for stay, place in await live_stays(db, trip.id):
         stay_index[stay.id] = len(stays)
         stays.append(SnapshotStay(place=places.key(place), nights=stay.nights))
 
@@ -116,7 +148,7 @@ async def build_snapshot(
         )
 
     days: list[SnapshotDay] = []
-    for day, stop_rows in await _live_itinerary(db, trip.id):
+    for day, stop_rows in await live_itinerary(db, trip.id):
         stops: list[SnapshotStop] = []
         overnight: int | None = None
         for stop, place in stop_rows:
