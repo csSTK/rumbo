@@ -67,6 +67,10 @@ export interface TravelResult {
   check_out: string | null
   price: number | null
   currency: string | null
+  /** What the price covers, as the page states it; absent on results stored before this field. */
+  price_basis?: 'total' | 'per_night' | 'per_person' | null
+  /** One short distinguishing fact (untrusted text). */
+  note?: string | null
   price_is_estimate: true
   url: string
 }

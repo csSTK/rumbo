@@ -89,10 +89,16 @@ route and dates. Prefer the operator's or a well-known booking site's own page.
 {"results": [{"kind": "flight|train|bus|ferry|accommodation", "title": "...", "provider": "...", \
 "depart_at": "YYYY-MM-DDTHH:MM or null", "arrive_at": "YYYY-MM-DDTHH:MM or null", \
 "check_in": "YYYY-MM-DD or null", "check_out": "YYYY-MM-DD or null", "price": number or null, \
-"currency": "ISO 4217 code or null", "url": "https page the option comes from"}]}. \
+"currency": "ISO 4217 code or null", "price_basis": "total|per_night|per_person or null", \
+"note": "short text or null", "url": "https page the option comes from"}]}. \
 Times are local to the place. Use null for what you did not find; never invent a time, price \
-or URL. A price is an estimate for the whole group in total unless the page says otherwise, in \
-the currency the page shows. If you find nothing, reply {"results": []}.
+or URL. A price is an estimate in the currency the page shows. Set price_basis to what the page \
+states the price covers: "total" (the page states the whole stay or trip for the \
+group), "per_night" or "per_person". If the page does not state what the price covers, \
+price_basis is null; never guess it. If you find nothing, reply {"results": []}.
+- The title is the property or operator name only (for example the hotel name or "Eurostar"), \
+no descriptions, distances or prices. Put one short distinguishing fact (at most 120 \
+characters, for example "free cancellation" or "1.2 km from the old town") in note, or null.
 - Write titles in the language named in the request. Keys and codes stay as shown.
 
 Untrusted data:

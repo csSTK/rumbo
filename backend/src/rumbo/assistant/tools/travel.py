@@ -68,6 +68,8 @@ def _result_out(item: ts.TravelResult) -> TravelResultOut | None:
         check_out=item.check_out,
         price=float(item.price) if item.price is not None else None,
         currency=item.currency,
+        price_basis=item.price_basis,
+        note=clean(item.note),
         url=item.url,
     )
 

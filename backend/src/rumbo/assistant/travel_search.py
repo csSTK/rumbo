@@ -41,6 +41,8 @@ from rumbo.trips.models import Place, Stay, Trip, TripMember
 logger = logging.getLogger(__name__)
 
 TravelKind = Literal["flight", "train", "bus", "ferry", "accommodation"]
+PriceBasis = Literal["total", "per_night", "per_person"]
+MAX_NOTE = 120
 TRANSPORT_KINDS = ("flight", "train", "bus", "ferry")
 MAX_RESULTS = 6
 MAX_SEARCHES = 3
@@ -104,6 +106,8 @@ class RawTravelResult(BaseModel):
     check_out: str | None = None
     price: float | None = None
     currency: str | None = None
+    price_basis: str | None = None
+    note: str | None = None
     url: str
 
 
@@ -126,6 +130,8 @@ class TravelResult(BaseModel):
     check_out: date | None = None
     price: Decimal | None = Field(default=None, ge=0, le=MAX_PRICE, decimal_places=2)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    price_basis: PriceBasis | None = None  # what the price covers, as the page states it
+    note: str | None = Field(default=None, max_length=MAX_NOTE)  # one distinguishing fact
     price_is_estimate: Literal[True] = True
     url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)
 
@@ -144,7 +150,15 @@ class TravelResult(BaseModel):
                 data[key] = datetime.fromisoformat(value.strip()).strftime("%Y-%m-%dT%H:%M")
             else:
                 raise ValueError(f"{key} is not a local datetime")
-        for key in ("provider", "check_in", "check_out", "price", "currency"):
+        for key in (
+            "provider",
+            "check_in",
+            "check_out",
+            "price",
+            "currency",
+            "price_basis",
+            "note",
+        ):
             if data.get(key) == "":
                 data[key] = None
         if isinstance(data.get("currency"), str):
