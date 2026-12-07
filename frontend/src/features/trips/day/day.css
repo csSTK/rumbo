@@ -1126,4 +1126,11 @@ button.participants__chip:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The columns scroll by wheel, touch and keyboard; the bar itself is hidden so it takes no gutter. */
+  scrollbar-width: none;
+}
+
+.day-sheet__list::-webkit-scrollbar,
+.day-sheet__detail::-webkit-scrollbar {
+  display: none;
 }
