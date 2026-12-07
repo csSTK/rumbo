@@ -235,6 +235,7 @@ Shared cache of places across users (OSM data is public). User-created places ge
 | distance_m / duration_s | int | from OpenRouteService |
 | geometry | geography(LineString), nullable | simplified, for the map and offline use |
 | toll_countries | char(2)[] | countries needing tolls/vignettes |
+| low_emission_zones | jsonb, nullable | zones the leg crosses (snapshot, migration 0068); `NULL` = not checked yet (older legs, no backfill), `[]` = checked, none |
 | computed_at | timestamptz | recompute when stops change |
 
 Derived data: the server recomputes legs when stops change; clients never edit them.
@@ -639,6 +640,31 @@ Unique `(country, year)` (`uq_holiday_fetches_country_year`).
 | name | varchar(120) | name from the source |
 
 Unique `(country, date, local_name)` (`uq_public_holidays_country_date_local_name`), so two holidays on one day with different names both fit; index `ix_public_holidays_country_date` on `(country, date)`.
+
+### Low-emission zone cache (`low_emission_zones`, `lez_area_fetches`)
+
+Low-emission zones and limited-traffic zones from OSM, cached per 1-degree cell (migration 0068; models in `pois/models.py`). Not trip data: no trip or user FK, never synced.
+
+`low_emission_zones`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| osm_ref | varchar(64) | `osm:relation/<id>` or `osm:way/<id>`; unique (`uq_low_emission_zones_osm_ref`) |
+| kind | varchar(20) | CHECK `ck_low_emission_zones_kind`: `low_emission_zone`, `limited_traffic` |
+| name | varchar(200), nullable | |
+| country_code | varchar(2) | |
+| website | varchar(500), nullable | |
+| geom | geography(MultiPolygon, 4326) | GIST index `ix_low_emission_zones_geom` |
+| fetched_at | timestamptz | |
+
+`lez_area_fetches`: the fetch ledger.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| cell | varchar(16) | PK; `lon:lat` of the cell's south-west corner |
+| fetched_at | timestamptz | |
+| failed | boolean | default false; a failed fetch is a negative cache entry |
 
 ## Offline and sync
 
