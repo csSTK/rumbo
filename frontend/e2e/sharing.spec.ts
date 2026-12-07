@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles } from './fixtures/tiles'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const trip = {
@@ -40,6 +41,7 @@ const unauthorized = { code: 'unauthorized', message: 'Not signed in' }
 async function anonymousPage(browser: import('@playwright/test').Browser, baseURL: string | undefined, calls: string[], body: unknown = shared): Promise<Page> {
   const context = await browser.newContext({ baseURL })
   const page = await context.newPage()
+  await blockTiles(page)
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const url = new URL(route.request().url())
     const key = `${route.request().method()} ${url.pathname}`
@@ -53,6 +55,7 @@ async function anonymousPage(browser: import('@playwright/test').Browser, baseUR
 }
 
 test('owner creates, copies and revokes a share link; an anonymous visitor opens it', async ({ page, api, context, browser, baseURL }) => {
+  await blockTiles(page)
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
@@ -119,6 +122,7 @@ test('owner creates, copies and revokes a share link; an anonymous visitor opens
 })
 
 test('a viewer does not see the Share button', async ({ page, api }) => {
+  await blockTiles(page)
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'viewer' }))
   api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
@@ -129,12 +133,14 @@ test('a viewer does not see the Share button', async ({ page, api }) => {
 })
 
 test('a revoked or unknown link says so', async ({ page, api }) => {
+  await blockTiles(page)
   api.mock('GET', `/api/shared/${TOKEN}`, { status: 404, body: { code: 'not_found', message: 'Not found' } })
   await page.goto(`/shared/${TOKEN}`)
   await expect(page.getByRole('alert')).toContainText('no longer available')
 })
 
 test('a signed-in user copies the shared trip with a new start date', async ({ page, api }) => {
+  await blockTiles(page)
   api.signedIn()
   api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
   let body: unknown = null
@@ -160,6 +166,7 @@ test('a signed-in user copies the shared trip with a new start date', async ({ p
 })
 
 test('copying while signed out goes to sign-in and returns to the shared page afterwards', async ({ page, api }) => {
+  await blockTiles(page)
   let signedIn = false
   api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: '' } })
@@ -182,6 +189,7 @@ test('copying while signed out goes to sign-in and returns to the shared page af
 })
 
 test('owner toggles the start and end switch of an active link; the shared page shows the origin', async ({ page, api, browser, baseURL }) => {
+  await blockTiles(page)
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip: { ...trip, origin_place_id: '22222222-2222-4222-8222-222222222222' }, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
@@ -207,7 +215,7 @@ test('owner toggles the start and end switch of an active link; the shared page 
   await expect(sw).not.toBeChecked()
   await sw.click()
   await expect(sw).toBeChecked()
-  expect(patches).toEqual([{ include_origin: true }])
+  await expect.poll(() => patches).toEqual([{ include_origin: true }])
 
   const visitor = await anonymousPage(browser, baseURL, [], {
     ...shared,
@@ -222,6 +230,7 @@ test('owner toggles the start and end switch of an active link; the shared page 
 })
 
 test('owner toggles the wishlist switch of an active link', async ({ page, api }) => {
+  await blockTiles(page)
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/feasibility`, { body: [] })
@@ -247,10 +256,11 @@ test('owner toggles the wishlist switch of an active link', async ({ page, api }
   await expect(sw).not.toBeChecked()
   await sw.click()
   await expect(sw).toBeChecked()
-  expect(patches).toEqual([{ include_wishlist: true }])
+  await expect.poll(() => patches).toEqual([{ include_wishlist: true }])
 })
 
 test('the shared page groups days under stays and expands collapsed free days', async ({ page, api }) => {
+  await blockTiles(page)
   const stop = { id: 's9', position: 0, kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, place: { name: 'Lighthouse', longitude: 13.1, latitude: 67.9 } }
   const empty = (position: number, date: string) => ({ position, date, stay_position: 0, title: null, stops: [] })
   api.mock('GET', `/api/shared/${TOKEN}`, {
