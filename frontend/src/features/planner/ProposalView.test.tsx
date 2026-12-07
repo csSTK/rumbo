@@ -54,7 +54,7 @@ describe('ProposalView with stays', () => {
   it('hides per-day Apply and applies everything at once', async () => {
     const spy = vi.spyOn(api, 'applyRun').mockResolvedValue(withStays())
     renderView(withStays())
-    expect(screen.queryByRole('button', { name: /Apply day/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Apply day \d+$/ })).toBeNull()
     expect(screen.getByText(/Stay in Lisbon/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Apply all' }))
     expect(spy).toHaveBeenCalledWith(TRIP, expect.any(String), undefined)

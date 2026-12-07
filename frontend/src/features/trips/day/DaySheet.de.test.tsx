@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../../shared/offline/db'
 import { renderWithI18n } from '../../../test/renderWithI18n'
+import { LOCAL_WRITE_TIMEOUT } from '../../../test/waits'
 import { readDays, readLegs } from '../local'
 import { seedItinerary, type SeedDay, type SeedStop } from '../testSeed'
 import { DaySheet } from './DaySheet'
@@ -46,7 +47,7 @@ async function render(days: SeedDay[], selectedId: string | null, opts: { stay?:
   }
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <DaySheet
         tripId={TRIP_ID}
@@ -136,8 +137,8 @@ describe('DaySheet (de)', () => {
 })
 
 describe('day formatting helpers (de)', () => {
-  it('writes eta text in German', () => {
-    renderWithI18n(<span />, { language: 'de' })
+  it('writes eta text in German', async () => {
+    await renderWithI18n(<span />, { language: 'de' })
     const base = {
       stop_id: 's', arrival: '10:30:00', departure: '11:30:00', arrival_fixed: false, departure_fixed: true,
       duration_minutes: 60, duration_is_default: false, unknown: false, next_day: true,
@@ -147,8 +148,8 @@ describe('day formatting helpers (de)', () => {
     expect(stopMeta(stop('a', 'x', 0, { duration_minutes: 20 }) as never)).toBe('Sehenswürdigkeit · 20 Min.')
   })
 
-  it('formats distance and budget with the German locale and plurals', () => {
-    renderWithI18n(<span />, { language: 'de' })
+  it('formats distance and budget with the German locale and plurals', async () => {
+    await renderWithI18n(<span />, { language: 'de' })
     expect(formatDistance(1500)).toBe('1,5 km')
     expect(formatDuration(5400)).toBe('1 Std. 30 Min.')
     expect(formatBudget(6000, 'EUR', null)).toMatch(/^60,00\s€ \/ Tag$/)
@@ -158,6 +159,10 @@ describe('day formatting helpers (de)', () => {
 
   it('shows the sunrise and sunset line in German for a stay in the Lisbon zone', async () => {
     await render([day('d1', 0, [])], 'd1', { stay: { nights: 1, dayIds: ['d1'] } })
-    expect(await screen.findByText('Sonnenaufgang 06:04 · Sonnenuntergang 21:00')).toBeInTheDocument()
+    // The sun line needs the trip and the stays, both live queries over the local store (a Dexie read
+    // then a re-render), so wait with the local-store budget.
+    expect(
+      await screen.findByText('Sonnenaufgang 06:04 · Sonnenuntergang 21:00', {}, { timeout: LOCAL_WRITE_TIMEOUT }),
+    ).toBeInTheDocument()
   })
 })

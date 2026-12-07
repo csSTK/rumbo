@@ -16,9 +16,9 @@ vi.mock('@tanstack/react-router', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('TripRail (de)', () => {
-  it('shows German labels', () => {
+  it('shows German labels', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
-    renderWithI18n(<TripRail tripId="t1" />, { language: 'de' })
+    await renderWithI18n(<TripRail tripId="t1" />, { language: 'de' })
     const nav = screen.getByRole('navigation', { name: 'Reisebereiche' })
     expect([...nav.querySelectorAll('a')].map((el) => el.textContent)).toEqual([
       'Alle Reisen',

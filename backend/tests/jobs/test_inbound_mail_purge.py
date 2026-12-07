@@ -1,8 +1,10 @@
 """Purge of raw inbound mails (rumbo-2m3.4): blobs older than the retention window and orphans."""
 
+import logging
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -24,7 +26,9 @@ def setup(
     monkeypatch: pytest.MonkeyPatch,
     storage: FileStorage,
     maker: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
 ) -> None:
+    monkeypatch.setenv("RUMBO_STORAGE_DIR", str(tmp_path / "docs"))
     settings = Settings()  # type: ignore[call-arg]
     monkeypatch.setattr("rumbo.jobs.inbound_mail_purge.get_settings", lambda: settings)
     monkeypatch.setattr("rumbo.jobs.inbound_mail_purge.get_sessionmaker", lambda: maker)
@@ -216,3 +220,40 @@ async def test_stale_temp_files_are_swept(setup, maker, storage) -> None:  # typ
     async with maker() as db:
         await purge_inbound_mail(db, NOW)
     assert not stale.exists()
+
+
+def _temp_file(root: Path, age: timedelta, digit: str) -> Path:
+    shard = root / "ab"
+    shard.mkdir(parents=True, exist_ok=True)
+    path = shard / ("ab" + digit * 30 + ".tmp")
+    path.write_bytes(b"x")
+    stamp = (NOW - age).timestamp()
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+async def test_storage_dir_temp_files_are_swept(setup, maker) -> None:  # type: ignore[no-untyped-def]
+    root = Settings().storage_dir  # type: ignore[call-arg]
+    assert root.name == "docs"
+    stale = _temp_file(root, 2 * DAY, "6")
+    fresh = _temp_file(root, timedelta(minutes=5), "7")
+    await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+    assert not stale.exists()
+    assert fresh.exists()
+
+
+async def test_sweep_failure_is_logged_without_details_and_job_completes(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch, caplog
+) -> None:
+    await add_mail(maker, storage, age=31 * DAY)
+
+    async def boom(self: FileStorage, older_than: float) -> int:
+        raise RuntimeError("/secret/path/booking-mail.eml")
+
+    monkeypatch.setattr(FileStorage, "sweep_temp_files", boom)
+    with caplog.at_level(logging.WARNING, logger="rumbo.jobs.inbound_mail_purge"):
+        assert await purge_inbound_mail(None, NOW) == 1  # type: ignore[arg-type]
+    msgs = [r.getMessage() for r in caplog.records if "sweep" in r.getMessage()]
+    assert len(msgs) == 2
+    assert any("inbound" in m for m in msgs) and any("storage_dir" in m for m in msgs)
+    assert all("RuntimeError" in m and "secret" not in m and ".eml" not in m for m in msgs)

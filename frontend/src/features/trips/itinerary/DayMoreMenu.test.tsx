@@ -22,7 +22,7 @@ const day = (id: string, position: number, stops = 0): Day =>
 
 type Role = "owner" | "editor" | "viewer";
 
-function renderMenu(o: { role?: Role; index?: number; dayCount?: number; stops?: number; open?: boolean; optimise?: boolean; onRemoveDay?: (id: string) => void; onMoveDay?: (id: string, pos: number) => void; onOpenChange?: (open: boolean) => void } = {}) {
+async function renderMenu(o: { role?: Role; index?: number; dayCount?: number; stops?: number; open?: boolean; optimise?: boolean; onRemoveDay?: (id: string) => void; onMoveDay?: (id: string, pos: number) => void; onOpenChange?: (open: boolean) => void } = {}) {
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "nf", message: "no" }, { status: 404 }))));
   const role = o.role ?? "owner";
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -47,7 +47,7 @@ function renderMenu(o: { role?: Role; index?: number; dayCount?: number; stops?:
     open: o.open ?? true,
     onOpenChange: o.onOpenChange ?? vi.fn(),
   };
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <DayMoreMenu {...props} />
     </QueryClientProvider>,

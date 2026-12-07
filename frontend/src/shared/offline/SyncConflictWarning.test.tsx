@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RumboDb } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
+import { addSyncErrors, clearSyncErrors } from './syncState'
 
 describe('SyncConflictWarning', () => {
   it('renders nothing without conflicts', async () => {
@@ -31,9 +32,9 @@ describe('SyncConflictWarning', () => {
     render(<SyncConflictWarning db={db} engine={engine} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Mine')
     expect(screen.getByRole('alert')).toHaveTextContent('Theirs')
-    await userEvent.click(screen.getByRole('button', { name: /keep mine/i }))
+    await userEvent.click(screen.getByRole('button', { name: /^keep mine$/i }))
     expect(engine.resolveConflict).toHaveBeenCalledWith('trips:t1', 'mine')
-    await userEvent.click(screen.getByRole('button', { name: /keep theirs/i }))
+    await userEvent.click(screen.getByRole('button', { name: /^keep theirs$/i }))
     expect(engine.resolveConflict).toHaveBeenCalledWith('trips:t1', 'theirs')
     await waitFor(() => expect(engine.resolveConflict).toHaveBeenCalledTimes(2))
     await db.delete()
@@ -68,7 +69,7 @@ describe('SyncConflictWarning quarantine', () => {
     const db = new RumboDb('warn-quarantine-dismiss')
     await db.outbox.put(quarantined)
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
-    await userEvent.click(await screen.findByRole('button', { name: /dismiss/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /^dismiss$/i }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await db.delete()
   })
@@ -77,7 +78,7 @@ describe('SyncConflictWarning quarantine', () => {
     const db = new RumboDb('warn-quarantine-requarantine')
     await db.outbox.put(quarantined)
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
-    await userEvent.click(await screen.findByRole('button', { name: /dismiss/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /^dismiss$/i }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     // An edit releases the entry (rev bumps), then the server refuses it again 3 times.
     const { quarantined: _q, failures: _f, ...released } = quarantined
@@ -107,7 +108,7 @@ describe('SyncConflictWarning discard', () => {
     await db.outbox.put(entry)
     const engine = { discardChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
     render(<SyncConflictWarning db={db} engine={engine} />)
-    await userEvent.click(await screen.findByRole('button', { name: /discard change/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /^discard change$/i }))
     expect(engine.discardChange).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent(/lose/i)
     await userEvent.click(screen.getByRole('button', { name: /^discard$/i }))
@@ -120,12 +121,12 @@ describe('SyncConflictWarning discard', () => {
     await db.outbox.put(entry)
     const engine = { discardChange: vi.fn() } as unknown as SyncEngine
     render(<SyncConflictWarning db={db} engine={engine} />)
-    await userEvent.click(await screen.findByRole('button', { name: /discard change/i }))
-    expect(screen.getByRole('button', { name: /cancel/i })).toHaveFocus()
-    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /^discard change$/i }))
+    expect(screen.getByRole('button', { name: /^cancel$/i })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
     expect(engine.discardChange).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.getByRole('button', { name: /discard change/i })).toHaveFocus())
-    expect(screen.getByRole('button', { name: /discard change/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /^discard change$/i })).toHaveFocus())
+    expect(screen.getByRole('button', { name: /^discard change$/i })).toBeInTheDocument()
     await db.delete()
   })
 })
@@ -344,6 +345,83 @@ describe('engine.resolveConflict revision guard', () => {
     expect(await db.outbox.get('bookings:b1')).toBeDefined()
     await engine.resolveConflict('bookings:b1', 'theirs', 2)
     expect(await db.outbox.get('bookings:b1')).toBeUndefined()
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning --sync-warning-offset', () => {
+  const base = { base_version: 1, deleted: false, rev: 1 }
+  const offset = () => document.documentElement.style.getPropertyValue('--sync-warning-offset')
+  const putConflict = (db: RumboDb) =>
+    db.outbox.put({
+      ...base,
+      key: 'trips:t1',
+      table: 'trips',
+      id: 't1',
+      data: { title: 'Mine' },
+      conflict: { row: { id: 't1', version: 2, title: 'Theirs' } },
+    })
+
+  beforeEach(() => {
+    // jsdom has no layout: give the panel a box height so the published value is observable.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(48)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.documentElement.style.removeProperty('--sync-warning-offset')
+  })
+
+  it('publishes the panel height (plus margins) while conflicts show', async () => {
+    const db = new RumboDb('warn-offset-set')
+    await putConflict(db)
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await screen.findByRole('alert')
+    await waitFor(() => expect(offset()).toBe('48px'))
+    await db.delete()
+  })
+
+  it('removes the property once the last conflict is resolved', async () => {
+    const db = new RumboDb('warn-offset-resolved')
+    await putConflict(db)
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await waitFor(() => expect(offset()).toBe('48px'))
+    // Resolving removes the entry from the outbox; the live query then hides the panel.
+    await db.outbox.delete('trips:t1')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(offset()).toBe('')
+    await db.delete()
+  })
+
+  it('removes the property when the warning unmounts', async () => {
+    const db = new RumboDb('warn-offset-unmount')
+    await putConflict(db)
+    const { unmount } = render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
+    await waitFor(() => expect(offset()).toBe('48px'))
+    unmount()
+    expect(offset()).toBe('')
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning refused rows', () => {
+  it('says a booking already has an expense instead of showing the raw code', async () => {
+    addSyncErrors([{ table: 'expenses', id: 'e1', code: 'booking_expense_exists' }])
+    const db = new RumboDb('warn-booking-expense')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/booking already has an expense/i)
+    expect(alert).not.toHaveTextContent('booking_expense_exists')
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('keeps the generic text with the code for other refusals', async () => {
+    addSyncErrors([{ table: 'trips', id: 't1', code: 'forbidden' }])
+    const db = new RumboDb('warn-generic-code')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('A trip change was not saved (forbidden).')
+    clearSyncErrors()
     await db.delete()
   })
 })

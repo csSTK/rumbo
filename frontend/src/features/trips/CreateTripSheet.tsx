@@ -44,6 +44,23 @@ function parseDimension(text: string, d: (typeof DIMENSIONS)[number]): number | 
   return Math.round(value * factor) / factor;
 }
 
+/** A server decimal string ("6.50") as editable text ("6.5"). */
+function fuelText(value: string | null | undefined): string {
+  return value == null ? "" : String(Number(value));
+}
+
+/** Input text to a normalised decimal string: null when empty, undefined when not a positive number. A comma is accepted. */
+function parseFuel(text: string): string | null | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed.replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? String(n) : undefined;
+}
+
+function sameDecimal(next: string | null, stored: string | null | undefined): boolean {
+  return next === null ? stored == null : stored != null && Number(stored) === Number(next);
+}
+
 /** The edit-trip form (only changed fields are saved). New trips use NewTripSheet. */
 export function CreateTripSheet({
   onClose,
@@ -79,6 +96,12 @@ export function CreateTripSheet({
   const home = useQuery(meQuery).data?.home_currency;
   const [typedCurrency, setTypedCurrency] = useState<string | null>(null);
   const currency = typedCurrency ?? trip.daily_budget_currency ?? home ?? "EUR";
+  // Fuel cost (road trips with a vehicle): decimals are edited as text; the server sends strings.
+  const [consumption, setConsumption] = useState(fuelText(trip.fuel_consumption_per_100));
+  const [fuelPrice, setFuelPrice] = useState(fuelText(trip.fuel_price));
+  const [typedFuelCurrency, setTypedFuelCurrency] = useState<string | null>(null);
+  const fuelCurrency = typedFuelCurrency ?? trip.fuel_price_currency ?? trip.currency ?? home ?? "EUR";
+  const showFuel = style === "road_trip" && vehicle !== "";
   const [problem, setProblem] = useState<string | null>(null);
 
   // Destination: the id to save (null clears it), the picked search result (cached on save) and the
@@ -146,6 +169,19 @@ export function CreateTripSheet({
         dimValues[d.key] = parsed;
       }
     }
+    const fuel: Record<string, string | null> = {};
+    if (showFuel) {
+      const cons = parseFuel(consumption);
+      if (cons === undefined) return setProblem(t("fuel.consumptionInvalid"));
+      const price = parseFuel(fuelPrice);
+      if (price === undefined) return setProblem(t("fuel.priceInvalid"));
+      if (price !== null && !/^[A-Za-z]{3}$/.test(fuelCurrency.trim()))
+        return setProblem(t("edit.currencyInvalid"));
+      const cur = price === null ? null : fuelCurrency.trim().toUpperCase();
+      if (!sameDecimal(cons, trip.fuel_consumption_per_100)) fuel.fuel_consumption_per_100 = cons;
+      if (!sameDecimal(price, trip.fuel_price)) fuel.fuel_price = price;
+      if (cur !== (trip.fuel_price_currency ?? null)) fuel.fuel_price_currency = cur;
+    }
     if (destText.trim() && !destPlaceId) return setProblem(t("edit.pickPlace"));
     if (originUnresolved(origin)) return setProblem(t("origin.pickPlace"));
     setProblem(null);
@@ -167,9 +203,22 @@ export function CreateTripSheet({
     for (const [key, value] of Object.entries(fields)) {
       if (value !== (trip[key as keyof Trip] ?? null)) changed[key] = value;
     }
+    Object.assign(changed, fuel);
     if (Object.keys(changed).length === 0) return onClose();
-    writePatchTripWithDestination(db, trip.id, changed as TripPatch, destPlace, origin.place).then(
-      onClose, () => setFailed(true));
+    void save(changed as TripPatch, Object.keys(fuel).length > 0);
+  }
+
+  async function save(patch: TripPatch, hasFuel: boolean) {
+    try {
+      // The server rejects fuel fields on a create, and an edit would merge into a pending create.
+      if (hasFuel && (await db.outbox.get(`trips:${trip.id}`))?.base_version === null) {
+        return setProblem(t("fuel.syncFirst"));
+      }
+      await writePatchTripWithDestination(db, trip.id, patch, destPlace, origin.place);
+      onClose();
+    } catch {
+      setFailed(true);
+    }
   }
 
   const message =
@@ -397,6 +446,60 @@ export function CreateTripSheet({
             />
           </div>
         </div>
+
+        {showFuel && (
+          <fieldset className="sheet__group">
+            <legend className="sheet__label">{t(vehicle === "ev" ? "fuel.titleEv" : "fuel.title")}</legend>
+            <label className="sheet__label" htmlFor="trip-fuel-consumption">
+              {t("fuel.consumption", { unit: vehicle === "ev" ? "kWh" : "l" })}
+            </label>
+            <input
+              id="trip-fuel-consumption"
+              className="sheet__input"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={consumption}
+              onChange={(e) => setConsumption(e.target.value)}
+            />
+            <div className="sheet__row">
+              <div className="sheet__field sheet__field--grow">
+                <label className="sheet__label" htmlFor="trip-fuel-price">
+                  {t("fuel.price", { unit: vehicle === "ev" ? "kWh" : t("fuel.litre") })}
+                </label>
+                <input
+                  id="trip-fuel-price"
+                  className="sheet__input"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={fuelPrice}
+                  onChange={(e) => setFuelPrice(e.target.value)}
+                />
+              </div>
+              <div className="sheet__field">
+                <label className="sheet__label" htmlFor="trip-fuel-currency">
+                  {t("fuel.currency")}
+                </label>
+                <input
+                  id="trip-fuel-currency"
+                  className="sheet__input sheet__input--code"
+                  type="text"
+                  maxLength={3}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  value={fuelCurrency}
+                  onChange={(e) => setTypedFuelCurrency(e.target.value)}
+                />
+              </div>
+            </div>
+            {fuelPrice.trim() &&
+              !trip.fuel_price_trip &&
+              fuelCurrency.trim().toUpperCase() !== (trip.currency ?? "").toUpperCase() && (
+                <p className="sheet__text">{t("fuel.afterSync")}</p>
+              )}
+          </fieldset>
+        )}
 
         {(vehicle !== (trip.vehicle_profile ?? "") || dimChanged) && (
           <p className="sheet__text">

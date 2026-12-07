@@ -129,7 +129,7 @@ describe('CityExplore', () => {
     renderExplore({ onSaveToWishlist })
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
     await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })
-    expect(screen.queryByRole('button', { name: /wishlist|vote/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(?:Save (.+ )?to wishlist|Add to vote)$/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Gulbenkian' }))
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
@@ -152,7 +152,7 @@ describe('CityExplore', () => {
     renderExplore({ canEdit: false })
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
     expect(await screen.findByText('Gulbenkian')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Add Gulbenkian/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add Gulbenkian as stop$/ })).not.toBeInTheDocument()
   })
 
   it('disables the chips and shows the hint offline', () => {

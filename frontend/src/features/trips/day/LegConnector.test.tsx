@@ -56,7 +56,7 @@ interface Opts {
   respond?: (url: URL) => Response | Promise<Response>;
 }
 
-function setup(opts: Opts = {}) {
+async function setup(opts: Opts = {}) {
   const urls: URL[] = [];
   vi.stubGlobal(
     "fetch",
@@ -89,14 +89,14 @@ function setup(opts: Opts = {}) {
       </ul>
     </QueryClientProvider>
   );
-  const view = renderWithI18n(ui, { language: opts.language });
+  const view = await renderWithI18n(ui, { language: opts.language });
   return { urls, user: userEvent.setup(), view, ui };
 }
 
 /** Opens the plan control and presses Load plan (plans load on demand only). */
 async function openAndLoad(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: /Transit plan|ÖPNV-Verbindung/ }));
-  const load = screen.getByRole("button", { name: /Load plan|Verbindung laden/ });
+  await user.click(screen.getByRole("button", { name: /^(?:Transit plan to Shibuya|ÖPNV-Verbindung nach Shibuya)$/ }));
+  const load = screen.getByRole("button", { name: /^(?:Load plan|Verbindung laden)$/ });
   await waitFor(() => expect(load).toBeEnabled());
   await user.click(load);
 }
@@ -107,34 +107,34 @@ const err = (status: number, code: string) => () => Response.json({ code, messag
 describe("LegConnector transfer row", () => {
   const transferLeg = { ...leg, status: "not_applicable", mode: null, distance_m: null, duration_s: null } as unknown as Leg;
 
-  it("shows a transfer with the Take transit link instead of a walking time", () => {
-    setup({ leg: transferLeg });
+  it("shows a transfer with the Take transit link instead of a walking time", async () => {
+    await setup({ leg: transferLeg });
     expect(screen.getByText("Transfer")).toBeInTheDocument();
     expect(screen.queryByText(/Walk|Walking time unknown/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
   });
 
-  it("still shows the walking time for a computed leg", () => {
-    setup();
+  it("still shows the walking time for a computed leg", async () => {
+    await setup();
     expect(screen.getByText(/Walk 10/)).toBeInTheDocument();
     expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
   });
 });
 
 describe("LegConnector transit plan", () => {
-  it("hides the plan control when the server has no transit plans", () => {
-    setup({ available: false });
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+  it("hides the plan control when the server has no transit plans", async () => {
+    await setup({ available: false });
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
   });
 
-  it("hides the plan control when the day has no date", () => {
-    setup({ date: null });
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+  it("hides the plan control when the day has no date", async () => {
+    await setup({ date: null });
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
   });
 
   it("loads the plan for the day's date at 09:00 local time at the start stop", async () => {
-    const { urls, user } = setup();
+    const { urls, user } = await setup();
     await openAndLoad(user);
     expect(await screen.findByText(/Transit data: Transitous/)).toBeInTheDocument();
     const [url] = planUrls(urls);
@@ -147,15 +147,15 @@ describe("LegConnector transit plan", () => {
   });
 
   it("opening the panel does not call the API", async () => {
-    const { urls, user } = setup();
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    const { urls, user } = await setup();
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Load plan" })).toBeEnabled());
     await new Promise((r) => setTimeout(r, 50));
     expect(planUrls(urls)).toHaveLength(0);
   });
 
   it("changing the time only remembers it; Load plan sends the new time", async () => {
-    const { urls, user, view, ui } = setup();
+    const { urls, user, view, ui } = await setup();
     await openAndLoad(user);
     await screen.findByText(/Transit data: Transitous/);
     const input = screen.getByLabelText(/Departure time/);
@@ -167,14 +167,14 @@ describe("LegConnector transit plan", () => {
     await waitFor(() => expect(planUrls(urls)).toHaveLength(2));
     expect(planUrls(urls)[1].searchParams.get("at")).toBe("2026-11-25T10:30:00+09:00");
     view.unmount();
-    renderWithI18n(ui);
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await renderWithI18n(ui);
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     await waitFor(() => expect(screen.getByLabelText(/Departure time/)).toHaveValue("10:30"));
   });
 
   it("uses the remembered time on first open", async () => {
     await writeTransitTime("t1", "a", "b", "14:15");
-    const { urls, user } = setup();
+    const { urls, user } = await setup();
     await openAndLoad(user);
     await screen.findByText(/Transit data: Transitous/);
     expect(planUrls(urls)).toHaveLength(1);
@@ -182,7 +182,7 @@ describe("LegConnector transit plan", () => {
   });
 
   it("shows summary, transfers, parts, lines and times in the start place's zone", async () => {
-    const { user } = setup();
+    const { user } = await setup();
     await openAndLoad(user);
     const summary = await screen.findByTestId("transit-summary");
     expect(summary).toHaveTextContent(/09:05/);
@@ -206,13 +206,13 @@ describe("LegConnector transit plan", () => {
   });
 
   it("says no transfers", async () => {
-    const { user } = setup({ respond: () => Response.json({ ...okPlan, transfers: 0 }) });
+    const { user } = await setup({ respond: () => Response.json({ ...okPlan, transfers: 0 }) });
     await openAndLoad(user);
     expect(await screen.findByTestId("transit-summary")).toHaveTextContent("No transfers");
   });
 
   it("links the data source and OpenStreetMap under a plan", async () => {
-    const { user } = setup();
+    const { user } = await setup();
     await openAndLoad(user);
     const source = await screen.findByRole("link", { name: "Transit data: Transitous" });
     expect(source).toHaveAttribute("href", SOURCES);
@@ -222,7 +222,7 @@ describe("LegConnector transit plan", () => {
   });
 
   it("says no connection found and keeps the take-transit link", async () => {
-    const { user } = setup({ respond: () => Response.json({ status: "no_plan", sources_url: SOURCES }) });
+    const { user } = await setup({ respond: () => Response.json({ status: "no_plan", sources_url: SOURCES }) });
     await openAndLoad(user);
     expect(await screen.findByText("No connection found")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Take transit to Shibuya/ })).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe("LegConnector transit plan", () => {
     [502, "transit_unavailable", "Couldn't load the plan"],
     [422, "validation_error", "Couldn't load the plan"],
   ])("maps a %i %s to a translated text and keeps the picker usable", async (status, code, text) => {
-    const { urls, user } = setup({ respond: err(status, code) });
+    const { urls, user } = await setup({ respond: err(status, code) });
     await openAndLoad(user);
     expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(text, "i"));
     expect(screen.getByLabelText(/Departure time/)).toBeEnabled();
@@ -246,7 +246,7 @@ describe("LegConnector transit plan", () => {
   });
 
   it("shows an offline hint when the network fails and nothing is stored", async () => {
-    const { user } = setup({
+    const { user } = await setup({
       respond: () => {
         throw new TypeError("offline");
       },
@@ -259,12 +259,12 @@ describe("LegConnector transit plan", () => {
     const stored: CachedTransitPlan = { ...okPlan, at: "2026-11-25T18:20:00+09:00", fetchedAt: "2026-11-24T10:00:00Z" };
     await db.setMeta(transitMetaKey("t1", "a", "b"), stored);
     vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
-    const { user } = setup({
+    const { user } = await setup({
       respond: () => {
         throw new TypeError("offline");
       },
     });
-    await user.click(screen.getByRole("button", { name: /Transit plan/ }));
+    await user.click(screen.getByRole("button", { name: "Transit plan to Shibuya" }));
     const saved = await screen.findByTestId("transit-saved");
     expect(saved).toHaveTextContent("Saved plan, may be outdated");
     expect(saved).toHaveTextContent(/6:20|18:20/);
@@ -279,8 +279,8 @@ describe("LegConnector transit plan", () => {
     await db.setMeta(transitConfigMetaKey, { transit_plans: true, transit_sources_url: SOURCES });
     const stored: CachedTransitPlan = { ...okPlan, at: "2026-11-25T18:20:00+09:00", fetchedAt: "2026-11-24T10:00:00Z" };
     await db.setMeta(transitMetaKey("t1", "a", "b"), stored);
-    const { urls, user } = setup({ configFails: true });
-    await user.click(await screen.findByRole("button", { name: /Transit plan/ }));
+    const { urls, user } = await setup({ configFails: true });
+    await user.click(await screen.findByRole("button", { name: "Transit plan to Shibuya" }));
     expect(await screen.findByTestId("transit-saved")).toHaveTextContent("Saved plan, may be outdated");
     expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toHaveAttribute("href", SOURCES);
     expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeInTheDocument();
@@ -288,20 +288,20 @@ describe("LegConnector transit plan", () => {
   });
 
   it("stays hidden when the auth config fails and no config was ever stored", async () => {
-    setup({ configFails: true });
+    await setup({ configFails: true });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole("button", { name: /Transit plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transit plan to Shibuya" })).not.toBeInTheDocument();
   });
 
   it("remembers the loaded config for the next cold start", async () => {
-    setup();
+    await setup();
     await waitFor(async () =>
       expect(await db.getMeta(transitConfigMetaKey)).toEqual({ transit_plans: true, transit_sources_url: SOURCES }),
     );
   });
 
   it("renders in German", async () => {
-    const { user } = setup({ language: "de" });
+    const { user } = await setup({ language: "de" });
     await openAndLoad(user);
     const summary = await screen.findByTestId("transit-summary");
     expect(summary).toHaveTextContent("1 Umstieg");

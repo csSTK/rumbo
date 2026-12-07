@@ -410,3 +410,276 @@ test('assistant: Undo offline says it syncs later and pushes the undo changes on
     .poll(() => server.pushes.flat().some((c) => c.table === 'stops' && c.id === 's2' && c.deleted === true && c.base_version === 1))
     .toBe(true)
 })
+
+const storedMessage = (id: string, role: 'user' | 'assistant', text: string) => ({
+  id, role, content: [{ type: 'text', text }], proposal: null, proposal_status: null, created_at: NOW,
+})
+
+test('assistant: a 409 keeps the working indicator and locks the input, then shows the stored reply and restores the text', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  let rejected = false
+  let polls = 0
+  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    // The other turn is still running at the first poll after the rejected send, finished at the next one.
+    const running = rejected && polls++ === 0
+    return route.fulfill({ json: [{ ...session, turn_running: running }] })
+  })
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) => {
+    if (route.request().method() === 'POST') {
+      rejected = true
+      return route.fulfill({ status: 409, json: { code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' } })
+    }
+    return route.fulfill({ json: rejected ? [storedMessage('u1', 'user', 'first'), storedMessage('a1', 'assistant', 'Stored reply')] : [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('second message')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
+  await expect(input).toBeDisabled()
+  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Stored reply' })).toBeVisible({ timeout: 15_000 })
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  await expect(input).toHaveValue('second message')
+  await expect(input).toBeEnabled()
+  await expect(input).toBeFocused()
+})
+
+test('assistant: stored history ending with the user message shows the interrupted alert and restores the text', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [{ ...session, turn_running: false }] })
+  let sent = false
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() === 'POST') {
+      sent = true
+      return route.abort('connectionreset')
+    }
+    await route.fulfill({ json: sent ? [storedMessage('u1', 'user', 'Plan day 1')] : [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('Plan day 1')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('alert')).toHaveText('The answer was interrupted. Send your message again.', { timeout: 15_000 })
+  await expect(input).toHaveValue('Plan day 1')
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  // The stored question is hidden, so the resend shows it once.
+  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(0)
+})
+
+test('assistant: a send that cannot reach the server shows unreachable and gives the text back', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) =>
+    route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback(),
+  )
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('Anything open late?')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('alert')).toHaveText('Could not reach the assistant.')
+  await expect(input).toHaveValue('Anything open late?')
+  await expect(chat.locator('.chat__bubble', { hasText: 'Anything open late?' })).toHaveCount(0)
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+})
+
+const sessionWith = (messages: unknown[]) => ({
+  sessions: [session],
+  messages,
+})
+
+test('assistant: tapping a day link closes the chat and opens that day at half height, a stop link opens its detail', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addPlace('p-braga', 'Braga', -8.42, 41.55)
+  server.addStop('s2', 'd2', 0, 'p-braga')
+  await blockTiles(page)
+  const stored = sessionWith([storedMessage('a1', 'assistant', 'Day 2 is relaxed, stop by Braga.')])
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: stored.sessions })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: stored.messages })
+  await page.setViewportSize({ width: 390, height: 844 }) // the half detent exists on the phone layout only
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('button', { name: 'Open day Day 2' }).click()
+  await expect(page.getByRole('region', { name: 'Assistant' })).toHaveCount(0)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await expect(sheet).toHaveAttribute('data-snap', 'half')
+  await expect(sheet.getByRole('list', { name: 'Timeline of Day 2' })).toBeVisible()
+  await expect(sheet.getByText('Braga')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  await page.getByRole('region', { name: 'Assistant' }).getByRole('button', { name: 'Show Braga on its day' }).click()
+  await expect(page.getByRole('region', { name: 'Assistant' })).toHaveCount(0)
+  const detail = page.getByRole('region', { name: 'Stop details' })
+  await expect(detail).toBeVisible()
+  await expect(detail.getByRole('heading', { name: 'Braga' })).toBeVisible()
+})
+
+test('assistant: Clear chat asks first, deletes the conversation and brings the starters back', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  let deleted = false
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+    route.fulfill({ json: deleted ? [] : [storedMessage('u1', 'user', 'Hello there'), storedMessage('a1', 'assistant', 'Hi, how can I help?')] }),
+  )
+  let deleteCalls = 0
+  api.mock('DELETE', '/api/chat-sessions/sess-1', {
+    respond: () => {
+      deleteCalls += 1
+      deleted = true
+      return null
+    },
+    status: 204,
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await expect(chat.locator('.chat__bubble', { hasText: 'Hi, how can I help?' })).toBeVisible()
+  await expect(chat.getByRole('group', { name: 'Suggestions' })).toHaveCount(0)
+
+  await chat.getByRole('button', { name: 'Clear chat' }).click()
+  const confirm = chat.getByRole('group', { name: 'Delete this conversation?' })
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirm).toHaveCount(0)
+  expect(deleteCalls).toBe(0)
+  await expect(chat.locator('.chat__bubble', { hasText: 'Hi, how can I help?' })).toBeVisible()
+
+  await chat.getByRole('button', { name: 'Clear chat' }).click()
+  await chat.getByRole('button', { name: 'Delete conversation' }).click()
+  await expect(chat.locator('.chat__bubble')).toHaveCount(0)
+  await expect(chat.getByRole('group', { name: 'Suggestions' }).getByRole('button').first()).toBeVisible()
+  expect(deleteCalls).toBe(1)
+})
+
+test('assistant: Copy puts the reply on the clipboard and shows Copied', async ({ page, context, api }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [storedMessage('u1', 'user', 'Tips?'), storedMessage('a1', 'assistant', 'Eat **pastel de nata** early.')],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const copy = chat.getByRole('button', { name: 'Copy reply' })
+  await expect(copy).toHaveText('Copy')
+  await copy.click()
+  await expect(copy).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Eat pastel de nata early.')
+})
+
+test('assistant: Try again resends the last question and shows the new reply', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  const bodies: string[] = []
+  await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    bodies.push(route.request().postData() ?? '')
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse('text', { delta: bodies.length === 1 ? 'First answer.' : 'Second answer.' }) + sse('done', { message_id: `m${bodies.length}`, limit_reached: false }),
+    })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Where to eat?')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.locator('.chat__bubble', { hasText: 'First answer.' })).toBeVisible()
+  await chat.getByRole('button', { name: 'Try again' }).click()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Second answer.' })).toBeVisible()
+  expect(bodies).toHaveLength(2)
+  expect(JSON.parse(bodies[1]).text).toBe('Where to eat?')
+})
+
+const placeReply = [
+  storedMessage('u1', 'user', 'Coffee?'),
+  {
+    ...storedMessage('a1', 'assistant', 'Try Porto.'),
+    places: [{ place_id: 'p-porto', name: 'Porto', category: 'cafe', lat: 41.15, lon: -8.61, opening_hours: 'Mo-Su 08:00-20:00' }],
+  },
+]
+
+test('assistant: a viewer sees place cards without Add or Save buttons', async ({ page, api }) => {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip: { ...trip, role: 'viewer' }, role: 'viewer' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-porto', 'Porto', -8.61, 41.15)
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: 'anthropic', providers: providers('valid') } })
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: placeReply })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await expect(chat.getByRole('button', { name: 'Show Porto on the map' })).toBeVisible()
+  await expect(chat.getByText('Mo-Su 08:00-20:00')).toBeVisible()
+  await expect(chat.getByRole('button', { name: /^Add to day/ })).toHaveCount(0)
+  await expect(chat.getByRole('button', { name: /to wishlist$/ })).toHaveCount(0)
+})
+
+test('assistant: offline with the sheet open disables Send and Save to wishlist goes through the outbox', async ({ page, context, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: placeReply })
+  // Playwright answers routed requests even when the context is offline; a real network would fail them.
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await expect(chat.getByRole('button', { name: 'Save Porto to wishlist' })).toBeVisible()
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Another question')
+  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+
+  offline = true
+  await context.setOffline(true)
+  await expect(chat.getByText('You are offline. The assistant needs a connection.')).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+  await expect(chat.getByRole('button', { name: 'Add to day 1: Porto' })).toBeDisabled()
+  expect(server.wishlist_items).toHaveLength(0)
+
+  await chat.getByRole('button', { name: 'Save Porto to wishlist' }).click()
+  await expect(chat.getByText('On the wishlist')).toBeVisible()
+  expect(server.wishlist_items).toHaveLength(0)
+
+  offline = false
+  await context.setOffline(false)
+  await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-porto' && !i.deleted_at)).toHaveLength(1)
+})

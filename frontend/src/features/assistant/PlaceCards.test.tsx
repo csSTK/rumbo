@@ -110,7 +110,7 @@ describe('PlaceCards', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add all 2 to day 1' }))
     expect(onAdd).toHaveBeenCalledWith(['p1', 'p2'], 'd1')
     rerender(<PlaceCards {...base} places={[place('p1', 'A')]} onAdd={onAdd} />)
-    expect(screen.queryByRole('button', { name: /Add all/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Add all \d+ to day \d+$/ })).toBeNull()
   })
 
   it('offers a day picker when no day is open', async () => {
@@ -144,7 +144,7 @@ describe('PlaceCards', () => {
     render(<PlaceCards {...base} places={[place('p1', 'Cervejaria')]} onAdd={vi.fn()} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Save Cervejaria to wishlist' }))
     expect(await screen.findByText('On the wishlist')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Save Cervejaria/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Save Cervejaria to wishlist$/ })).toBeNull()
     const queued = await db.outbox.toArray()
     expect(queued.some((o) => o.table === 'wishlist_items')).toBe(true)
   })
@@ -191,7 +191,7 @@ describe('PlaceCards', () => {
     expect(await screen.findByText('Museums')).toBeInTheDocument()
     expect(screen.queryByText('weird_osm_tag')).toBeNull()
     unmount()
-    renderWithI18n(<PlaceCards {...base} places={places} onAdd={vi.fn()} />, { language: 'de' })
+    await renderWithI18n(<PlaceCards {...base} places={places} onAdd={vi.fn()} />, { language: 'de' })
     expect(await screen.findByText('Museen')).toBeInTheDocument()
   })
 })

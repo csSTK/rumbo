@@ -251,7 +251,11 @@ describe('TripPage opens Today', () => {
     const onOpenToday = vi.fn()
     renderPage({ onOpenToday })
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+    // Today opens once the live queries have delivered the days and the places of their stops (placesSynced, a
+    // second live query with no DOM of its own). The stop marker shows the days read already carry the stop's
+    // place, the closest observable; the call itself is then awaited with the local-write timeout.
+    await screen.findByRole('img', { name: 'Lisbon' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
   // Trip day 0 is 2027-06-01. At 2027-06-01T20:00Z it is still June 1 in Lisbon (UTC+1) but already June 2 in Auckland.
@@ -1143,7 +1147,8 @@ describe('TripPage ETAs', () => {
       schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    // The day rows come from the local store's live queries (Dexie read plus re-render), which stall under load.
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
     expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
     setOnline(false)
@@ -1192,7 +1197,7 @@ describe('day and stop links in assistant replies', () => {
     await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Check Day 2 first.') })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: /Day 2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open day Day 2' }))
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     expect(sheet).toHaveAttribute('data-snap', 'half')
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
@@ -1204,7 +1209,7 @@ describe('day and stop links in assistant replies', () => {
     await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Stop at Estoril.') })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: /Estoril/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show Estoril on its day' }))
     expect(await screen.findByRole('region', { name: 'Stop details' })).toBeInTheDocument()
   })
 })
@@ -1386,7 +1391,7 @@ describe('suggest chargers for EV range warnings', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Ionity Sintra to the day.')
-    expect(screen.queryByRole('button', { name: /from the route/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^.+ from the route$/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
   })
 

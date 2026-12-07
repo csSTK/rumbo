@@ -23,6 +23,15 @@ export interface Trip {
   ev_range_km: number | null;
   daily_budget_minor: number | null;
   daily_budget_currency: string | null;
+  /** Litres or kWh per 100 km; a decimal string from the server, null when not set. */
+  fuel_consumption_per_100: string | null;
+  /** Price per litre or kWh in `fuel_price_currency`; a decimal string. */
+  fuel_price: string | null;
+  fuel_price_currency: string | null;
+  /** `fuel_price` in the trip currency (server-converted, read-only); null until converted. */
+  fuel_price_trip: string | null;
+  /** Date of the exchange rate behind `fuel_price_trip` (read-only). */
+  fuel_price_rate_date: string | null;
   /** What expenses, shares, balances and settlements are held in; fixed once the trip has any. */
   currency: string;
   cover_image_url: string | null;
@@ -73,6 +82,9 @@ export type TripPatch = Partial<
     | "daily_budget_currency"
     | "destination_place_id"
     | "origin_place_id"
+    | "fuel_consumption_per_100"
+    | "fuel_price"
+    | "fuel_price_currency"
   >
 >;
 
@@ -203,7 +215,8 @@ export interface AccommodationResult extends PlaceResult {
 
 /**
  * `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before.
- * `scope` "settlement" restricts results to cities and areas.
+ * `scope` "settlement" restricts results to cities and areas. The key holds the UI language (the
+ * server localises names), so callers re-render on language change (useTranslation).
  */
 export function placeSearchQuery(
   q: string,
@@ -216,7 +229,7 @@ export function placeSearchQuery(
   if (bbox) params.set("bbox", bbox.join(","));
   if (scope) params.set("scope", scope);
   return queryOptions({
-    queryKey: ["places", "search", q, near, bbox?.join(",") ?? "", scope ?? ""],
+    queryKey: ["places", "search", i18n.language, q, near, bbox?.join(",") ?? "", scope ?? ""],
     queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
     staleTime: 60_000,
   });

@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../shared/offline/db";
-import { type DaySchedule, formatDailyBudget, scheduleQuery } from "./api";
+import { setLanguage } from "../../shared/i18n";
+import { type DaySchedule, formatDailyBudget, placeSearchQuery, scheduleQuery } from "./api";
 
 describe("formatDailyBudget", () => {
   it("formats EUR with two decimals", () => {
@@ -70,5 +71,25 @@ describe("scheduleQuery", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(schedule)));
     vi.spyOn(db, "setMeta").mockRejectedValueOnce(new Error("quota"));
     expect(await read()).toEqual(schedule);
+  });
+});
+
+describe("placeSearchQuery", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await setLanguage("en");
+  });
+
+  it("fetches again after a language change instead of serving old-language results", async () => {
+    const fetchMock = vi.fn(async () => new Response("[]", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient();
+    await setLanguage("en");
+    await client.fetchQuery(placeSearchQuery("Wien", null));
+    await client.fetchQuery(placeSearchQuery("Wien", null));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await setLanguage("de");
+    await client.fetchQuery(placeSearchQuery("Wien", null));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

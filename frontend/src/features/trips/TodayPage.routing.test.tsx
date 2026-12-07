@@ -54,7 +54,7 @@ async function show(recompute: Response, language: 'en' | 'de' = 'en', role: 'ow
   await seedItinerary(trip, role, days, [])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(authConfigQuery.queryKey, { dev_login: false, transit_plans: false, transit_sources_url: '' })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}><TodayPage tripId={TRIP_ID} /></QueryClientProvider>,
     { language },
   )

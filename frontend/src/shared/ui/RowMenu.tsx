@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./rowMenu.css";
 
 export interface RowMenuItem {
@@ -8,15 +8,40 @@ export interface RowMenuItem {
   onSelect: () => void;
 }
 
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    if (/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return null;
+}
+
 const ITEMS = '[role="menuitem"]:not(:disabled)';
 
-/** A small "more actions" button (...) that opens a menu of secondary row actions; closes on pick, Escape or an outside press. */
+/** A small "more actions" button (...) that opens a menu of secondary row actions; closes on pick, Escape, an outside press or focus leaving it; flips upward when there is no room below. */
 export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  const [up, setUp] = useState(false);
+
+  // Measure before paint: flip the list above the trigger when the scroll container or viewport has no room below.
+  useLayoutEffect(() => {
+    if (!open) {
+      setUp(false);
+      return;
+    }
+    const trigger = triggerRef.current;
+    const list = listRef.current;
+    if (!trigger || !list) return;
+    const t = trigger.getBoundingClientRect();
+    const h = list.getBoundingClientRect().height;
+    const container = scrollParent(trigger)?.getBoundingClientRect();
+    const bottom = Math.min(container?.bottom ?? Infinity, window.innerHeight || Infinity);
+    const top = Math.max(container?.top ?? 0, 0);
+    setUp(bottom - t.bottom < h && t.top - top > bottom - t.bottom);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -46,8 +71,17 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
     e.preventDefault();
   };
 
+  // A press inside must not move focus (Safari/iOS and Firefox on macOS blur to nothing on press), so the menu stays open until click.
+  const onMouseDown = (e: MouseEvent<HTMLDivElement>) => {
+    if (open) e.preventDefault();
+  };
+
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (open && !rootRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+  };
+
   return (
-    <div className="row-menu" ref={rootRef} onKeyDown={onKeyDown}>
+    <div className="row-menu" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur} onMouseDown={onMouseDown}>
       <button
         ref={triggerRef}
         type="button"
@@ -61,7 +95,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
         <Ellipsis size={20} strokeWidth={2} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label={label} id={panelId} className="row-menu__list" ref={listRef}>
+        <div role="menu" aria-label={label} id={panelId} className={up ? "row-menu__list row-menu__list--up" : "row-menu__list"} ref={listRef}>
           {items.map((item) => (
             <button
               key={item.key}

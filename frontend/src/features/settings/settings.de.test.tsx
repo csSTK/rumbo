@@ -35,7 +35,7 @@ describe('AiSettingsPage (de)', () => {
       routeTree: root.addChildren([page, settings]),
       history: createMemoryHistory({ initialEntries: ['/settings/ai'] }),
     })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
         <RouterProvider router={router} />
       </QueryClientProvider>,

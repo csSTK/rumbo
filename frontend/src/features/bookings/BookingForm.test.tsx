@@ -355,7 +355,7 @@ describe('BookingForm place for accommodation', () => {
     const user = userEvent.setup()
 
     await user.type(await enabledPlace(), 'Alfama')
-    await user.click(await screen.findByRole('button', { name: /Hotel Alfama/ }))
+    await user.click(await screen.findByRole('button', { name: 'Hotel AlfamaHotel · Rua 1, Lisbon' }))
     expect(screen.getByText('Hotel Alfama')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 

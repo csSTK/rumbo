@@ -346,8 +346,6 @@ describe('TodayPage', () => {
     expect(await screen.findByText('Joining today: Bo')).toBeInTheDocument()
     expect(screen.getByText("You're not joining today.")).toBeInTheDocument()
   })
-})
-
 
   it('shows the holiday badge in the day header on a holiday and not on a normal day', async () => {
     await seed()
@@ -376,6 +374,8 @@ describe('TodayPage', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
   })
+})
+
 describe('TodayPage on desktop', () => {
   it('drops the back link and marks the desktop layout', async () => {
     await seed()

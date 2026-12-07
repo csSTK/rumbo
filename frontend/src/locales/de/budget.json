@@ -101,5 +101,24 @@
   "spreadOver": "Auf {{count}} Nächte verteilt",
   "nightOf": "Nacht {{n}} von {{count}}",
   "paidByYou": "Bezahlt von dir",
-  "paidByName": "Bezahlt von {{name}}"
+  "paidByName": "Bezahlt von {{name}}",
+  "dayNumber": "Tag {{n}}",
+  "fuel": {
+    "title": "Spritkosten (Schätzung)",
+    "titleEv": "Ladekosten (Schätzung)",
+    "badge": "Schätzung",
+    "total": "Gesamte Reise",
+    "note": "Aus deiner Route geplant. Zählt nicht zu dem, was ihr ausgegeben habt.",
+    "detail": "{{distance}} · {{quantity}}",
+    "litres": "{{value}} l",
+    "kwh": "{{value}} kWh",
+    "rate": "Preis umgerechnet mit dem Kurs vom {{date}}",
+    "add": "Als Ausgabe hinzufügen",
+    "addTotalLabel": "Als Ausgabe hinzufügen: Gesamtsumme",
+    "addDayLabel": "Als Ausgabe hinzufügen: {{label}}",
+    "noteFuel": "Spritkosten (Schätzung)",
+    "noteEv": "Ladekosten (Schätzung)",
+    "pendingPrice": "Die Schätzung erscheint nach der nächsten Synchronisierung, sobald der Preis umgerechnet ist.",
+    "noRoutes": "Die Schätzung erscheint, sobald die Strecken zwischen deinen Stopps berechnet sind."
+  }
 }

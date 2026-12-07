@@ -6,9 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.limits import link_limiters
 from rumbo.auth.models import User
+from rumbo.budget.fx import get_rate_source
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router, get_router
 from rumbo.trips import invites, service
 from rumbo.trips.access import TripAccess, require_trip_role
@@ -56,8 +58,9 @@ async def update_trip(
     access: Editor,
     db: Db,
     routing: Annotated[Router, Depends(get_router)],
+    rates: Annotated[RateSource, Depends(get_rate_source)],
 ) -> TripOut:
-    return await service.update_trip(db, access, body, routing)
+    return await service.update_trip(db, access, body, routing, rates)
 
 
 @router.delete("/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)

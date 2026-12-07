@@ -5,6 +5,9 @@
 # Usage: scripts/release.test.sh
 set -euo pipefail
 
+# The fake gh runs release.sh's --jq expressions with real jq (ubuntu runners ship it).
+command -v jq > /dev/null 2>&1 || { echo "release.test.sh: jq not found on PATH (needed to run the gh stub's --jq)" >&2; exit 2; }
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/release.sh"
 TMP="$(mktemp -d)"
@@ -20,34 +23,36 @@ export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 mkdir -p "$HOME"
 
-# Fake gh. It emulates `gh ... --jq`: run list prints already-formatted lines
-# "<id> <status> <conclusion> <event> <headSha> <url>" from scenario files in $STUB_DIR.
+# Fake gh. Run lists come from JSON scenario files in $STUB_DIR (one run object per line, newest first),
+# and --jq is applied to the JSON array with real jq, exactly as gh does, so the script's own expression
+# decides the output format.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+set -o pipefail
 echo "$*" >> "$STUB_LOG"
 if [[ "$1 $2" == "auth status" ]]; then
   if [[ -e "$STUB_DIR/auth_fail" ]]; then echo "You are not logged into any GitHub hosts." >&2; exit 1; fi
   exit 0
 fi
 [[ " $* " == *" --repo csstk/rumbo "* ]] || { echo "gh stub: missing --repo csstk/rumbo: $*" >&2; exit 98; }
-wf="" ev="" jq=""
+wf="" ev="" expr=""
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
     --workflow) wf="${args[i + 1]}" ;;
     --event) ev="${args[i + 1]}" ;;
-    --jq) jq="${args[i + 1]}" ;;
+    --jq) expr="${args[i + 1]}" ;;
   esac
 done
+# gh applies --jq to the JSON it fetched; without --jq it prints the JSON as is
+emit() { if [[ -n "$expr" ]]; then jq -r "$expr"; else cat; fi; }
 case "$1 $2" in
   "run list")
     if [[ "$wf" == ci.yml ]]; then
       if [[ -e "$STUB_DIR/ci_fail" ]]; then cat "$STUB_DIR/ci_fail" >&2; exit 1; fi
-      # like gh: a queued or running run has an empty conclusion; the script's jq decides how that prints
-      sep=" "; [[ "$jq" == *'\t'* ]] && sep=$'\t'
-      map=0; [[ "$jq" == *'== ""'* ]] && map=1
-      [[ -e "$STUB_DIR/ci_$ev.txt" ]] && awk -F'\t' -v OFS="$sep" -v map="$map" '{ if (map && $3 == "") $3 = "none"; print }' "$STUB_DIR/ci_$ev.txt"
+      src="$STUB_DIR/ci_$ev.txt"; [[ -e "$src" ]] || src=/dev/null
+      jq -s '.' "$src" | emit
       exit 0
     fi
     if [[ "$wf" == release.yml ]]; then
@@ -56,8 +61,10 @@ case "$1 $2" in
       fails=0; [[ -e "$STUB_DIR/release_fail_polls" ]] && fails="$(cat "$STUB_DIR/release_fail_polls")"
       empties=0; [[ -e "$STUB_DIR/release_empty_polls" ]] && empties="$(cat "$STUB_DIR/release_empty_polls")"
       if ((n < fails)); then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
-      if ((n < fails + empties)) || [[ -e "$STUB_DIR/release_never" ]]; then exit 0; fi
-      if [[ -e "$STUB_DIR/release_id" ]]; then cat "$STUB_DIR/release_id"; else echo 555; fi
+      if ((n < fails + empties)) || [[ -e "$STUB_DIR/release_never" ]]; then echo '[]' | emit; exit 0; fi
+      id=555; [[ -e "$STUB_DIR/release_id" ]] && id="$(cat "$STUB_DIR/release_id")"
+      # --arg keeps any text as a string, so a bad id reaches the script's own check
+      jq -cn --arg id "$id" '[{databaseId: $id}]' | emit
       exit 0
     fi
     ;;
@@ -101,9 +108,11 @@ CFG
   SHA="$(git -C "$BARE" rev-parse refs/heads/dev)"
 }
 url_for() { echo "https://github.com/csstk/rumbo/actions/runs/$1"; }
-ci_line() { # file event id status conclusion sha  (append: first line is the newest run)
+ci_line() { # file event id status conclusion sha  (append: first line is the newest run; conclusion none = gh's "")
   local concl="$5"; [[ "$concl" == none ]] && concl=""
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$4" "$concl" "$2" "$6" "$(url_for "$3")" >> "$STUB_DIR/ci_$2.txt"
+  jq -cn --arg id "$3" --arg ev "$2" --arg st "$4" --arg c "$concl" --arg sha "$6" --arg url "$(url_for "$3")" \
+    '{databaseId: ($id | tonumber), status: $st, conclusion: $c, event: $ev, headSha: $sha, url: $url}' \
+    >> "$STUB_DIR/ci_$2.txt"
 }
 green_ci() { ci_line x push 101 completed success "$SHA"; }
 prd_at() { git -C "$WORK" push -q origin "$1:refs/heads/prd"; }

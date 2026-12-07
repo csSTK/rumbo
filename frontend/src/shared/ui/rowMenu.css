@@ -54,6 +54,12 @@
   animation: row-menu-in var(--duration-fast) var(--ease-out);
 }
 
+.row-menu__list--up {
+  top: auto;
+  bottom: 100%;
+  animation-name: row-menu-in-up;
+}
+
 .row-menu__item {
   display: flex;
   align-items: center;
@@ -77,6 +83,13 @@
   from {
     opacity: 0;
     transform: translateY(calc(-1 * var(--space-2)));
+  }
+}
+
+@keyframes row-menu-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
   }
 }
 

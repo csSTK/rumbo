@@ -5,6 +5,8 @@ import type { Expense } from './api'
 import { meQuery } from '../auth/api'
 import { useTrip } from '../trips/hooks'
 import { readExpenses } from './local'
+import { fuelState, type FuelLeg, type FuelState } from './fuelEstimate'
+import { readDays, readTrip } from '../trips/local'
 import { readSettlements, type Settlement } from './settlements'
 
 export function useExpenses(tripId: string, tripCurrency: string): Expense[] | undefined {
@@ -23,4 +25,20 @@ export function useTripCurrency(tripId: string): string {
   const trip = useTrip(tripId)
   const home = useQuery(meQuery).data?.home_currency
   return trip.data?.currency || trip.data?.daily_budget_currency || home || 'EUR'
+}
+
+/**
+ * What to show for the planned fuel or energy cost, from the local store (works offline).
+ * `undefined` while loading, `null` for nothing, else an estimate or the reason there is none yet.
+ */
+export function useFuelEstimate(tripId: string): FuelState | null | undefined {
+  return useLive(async () => {
+    const { trip } = await readTrip(db, tripId)
+    if (!trip) return null
+    const [days, legs] = await Promise.all([
+      readDays(db, tripId),
+      db.route_legs.where('trip_id').equals(tripId).toArray(),
+    ])
+    return fuelState(trip, legs as unknown as FuelLeg[], days)
+  }, [tripId])
 }

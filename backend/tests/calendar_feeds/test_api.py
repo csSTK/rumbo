@@ -186,3 +186,35 @@ async def test_resolve_feed_rejects_a_user_who_is_no_longer_a_member(
     await db_session.execute(text("DELETE FROM trip_members"))
     await db_session.commit()
     assert await service.resolve_feed(db_session, token) is None
+
+
+async def test_post_without_csrf_header_is_refused_and_creates_nothing(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = await _trip(a)
+    uid = await _uid(db_session, "a@example.com")
+    url = f"/api/trips/{tid}/calendar-feed"
+
+    assert (await a.client.post(url)).status_code == 403
+    assert await _active(db_session, tid, uid) == []
+
+    token = _token((await a.post(url)).json()["url"])
+    assert (await a.client.post(url)).status_code == 403
+    active = await _active(db_session, tid, uid)
+    assert [f.token_hash for f in active] == [hash_token(token)]
+
+
+async def test_delete_without_csrf_header_is_refused_and_keeps_the_feed(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = await _trip(a)
+    uid = await _uid(db_session, "a@example.com")
+    url = f"/api/trips/{tid}/calendar-feed"
+    token = _token((await a.post(url)).json()["url"])
+
+    assert (await a.client.delete(url)).status_code == 403
+    active = await _active(db_session, tid, uid)
+    assert [f.token_hash for f in active] == [hash_token(token)]
+    assert (await a.get(url)).json()["active"] is True

@@ -12,8 +12,8 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 describe('TabBar (de)', () => {
-  it('shows German tab labels', () => {
-    renderWithI18n(<TabBar tripId="t1" active="plan" onSheetTab={() => {}} />, { language: 'de' })
+  it('shows German tab labels', async () => {
+    await renderWithI18n(<TabBar tripId="t1" active="plan" onSheetTab={() => {}} />, { language: 'de' })
     const nav = screen.getByRole('navigation', { name: 'Reise' })
     expect([...nav.querySelectorAll('a, button')].map((el) => el.textContent)).toEqual([
       'Plan',

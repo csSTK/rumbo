@@ -8,6 +8,7 @@ import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
 import {
   readDays,
+  readLodgings,
   readStays,
   readTrip,
   writeCreateStay,
@@ -704,6 +705,31 @@ describe('push', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(getSyncErrors()).toHaveLength(1)
     expect(getSyncErrors()[0]).toMatchObject({ table: 'trips', id: T1, code: 'forbidden' })
+  })
+
+  it('drops a rejected booking expense, surfaces its code and refetches the trip so the server expense arrives', async () => {
+    const E1 = '00000000-0000-4000-8000-0000000000e1'
+    const E2 = '00000000-0000-4000-8000-0000000000e2'
+    const B1 = '00000000-0000-4000-8000-0000000000b1'
+    const serverExpense = { id: E2, version: 1, trip_id: T1, booking_id: B1, created_at: NOW, updated_at: NOW, deleted_at: null }
+    await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'expenses', E1, { trip_id: T1, booking_id: B1, title: 'Hotel' })
+    route({
+      post: () =>
+        Response.json({ results: [{ table: 'expenses', id: E1, status: 'rejected', code: 'booking_expense_exists' }] }),
+      get: () =>
+        Response.json(
+          pullBody({ expenses: [serverExpense] }),
+        ),
+    })
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+    expect(await db.expenses.get(E2)).toBeDefined()
+    expect(getSyncErrors()[0]).toMatchObject({ table: 'expenses', id: E1, code: 'booking_expense_exists' })
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes(`full_trips=${T1}`))).toBe(true)
   })
 
   describe('quarantine', () => {
@@ -1530,9 +1556,6 @@ describe('navigator offline', () => {
   beforeEach(() => {
     online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   })
-  afterEach(() => {
-    online.mockRestore()
-  })
 
   it('skips sync runs while navigator is offline and keeps the outbox', async () => {
     await enqueueChange(db, 'trips', T1, { title: 'x' })
@@ -1845,6 +1868,39 @@ describe('lodgings', () => {
     expect(await db.lodgings.count()).toBe(0)
   })
 
+  const hotelPlace = {
+    id: 'p1', version: 1, name: 'Hotel Sol', longitude: -9, latitude: 38, address: null,
+    country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel', deleted_at: null,
+  }
+
+  it('shows a lodging once its place arrives in a later pull', async () => {
+    const dayRow = { id: D1, trip_id: T1, position: 0, lodging_id: 'L1', version: 1, deleted_at: null }
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()], lodgings: [lodgingRow], days: [dayRow] })) })
+    await engine.syncNow()
+    expect(await db.lodgings.get('L1')).toBeDefined()
+    expect(await readLodgings(db, T1)).toEqual([])
+    route({ get: () => Response.json(pullBody({ places: [hotelPlace] })) })
+    await engine.syncNow()
+    const all = await readLodgings(db, T1)
+    expect(all.map((l) => [l.id, l.place.name, l.days.map((d) => d.id)])).toEqual([['L1', 'Hotel Sol', [D1]]])
+  })
+
+  it('shows a lodging whose place sits on a later page of the same pull', async () => {
+    route({
+      get: () => {
+        const url = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string
+        const after = new URL(url, 'http://x').searchParams.get('after')
+        return Response.json(
+          after
+            ? pullBody({ places: [hotelPlace] })
+            : pullBody({ has_more: true, next_page: 'p1', trips: [tripRow()], lodgings: [lodgingRow], days: [{ id: D1, trip_id: T1, position: 0, lodging_id: 'L1', version: 1, deleted_at: null }] }),
+        )
+      },
+    })
+    await engine.syncNow()
+    expect((await readLodgings(db, T1)).map((l) => l.place.name)).toEqual(['Hotel Sol'])
+  })
+
   it('keeps a trip whose only pending create is a lodging', async () => {
     await db.trips.put(tripRow() as never)
     await enqueueChange(db, 'lodgings', 'L1', { trip_id: T1, place_id: 'p1', booking_id: null, notes: null })
@@ -1938,5 +1994,21 @@ describe('lodgings', () => {
     expect(updates[1]).toMatchObject({ base_version: 2, data: { booking_id: 'B1' } })
     expect(await db.outbox.count()).toBe(0)
     expect(await db.lodgings.get('L1')).toMatchObject({ booking_id: 'B1', notes: 'late' })
+  })
+})
+
+describe('pull of fuel settings', () => {
+  it('stores the fuel fields on the local trip row and exposes them on the trip', async () => {
+    const fuel = {
+      fuel_consumption_per_100: '7.50',
+      fuel_price: '1.7890',
+      fuel_price_currency: 'USD',
+      fuel_price_trip: '1.6500',
+      fuel_price_rate_date: '2026-12-01',
+    }
+    route({ get: () => Response.json(pullBody({ trips: [{ ...tripRow(), ...fuel }] })) })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject(fuel)
+    expect((await readTrip(db, T1)).trip).toMatchObject(fuel)
   })
 })

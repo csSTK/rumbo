@@ -707,7 +707,7 @@ export function ChatSheet({
     </GlassSheet>
   )
   return (
-    <div hidden={hidden}>
+    <div className="chat-host" hidden={hidden}>
       <PreviewGate.Provider value={!hidden}>{sheet}</PreviewGate.Provider>
     </div>
   )

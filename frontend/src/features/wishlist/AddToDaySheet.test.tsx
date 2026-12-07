@@ -47,7 +47,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('AddToDaySheet', () => {
   it('lists every day with its number, date and stay', async () => {
     const { days, stays } = await setup()
-    renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate="2026-11-10" onClose={vi.fn()} />)
+    await renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate="2026-11-10" onClose={vi.fn()} />)
     expect(screen.getByRole('button', { name: /^Day 1\b/ })).toBeInTheDocument()
     const second = screen.getByRole('button', { name: /^Day 2\b/ })
     expect(second).toHaveTextContent('Bairro Alto')
@@ -57,7 +57,7 @@ describe('AddToDaySheet', () => {
     const { days, stays } = await setup()
     await db.wishlist_items.put({ id: 'w1', version: 1, deleted_at: null, trip_id: TRIP, place_id: 'p-wish', position: 0 } as never)
     const onClose = vi.fn()
-    renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate="2026-11-10" onClose={onClose} />)
+    await renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate="2026-11-10" onClose={onClose} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 2\b/ }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const after = await readDays(db, TRIP)
@@ -71,7 +71,7 @@ describe('AddToDaySheet', () => {
 
   it('gives the stop a kind from the saved place category', async () => {
     const { days, stays } = await setup()
-    renderWithI18n(<AddToDaySheet item={{ ...item, category: 'museum' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await renderWithI18n(<AddToDaySheet item={{ ...item, category: 'museum' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('sight'))
   })
@@ -79,14 +79,14 @@ describe('AddToDaySheet', () => {
   it('prefers the cached place category over the item label', async () => {
     const { days, stays } = await setup()
     await db.places.put({ id: 'p-wish', version: 1, deleted_at: null, name: 'Pasteis de Belem', longitude: -9.2, latitude: 38.69, country_code: 'PT', category: 'museum' } as never)
-    renderWithI18n(<AddToDaySheet item={{ ...item, category: null }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await renderWithI18n(<AddToDaySheet item={{ ...item, category: null }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('sight'))
   })
 
   it('gives a free-text label the other kind', async () => {
     const { days, stays } = await setup()
-    renderWithI18n(<AddToDaySheet item={{ ...item, category: 'Must see' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
+    await renderWithI18n(<AddToDaySheet item={{ ...item, category: 'Must see' }} days={days} stays={stays} startDate={null} onClose={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     await waitFor(async () => expect((await db.stops.toArray()).find((s) => s.place_id === 'p-wish')?.kind).toBe('other'))
   })
@@ -94,7 +94,7 @@ describe('AddToDaySheet', () => {
   it('does nothing for a viewer', async () => {
     const { days, stays } = await setup('viewer')
     const onClose = vi.fn()
-    renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate={null} onClose={onClose} />)
+    await renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate={null} onClose={onClose} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     expect((await readDays(db, TRIP))[0].stops).toEqual([])
     expect(screen.getByRole('alert')).toBeInTheDocument()
@@ -105,7 +105,7 @@ describe('AddToDaySheet edge cases', () => {
   it('shows an error and stays open when the place is not in the local store', async () => {
     const { days, stays } = await setup()
     const onClose = vi.fn()
-    renderWithI18n(<AddToDaySheet item={{ ...item, place: null }} days={days} stays={stays} startDate={null} onClose={onClose} />)
+    await renderWithI18n(<AddToDaySheet item={{ ...item, place: null }} days={days} stays={stays} startDate={null} onClose={onClose} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     expect(screen.getByRole('alert')).toHaveTextContent('not available on your device')
     expect(onClose).not.toHaveBeenCalled()
@@ -115,7 +115,7 @@ describe('AddToDaySheet edge cases', () => {
     const { days, stays } = await setup()
     const onClose = vi.fn()
     const onAdded = vi.fn()
-    renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate={null} onClose={onClose} onAdded={onAdded} />)
+    await renderWithI18n(<AddToDaySheet item={item} days={days} stays={stays} startDate={null} onClose={onClose} onAdded={onAdded} />)
     await userEvent.click(screen.getByRole('button', { name: /^Day 1\b/ }))
     await waitFor(() => expect(onAdded).toHaveBeenCalled())
     expect(onClose).not.toHaveBeenCalled()

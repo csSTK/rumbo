@@ -34,7 +34,7 @@ async function renderPage(role: 'owner' | 'editor' | 'viewer' = 'owner', days: S
   await seedItinerary(trip, role, days)
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'nf', message: 'x' }, { status: 404 }))))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <TripPage tripId={TRIP_ID} overview />
     </QueryClientProvider>,

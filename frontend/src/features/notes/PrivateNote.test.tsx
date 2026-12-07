@@ -43,6 +43,19 @@ describe('PrivateNote', () => {
     await waitFor(async () => expect((await db.private_notes.toArray()).map((n) => n.text)).toEqual(['Slow typing']), { timeout: 3000 })
   })
 
+  // Regression guard, red shown by mutation of PrivateNote.tsx (the unmount cleanup flush).
+  it('saves a pending edit when unmounted before the autosave pause ends', async () => {
+    const view = render(<PrivateNote tripId={TRIP} target={{ kind: 'stop', id: 's1' }} />)
+    await userEvent.type(await screen.findByRole('textbox', { name: 'My private note' }), 'Last words')
+    view.unmount()
+    // Must land well inside the autosave pause (NOTE_AUTOSAVE_MS = 500): without the flush the
+    // debounced save only runs after the pause, so a 300 ms window tells the two apart.
+    await waitFor(
+      async () => expect((await db.outbox.toArray()).map((e) => e.data)).toEqual([{ trip_id: TRIP, stop_id: 's1', text: 'Last words' }]),
+      { timeout: 300 },
+    )
+  })
+
   it('shows the stored note and edits it in place', async () => {
     await db.private_notes.put({ id: 'n1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', stop_id: null, text: 'Stored' })
     render(<PrivateNote tripId={TRIP} target={{ kind: 'day', id: 'd1' }} />)
@@ -65,7 +78,7 @@ describe('PrivateNote', () => {
   })
 
   it('uses the German catalog', async () => {
-    renderWithI18n(<PrivateNote tripId={TRIP} target={{ kind: 'trip' }} />, { language: 'de' })
+    await renderWithI18n(<PrivateNote tripId={TRIP} target={{ kind: 'trip' }} />, { language: 'de' })
     expect(await screen.findByText('Nur du siehst das')).toBeInTheDocument()
   })
 })

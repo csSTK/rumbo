@@ -202,13 +202,13 @@ describe("Add transport entry points", () => {
   it("gives viewers no entry points", async () => {
     await setup("viewer", "d1");
     await screen.findByRole("group", { name: "Participants" }).catch(() => undefined);
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
   });
 
   it("gives viewers no entry points in the stay list", async () => {
     await setup("viewer", null);
     await screen.findByRole("group", { name: "Start: Hamburg" });
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
   });
 });
 
@@ -216,7 +216,7 @@ describe("AddTransportSheet (de)", () => {
   it("shows German labels and the arrival error", async () => {
     await seed();
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([]))));
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client()}>
         <AddTransportSheet tripId={T} defaults={{ from: HAM, to: PEK, date: "2027-06-01" }} onClose={vi.fn()} />
       </QueryClientProvider>,

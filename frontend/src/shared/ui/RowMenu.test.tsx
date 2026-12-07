@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RowMenu } from './RowMenu'
 
 function setup() {
@@ -50,5 +50,103 @@ describe('RowMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Action B' })).toHaveFocus()
     await userEvent.click(screen.getByRole('button', { name: 'outside' }))
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes when focus tabs out of the menu', async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    await userEvent.tab()
+    expect(screen.getByRole('menuitem', { name: 'Action B' })).toHaveFocus()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await userEvent.tab()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes on Shift+Tab out of the menu', async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await userEvent.tab({ shift: true })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('prevents mousedown inside while open so a press never blurs, and the pick still runs', async () => {
+    const { onB } = setup()
+    const trigger = screen.getByRole('button', { name: 'More actions' })
+    expect(fireEvent.mouseDown(trigger)).toBe(true)
+    await userEvent.click(trigger)
+    expect(fireEvent.mouseDown(trigger)).toBe(false)
+    const itemB = screen.getByRole('menuitem', { name: 'Action B' })
+    expect(fireEvent.mouseDown(itemB)).toBe(false)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    fireEvent.click(itemB)
+    expect(onB).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes when focus leaves to nothing without a press inside', async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    fireEvent.blur(screen.getByRole('menuitem', { name: 'Action A' }), { relatedTarget: null })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('stays open when focus moves between items and back to the trigger', async () => {
+    setup()
+    const trigger = screen.getByRole('button', { name: 'More actions' })
+    await userEvent.click(trigger)
+    await userEvent.keyboard('{ArrowDown}')
+    screen.getByRole('menuitem', { name: 'Action A' }).focus()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    trigger.focus()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+})
+
+describe('RowMenu placement', () => {
+  const spies: Array<{ mockRestore: () => void }> = []
+  afterEach(() => {
+    spies.forEach((s) => s.mockRestore())
+    spies.length = 0
+  })
+
+  function rect(top: number, bottom: number): DOMRect {
+    return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }
+  }
+
+  function mockRects(triggerBottom: number, containerBottom: number) {
+    const orig = Element.prototype.getBoundingClientRect
+    spies.push(
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('row-menu__trigger')) return rect(triggerBottom - 44, triggerBottom)
+        if (this.classList.contains('row-menu__list')) return rect(0, 100)
+        if (this.classList.contains('scroller')) return rect(0, containerBottom)
+        return orig.call(this)
+      }),
+    )
+  }
+
+  function renderInScroller() {
+    render(
+      <div className="scroller" style={{ overflowY: 'auto' }}>
+        <RowMenu label="More actions" items={[{ key: 'a', label: 'Action A', onSelect: vi.fn() }]} />
+      </div>,
+    )
+  }
+
+  it('opens upward when the scroll container leaves too little room below', async () => {
+    mockRects(300, 330)
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menu')).toHaveClass('row-menu__list--up')
+  })
+
+  it('opens downward when there is enough room below', async () => {
+    mockRects(100, 500)
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menu')).not.toHaveClass('row-menu__list--up')
   })
 })

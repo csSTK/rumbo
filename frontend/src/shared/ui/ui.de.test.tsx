@@ -7,9 +7,9 @@ import { OfflineBanner } from '../offline/OfflineBanner'
 vi.mock('../offline/useOnlineStatus', () => ({ useOnlineStatus: vi.fn(() => false) }))
 
 describe('OfflineBanner (de)', () => {
-  it('shows the German offline text', () => {
+  it('shows the German offline text', async () => {
     vi.mocked(useOnlineStatus).mockReturnValue(false)
-    renderWithI18n(<OfflineBanner />, { language: 'de' })
+    await renderWithI18n(<OfflineBanner />, { language: 'de' })
     expect(screen.getByText(/Du bist offline/)).toBeInTheDocument()
   })
 })

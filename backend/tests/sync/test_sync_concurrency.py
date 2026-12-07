@@ -256,14 +256,11 @@ async def test_pull_warns_when_another_database_role_has_sessions_it_cannot_see(
 
 
 async def test_share_only_change_from_a_long_open_transaction_is_returned_by_the_next_pull(
-    committed: Any, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    committed: Any, db_session: AsyncSession
 ) -> None:
     """Regression for rumbo-11y.105: an expense row's updated_at is `now()` = its transaction's
     start. A share-only change whose transaction began more than OVERLAP before the pull cursor
     was taken must still be returned: the cursor is pinned to the open transaction's start."""
-    from tests.helpers.budget import OfflineSource
-
-    monkeypatch.setattr("rumbo.sync.tables.get_rate_source", OfflineSource)
     maker, user_id, trip_id = committed
     other = uuid.uuid4()
     expense_id = uuid.uuid4()

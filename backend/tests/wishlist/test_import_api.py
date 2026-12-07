@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
@@ -40,13 +40,15 @@ class FakeGeocoder:
     def __init__(self) -> None:
         self.known: dict[str, GeocodedPlace] = {}
         self.calls: list[tuple[str, tuple[float, float] | None, tuple | None]] = []
+        self.langs: list[str | None] = []
         self.slow: set[str] = set()
         self.failing: set[str] = set()
         self.running = 0
         self.peak = 0
 
-    async def search(self, query, near=None, bbox=None, scope=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         self.calls.append((query, near, bbox))
+        self.langs.append(lang)
         self.running += 1
         self.peak = max(self.peak, self.running)
         try:
@@ -140,6 +142,18 @@ async def test_preview_matches_titles_with_city_bbox(make_actor, geocoder, db_se
     assert all(c[2] == BBOX and c[1] == (-9.14, 38.72) for c in geocoder.calls)
     cached = await db_session.scalar(select(Place).where(Place.external_ref == "osm:belem"))
     assert cached is not None and str(cached.id) == first["candidate"]["place_id"]
+
+
+async def test_preview_passes_the_users_language_to_the_geocoder(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _city_trip(a, db_session)
+    await db_session.execute(update(User).values(locale="de"))
+    await db_session.commit()
+    r = await _preview(a, trip, _csv("Belem Tower", "Se de Lisboa"))
+    assert r.status_code == 200, r.text
+    assert geocoder.langs == ["de", "de"]
 
 
 async def test_preview_biases_other_styles_to_the_destination_point(

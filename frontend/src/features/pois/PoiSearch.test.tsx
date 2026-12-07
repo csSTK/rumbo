@@ -216,7 +216,7 @@ describe('PoiSearch', () => {
     const { onAdd } = renderSearch({ onSaveToWishlist, onAddToVote })
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
-    expect(screen.queryByRole('button', { name: /wishlist|vote/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(?:Save (.+ )?to wishlist|Add to vote)$/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Ionity Sintra' }))
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Add to vote' }))

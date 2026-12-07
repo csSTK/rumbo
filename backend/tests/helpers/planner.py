@@ -10,10 +10,12 @@ class FakeGeocoder:
     def __init__(self, missing: tuple[str, ...] = ()) -> None:
         self.missing = missing
         self.calls: list[tuple[str, tuple[float, float] | None]] = []
+        self.langs: list[str | None] = []
         self.error: Exception | None = None
 
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         self.calls.append((query, near))
+        self.langs.append(lang)
         if self.error:
             raise self.error
         if any(m in query for m in self.missing):

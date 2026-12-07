@@ -561,8 +561,8 @@ async def test_post_write_routing_is_capped_and_rest_stays_uncomputed(  # type: 
     router.calls.clear()
     for _ in range(5):
         await _stop(a, t, d["id"], place)
-    assert len(router.calls) <= 5  # one new pair per write, each under the cap
-    # A bulk write routes all new pairs at once: the cap applies.
+    # A bulk write routes all new pairs at once: the cap applies (the per-write loop above
+    # routes one pair each time, which holds without the cap too, so it is not asserted).
     pairs = await legs_module.consecutive_pairs(db_session, uuid.UUID(t))
     router.calls.clear()
     trip = await db_session.get(Trip, uuid.UUID(t))
@@ -572,6 +572,12 @@ async def test_post_write_routing_is_capped_and_rest_stays_uncomputed(  # type: 
     await db_session.flush()
     await legs_module.compute(db_session, trip, router, pairs)  # type: ignore[arg-type]
     assert len(router.calls) == 2
+    # The rest stays uncomputed: exactly the 2 routed pairs have a live leg, the other 3 have none.
+    assert len(pairs) == 5
+    live = await legs_module._live_legs(db_session, uuid.UUID(t))
+    assert len(live) == 2
+    assert set(live) <= {p.key for p in pairs}
+    assert len([p for p in pairs if p.key not in live]) == 3
 
 
 async def test_recompute_502_routing_unavailable_on_provider_failure(

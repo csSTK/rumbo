@@ -30,7 +30,7 @@ const shared = {
 describe('SharedTripPage in German', () => {
   it('shows German labels, day names and the leg summary', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(shared))))
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
       </QueryClientProvider>,
@@ -49,7 +49,7 @@ describe('SharedTripPage in German', () => {
   it('shows the German lodging line on its day', async () => {
     const withLodging = { ...shared, days: [{ ...shared.days[0], lodging: { name: 'Casa Azul', longitude: -7.9, latitude: 37.0 } }, shared.days[1]] }
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(withLodging))))
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
       </QueryClientProvider>,
@@ -61,7 +61,7 @@ describe('SharedTripPage in German', () => {
 
   it('shows the German load error', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'x', message: 'nope' }, { status: 404 }))))
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
       </QueryClientProvider>,
@@ -79,7 +79,7 @@ describe('SharedTripPage in German', () => {
       legs: [],
     }
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(grouped))))
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SharedTripPage token="tok" onCopied={vi.fn()} onNeedSignIn={vi.fn()} />
       </QueryClientProvider>,
@@ -87,6 +87,6 @@ describe('SharedTripPage in German', () => {
     )
     const group = await screen.findByRole('group', { name: 'Porto' })
     expect(within(group).getByText(/3 Nächte/)).toBeInTheDocument()
-    expect(within(group).getByRole('button', { name: /3 freie Tage/ })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: /^3 freie Tage$/ })).toBeInTheDocument()
   })
 })

@@ -274,24 +274,27 @@ describe('booking form', () => {
 
   it('shows the fields of the chosen type and queues a create', async () => {
     await setup('editor')
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderAt(`/trips/${TRIP}/bookings/new`)
-    await user.selectOptions(await screen.findByLabelText('Type'), 'flight')
+    await user.selectOptions(await screen.findByLabelText('Type', undefined, { timeout: LAZY_CHUNK_TIMEOUT }), 'flight')
     expect(screen.getByLabelText('Flight number')).toBeInTheDocument()
     expect(screen.queryByLabelText('Carriage')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/flight number/i)
 
-    await user.type(screen.getByLabelText('Flight number'), 'LH123')
-    await user.type(screen.getByLabelText('Provider'), 'Lufthansa')
-    await user.type(screen.getByLabelText('Price'), '120.50')
+    // paste instead of per-key typing: one step per field keeps the test independent of CPU speed
+    for (const [label, value] of [['Flight number', 'LH123'], ['Provider', 'Lufthansa'], ['Price', '120.50']] as const) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
     await user.clear(screen.getByLabelText('Currency'))
-    await user.type(screen.getByLabelText('Currency'), 'eur')
-    await user.type(screen.getByLabelText('Starts'), '2026-11-10T08:30')
+    await user.paste('eur')
+    await user.click(screen.getByLabelText('Starts'))
+    await user.paste('2026-11-10T08:30')
     await user.selectOptions(screen.getByLabelText('Linked stop'), 's1')
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
-    await screen.findByRole('heading', { name: 'Bookings' })
+    await screen.findByRole('heading', { name: 'Bookings' }, { timeout: LAZY_CHUNK_TIMEOUT })
     const [entry] = await db.outbox.where('table').equals('bookings').toArray()
     expect(entry.data).toMatchObject({
       trip_id: TRIP, type: 'flight', provider: 'Lufthansa', price_minor: 12050, currency: 'EUR',
