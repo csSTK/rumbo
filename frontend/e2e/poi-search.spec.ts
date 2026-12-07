@@ -148,10 +148,16 @@ test('camper trip finds overnight parking, shows its services and adds a sleep s
   // The new stop row in the day list and the search result share the label 'Details for ...'; the stop row opens the
   // stop's detail, which has no 'Use as lodging', so scope the click to the results region.
   await expect(sheet.getByRole('status')).toHaveText('Added Stellplatz Seeblick to Day 1.')
+  // The new stop moves the search anchor, so the results reload: both rows (stop row and refreshed search result) are
+  // present only once the new results have arrived. Clicking earlier hits a result row that is about to be replaced.
+  await expect(sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' })).toHaveCount(2)
   await sheet
     .getByRole('region', { name: 'Find along the way' })
     .getByRole('button', { name: 'Details for Stellplatz Seeblick' })
     .click()
+  // Ready state of the details sheet: its heading and services list are shown before looking for the lodging button.
+  await expect(sheet.getByRole('heading', { name: 'Stellplatz Seeblick' })).toBeVisible()
+  await expect(sheet.getByText('Water: yes')).toBeVisible()
   await sheet.getByRole('button', { name: 'Use as lodging' }).click()
   await expect(sheet.getByRole('status').filter({ hasText: 'is now where you sleep on Day 1' })).toBeVisible()
 })

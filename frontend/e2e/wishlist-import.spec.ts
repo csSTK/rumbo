@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles, withoutWebGL } from './fixtures/tiles'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -44,6 +45,8 @@ function backend(api: Parameters<typeof serveSync>[0]) {
 
 test('imports a KML list: deselect one, fix an unmatched row, confirm, items appear', async ({ page, api }) => {
   api.signedIn()
+  await blockTiles(page)
+  await withoutWebGL(page)
   const server = backend(api)
   let uploaded = ''
   api.mock('POST', `/api/trips/${TRIP_ID}/wishlist/import/preview`, {
@@ -98,6 +101,8 @@ test('imports a KML list: deselect one, fix an unmatched row, confirm, items app
 
 test('an oversized file shows the error and uploads nothing', async ({ page, api }) => {
   api.signedIn()
+  await blockTiles(page)
+  await withoutWebGL(page)
   backend(api)
   await page.goto(`/trips/${TRIP_ID}/wishlist`)
   await page.getByRole('button', { name: 'Import from Google Maps' }).click()

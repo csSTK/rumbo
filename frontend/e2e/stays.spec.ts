@@ -34,6 +34,12 @@ async function blockTiles(page: Page) {
 }
 
 test('a two-stay trip: change the nights and the days shift', async ({ page, api }) => {
+  // A failed local-store write (e.g. PrematureCommitError) only logs, so the spec must check for it.
+  const consoleErrors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text())
+  })
+  page.on('pageerror', (error) => consoleErrors.push(error.message))
   await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
   api.signedIn()
   await blockTiles(page)
@@ -74,4 +80,6 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   await porto.getByRole('button', { name: 'Move Porto up' }).click()
   await expect(sheet.getByRole('group', { name: /^Stay / }).first()).toHaveAccessibleName('Stay Porto')
   await expect.poll(() => server.liveStays(TRIP_ID).map((s) => s.id)).toEqual(['B', 'A'])
+
+  expect(consoleErrors.filter((text) => /local store|PrematureCommit|Transaction/i.test(text))).toEqual([])
 })

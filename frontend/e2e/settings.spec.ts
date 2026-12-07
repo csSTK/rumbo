@@ -52,8 +52,10 @@ test('settings: AI settings entry point opens /settings/ai', async ({ page, api 
     body: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } },
   })
   await page.goto('/settings')
-  // The booking-import card shows a second 'AI settings' link once the (keyless) AI settings load (intended), so scope to the Assistant card.
-  await page.locator('.settings__card', { has: page.getByRole('heading', { name: 'Assistant' }) }).getByRole('link', { name: 'AI settings' }).click()
+  // The booking-import card repeats an 'AI settings' link to the same page when no key is saved (keyless mock below),
+  // so the link is scoped to the Assistant card rather than matched page-wide.
+  const assistant = page.locator('.settings__card', { has: page.getByRole('heading', { level: 2, name: 'Assistant' }) })
+  await assistant.getByRole('link', { name: 'AI settings' }).click()
   await expect(page).toHaveURL(/\/settings\/ai$/)
   await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
 })
