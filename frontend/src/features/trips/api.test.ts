@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../shared/offline/db";
 import { setLanguage } from "../../shared/i18n";
-import { type DaySchedule, formatDailyBudget, placeSearchQuery, scheduleQuery } from "./api";
+import { type DaySchedule, feasibilityQuery, formatDailyBudget, type Issue, placeSearchQuery, scheduleQuery } from "./api";
 
 describe("formatDailyBudget", () => {
   it("formats EUR with two decimals", () => {
@@ -91,5 +91,47 @@ describe("placeSearchQuery", () => {
     await setLanguage("de");
     await client.fetchQuery(placeSearchQuery("Wien", null));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("feasibilityQuery", () => {
+  const issues: Issue[] = [
+    { severity: "warning", day_id: "d1", stop_id: null, code: "low_emission_zone", message: "LEZ", params: { day: 1 } },
+  ];
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await db.clearAll();
+  });
+  const offline = () => vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+  const read = (trip = "t1") => new QueryClient().fetchQuery({ ...feasibilityQuery(trip), retry: false });
+  const seed = async (trip = "t1") => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(issues)));
+    await read(trip);
+  };
+
+  it("stores the issues per trip and returns the stored list with fromCache when offline", async () => {
+    await seed();
+    expect(await db.getMeta("feasibility:t1")).toEqual(issues);
+    offline();
+    const stored = await read();
+    expect([...stored]).toEqual(issues);
+    expect(stored.fromCache).toBe(true);
+  });
+
+  it("does not mark a fresh answer as fromCache", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(issues)));
+    expect((await read()).fromCache).toBeUndefined();
+  });
+
+  it("keeps the stored lists of different trips apart", async () => {
+    await seed("t1");
+    offline();
+    await expect(read("t2")).rejects.toThrow();
+  });
+
+  it("an ApiError is not replaced by the cache", async () => {
+    await seed();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "x", message: "no" }, { status: 422 })));
+    await expect(read()).rejects.toThrow();
   });
 });

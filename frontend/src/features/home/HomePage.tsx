@@ -34,6 +34,9 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
         <button type="button" className="home__plan" onClick={onPlanTrip}>
           {t('plan')}
         </button>
+        <Link to="/templates" className="home__templates">
+          {t('myTemplates')}
+        </Link>
       </div>
 
       {!groups && <div aria-busy="true" />}

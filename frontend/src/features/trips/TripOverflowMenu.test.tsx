@@ -33,6 +33,8 @@ async function renderMenu(
     onEdit?: () => void
     onQuickSetup?: () => void
     onDelete?: () => void
+    onDuplicate?: () => void
+    onSaveTemplate?: () => void
   } = {},
 ) {
   await seedItinerary(trip, 'owner', [])
@@ -47,6 +49,8 @@ async function renderMenu(
       onEdit={props.onEdit}
       onQuickSetup={props.onQuickSetup}
       onDelete={props.onDelete}
+      onDuplicate={props.onDuplicate}
+      onSaveTemplate={props.onSaveTemplate}
     >
       <p>offline-map-slot</p>
     </TripOverflowMenu>,
@@ -209,5 +213,35 @@ describe('TripOverflowMenu Quick setup', () => {
   it('names it Orte & Nächte in German', async () => {
     await userEvent.click(await renderMenu({ onQuickSetup: () => {}, language: 'de' }))
     expect(screen.getByRole('menuitem', { name: 'Orte & Nächte' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu templates', () => {
+  it.each([false, true])('lists Duplicate trip and Save as template before the offline map and Delete (sections %s)', async (sections) => {
+    await userEvent.click(await renderMenu({ sections, isOwner: false, onDuplicate: () => {}, onSaveTemplate: () => {}, onDelete: () => {} }))
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(items.slice(-3)).toEqual(['Duplicate trip', 'Save as template', 'Delete trip'])
+    const slot = screen.getByText('offline-map-slot')
+    const save = screen.getByRole('menuitem', { name: 'Save as template' })
+    expect(save.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('runs the handlers and stays enabled offline', async () => {
+    const onDuplicate = vi.fn()
+    const onSaveTemplate = vi.fn()
+    const trigger = await renderMenu({ online: false, onDuplicate, onSaveTemplate })
+    await userEvent.click(trigger)
+    expect(screen.getByRole('menuitem', { name: 'Duplicate trip' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    expect(onDuplicate).toHaveBeenCalledOnce()
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save as template' }))
+    expect(onSaveTemplate).toHaveBeenCalledOnce()
+  })
+
+  it('shows the German labels', async () => {
+    await userEvent.click(await renderMenu({ language: 'de', onDuplicate: () => {}, onSaveTemplate: () => {} }))
+    expect(screen.getByRole('menuitem', { name: 'Reise duplizieren' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Als Vorlage speichern' })).toBeInTheDocument()
   })
 })

@@ -33,6 +33,7 @@ from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
 from rumbo.planner import transport as tr
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
+from rumbo.trips import legs as trip_legs
 from rumbo.trips.legs import live_leg_clause
 from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stop, Trip
 
@@ -183,6 +184,24 @@ async def holiday_flags(
     }
 
 
+ZONE_FILL_LIMIT = 5  # unchecked driving legs looked up per feasibility request
+
+
+async def fill_unchecked_zones(trip: Trip) -> int:
+    """Online fill of the low-emission zone snapshot of up to ZONE_FILL_LIMIT legs that have none
+    (old legs, or legs whose Overpass call failed). Never raises: a failure leaves them NULL."""
+    zones = trip_legs._zone_check_factory()
+    if zones is None:
+        return 0
+    try:
+        return await trip_legs.refresh_unchecked_zones(
+            zones.session_maker, zones.source, trip.id, ZONE_FILL_LIMIT
+        )
+    except Exception as exc:  # the feasibility answer never depends on the zone lookup
+        logger.warning("Low-emission zone fill failed: %s", type(exc).__name__)
+        return 0
+
+
 async def check_trip(
     db: AsyncSession, trip: Trip, weather: WeatherSource | None = None
 ) -> list[IssueOut]:
@@ -190,7 +209,11 @@ async def check_trip(
     feasibility endpoints do; assistant tools, schedule and drafts do not)."""
     days, rows = await load_days_and_stops(db, trip)
     legs = (
-        await db.scalars(select(RouteLeg).where(RouteLeg.trip_id == trip.id, live_leg_clause()))
+        await db.scalars(
+            select(RouteLeg)
+            .where(RouteLeg.trip_id == trip.id, live_leg_clause())
+            .execution_options(populate_existing=True)  # snapshots filled by another session
+        )
     ).all()
     lodging_ids = set(
         await db.scalars(
@@ -219,6 +242,7 @@ async def check_trip(
                 lg.origin_end,
                 lg.unpaved_m,
                 lg.has_ferry,
+                lg.low_emission_zones,
             )
             for lg in legs
         ],

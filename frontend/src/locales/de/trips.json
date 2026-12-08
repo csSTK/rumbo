@@ -35,6 +35,7 @@
     "wishlist": "Merkliste",
     "loadFailed": "Diese Reise konnte nicht geladen werden.",
     "warningsStale": "Warnungen sind evtl. veraltet, bis deine Änderungen synchronisiert sind.",
+    "warningsCached": "Gespeicherte Warnungen werden angezeigt. Sie sind evtl. veraltet.",
     "edit": "Reise bearbeiten",
     "delete": "Reise löschen",
     "deleteTitle": "Diese Reise löschen?",

@@ -381,7 +381,7 @@ describe('TripPage phone header', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       'Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
       expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
-      expect.stringContaining('Subscribe'), 'Delete trip',
+      expect.stringContaining('Subscribe'), 'Duplicate trip', 'Save as template', 'Delete trip',
     ])
     expect(screen.getByRole('menuitem', { name: 'Packing list' })).toHaveAttribute('href', '/trips/$tripId/checklist')
     expect(screen.getByRole('menuitem', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
@@ -466,6 +466,46 @@ describe('TripPage tab bar', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'More' }))
     expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Members' })).toBeInTheDocument()
+  })
+
+  it.each(['owner', 'editor', 'viewer'] as const)('offers Duplicate trip and Save as template on the phone to a %s', async (role) => {
+    await setup([], role)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Duplicate trip' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save as template' }))
+    expect(await screen.findByRole('dialog', { name: 'Save as template' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Template name')).toHaveValue('Portugal')
+  })
+
+  it('opens the new trip and closes the Duplicate dialog after a duplicate', async () => {
+    await setup([])
+    const base = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) =>
+        url === `/api/trips/${TRIP_ID}/duplicate`
+          ? Promise.resolve(Response.json({ ...trip, id: 'new-trip', title: 'Portugal' }, { status: 201 }))
+          : base(url, init),
+      ),
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/trips/$tripId', params: { tripId: 'new-trip' }, search: { overview: true } }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Duplicate trip' })).not.toBeInTheDocument())
+  })
+
+  it.each(['owner', 'editor', 'viewer'] as const)('offers Duplicate trip and Save as template on desktop to a %s', async (role) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([], role)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Save as template' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    expect(await screen.findByRole('dialog', { name: 'Duplicate trip' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Portugal')
   })
 
   it('Map collapses the day sheet to its peek, Plan expands it again', async () => {
@@ -771,12 +811,26 @@ describe('day sheet', () => {
     expect(screen.getByText(/can only be refreshed online/)).toBeInTheDocument()
   })
 
-  it('does not ask the server for warnings while offline', async () => {
+  it('shows the last stored warnings while offline', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
     setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
     renderPage()
     await screen.findByRole('region', { name: 'Day plan' })
-    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(false)
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(true),
+    )
+  })
+
+  it('hints that warnings may be out of date when they are the stored copy', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
+    setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
+    renderPage()
+    expect(await screen.findByText('Showing saved warnings. They may be out of date.')).toBeInTheDocument()
+    expect(screen.queryByText(/until your edits sync/)).not.toBeInTheDocument()
   })
 
   it('hints that warnings may be out of date while offline with pending edits', async () => {

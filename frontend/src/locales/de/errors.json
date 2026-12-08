@@ -1,5 +1,8 @@
 {
   "codes": {
+    "template_limit_reached": "Du hast die maximale Anzahl an Vorlagen erreicht. Lösche eine, um eine weitere zu speichern.",
+    "template_too_large": "Diese Reise ist zu groß, um sie als Vorlage zu speichern.",
+    "template_unsupported": "Diese Reise lässt sich nicht als Vorlage speichern.",
     "poll_option_unavailable": "Der Ort dieser Option ist nicht mehr in der Reise.",
     "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
     "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",

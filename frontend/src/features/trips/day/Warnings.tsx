@@ -2,6 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Issue, IssueCode } from "../api";
 import { matchExplained, useExplained } from "./explain";
+import { useEmissionStickers } from "../../tolls/api";
 import { useIssueText } from "./issueText";
 import { FixSuggestion } from "./FixSuggestion";
 import { ErrorIcon, WarningIcon } from "./icons";
@@ -34,6 +35,7 @@ export function Warnings({
 }) {
   const { t } = useTranslation("day");
   const issueText = useIssueText();
+  useEmissionStickers(issues.some((i) => i.code === "low_emission_zone")); // the warning names the sticker per country
   const detailsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const explained = matchExplained(issues, useExplained(tripId, issues.length > 0));

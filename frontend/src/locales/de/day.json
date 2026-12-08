@@ -214,7 +214,12 @@
     "driving_after_dark_polar": "Tag {{day}}: Du kommst um {{arrival}} in {{name}} an – es ist Polarnacht.",
     "driving_after_dark_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an, {{minutes}} Min. nach Sonnenuntergang.",
     "driving_after_dark_polar_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an – es ist Polarnacht.",
-    "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
+    "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme.",
+    "low_emission_zone": "Tag {{day}}: Deine Fahrt führt durch eine Umweltzone{{zones}}.",
+    "low_emission_zone_zones": "({{names}})",
+    "lez_sticker": "In {{country}} brauchst du eventuell eine Plakette ({{name}}).",
+    "lez_registration": "In {{country}} musst du dich eventuell registrieren ({{name}}).",
+    "lez_check": "In {{country}}: Prüfe die lokalen Regeln."
   },
   "participants": {
     "title": "Wer ist an diesem Tag dabei",
