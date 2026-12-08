@@ -332,6 +332,10 @@ async def invalidate_all(db: AsyncSession, trip_id: uuid.UUID) -> list[Pair]:
     trip = await db.get(Trip, trip_id)
     if trip is not None:
         pairs += await origin_pairs(db, trip)
+        # A profile, style or dimension change is an explicit retry: forget the cooldowns.
+        profile, dimensions = _profile(trip), routing_dimensions(trip)
+        for p in pairs:
+            _unroutable_until.pop(_cooldown_key(p, profile, dimensions), None)
     return pairs
 
 
@@ -352,7 +356,10 @@ async def compute(
     dimensions = routing_dimensions(trip)
     # Bulk writes (planner apply, poll close) must not spend the ORS quota in one request: the
     # rest stays uncomputed and is filled by the recompute endpoint.
-    pairs = [p for p in pairs if not p.transfer][:MAX_RECOMPUTE_PER_CALL]
+    # Pairs in the unroutable cooldown are dropped first so they take no slot of the cap.
+    pairs = [p for p in pairs if not p.transfer and not _cooling_down(p, trip)][
+        :MAX_RECOMPUTE_PER_CALL
+    ]
     if not pairs or profile is None:
         return ComputeOutcome()
     provider_failed = False

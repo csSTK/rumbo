@@ -387,3 +387,55 @@ async def test_requests_over_the_per_ip_limit_do_not_charge_the_instance_wide_li
         token = await _request(requester, mailer, "b@example.com")
         code = await _code_for(opener, token)
         assert (await requester.post("/api/auth/code", json={"code": code})).status_code == 204
+
+
+PLANTED = "A" * 43
+
+
+def _set_nonce(r_headers: list[str]) -> str:
+    cookie = next(c for c in r_headers if c.startswith(NONCE_COOKIE))
+    return cookie.split(";")[0].split("=", 1)[1]
+
+
+async def test_a_planted_nonce_without_a_link_row_is_replaced(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/api/auth")
+    r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    assert r.status_code == 202
+    assert _set_nonce(r.headers.get_list("set-cookie")) != PLANTED
+
+
+@pytest.mark.parametrize("state", ["used", "expired"])
+async def test_a_nonce_of_a_used_or_expired_link_is_replaced(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession, state: str
+) -> None:
+    await _request(auth_client, mailer)
+    nonce = auth_client.cookies[NONCE_COOKIE]
+    values = (
+        {"used_at": datetime.now(UTC)}
+        if state == "used"
+        else {"expires_at": datetime.now(UTC) - timedelta(minutes=1)}
+    )
+    await db_session.execute(update(MagicLinkToken).values(**values))
+    await db_session.flush()
+    r = await auth_client.post("/api/auth/link", json={"email": "b@example.com"})
+    assert _set_nonce(r.headers.get_list("set-cookie")) != nonce
+
+
+async def test_link_request_with_a_planted_nonce_answers_identically_for_every_address(
+    auth_client: AsyncClient, mailer: FakeMailer, settings: Settings, db_session: AsyncSession
+) -> None:
+    db_session.add(User(email="known@example.com"))
+    await db_session.flush()
+    settings.signup_allowed_emails = "@corp.example"
+    shapes = []
+    for email in ("known@example.com", "new@corp.example", "stranger@example.org"):
+        auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/api/auth")
+        r = await auth_client.post("/api/auth/link", json={"email": email})
+        cookie = next(c for c in r.headers.get_list("set-cookie") if c.startswith(NONCE_COOKIE))
+        attrs = sorted(part.strip().lower() for part in cookie.split(";")[1:])
+        value = cookie.split(";")[0].split("=", 1)[1]
+        assert value != PLANTED
+        shapes.append((r.status_code, r.json(), attrs))
+    assert shapes[0] == shapes[1] == shapes[2]

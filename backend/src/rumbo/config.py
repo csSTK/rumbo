@@ -11,6 +11,7 @@ from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_va
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+_TRANSIT_CONTACT_MAX_LENGTH = 200
 
 # The single dev .env lives at the repo root (shared with docker compose);
 # backend/.env is an optional override. Paths are absolute, so cwd doesn't matter.
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
         # docker-compose.prod.yml passes every setting as ${VAR:-} (empty when unset): an empty
         # value means "not set" and falls back to the default (also DATABASE_URL, PHOTON_URL, ...).
         env_ignore_empty=True,
+        # A settings error names the field and rule but never the raw value (pydantic would
+        # otherwise print input_value, e.g. a credential in TRANSIT_CONTACT, into the traceback).
+        hide_input_in_errors=True,
     )
 
     # Database: built from DB_* unless DATABASE_URL is set (an empty value counts as unset).
@@ -322,6 +326,12 @@ class Settings(BaseSettings):
         if value is None or not value.strip():
             return None
         contact = value.strip()
+        # The value goes upstream in the User-Agent. The messages name the rule and never echo
+        # the value, so a mistyped credential stays out of logs.
+        if len(contact) > _TRANSIT_CONTACT_MAX_LENGTH:
+            raise ValueError(
+                f"TRANSIT_CONTACT must be at most {_TRANSIT_CONTACT_MAX_LENGTH} characters"
+            )
         if _EMAIL_RE.fullmatch(contact):
             return contact
         try:
@@ -335,6 +345,8 @@ class Settings(BaseSettings):
             )
         except ValueError:
             valid = False
+        if valid and "@" in parts.netloc:
+            raise ValueError("TRANSIT_CONTACT must not contain a username or password")
         if not valid:
             raise ValueError("TRANSIT_CONTACT must be an email address or an http(s) URL")
         return contact

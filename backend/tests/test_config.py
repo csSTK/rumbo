@@ -484,3 +484,66 @@ def test_api_docs_hidden_unless_enabled(monkeypatch: pytest.MonkeyPatch) -> None
     on = TestClient(create_app())
     assert [on.get(p).status_code for p in ("/api/docs", "/api/openapi.json")] == [200, 200]
     get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "contact",
+    [
+        "https://user:pass@example.com/contact",
+        "https://user@example.com/contact",
+        "http://user:pass@example.com",
+    ],
+)
+def test_transit_contact_rejects_userinfo(monkeypatch: pytest.MonkeyPatch, contact: str) -> None:
+    with pytest.raises(ValidationError, match="TRANSIT_CONTACT must not contain a username"):
+        _settings(monkeypatch, TRANSIT_CONTACT=contact)
+
+
+def test_transit_contact_userinfo_error_does_not_echo_the_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError) as exc:
+        _settings(monkeypatch, TRANSIT_CONTACT="https://ops:hunter2@example.com/contact")
+    assert "hunter2" not in str(exc.value)
+    assert "ops:" not in str(exc.value)
+
+
+def test_transit_contact_rejects_value_over_200_characters(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefix = "https://example.com/"
+    too_long = prefix + "a" * (201 - len(prefix))
+    with pytest.raises(ValidationError, match="at most 200 characters"):
+        _settings(monkeypatch, TRANSIT_CONTACT=too_long)
+
+
+def test_transit_contact_rejects_email_over_200_characters(monkeypatch: pytest.MonkeyPatch) -> None:
+    too_long = "a" * 190 + "@example.com"
+    assert len(too_long) > 200
+    with pytest.raises(ValidationError, match="at most 200 characters"):
+        _settings(monkeypatch, TRANSIT_CONTACT=too_long)
+
+
+def test_transit_contact_accepts_exactly_200_characters(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefix = "https://example.com/"
+    at_limit = prefix + "a" * (200 - len(prefix))
+    assert len(at_limit) == 200
+    assert _settings(monkeypatch, TRANSIT_CONTACT=at_limit).transit_contact == at_limit
+
+
+@pytest.mark.parametrize(
+    "contact",
+    [
+        "https://example.com/contact",
+        "https://example.com/?user=a@b.example",
+        "https://example.com/a@b",
+        "ops@example.com",
+    ],
+)
+def test_transit_contact_accepts_plain_url_email_and_at_outside_userinfo(
+    monkeypatch: pytest.MonkeyPatch, contact: str
+) -> None:
+    assert _settings(monkeypatch, TRANSIT_CONTACT=contact).transit_contact == contact
+
+
+def test_transit_contact_unset_stays_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRANSIT_CONTACT", raising=False)
+    assert _settings(monkeypatch).transit_contact is None

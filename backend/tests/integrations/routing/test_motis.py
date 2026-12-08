@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -328,3 +329,36 @@ def test_transit_sources_url_rejects_non_http(monkeypatch: pytest.MonkeyPatch, v
 def test_transit_sources_url_accepts_https(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = _settings(monkeypatch, TRANSIT_SOURCES_URL="https://example.org/sources")
     assert settings.transit_sources_url == "https://example.org/sources"
+
+
+class _DripStream(httpx.AsyncByteStream):
+    """Chunks each arrive well within the per-read timeout, but never finish."""
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def __aiter__(self) -> Any:
+        while True:
+            await asyncio.sleep(0.05)
+            yield b" "
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_slow_drip_response_hits_the_overall_deadline() -> None:
+    import time
+
+    stream = _DripStream()
+    router = MotisTransitRouter(
+        BASE,
+        CONTACT,
+        timeout=0.5,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=stream)),
+    )
+    start = time.monotonic()
+    with pytest.raises(RoutingError):
+        async with asyncio.timeout(5):  # safety net: a regression fails fast instead of hanging
+            await router.plan(A, B, DEPART)
+    assert time.monotonic() - start < 1.0
+    assert stream.closed

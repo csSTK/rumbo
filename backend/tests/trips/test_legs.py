@@ -881,3 +881,42 @@ async def test_moving_a_stop_across_the_threshold_flips_the_pair(  # type: ignor
     assert [c[2] for c in router.calls] == ["foot"]
     (leg,) = await _legs(a, t)
     assert leg["status"] == "computed"
+
+
+async def test_compute_skips_cooled_down_pairs_before_applying_the_cap(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    legs_module._unroutable_until.clear()
+    monkeypatch.setattr(legs_module, "MAX_RECOMPUTE_PER_CALL", 2)
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, vehicle_profile="car")
+    d = await _day(a, t)
+    places = await _far_places(db_session, [0.0, 0.1, 0.2, 0.3])
+    router.error = RoutingError("x")  # no legs are stored while the stops are written
+    for place in places:
+        await _stop(a, t, d["id"], place)
+    router.error = None
+    trip = await db_session.get(Trip, uuid.UUID(t))
+    assert trip is not None
+    pairs = await legs_module.consecutive_pairs(db_session, uuid.UUID(t))
+    assert len(pairs) == 3
+    cooled = pairs[0]
+    profile = legs_module._profile(trip)
+    assert profile is not None
+    legs_module._remember_unroutable(cooled, profile, legs_module.routing_dimensions(trip))
+    router.calls.clear()
+    await legs_module.compute(db_session, trip, router, pairs)  # type: ignore[arg-type]
+    # The cooled pair is never routed and does not take a slot from the routable ones.
+    assert [c[0] for c in router.calls] == [pairs[1].origin, pairs[2].origin]
+    live = await legs_module._live_legs(db_session, uuid.UUID(t))
+    assert set(live) == {pairs[1].key, pairs[2].key}
+    # The cooled pair stays uncomputed; after the cooldown it is routed again.
+    monkeypatch.setattr(legs_module, "_now", lambda: legs_module.time.monotonic() + 10**6)
+    router.calls.clear()
+    await legs_module.compute(db_session, trip, router, [cooled])  # type: ignore[arg-type]
+    assert [c[0] for c in router.calls] == [cooled.origin]
+    assert cooled.key in await legs_module._live_legs(db_session, uuid.UUID(t))
