@@ -32,6 +32,7 @@ import { ContextChip } from './ContextChip'
 import { ChevronLeftIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
+import { markdownToSpeech } from './markdown'
 import { markdownToPlain } from './plainText'
 import { PreviewGate, proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
@@ -372,7 +373,7 @@ export function ChatSheet({
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
-        if (event.type === 'done') setAnnounce(reply || summary)
+        if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -399,7 +400,7 @@ export function ChatSheet({
               .filter((i) => i.role === 'assistant')
               .map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : ''))
               .join(' ')
-            setAnnounce(reply)
+            setAnnounce(markdownToSpeech(reply))
             if (!echoed) {
               setText(message)
               setRestored(true)
