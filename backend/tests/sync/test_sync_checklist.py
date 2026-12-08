@@ -1,6 +1,8 @@
 """Checklist items over sync: roles, conflicts, checking, assignee validation, member removal."""
 
+import importlib.util
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select, text
@@ -690,3 +692,34 @@ async def test_private_toggle_moves_between_position_spaces(make_actor, db_sessi
     res = (await push(b, _upd(res["row"], t, private=False))).json()["results"][0]
     assert res["status"] == "applied" and res["row"]["position"] == 2, res
     assert await _live_positions(b) == {"S0": 0, "S2": 1, "S1": 2, "B0": 0}
+
+
+async def test_backfill_delivers_blank_tombstone_for_removed_owner_item(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    path = (
+        Path(__file__).parents[2]
+        / "migrations/versions/20261208_0069_checklist_ever_shared_backfill.py"
+    )
+    spec = importlib.util.spec_from_file_location("mig_0069", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    row = await _create(b, t, title="Diary", assignee_user_id=uid["b"])
+    # the state 0054 left behind: shared once, then private, owner removed (blanked), flag false
+    await db_session.execute(
+        text(
+            "UPDATE checklist_items SET title = '', private_user_id = NULL, "
+            "assignee_user_id = NULL, deleted_at = now(), ever_shared = false, "
+            "created_at = '2026-11-10T00:00:00+00' WHERE trip_id = :t"
+        ),
+        {"t": t},
+    )
+    await db_session.commit()
+    since = (await pull(a))["cursor"]
+    assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
+    await db_session.execute(text(module.BACKFILL_SQL))
+    await db_session.commit()
+    theirs = {r["id"]: r for r in (await pull(a, since))["checklist_items"]}
+    assert theirs[row["id"]]["deleted_at"] is not None and theirs[row["id"]]["title"] == ""
