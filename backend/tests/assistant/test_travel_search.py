@@ -493,6 +493,19 @@ def test_origin_locality_of_a_bbox_place_needs_a_settlement_category(
     assert origin_locality(place) == expected
 
 
+def test_origin_locality_reads_a_stored_maptiler_city_without_a_postcode() -> None:
+    place = Place(
+        name="Lisboa",
+        location=(0.0, 0.0),
+        address="Lisboa, Portugal",
+        category="municipality",
+        country_code="PT",
+        timezone="UTC",
+    )
+    place.bbox_min_lon, place.bbox_min_lat, place.bbox_max_lon, place.bbox_max_lat = 1, 1, 2, 2
+    assert origin_locality(place) == "Lisboa"
+
+
 def test_origin_locality_caps_an_area_place_name() -> None:
     place = Place(
         name="B" * 300, location=(0.0, 0.0), category="city", country_code="DE", timezone="UTC"
