@@ -233,7 +233,7 @@ export function TripPage({
   return (
     <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
-      <div className="trip-page__header">
+      <div className="trip-page__header" hidden={desktop && chatOpen}>
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">

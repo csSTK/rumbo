@@ -584,6 +584,21 @@ describe('desktop layout', () => {
     }))
   }
 
+  it('hides the trip header (Edit and Delete) while the assistant is open and brings it back after', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete trip' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete trip' })).toBeInTheDocument()
+  })
+
   it('uses the phone layout with the resize handle by default', async () => {
     await setup([twoStopDay()])
     renderPage()
