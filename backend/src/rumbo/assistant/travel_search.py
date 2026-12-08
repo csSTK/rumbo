@@ -583,9 +583,11 @@ async def search_travel_options(
     except LlmWebSearchUnsupportedError:
         return TravelSearchOutcome(error=ERR_UNSUPPORTED)
     except LlmRefusalError:
-        return TravelSearchOutcome(error=ERR_REFUSED)
+        # The errors carry no count and the provider may have billed searches before refusing or
+        # truncating: assume the whole reservation is spent, like the other failures.
+        return TravelSearchOutcome(error=ERR_REFUSED, searches=max_searches)
     except LlmTruncatedError:
-        return TravelSearchOutcome(error=ERR_TRUNCATED)
+        return TravelSearchOutcome(error=ERR_TRUNCATED, searches=max_searches)
     except LlmRequestError, LlmOutputError:
         return TravelSearchOutcome(error=ERR_MALFORMED, searches=max_searches)
 

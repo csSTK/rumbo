@@ -19,6 +19,7 @@ from rumbo.integrations.llm.types import (
     LlmQuotaError,
     LlmRateLimitError,
     LlmRequest,
+    LlmRequestError,
     Message,
     OpaquePart,
     TextDelta,
@@ -572,6 +573,27 @@ async def test_web_search_uses_the_responses_api_with_the_search_tool_only() -> 
     assert "text" not in body
 
 
+@pytest.mark.parametrize(
+    "part",
+    [
+        ImagePart(data=IMAGE_BYTES, media_type="image/jpeg"),
+        DocumentPart(data=b"%PDF-1.4 x", name="t.pdf"),
+    ],
+)
+async def test_web_search_rejects_image_and_document_parts_before_any_request(part: Any) -> None:
+    seen: list[httpx.Request] = []
+    harness = OpenAIHarness()
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return harness.search_reply("{}", [], 1)
+
+    messages = [Message(role="user", content=[TextPart(text="read"), part])]
+    with pytest.raises(LlmRequestError):
+        await harness.search_client(handler).complete(_plain(web_search=True, messages=messages))
+    assert seen == []
+
+
 async def test_web_search_allowed_domains_are_sent_as_a_filter() -> None:
     request = await _capture_search(
         _plain(web_search=True, web_search_allowed_domains=["a.example", "b.example"])
@@ -608,6 +630,8 @@ async def test_default_request_on_official_endpoint_has_no_search_tool() -> None
         ("https://openrouter.ai/api/v1", False),
         ("https://api.openai.com.evil.example/v1", False),
         ("https://evil.example/api.openai.com/v1", False),
+        ("https://api.openai.com@evil.example/v1", False),
+        ("https://api.openai.com:8443/v1", True),
     ],
 )
 async def test_only_the_official_endpoint_supports_web_search(url: str, supported: bool) -> None:

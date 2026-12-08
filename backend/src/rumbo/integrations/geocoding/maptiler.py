@@ -130,6 +130,10 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             return None
         categories = (feature.get("properties") or {}).get("categories")
         category = str(categories[0]) if isinstance(categories, list) and categories else None
+        # A settlement stores its place type (municipality, locality, ...) so consumers can tell
+        # a city from a POI; the provider's POI categories only describe non-settlements.
+        if settlement := _settlement_type(feature):
+            category = settlement
         address = feature.get("place_name")
         return GeocodedPlace(
             name=name[:300],
@@ -146,6 +150,13 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
         )
     except KeyError, IndexError, TypeError, ValueError, AttributeError:
         return None
+
+
+def _settlement_type(feature: dict[str, Any]) -> str | None:
+    types = feature.get("place_type")
+    if not isinstance(types, list):
+        return None
+    return next((t for t in types if t in _SETTLEMENT_TYPES), None)
 
 
 def _is_settlement(feature: dict[str, Any]) -> bool:
