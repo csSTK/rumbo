@@ -1,6 +1,6 @@
 # Rumbo — Project Handoff
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-12-08_
 
 ## What is Rumbo?
 A trip-planning app (inspired by stippl.io) focused on three niches:
@@ -52,6 +52,18 @@ Stippl is a generic, manual, map-based planner. Rumbo differentiates by:
 - "Today" view for on-trip use
 - Trip story is built (journal, photos, GPX track, printable story with auto photobook layouts)
 - Itinerary templates and Duplicate trip (share-link copy is built; planned in rumbo-ypp)
+
+## v2 scope (decided 2026-12-08)
+The MVP is feature-complete once PRs #75/#76 and the open findings (Taskpod batch `docs/taskpod-findings-2026-12-08.md`) are merged. v2 themes, from `docs/feature-ideas-2026-11-28.md`; each becomes its own epic via `text-to-task`, details still open:
+- **On-trip assistant:** reminders (flight/train check-in, time to leave for a departure, lodging check-out) and rainy-day indoor alternatives in Today
+- **Smarter AI planning (planned as epic `rumbo-6xi`, decided 2026-12-08):** import an itinerary from pasted text or an uploaded .txt/.md/PDF (no URL fetching) as a new planner run kind `import` that reuses the draft proposal, review UI and per-day apply; a new trip is created first via 'Import a plan' on 'Where to?', an existing trip appends after its days; owners/editors with their own AI key, own daily limit. Place plausibility for drafts, reflow / Fix this day and import: a match > 30 km outside the destination bbox (city trips) or > 800 km from the previous place (road trips, backpacking), or whose name lacks every hint token, is flagged 'check this place' with up to 5 alternatives from the same geocoder answer to re-pick before apply; a flag warns but doesn't block apply (no match still blocks). Out: URL fetching, OCR, checking place names in chat text, re-pick after apply. Start after PR #76 is on dev (migration chain)
+- **Backpacker essentials:** entry rules per country (visa for the passport, passport validity, plugs, emergency number, tipping), price level per stay for the daily budget and drafts, cheap-transport deep links on legs between stays
+- **Group invite link:** one 'join this trip' link next to email invites
+- **Where I've been:** map of countries and places from past trips with trip stats
+- **Overnight suggestions without AI:** a multi-day drive with a daily drive limit suggests where to sleep each night
+- **Platform work:** place names per language (`rumbo-11y.221`), more UI languages beyond de/en, a Capacitor wrapper (iOS/Android shell: no storage eviction, background sync, optional background GPS), two-way calendar sync (CalDAV / Google / Microsoft); this reverses the 'two-way sync, CalDAV, OAuth' out-of-scope note of the calendar subscription decision
+- **Order:** Smarter AI planning is planned and built first; the order of the rest is open
+- Not in v2: trip video/reel, tickets with time slots on stops, live flight status
 
 ## Not a business
 
@@ -105,4 +117,4 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
   Decided 2026-12-07: the cap stays at 2 searches per chat message (the assistant plans around it: each result carries `searches_left`, it searches the most urgent stays first and offers the rest in the next message; the cap is not raised). Trip.com gets both a prefilled link chip and a web-search site filter (`search_travel` `site`: Anthropic and OpenAI filter to the domain, Gemini cannot and reports `site_filter_applied` false, off-site results are dropped).
 
 ## Next step
-All MVP epics are scoped in beads (`bd list -t epic`). Build in dependency order with `/next-task`.
+MVP: merge PRs #75/#76 and the open findings (Taskpod batch, `docs/taskpod-findings-2026-12-08.md`). v2: build `rumbo-6xi` (Smarter AI planning) with `/next-task rumbo-6xi`, then scope the remaining v2 themes above with `text-to-task` one at a time (order still open).
