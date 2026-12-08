@@ -474,8 +474,8 @@ test('assistant: stored history ending with the user message shows the interrupt
   await expect(chat.getByRole('alert')).toHaveText('The answer was interrupted. Send your message again.', { timeout: 15_000 })
   await expect(input).toHaveValue('Plan day 1')
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
-  // The stored question is hidden, so the resend shows it once.
-  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(0)
+  // The stored question stays visible; a resend reuses it server-side, so it shows once.
+  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
 })
 
 test('assistant: a send that cannot reach the server shows unreachable and gives the text back', async ({ page, api }) => {
