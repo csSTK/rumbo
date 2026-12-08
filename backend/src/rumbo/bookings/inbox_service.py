@@ -29,7 +29,12 @@ from rumbo.auth.models import User
 from rumbo.bookings import service
 from rumbo.bookings.extraction import MAX_PDF_BYTES
 from rumbo.bookings.inbound import mail_context, read_stored_blob
-from rumbo.bookings.inbox_schemas import ConfirmDraftIn, DraftOut, InboundEmailOut
+from rumbo.bookings.inbox_schemas import (
+    ConfirmDraftIn,
+    ConfirmedBookingOut,
+    DraftOut,
+    InboundEmailOut,
+)
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.bookings.schemas import BookingOut
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
@@ -171,7 +176,7 @@ async def confirm_draft(
     storage: FileStorage,
     inbound: FileStorage,
     settings: Settings,
-) -> BookingOut:
+) -> ConfirmedBookingOut:
     """Create the booking of a draft. A file row gives each booking its own sealed copy of the
     import file as its attachment (a quota failure rolls everything back with 413); the stored
     import file is deleted once the last draft is handled."""
@@ -180,6 +185,7 @@ async def confirm_draft(
     access = await get_trip_access(db, user, body.trip_id, "editor")
     attached_key: str | None = None
     attaching = False
+    original_missing = False
     # The import file is deleted with the last open draft, so only then it stops counting.
     last_open = all(
         d.get("confirmed_booking_id") or d.get("dismissed")
@@ -200,6 +206,7 @@ async def confirm_draft(
                 data = await read_stored_blob(inbound, row.id, row.raw_object_key)
             except OSError, SecretDecryptionError, ValueError:
                 logger.warning("import file could not be read for the attachment")
+                original_missing = True
             else:
                 attaching = True
                 attached_key = await service.attach_copy(
@@ -232,7 +239,9 @@ async def confirm_draft(
     await _delete_import_blob(inbound, stale_key)
     if attached_key is not None:
         await db.refresh(booking)  # the attachment update refreshed server-side columns
-    return BookingOut.from_model(booking)
+    return ConfirmedBookingOut(
+        **BookingOut.from_model(booking).model_dump(), original_missing=original_missing
+    )
 
 
 async def _discard_attached(storage: FileStorage, key: str | None) -> None:
