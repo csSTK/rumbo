@@ -4,6 +4,7 @@ import uuid
 
 from sqlalchemy import select
 
+from rumbo.bookings.models import Booking
 from rumbo.checklist.models import ChecklistItem
 from tests.assistant.test_partial_confirm import confirm_url, days_of, store_proposal
 from tests.assistant.test_stays import _add as add_stay_op
@@ -24,9 +25,17 @@ async def confirm(a, db, sid, ops, indexes=None):  # type: ignore[no-untyped-def
 async def undo(a, applied) -> list[dict]:  # type: ignore[no-untyped-def,type-arg]
     """Pushes the undo changes through the sync API; every change must be applied."""
     assert applied["undo"], applied
-    r = await a.post("/api/sync", {"changes": applied["undo"]})
-    assert r.status_code == 200, r.text
-    results = r.json()["results"]
+    # The sync push orders by table (days before stops), so a day pointing at a stop created in
+    # the same push is rejected: the overnight link goes in a second push, like a follow-up.
+    plan = applied["undo"]
+    later = [c for c in plan if c["table"] == "days" and "overnight_stop_id" in c["data"]]
+    results = []
+    for batch in ([c for c in plan if c not in later], later):
+        if not batch:
+            continue
+        r = await a.post("/api/sync", {"changes": batch})
+        assert r.status_code == 200, r.text
+        results += r.json()["results"]
     assert [x["status"] for x in results] == ["applied"] * len(results), results
     return results
 
@@ -355,3 +364,75 @@ async def test_undo_of_a_delete_after_the_stop_changed_is_a_conflict(  # type: i
     [result] = r.json()["results"]
     assert result["status"] == "conflict"
     assert len((await days_of(a, tid))[1]["stops"]) == 1  # still there
+
+
+async def _set_overnight(a, tid, day, stop) -> None:  # type: ignore[no-untyped-def]
+    r = await a.patch(f"/api/trips/{tid}/days/{day['id']}", {"overnight_stop_id": stop["id"]})
+    assert r.status_code == 200, r.text
+
+
+async def test_undo_of_removing_the_overnight_stop_restores_the_days_overnight(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    await _set_overnight(a, tid, d1, s1)
+    assert (await days_of(a, tid))[0]["overnight_stop_id"] == s1["id"]
+    applied = await confirm(a, db_session, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
+    day = (await days_of(a, tid))[0]
+    assert day["overnight_stop_id"] is None
+    plan = applied["undo"]
+    created = [c for c in plan if c["table"] == "stops"]
+    day_changes = [c for c in plan if c["table"] == "days"]
+    assert len(created) == 1 and len(day_changes) == 1
+    assert plan.index(day_changes[0]) > plan.index(created[0])  # after the stop create
+    assert day_changes[0]["base_version"] == day["version"]
+    assert day_changes[0]["data"] == {"overnight_stop_id": created[0]["id"]}
+    assert [d["day_id"] for d in applied["days"]] == [d1["id"]]  # the day counts as touched
+    await undo(a, applied)
+    after = (await days_of(a, tid))[0]
+    assert after["overnight_stop_id"] == after["stops"][0]["id"]
+    assert after["overnight_stop_id"] != s1["id"]
+
+
+async def test_undo_of_removing_a_non_overnight_stop_keeps_the_days_overnight(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    second = (
+        await a.post(f"/api/trips/{tid}/days/{d1['id']}/stops", {"place_id": str(place.id)})
+    ).json()
+    await _set_overnight(a, tid, d1, second)
+    applied = await confirm(a, db_session, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
+    assert [c["table"] for c in applied["undo"]] == ["stops"]
+    await undo(a, applied)
+    after = (await days_of(a, tid))[0]
+    assert after["overnight_stop_id"] == second["id"]
+
+
+async def test_overnight_restore_after_a_rename_of_the_same_day_applies(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    await _set_overnight(a, tid, d1, s1)
+    ops = [
+        {"op": "remove_stop", "stop_id": s1["id"]},
+        {"op": "rename_day", "day_id": d1["id"], "title": "Moved on"},
+    ]
+    applied = await confirm(a, db_session, sid, ops)
+    await undo(a, applied)
+    after = (await days_of(a, tid))[0]
+    assert after["title"] == "Arrive"
+    assert after["overnight_stop_id"] == after["stops"][0]["id"]
+
+
+async def test_removing_a_booked_stop_is_not_undoable(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    booking = Booking(
+        trip_id=uuid.UUID(tid), type="activity", provider="Tour", stop_id=uuid.UUID(s1["id"])
+    )
+    db_session.add(booking)
+    await db_session.commit()
+    applied = await confirm(a, db_session, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
+    assert applied["undo"] is None
+    assert (await days_of(a, tid))[0]["stops"] == []  # the confirm itself still ran
+    assert [d["day_id"] for d in applied["days"]] == [d1["id"]]
