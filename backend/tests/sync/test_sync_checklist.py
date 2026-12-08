@@ -719,7 +719,8 @@ async def test_backfill_delivers_blank_tombstone_for_removed_owner_item(  # type
     await db_session.commit()
     since = (await pull(a))["cursor"]
     assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
-    await db_session.execute(text(module.BACKFILL_SQL))
+    # the fixture session keeps one long transaction, so now() would predate the cursor
+    await db_session.execute(text(module.BACKFILL_SQL.replace("now()", "clock_timestamp()")))
     await db_session.commit()
     theirs = {r["id"]: r for r in (await pull(a, since))["checklist_items"]}
     assert theirs[row["id"]]["deleted_at"] is not None and theirs[row["id"]]["title"] == ""
