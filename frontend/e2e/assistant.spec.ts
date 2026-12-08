@@ -499,13 +499,20 @@ test('assistant: stored history ending with the user message shows the interrupt
   backend(api)
   await blockTiles(page)
   api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [{ ...session, turn_running: false }] })
-  let sent = false
+  let posts = 0
   await page.route('**/api/chat-sessions/sess-1/messages', async (route) => {
     if (route.request().method() === 'POST') {
-      sent = true
-      return route.abort('connectionreset')
+      posts += 1
+      if (posts === 1) return route.abort('connectionreset')
+      // The resend reuses the stored question and streams a normal reply.
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: sse('text', { delta: 'Day 1 is planned.' }) + sse('done', { message_id: 'a1', limit_reached: false }),
+      })
     }
-    await route.fulfill({ json: sent ? [storedMessage('u1', 'user', 'Plan day 1')] : [] })
+    const history = [storedMessage('u1', 'user', 'Plan day 1'), storedMessage('a1', 'assistant', 'Day 1 is planned.')]
+    await route.fulfill({ json: posts === 0 ? [] : posts === 1 ? history.slice(0, 1) : history })
   })
 
   await page.goto(`/trips/${TRIP_ID}`)
@@ -518,6 +525,12 @@ test('assistant: stored history ending with the user message shows the interrupt
   await expect(input).toHaveValue('Plan day 1')
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   // The stored question stays visible; a resend reuses it server-side, so it shows once.
+  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
+
+  // Sending again shows the reply, clears the alert and still has one 'Plan day 1' bubble.
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Day 1 is planned.' })).toBeVisible()
+  await expect(chat.getByRole('alert')).toHaveCount(0)
   await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
 })
 
