@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from rumbo.assistant.travel_search import (
     ERR_MALFORMED,
     ERR_REFUSED,
+    ERR_TRUNCATED,
     ERR_UNSUPPORTED,
     RawTravelResults,
     TravelPlace,
@@ -31,6 +32,7 @@ from rumbo.integrations.llm.types import (
     LlmRequest,
     LlmRequestError,
     LlmResponse,
+    LlmTruncatedError,
     Usage,
 )
 from rumbo.trips.models import Day, Lodging, Place, Stay, Trip, TripMember
@@ -281,6 +283,20 @@ async def test_failing_structured_and_text_retry_returns_error_code() -> None:
 async def test_refusal_returns_an_error_code() -> None:
     out = await search_travel_options(SearchClient(LlmRefusalError("no")), _flight_query())
     assert out.results == [] and out.error == ERR_REFUSED
+
+
+async def test_refusal_counts_the_whole_reservation_as_spent() -> None:
+    out = await search_travel_options(
+        SearchClient(LlmRefusalError("no")), _flight_query(), max_searches=2
+    )
+    assert out.error == ERR_REFUSED and out.searches == 2
+
+
+async def test_truncated_reply_counts_the_whole_reservation_as_spent() -> None:
+    out = await search_travel_options(
+        SearchClient(LlmTruncatedError("max tokens")), _flight_query(), max_searches=2
+    )
+    assert out.results == [] and out.error == ERR_TRUNCATED and out.searches == 2
 
 
 async def test_client_without_web_search_returns_an_error_code() -> None:
