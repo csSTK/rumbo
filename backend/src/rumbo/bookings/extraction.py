@@ -31,7 +31,6 @@ no booking in the file: the row fails, the import file is deleted at once, no Re
 backoff, then fail.
 """
 
-import asyncio
 import io
 import json
 import logging
@@ -67,6 +66,7 @@ from rumbo.bookings.models import InboundEmail
 from rumbo.bookings.schemas import DETAILS_MODELS, BookingCreate, validate_details
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
+from rumbo.common.image_slots import run_bounded
 from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
@@ -753,7 +753,7 @@ async def _extract_file(
             raise _Fail("file_unreadable")
         part = DocumentPart(data=data, name="document.pdf")
     else:
-        part = await asyncio.to_thread(prepare_image, data)
+        part = await run_bounded(settings.image_concurrency, prepare_image, data)
     content: list[ContentPart] = [TextPart(text=build_file_turn(snap)), part]
     result = await _llm_extract(db, settings, snap, content, SYSTEM_PROMPT + FILE_PROMPT_NOTE)
     if not result.is_booking or not result.bookings:
