@@ -365,12 +365,13 @@ export function ChatSheet({
     abort.current = controller
     let reply = ''
     let received = false
+    let accepted = false // the server answered the POST, so it stored the question
     let summary = ''
-    const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length - (reuse ? 1 : 0)
+    const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
     try {
       if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
-      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal)) {
+      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal, () => (accepted = true))) {
         received = true
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
@@ -395,7 +396,7 @@ export function ChatSheet({
             const next = toItems(stored)
             setItems(next)
             // Stored when the chat now holds more user messages than before this send (never on 409).
-            const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
+            const echoed = !busy && (reuse ? accepted : next.filter((i) => i.role === 'user').length > userCountBefore)
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
@@ -406,6 +407,7 @@ export function ChatSheet({
             if (!echoed) {
               setText(message)
               setRestored(true)
+              if (reuse && !busy) setError(t('unreachable')) // the reused question is stored, but this send never arrived
             } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
               setText(message)

@@ -416,6 +416,87 @@ describe('ChatSheet', () => {
       expect(await screen.findAllByText('Plan day 1')).toHaveLength(1)
     })
 
+    it('keeps one question, the alert, the text and focus when the reused resend is interrupted again', async () => {
+      const first = liveStream()
+      const second = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? first.response : second.response
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      second.fail()
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The answer was interrupted. Send your message again.'))
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
+    it('keeps one question, the text and focus when the reused resend gets a 409', async () => {
+      const first = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? first.response : busy()
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      await waitFor(() => expect(input).toBeEnabled())
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
+    it('shows unreachable, one question, the text and focus when the reused resend never reaches the server', async () => {
+      const first = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          if (posts === 1) return first.response
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the assistant.'))
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
     it('shows both questions when the restored text is edited before sending', async () => {
       const live = liveStream()
       let posts = 0
