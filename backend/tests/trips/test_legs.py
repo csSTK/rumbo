@@ -920,3 +920,31 @@ async def test_compute_skips_cooled_down_pairs_before_applying_the_cap(  # type:
     await legs_module.compute(db_session, trip, router, [cooled])  # type: ignore[arg-type]
     assert [c[0] for c in router.calls] == [cooled.origin]
     assert cooled.key in await legs_module._live_legs(db_session, uuid.UUID(t))
+
+
+async def test_invalidate_all_clears_the_cooldown_of_its_pairs(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.trips import legs as legs_module
+
+    legs_module._unroutable_until.clear()
+    a = await make_actor("a@example.com")
+    router = FakeRouter()
+    _use(a, router)
+    t = await _trip(a, vehicle_profile="car")
+    d = await _day(a, t)
+    places = await _far_places(db_session, [0.0, 0.1])
+    router.error = RoutingError("x")
+    for place in places:
+        await _stop(a, t, d["id"], place)
+    router.error = None
+    trip = await db_session.get(Trip, uuid.UUID(t))
+    assert trip is not None
+    (pair,) = await legs_module.consecutive_pairs(db_session, uuid.UUID(t))
+    profile = legs_module._profile(trip)
+    assert profile is not None
+    legs_module._remember_unroutable(pair, profile, legs_module.routing_dimensions(trip))
+    assert legs_module._cooling_down(pair, trip)
+    pairs = await legs_module.invalidate_all(db_session, uuid.UUID(t))
+    assert pair.key in {p.key for p in pairs}
+    assert not legs_module._cooling_down(pair, trip)
