@@ -630,6 +630,8 @@ async def test_default_request_on_official_endpoint_has_no_search_tool() -> None
         ("https://openrouter.ai/api/v1", False),
         ("https://api.openai.com.evil.example/v1", False),
         ("https://evil.example/api.openai.com/v1", False),
+        ("https://api.openai.com@evil.example/v1", False),
+        ("https://api.openai.com:8443/v1", True),
     ],
 )
 async def test_only_the_official_endpoint_supports_web_search(url: str, supported: bool) -> None:
