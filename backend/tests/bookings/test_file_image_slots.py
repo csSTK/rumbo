@@ -16,6 +16,7 @@ from rumbo.config import Settings
 from rumbo.journal import photos
 from tests.bookings.test_file_extraction import (
     NOW,
+    _cleanup_trips,  # noqa: F401  (autouse: deletes the committed fake:* places)
     answer,
     env,  # noqa: F401
     geo,  # noqa: F401
