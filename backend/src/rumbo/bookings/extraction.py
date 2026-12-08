@@ -31,6 +31,7 @@ no booking in the file: the row fails, the import file is deleted at once, no Re
 backoff, then fail.
 """
 
+import asyncio
 import io
 import json
 import logging
@@ -106,6 +107,12 @@ MAX_IMAGE_PIXELS = 25_000_000  # decoded size above which an image is refused (b
 MAX_TOKENS = 4_000
 MAX_GEOCODE_CALLS = 6
 MAX_ATTEMPTS = 3
+# Hard cap on the inline run of an uploaded file (`extract_file`): without it a run is bounded only
+# by the SDK's 10 minute request timeout per LLM call (two calls with one retry each). A run that
+# hits it takes the transient path (`ai_provider_error`, backoff). The upload's in-flight window
+# (`inbox_service.FILE_INFLIGHT_WINDOW`) is this plus a margin, so the job never starts a second
+# run while the first is live.
+FILE_RUN_TIMEOUT = timedelta(minutes=4)
 BACKOFF = timedelta(minutes=5)  # attempt n waits BACKOFF * 4 ** (n - 1)
 DEFER = timedelta(hours=1)  # daily limit reached: look again later
 DEFER_MAX_AGE = timedelta(days=2)  # a mail waiting longer than this fails with ai_daily_limit
@@ -958,7 +965,15 @@ async def extract_email(
                 locale=await db.scalar(select(User.locale).where(User.id == row.user_id)) or "en",
             )
             try:
-                status, extracted = await _extract(db, storage, settings, geocoder, snap, now)
+                try:
+                    async with asyncio.timeout(
+                        FILE_RUN_TIMEOUT.total_seconds() if only_kind == "file" else None
+                    ):
+                        status, extracted = await _extract(
+                            db, storage, settings, geocoder, snap, now
+                        )
+                except TimeoutError:
+                    raise _Retry("ai_provider_error") from None
                 written = await _write(
                     db, snap.id, commit=False, status=status, extracted=extracted, error=None
                 )

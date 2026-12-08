@@ -27,7 +27,7 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import require_ai
 from rumbo.auth.models import User
 from rumbo.bookings import service
-from rumbo.bookings.extraction import MAX_PDF_BYTES
+from rumbo.bookings.extraction import FILE_RUN_TIMEOUT, MAX_PDF_BYTES
 from rumbo.bookings.inbound import mail_context, read_stored_blob
 from rumbo.bookings.inbox_schemas import (
     ConfirmDraftIn,
@@ -50,11 +50,10 @@ DEFAULT_STATUSES = ("pending", "needs_review", "failed")
 
 # Window during which a freshly uploaded PDF or image is "in flight": the upload sets
 # `next_attempt_at` this far ahead so the 60 s extraction job leaves the row to the run started
-# after the response. Worst case of that run: two LLM calls (one repair round) of up to two
-# provider attempts each (`max_retries=1`), each bounded only by the SDK's 10 minute request
-# timeout, so the window must be clearly longer. If the run was lost (worker kill) the job
-# recovers the row once the window has passed.
-FILE_INFLIGHT_WINDOW = timedelta(minutes=45)
+# after the response. That run is cut off after `FILE_RUN_TIMEOUT` (4 min, then backoff), so the
+# window is that plus a 2 minute margin: a lost run (worker kill) shows 'Reading...' for at most
+# 6 minutes before the job recovers the row, and the job never overlaps a live run.
+FILE_INFLIGHT_WINDOW = FILE_RUN_TIMEOUT + timedelta(minutes=2)
 AI_FILE_TYPES = ("application/pdf", "image/jpeg", "image/png", "image/webp")
 _MAX_FILE_NAME = 200
 UNSUPPORTED_MESSAGE = (
