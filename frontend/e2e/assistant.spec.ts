@@ -451,6 +451,49 @@ test('assistant: a 409 keeps the working indicator and locks the input, then sho
   await expect(input).toBeFocused()
 })
 
+test('assistant: a turn that stays running past the recovery cap shows the busy error, restores the text and focuses the input', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  test.setTimeout(60_000) // cold page load on a busy machine; the clock steps below are cheap
+  await page.clock.install() // the recovery waits (about 46 s in total) are fast-forwarded below, never waited for
+  let rejected = false
+  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: [{ ...session, turn_running: rejected }] }) // the other turn never finishes
+      : route.fallback(),
+  )
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) => {
+    if (route.request().method() === 'POST') {
+      rejected = true
+      return route.fulfill({ status: 409, json: { code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' } })
+    }
+    return route.fulfill({ json: [] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await input.fill('second message')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
+  await expect(input).toBeDisabled()
+
+  // Each wait is armed only after the previous poll answered, so advance the fake clock step by step.
+  const alert = chat.getByRole('alert')
+  const deadline = Date.now() + 20_000
+  while (!(await alert.isVisible()) && Date.now() < deadline) {
+    await page.clock.fastForward(8_000)
+    await page.waitForTimeout(50)
+  }
+  await expect(alert).toHaveText('Still answering the last message')
+  await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
+  await expect(input).toHaveValue('second message')
+  await expect(input).toBeEnabled()
+  await expect(input).toBeFocused()
+})
+
 test('assistant: stored history ending with the user message shows the interrupted alert and restores the text', async ({ page, api }) => {
   api.signedIn()
   backend(api)
