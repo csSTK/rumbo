@@ -7,7 +7,9 @@ null). The changes run in reverse op order; a change that renumbers neighbours (
 their versions, so a later change on such a neighbour can come back as a sync conflict instead of
 a silent overwrite. The sync push does not run the list in order: it sorts by table (`TABLES`
 order: trips, places, stays, lodgings, days, stops, ..., expenses, checklist_items) and then by
-list index, so only the order within one table is the order built here.
+list index, so only the order within one table is the order built here. That puts a days change
+that points at a stop created in the same push (the overnight restore) before the stop: the server
+rejects it, so the client must push it after the stop exists (a follow-up push).
 """
 
 import uuid

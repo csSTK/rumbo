@@ -26,7 +26,8 @@ async def undo(a, applied) -> list[dict]:  # type: ignore[no-untyped-def,type-ar
     """Pushes the undo changes through the sync API; every change must be applied."""
     assert applied["undo"], applied
     # The sync push orders by table (days before stops), so a day pointing at a stop created in
-    # the same push is rejected: the overnight link goes in a second push, like a follow-up.
+    # the same push is rejected: the overnight link goes in a second push. This mirrors the client's
+    # two rounds (shared/offline/sync.ts defers it and queues a follow-up update).
     plan = applied["undo"]
     later = [c for c in plan if c["table"] == "days" and "overnight_stop_id" in c["data"]]
     results = []
