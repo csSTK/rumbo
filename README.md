@@ -217,7 +217,7 @@ The CI rule: the newest `ci.yml` push run on the `origin/dev` commit must have s
 
 The push itself is fast-forward only and never forced: `prd` must already be an ancestor of `origin/dev`, and if `prd` has commits that `dev` lacks, the script refuses. If `prd` is already at `origin/dev`, there is nothing to release and it exits 0. The only push is `git push --no-follow-tags origin <sha>:refs/heads/prd`. No tags are pushed.
 
-Running it from a checkout that is not connected to GitHub is refused: `origin` is not a GitHub URL, `gh` is not logged in, or `remote.origin.pushurl` or a `url.<x>.pushInsteadOf` rule would send the push somewhere else. This is the case in a beads worktree or an agent sandbox whose `origin` is a local bare repository. Run the release from a plain GitHub checkout instead:
+Running it from a checkout that is not connected to GitHub is refused: `origin` is not a GitHub URL, `gh` is not logged in, or `remote.origin.pushurl` or a `url.<x>.pushInsteadOf` or `url.<x>.insteadOf` rule would send the push somewhere else. This is the case in a beads worktree or an agent sandbox whose `origin` is a local bare repository. Run the release from a plain GitHub checkout instead:
 
 ```bash
 git clone <your GitHub clone URL> rumbo && cd rumbo
