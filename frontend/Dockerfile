@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: frontend/. The bundle is environment-agnostic (no VITE_* variables needed).
 
-FROM node:24.23.0-alpine AS build
+FROM node:26.14.0-alpine AS build
 WORKDIR /app
 # pnpm version comes from package.json "packageManager".
 RUN corepack enable
