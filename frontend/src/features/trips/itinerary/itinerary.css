@@ -316,3 +316,17 @@
 .day-more__panel[hidden] {
   display: none;
 }
+
+.stay__legbadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0 var(--space-5);
+}

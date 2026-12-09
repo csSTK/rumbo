@@ -100,11 +100,15 @@ async function setup(
     stayBbox?: BoxArg;
     legs?: Record<string, unknown>[];
     startDate?: string | null;
+    origin?: boolean;
     openStopRequest?: { stopId: string; nonce: number } | null;
   } = {},
 ) {
   const role = opts.role ?? "owner";
-  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null }, role, structuredClone(days), opts.legs ?? []);
+  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null, ...(opts.origin ? { origin_place_id: "p-home" } : {}) }, role, structuredClone(days), opts.legs ?? []);
+  if (opts.origin) {
+    await db.places.put({ id: "p-home", version: 1, deleted_at: null, name: "Hamburg", longitude: 10, latitude: 53.55, country_code: "DE", timezone: "Europe/Berlin" });
+  }
   if (destination) {
     await db.places.put({
       id: "p-dest",
@@ -715,6 +719,39 @@ describe("DaySheet driving leg rows", () => {
   it("shows the driving row to a viewer too", async () => {
     await setup(three(), null, "road_trip", null, { role: "viewer", legs: [drive("a", "b"), drive("b", "c")] });
     expect(await screen.findAllByTestId("drive-leg")).toHaveLength(2);
+  });
+});
+
+describe("DaySheet origin leg badges", () => {
+  const originLeg = (end: "start" | "end", extra: Record<string, unknown>) => ({
+    from_stop_id: end === "start" ? null : "b",
+    to_stop_id: end === "start" ? "a" : null,
+    origin_end: end,
+    mode: "driving-car", distance_m: 90000, duration_s: 3600, geometry: null, toll_countries: [],
+    ...extra,
+  });
+  const two = () => [day("d1", 0, [stop("a", "Alfama", -9.13, 38.71, 0), stop("b", "Belem", -9.2, 38.69, 1)])];
+  const badges = async (name: string) => within(await screen.findByRole("group", { name })).queryAllByTestId("leg-badge").map((b) => b.textContent);
+
+  it("shows unpaved km and Ferry on the Start row for an origin leg out", async () => {
+    await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("start", { unpaved_m: 2400, has_ferry: true })] });
+    expect(await badges("Start: Hamburg")).toEqual(["2.4 km unpaved", "Ferry"]);
+    expect(await badges("Back to Hamburg")).toEqual([]);
+  });
+
+  it("shows unpaved km and Ferry on the Back row for an origin leg home", async () => {
+    await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("end", { unpaved_m: 1500, has_ferry: true })] });
+    expect(await badges("Back to Hamburg")).toEqual(["1.5 km unpaved", "Ferry"]);
+    expect(await badges("Start: Hamburg")).toEqual([]);
+  });
+
+  it("shows nothing for null, short or ferry-free origin legs", async () => {
+    await setup(two(), null, "road_trip", null, {
+      origin: true,
+      legs: [originLeg("start", { unpaved_m: 800, has_ferry: false }), originLeg("end", { unpaved_m: null, has_ferry: null })],
+    });
+    expect(await badges("Start: Hamburg")).toEqual([]);
+    expect(await badges("Back to Hamburg")).toEqual([]);
   });
 });
 

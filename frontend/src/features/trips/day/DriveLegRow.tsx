@@ -6,6 +6,32 @@ import { formatDistance, formatDuration } from "./stats";
 /** Unpaved stretches of this length or shorter are not worth a badge. */
 const UNPAVED_BADGE_MIN_M = 1000;
 
+/** The unpaved-km and Ferry badges of a driving leg (nothing for null, short or false facts). Shared by stop-to-stop and origin legs. */
+export function LegBadges({ unpavedM, hasFerry }: { unpavedM: number | null | undefined; hasFerry: boolean | null | undefined }) {
+  const { t } = useTranslation("day");
+  const { formatNumber } = useFormatters();
+  const unpavedKm = unpavedM != null && unpavedM > UNPAVED_BADGE_MIN_M ? formatNumber(Math.round(unpavedM / 100) / 10) : null;
+  return (
+    <>
+      {unpavedKm !== null && (
+        <span className="drive-leg__badge" data-testid="leg-badge" role="img" aria-label={t("leg.unpavedLabel", { km: unpavedKm })}>
+          {t("leg.unpaved", { km: unpavedKm })}
+        </span>
+      )}
+      {hasFerry === true && (
+        <span className="drive-leg__badge" data-testid="leg-badge" role="img" aria-label={t("leg.ferryLabel")}>
+          {t("leg.ferry")}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Whether a leg has any badge to show. */
+export function hasLegBadges(leg: { unpaved_m?: number | null; has_ferry?: boolean | null } | undefined): boolean {
+  return !!leg && ((leg.unpaved_m != null && leg.unpaved_m > UNPAVED_BADGE_MIN_M) || leg.has_ferry === true);
+}
+
 interface Props {
   /** The stored leg between two consecutive stops; without one nothing is shown. */
   leg: Leg | undefined;
@@ -17,12 +43,9 @@ interface Props {
  */
 export function DriveLegRow({ leg }: Props) {
   const { t } = useTranslation("day");
-  const { formatNumber } = useFormatters();
   if (!leg || leg.status === "not_applicable") return null;
   const known = leg.status === "computed" && leg.duration_s !== null;
-  const unpavedKm = leg.unpaved_m != null && leg.unpaved_m > UNPAVED_BADGE_MIN_M ? formatNumber(Math.round(leg.unpaved_m / 100) / 10) : null;
-  const ferry = leg.has_ferry === true;
-  if (!known && unpavedKm === null && !ferry) return null;
+  if (!known && !hasLegBadges(leg)) return null;
   return (
     <li className="drive-leg" data-testid="drive-leg" role="presentation">
       <span className="drive-leg__time">
@@ -32,16 +55,7 @@ export function DriveLegRow({ leg }: Props) {
             : t("leg.driveTime", { duration: formatDuration(leg.duration_s as number) })
           : t("stats.timeUnknownDriving")}
       </span>
-      {unpavedKm !== null && (
-        <span className="drive-leg__badge" data-testid="leg-badge" role="img" aria-label={t("leg.unpavedLabel", { km: unpavedKm })}>
-          {t("leg.unpaved", { km: unpavedKm })}
-        </span>
-      )}
-      {ferry && (
-        <span className="drive-leg__badge" data-testid="leg-badge" role="img" aria-label={t("leg.ferryLabel")}>
-          {t("leg.ferry")}
-        </span>
-      )}
+      <LegBadges unpavedM={leg.unpaved_m} hasFerry={leg.has_ferry} />
     </li>
   );
 }

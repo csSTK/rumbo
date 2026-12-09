@@ -6,7 +6,7 @@ import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrie
 import { useBookings } from "../../bookings/hooks";
 import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
-import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
+import { useLodgings, useOriginLegs, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
 import { writeAddItem } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
@@ -158,6 +158,7 @@ export function DaySheet({
   const openStopKey = openStop?.id ?? null;
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
+  const originLegs = useOriginLegs(tripId);
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
   const stays = useStays(tripId);
@@ -379,6 +380,7 @@ export function DaySheet({
           days={days}
           startDate={tripData?.start_date ?? null}
           origin={tripData?.origin ?? null}
+          originLegs={originLegs}
           canEdit={canEdit}
           edits={edits}
           near={destination ? [destination.longitude, destination.latitude] : null}

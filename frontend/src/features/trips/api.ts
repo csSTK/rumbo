@@ -298,6 +298,10 @@ export interface OriginLeg {
   duration_s: number | null;
   /** [lon, lat] pairs along the road. */
   geometry: [number, number][] | null;
+  /** Metres of unpaved road; null when unknown. */
+  unpaved_m?: number | null;
+  /** The leg crosses a ferry; null when unknown. */
+  has_ferry?: boolean | null;
 }
 
 export type IssueCode =
