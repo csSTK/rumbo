@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { TripPage } from './TripPage'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
@@ -53,6 +54,9 @@ class FakeObserver {
   takeRecords() { return [] }
   report(target: Element, isIntersecting: boolean) { this.callback([{ target, isIntersecting }]) }
 }
+/** Waits until the page has registered its observer for the sections (an effect after render). */
+const observedBy = (...els: Element[]) =>
+  vi.waitFor(() => els.forEach((el) => expect(FakeObserver.all.some((o) => o.observed.has(el))).toBe(true)), { timeout: LOCAL_WRITE_TIMEOUT })
 function scrollInto(el: Element, visible = true) {
   if (visible) FakeObserver.inView.add(el)
   else FakeObserver.inView.delete(el)
@@ -87,21 +91,22 @@ afterEach(() => {
 
 describe('the map follows the itinerary', () => {
   it('shows the whole trip while no day is open', async () => {
-    await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: 5000 })
+    await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: LAZY_CHUNK_TIMEOUT })
     await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']), { timeout: 5000 })
   })
 
   it('frames the stops of the opened day and returns to the whole trip when it closes', async () => {
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await vi.waitFor(() => expect(stopNames()).toEqual(['Porto Ribeira']))
     await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
     await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']))
   })
 
   it('highlights the stay whose section scrolled into view and follows the next one', async () => {
-    const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' })
+    const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' }, { timeout: LAZY_CHUNK_TIMEOUT })
     const porto = screen.getByRole('group', { name: 'Stay Porto' })
     expect(last().markers.some((m) => m.active)).toBe(false)
+    await observedBy(lisbon, porto)
     scrollInto(porto)
     await vi.waitFor(() => expect(last().markers.filter((m) => m.active).map((m) => m.id)).toEqual([`stay-B`]))
     scrollInto(lisbon)
@@ -112,8 +117,17 @@ describe('the map follows the itinerary', () => {
   })
 
   it('measures the in-view band against the sheet\'s scroll area, not the viewport', async () => {
-    const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' })
-    const observer = FakeObserver.all.find((o) => o.observed.has(lisbon))!
+    const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    // The observer is registered in an effect after the section renders (and again when stays and days
+    // finish loading from the local store), so wait for it instead of reading it synchronously.
+    const observer = await vi.waitFor(
+      () => {
+        const found = FakeObserver.all.find((o) => o.observed.has(lisbon))
+        expect(found).toBeDefined()
+        return found!
+      },
+      { timeout: LOCAL_WRITE_TIMEOUT },
+    )
     const root = observer.options.root as HTMLElement
     expect(root).toBeInstanceOf(HTMLElement)
     expect(root).toHaveAttribute('data-scroll-root')
@@ -121,9 +135,12 @@ describe('the map follows the itinerary', () => {
   })
 
   it('keeps every stay section observed once', async () => {
-    await screen.findByRole('group', { name: 'Stay Porto' })
-    const observed = new Set(FakeObserver.all.flatMap((o) => [...o.observed]))
-    expect([...observed].map((e) => e.getAttribute('aria-label')).sort()).toEqual(['Stay Lisbon', 'Stay Porto'])
+    await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    const observedLabels = () => {
+      const observed = new Set(FakeObserver.all.flatMap((o) => [...o.observed]))
+      return [...observed].map((e) => e.getAttribute('aria-label')).sort()
+    }
+    await vi.waitFor(() => expect(observedLabels()).toEqual(['Stay Lisbon', 'Stay Porto']), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(within(screen.getByRole('group', { name: 'Stay Porto' })).getByRole('button', { name: 'Day 2' })).toBeInTheDocument()
   })
 })
