@@ -9,6 +9,7 @@ import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
 import { formatPrice } from '../bookings/api'
 import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
+// Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
@@ -73,7 +74,7 @@ describe('budget in the desktop panel', () => {
     await screen.findByRole('heading', { name: 'Budget', level: 1 }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(document.querySelector('.trip-shell__panel .budget')).toHaveAttribute('data-layout', 'desktop')
     expect(screen.queryByRole('link', { name: 'Back to trip' })).not.toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 })
 
 describe('expense sheet on a phone', () => {
@@ -433,14 +434,14 @@ describe('balances and settle up', () => {
     const suggestions = screen.getByRole('region', { name: 'Settle up' })
     expect(within(suggestions).getByText(/Bo pays you/)).toBeInTheDocument()
     expect(within(suggestions).getByText(formatPrice(500, 'EUR'))).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('says everyone is settled when there is nothing to pay', async () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1', { amount_minor: 500 }) as never)
     renderAt(PATH)
     expect(await screen.findByText(/all settled/i, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('records a settlement from a suggestion and shows it in the list', async () => {
     await setup('owner', [split('e1')])
@@ -453,7 +454,7 @@ describe('balances and settle up', () => {
     const list = await screen.findByRole('region', { name: 'Settlements' })
     expect(within(list).getByText(/Bo paid you/)).toBeInTheDocument()
     expect(await screen.findByText(/all settled/i)).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('dates a recorded settlement with the trip-zone day, like the add-expense default', async () => {
     // The device zone is pinned to UTC: 11:30 UTC on 10 Nov is already 11 Nov in Auckland (a trip day).
@@ -473,7 +474,7 @@ describe('balances and settle up', () => {
       if (deviceTz === undefined) delete process.env.TZ
       else process.env.TZ = deviceTz
     }
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('undoes a recorded settlement', async () => {
     await setup('owner', [split('e1')])
@@ -482,7 +483,7 @@ describe('balances and settle up', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Undo settlement: Bo paid you$/ }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await waitFor(async () => expect(await db.outbox.get('settlements:s1')).toMatchObject({ deleted: true }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument())
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('is read-only for viewers', async () => {
     await setup('viewer', [split('e1')])
@@ -492,7 +493,7 @@ describe('balances and settle up', () => {
     expect(screen.getByRole('region', { name: 'Settle up' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Mark as settled/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Undo settlement/ })).not.toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('hides the section for a trip with only personal expenses, shows it once a settlement exists', async () => {
     await setup('owner', [expense('e1')])

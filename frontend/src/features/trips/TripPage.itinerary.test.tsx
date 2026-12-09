@@ -6,6 +6,7 @@ import { db } from '../../shared/offline/db'
 import { TripPage } from './TripPage'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
 import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+// Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
@@ -93,14 +94,14 @@ describe('the map follows the itinerary', () => {
   it('shows the whole trip while no day is open', async () => {
     await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: LAZY_CHUNK_TIMEOUT })
     await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']), { timeout: 5000 })
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('frames the stops of the opened day and returns to the whole trip when it closes', async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await vi.waitFor(() => expect(stopNames()).toEqual(['Porto Ribeira']))
     await userEvent.click(screen.getByRole('button', { name: 'Day 2' }))
     await vi.waitFor(() => expect(stopNames()).toEqual(['Belem', 'Porto Ribeira']))
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('highlights the stay whose section scrolled into view and follows the next one', async () => {
     const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' }, { timeout: LAZY_CHUNK_TIMEOUT })
@@ -114,7 +115,7 @@ describe('the map follows the itinerary', () => {
     scrollInto(lisbon, false)
     scrollInto(porto, false)
     await vi.waitFor(() => expect(last().markers.some((m) => m.active)).toBe(false))
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('measures the in-view band against the sheet\'s scroll area, not the viewport', async () => {
     const lisbon = await screen.findByRole('group', { name: 'Stay Lisbon' }, { timeout: LAZY_CHUNK_TIMEOUT })
@@ -132,7 +133,7 @@ describe('the map follows the itinerary', () => {
     expect(root).toBeInstanceOf(HTMLElement)
     expect(root).toHaveAttribute('data-scroll-root')
     expect(root).toContainElement(lisbon)
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('keeps every stay section observed once', async () => {
     await screen.findByRole('group', { name: 'Stay Porto' }, { timeout: LAZY_CHUNK_TIMEOUT })
@@ -142,5 +143,5 @@ describe('the map follows the itinerary', () => {
     }
     await vi.waitFor(() => expect(observedLabels()).toEqual(['Stay Lisbon', 'Stay Porto']), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(within(screen.getByRole('group', { name: 'Stay Porto' })).getByRole('button', { name: 'Day 2' })).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 })
