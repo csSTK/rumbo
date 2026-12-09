@@ -102,9 +102,14 @@ describe("transferItems", () => {
     expect(items.map((i) => [i.booking.id, i.date, i.arrives?.localTime])).toEqual([["a", "2027-06-01", undefined], ["b", "2027-06-02", "11:00"]]);
   });
 
-  it("shows a booking that spans the gap with only its arrival", () => {
+  it("keeps the departure date when the arrives row comes first", () => {
+    const items = transferItems([{ day: days[1], row: rowOf(a, "arrives", "07:30", 0) }, { day: days[0], row: rowOf(a, "departs", "08:00", 0) }], days, "2027-06-01");
+    expect(items[0].date).toBe("2027-06-01");
+  });
+
+  it("dates a booking that spans the gap with only its arrival by the arrival day", () => {
     const items = transferItems([{ day: days[2], row: rowOf(a, "arrives", "07:30", 2) }], days, "2027-06-01");
-    expect(items).toEqual([{ booking: a, date: null, arrives: expect.objectContaining({ localTime: "07:30" }) }]);
+    expect(items).toEqual([{ booking: a, date: "2027-06-03", arrives: expect.objectContaining({ localTime: "07:30" }) }]);
   });
 
   it("has no dates without trip dates", () => {

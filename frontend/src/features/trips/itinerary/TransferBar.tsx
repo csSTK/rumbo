@@ -24,8 +24,11 @@ export function transferItems(rows: { day: Day; row: TransportRow }[], days: Day
     const date = startDate ? dateAt(startDate, days.findIndex((d) => d.id === day.id)) : null;
     const item = items.get(row.booking.id) ?? { booking: row.booking, date: null };
     if (row.role === "departs") Object.assign(item, { departs: row, date });
-    else if (row.role === "arrives") item.arrives = row;
-    else item.date ??= date;
+    else if (row.role === "arrives") {
+      item.arrives = row;
+      // An arrival-only booking is dated by the arrival day; a departure date wins.
+      if (!item.departs) item.date ??= date;
+    } else item.date ??= date;
     items.set(row.booking.id, item);
   }
   return [...items.values()];
