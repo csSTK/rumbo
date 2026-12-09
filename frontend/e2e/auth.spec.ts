@@ -19,6 +19,16 @@ async function expectTripListAfterReload(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
 }
 
+/**
+ * The signed-out redirect to /login is client-side, after the lazy app modules and the /me answer have
+ * loaded: a navigation wait (test timeout, not the 5 s assertion budget), then the rendered sign-in page,
+ * which proves the remembered trip path has been stored before the caller leaves.
+ */
+async function expectSignInRedirect(page: Page) {
+  await page.waitForURL((url) => url.pathname === '/login', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Rumbo' })).toBeVisible()
+}
+
 test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
@@ -213,7 +223,7 @@ test('signing in from a trip deep link returns to that trip', async ({ page, api
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/trips/t1')
-  await expect(page).toHaveURL(/\/login$/)
+  await expectSignInRedirect(page)
   // The mailed link opens the app at / with the session cookie set (here: /me now succeeds). Leave the
   // app first: the sign-in page still open would see the session too and use up the remembered trip
   // path, and the freshly loaded app would then find none.
@@ -231,7 +241,7 @@ test('signing in from a trip deep link keeps its allowlisted search params and d
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/trips/t1?overview=true&next=https://evil.example')
-  await expect(page).toHaveURL(/\/login$/)
+  await expectSignInRedirect(page)
   await page.goto('about:blank') // as above: only the freshly loaded app may use up the remembered path
   api.mock('GET', '/api/auth/me', { body: user })
   api.mock('GET', '/api/trips', { body: [] })
