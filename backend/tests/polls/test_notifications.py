@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.notifications.models import Notification
+from rumbo.notifications.texts import safe_path
 from tests.polls.test_api import _opt, _poll, _setup
 
 
@@ -85,3 +86,42 @@ async def test_no_notification_when_create_fails(make_actor, db_session) -> None
     assert (await v.post(url, {"question": "Q?", "place_ids": ps[:2]})).status_code == 403
     assert (await o.post(url, {"question": "Q?", "place_ids": ps[:2]})).status_code == 404
     assert await _rows(db_session, "poll_started") == []
+
+
+async def test_day_poll_started_links_to_its_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.helpers.trips import _day
+
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    day = await _day(a, t)
+    await _poll(e, t, ps[:2], day_id=day["id"])
+    rows = await _rows(db_session, "poll_started")
+    assert len(rows) == 2
+    for r in rows:
+        assert r.payload == {"trip": "Portugal", "url": f"/trips/{t}?day={day['id']}"}
+
+
+async def test_day_poll_closed_links_to_its_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.helpers.trips import _day
+
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    day = await _day(a, t)
+    poll = await _poll(a, t, ps[:2], day_id=day["id"])
+    assert (await e.post(f"/api/trips/{t}/polls/{poll['id']}/close", {})).status_code == 200
+    rows = await _rows(db_session)
+    assert len(rows) == 2
+    for r in rows:
+        assert r.payload == {"trip": "Portugal", "url": f"/trips/{t}?day={day['id']}"}
+
+
+async def test_trip_wide_poll_notifications_keep_the_trip_url(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    poll = await _poll(a, t, ps[:2])
+    assert (await e.post(f"/api/trips/{t}/polls/{poll['id']}/close", {})).status_code == 200
+    rows = await _rows(db_session, "poll_started") + await _rows(db_session)
+    assert len(rows) == 4
+    for r in rows:
+        assert r.payload["url"] == f"/trips/{t}"
+
+
+def test_safe_path_keeps_the_day_query_string() -> None:
+    assert safe_path("/trips/abc?day=def") == "/trips/abc?day=def"
