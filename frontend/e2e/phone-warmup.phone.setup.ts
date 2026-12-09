@@ -42,7 +42,8 @@ function backend(api: ApiMock) {
 }
 
 test('warm up the dev server', async ({ page, api }) => {
-  test.setTimeout(240_000)
+  // A pass takes about a minute on a fast machine; a slow one (4 shared CPUs) needs ~50 s per page load.
+  test.setTimeout(1_500_000)
   backend(api)
   await blockTiles(page)
   await page.route('**/api/inbox**', (r) => r.fulfill({ json: [] }))
