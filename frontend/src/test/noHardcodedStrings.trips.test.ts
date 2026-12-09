@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findHardcodedStrings } from './hardcodedStrings'
+import { findHardcodedStrings } from '../../scripts/hardcodedStrings'
 
 describe('no hard-coded user-visible strings in trips and map', () => {
   it('finds none', () => {
