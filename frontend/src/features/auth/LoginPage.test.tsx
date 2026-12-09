@@ -202,4 +202,13 @@ describe('LoginPage', () => {
     expect(screen.queryByRole('button', { name: 'Send a new link' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Use a different email' })).toBeInTheDocument()
   })
+
+  it('shows the invalid-link notice and the email form even when a code was pending', () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    setup(true)
+    expect(screen.getByRole('alert')).toHaveTextContent(/expired or invalid/i)
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Sign-in code')).not.toBeInTheDocument()
+    expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
+  })
 })

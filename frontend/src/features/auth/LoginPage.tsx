@@ -16,7 +16,14 @@ interface LoginPageProps {
 export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const { t } = useTranslation('auth')
   const [email, setEmail] = useState('')
-  const [sentTo, setSentTo] = useState<string | null>(() => (isCodePending() ? '' : null))
+  const [sentTo, setSentTo] = useState<string | null>(() => {
+    // A dead link in this tab ends the wait for a code: show the notice and the email form.
+    if (invalidLink) {
+      clearCodePending()
+      return null
+    }
+    return isCodePending() ? '' : null
+  })
   const client = useQueryClient()
   const [code, setCode] = useState('')
   const codeInput = useRef<HTMLInputElement>(null)
