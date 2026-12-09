@@ -8,7 +8,7 @@ import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
-import { writeAddItem } from "../../wishlist/local";
+import { writeAddItemOutcome } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { PollsSection } from "../../polls/PollsSection";
@@ -167,6 +167,9 @@ export function DaySheet({
   const transport = useTransportByDay(tripId, tripData, days);
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  const saveToWishlist = async (poi: Parameters<typeof writeAddItemOutcome>[2]) =>
+    (await writeAddItemOutcome(db, tripId, poi)).already ? ("already" as const) : ("saved" as const);
+
   /** 'Add to vote' collects the candidate in the tray, which lives in the menu: open it so the tray shows. */
   const addToVote = (poi: Parameters<typeof tray.add>[0]) => {
     tray.add(poi);
@@ -296,7 +299,7 @@ export function DaySheet({
                     bbox={bbox}
                     onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                   />
                 )}
                 {walking ? (
@@ -308,7 +311,7 @@ export function DaySheet({
                     canEdit={canEdit}
                     onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 ) : (
@@ -325,7 +328,7 @@ export function DaySheet({
                     onUseAsLodging={async (dayId, poi) => (await edits.addLodging(poi, [dayId])) !== undefined}
                     onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 )}

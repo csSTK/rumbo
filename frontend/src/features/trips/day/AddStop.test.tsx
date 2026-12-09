@@ -82,6 +82,34 @@ describe('AddStop', () => {
     expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'pl1' }))
   })
 
+  async function saveVia(save: () => Promise<'saved' | 'already'>) {
+    setup(undefined, save)
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Camping Alfa' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+  }
+
+  it('confirms a saved place and clears the status when the search text changes', async () => {
+    await saveVia(() => Promise.resolve('saved'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa saved to the wishlist.')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'x')
+    expect(screen.queryByText('Camping Alfa saved to the wishlist.')).not.toBeInTheDocument()
+  })
+
+  it('says the place is already on the wishlist for a duplicate', async () => {
+    await saveVia(() => Promise.resolve('already'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa is already on the wishlist.')
+    expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
+  })
+
+  it('shows a translated error when saving to the wishlist fails', async () => {
+    await saveVia(() => Promise.reject(new Error('transaction aborted')))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not save Camping Alfa to the wishlist.')
+    expect(alert).not.toHaveTextContent('transaction aborted')
+    expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
+  })
+
   it('shows an added result as added and does not add it twice', async () => {
     const onPick = setup()
     const box = screen.getByRole('searchbox', { name: 'Search places' })
