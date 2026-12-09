@@ -30,7 +30,9 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
   })
   await page.goto(`/trips/${TRIP_ID}`, { timeout: LOAD })
-  // The day list renders once the synced days and the stays are in the local store (the hint shows as soon as the days are).
+  // Cause of the old flake (render/sync timing, not an app race): DaySheet renders the day buttons only once the stays live query
+  // (`useStays`, Dexie) has resolved, while the 'Pick a day' hint shows as soon as the days are there, so a slow machine showed the
+  // hint and the stops without day buttons for a while. The day list renders once the synced days and the stays are in the local store.
   // On a slow machine that takes far longer than the 5 s default; the last day button is the readiness signal.
   await expect(page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 14', exact: true })).toBeAttached({ timeout: LOAD })
 }
