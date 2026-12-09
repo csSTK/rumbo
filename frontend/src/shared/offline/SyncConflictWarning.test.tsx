@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { RumboDb } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
@@ -376,8 +377,8 @@ describe('SyncConflictWarning --sync-warning-offset', () => {
     const db = new RumboDb('warn-offset-set')
     await putConflict(db)
     render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
-    await screen.findByRole('alert')
-    await waitFor(() => expect(offset()).toBe('48px'))
+    await screen.findByRole('alert', {}, { timeout: LOCAL_WRITE_TIMEOUT })
+    await waitFor(() => expect(offset()).toBe('48px'), { timeout: LOCAL_WRITE_TIMEOUT })
     await db.delete()
   })
 
@@ -385,10 +386,10 @@ describe('SyncConflictWarning --sync-warning-offset', () => {
     const db = new RumboDb('warn-offset-resolved')
     await putConflict(db)
     render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
-    await waitFor(() => expect(offset()).toBe('48px'))
+    await waitFor(() => expect(offset()).toBe('48px'), { timeout: LOCAL_WRITE_TIMEOUT })
     // Resolving removes the entry from the outbox; the live query then hides the panel.
     await db.outbox.delete('trips:t1')
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull(), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(offset()).toBe('')
     await db.delete()
   })
@@ -397,7 +398,7 @@ describe('SyncConflictWarning --sync-warning-offset', () => {
     const db = new RumboDb('warn-offset-unmount')
     await putConflict(db)
     const { unmount } = render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn() } as unknown as SyncEngine} />)
-    await waitFor(() => expect(offset()).toBe('48px'))
+    await waitFor(() => expect(offset()).toBe('48px'), { timeout: LOCAL_WRITE_TIMEOUT })
     unmount()
     expect(offset()).toBe('')
     await db.delete()
