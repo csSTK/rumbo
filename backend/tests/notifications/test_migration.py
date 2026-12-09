@@ -1,3 +1,4 @@
+# ruff: noqa: S608
 import asyncio
 import uuid
 
@@ -58,3 +59,46 @@ def test_push_mutes_migration_upgrades_and_downgrades(database_url: str) -> None
     assert "notifications" in _tables(url)
     command.upgrade(config, "head")
     assert "notification_push_mutes" in _tables(url)
+
+
+def test_reminders_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "0068")
+    assert "reminder_ledger" not in _tables(url)
+    command.upgrade(config, "0069")
+    assert "reminder_ledger" in _tables(url)
+    user = uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            f"INSERT INTO users (id, email, inbox_token) VALUES ('{user}', 'a@example.com', 'tok')",
+        )
+    )
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO notifications (id, user_id, kind) VALUES "
+            f"('{uuid.uuid4()}', '{user}', 'check_in'), "
+            f"('{uuid.uuid4()}', '{user}', 'poll_started')",
+        )
+    )
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO notification_push_mutes (id, user_id, kind_group) VALUES "
+            f"('{uuid.uuid4()}', '{user}', 'reminders'), "
+            f"('{uuid.uuid4()}', '{user}', 'settle_up')",
+        )
+    )
+    command.downgrade(config, "0068")
+    assert "reminder_ledger" not in _tables(url)
+    assert asyncio.run(_run(url, "SELECT kind FROM notifications")) == ["poll_started"]
+    assert asyncio.run(_run(url, "SELECT kind_group FROM notification_push_mutes")) == ["settle_up"]
+    command.upgrade(config, "head")
+    assert "reminder_ledger" in _tables(url)
