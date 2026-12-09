@@ -105,3 +105,51 @@ describe('findHardcodedStrings: ternaries in attribute expressions', () => {
     expect(scan({ 'a.tsx': source })).toEqual([])
   })
 })
+
+describe('findHardcodedStrings: template literals, && literals and callbacks', () => {
+  it('flags the static part of a template literal handed to a sink', () => {
+    const source = [
+      'throw new RangeError(`A stay needs 1 to ${max} nights.`)',
+      'const a = { message: `Could not load ${name}` }',
+    ].join('\n')
+    expect(scan({ 'helper.ts': source })).toEqual(['A stay needs 1 to {} nights.', 'Could not load {}'])
+  })
+
+  it('ignores template literals that are keys, class names, ids or not a sink', () => {
+    const source = [
+      'const a = <p className={`chip chip-${kind} is-on`} data-testid={`row-${id}`} aria-labelledby={`label-${id}`}>{t(`trips:kind.${kind}`)}</p>',
+      'const b = { label: `trips:day.${n}`, title: `${a}-${b}`, key: `Some thing ${n}` }',
+      'const c = `Not a sink ${n}`',
+    ].join('\n')
+    expect(scan({ 'a.tsx': source })).toEqual([])
+  })
+
+  it('flags a literal after && in a JSX child', () => {
+    const source = [
+      "const a = <p>{open && 'Currently open'}{a && b && 'Closed today'}</p>",
+    ].join('\n')
+    expect(scan({ 'a.tsx': source })).toEqual(['Currently open', 'Closed today'])
+  })
+
+  it('ignores && with keys, class names and non-copy attributes', () => {
+    const source = [
+      "const a = <p className={on && 'chip chip-on'}>{on && t('chips.on')}{on && 'chips.on'}</p>",
+      "const b = <i data-testid={on && 'row-on x'} />",
+    ].join('\n')
+    expect(scan({ 'a.tsx': source })).toEqual([])
+  })
+
+  it('flags ternary literals in a callback inside a JSX child', () => {
+    const source = "const a = <ul>{list.map((x) => (x.ok ? 'Good thing' : 'Bad'))}</ul>"
+    expect(scan({ 'a.tsx': source })).toEqual(['Good thing', 'Bad'])
+  })
+
+  it('still ignores ternary keys in a translated callback and plain call arguments', () => {
+    const source = [
+      "const a = <ul>{list.map((x) => t(x.ok ? 'list.good' : 'list.bad'))}</ul>",
+      "const b = <ul>{list.map((x) => fmt(x.ok ? 'Good thing' : 'Bad'))}</ul>",
+      "const c = <ul>{list.map((x) => <li className={x.ok ? 'row row-ok' : 'row'}>{t('k')}</li>)}</ul>",
+    ].join('\n')
+    expect(scan({ 'a.tsx': source })).toEqual([])
+  })
+})
