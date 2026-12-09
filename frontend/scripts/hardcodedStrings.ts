@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 /**
  * Shared check for "no hard-coded user-visible strings" in the translated folders.
  *
- * `findHardcodedStrings(dirs, allow?)` walks the given directories (paths relative to `frontend/`,
+ * `findHardcodedStrings(dirs, allow?)` walks the given directories or single .ts/.tsx files (paths relative to `frontend/`,
  * e.g. 'src/features/home'), reads every non-test .ts and .tsx file and returns one `file:line: text` entry
  * per finding; a test asserts the result is `[]`. It flags
  *   (a) JSX text nodes with 3+ consecutive letters (single- and multi-line), and
@@ -62,12 +62,16 @@ const INTERNAL_ERRORS = [
   "A lodging needs at least one day.",
 ]
 
+const SKIPPED_FILE = /\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/
+
 function sourceFiles(dir: string): string[] {
+  // A single file (src/shared/money.ts) is scanned as itself; a missing path still throws.
+  if (statSync(dir).isFile()) return /\.tsx?$/.test(dir) && !SKIPPED_FILE.test(basename(dir)) ? [dir] : []
   const files: string[] = []
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) files.push(...sourceFiles(path))
-    else if (/\.tsx?$/.test(name) && !/\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/.test(name)) files.push(path)
+    else if (/\.tsx?$/.test(name) && !SKIPPED_FILE.test(name)) files.push(path)
   }
   return files
 }

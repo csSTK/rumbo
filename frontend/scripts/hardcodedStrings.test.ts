@@ -153,3 +153,11 @@ describe('findHardcodedStrings: template literals, && literals and callbacks', (
     expect(scan({ 'a.tsx': source })).toEqual([])
   })
 })
+
+describe('findHardcodedStrings: single files', () => {
+  it('scans a file given instead of a directory', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hc-'))
+    writeFileSync(join(dir, 'money.ts'), "export const a = { label: 'Total amount' }")
+    expect(findHardcodedStrings([join(dir, 'money.ts')]).map((f) => f.split(': ').slice(1).join(': '))).toEqual(['Total amount'])
+  })
+})
