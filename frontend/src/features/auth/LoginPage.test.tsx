@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/apiFetch'
 import * as api from './api'
 import { LoginPage } from './LoginPage'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  sessionStorage.clear()
+})
 
 function setup(invalidLink = false, devLogin = false, onSignedIn?: () => void) {
   vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: devLogin, transit_plans: false, transit_sources_url: '' })
@@ -151,5 +154,52 @@ describe('LoginPage', () => {
     await requestAndShowCode()
     await userEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
     expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  })
+
+  it('shows the code field again after a reload while a code is pending', async () => {
+    vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    setup()
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }))
+    await screen.findByLabelText('Sign-in code')
+    // Only a non-secret flag is kept: no email, no code.
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('ada@example.com')
+    cleanup()
+    setup()
+    expect(await screen.findByLabelText('Sign-in code')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+  })
+
+  it('does not store the typed code and clears the flag with a different email', async () => {
+    vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    setup()
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }))
+    await userEvent.type(await screen.findByLabelText('Sign-in code'), '123456')
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('123456')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
+    cleanup()
+    setup()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  })
+
+  it('starts at the email form when the pending flag is stale', () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now() - 16 * 60 * 1000))
+    setup()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  })
+
+  it('points to the action that exists after a reload when the code is wrong', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    vi.spyOn(api, 'submitCode').mockRejectedValue(
+      new ApiError(400, { code: 'invalid_code', message: 'Invalid code' }),
+    )
+    setup()
+    await userEvent.type(await screen.findByLabelText('Sign-in code'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
+    expect(await screen.findByText(/enter your address again/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send a new link' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Use a different email' })).toBeInTheDocument()
   })
 })

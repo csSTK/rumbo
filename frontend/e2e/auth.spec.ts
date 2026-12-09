@@ -79,6 +79,38 @@ test('a link opened on another device shows the code instead of signing in', asy
   await expect(page.getByRole('button', { name: 'Sign in on this device anyway' })).toBeVisible()
 })
 
+test('reloading /login while a code is awaited keeps the code field', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await expect(page.getByLabel('Sign-in code')).toBeVisible()
+  await page.reload({ waitUntil: 'load' })
+  await expect(page.getByLabel('Sign-in code')).toBeVisible()
+  await expect(page.getByLabel('Email')).toHaveCount(0)
+  expect(page.url()).not.toContain('code')
+})
+
+test('reloading the code screen of a link opened on another device shows the code again', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', {
+    body: { status: 'code', code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' },
+  })
+  await page.goto('/login/confirm#token=tok-123')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('482913')).toBeVisible()
+  await page.reload({ waitUntil: 'load' })
+  await expect(page.getByText('482913')).toBeVisible()
+  await expect(page.getByText(/open the link from the email again/i)).toBeVisible()
+  expect(page.url()).not.toContain('482913')
+  expect(page.url()).not.toContain('tok-123')
+})
+
 test('Sign in on this device anyway sends force and lands on the trip list', async ({ page, api }) => {
   twoDocumentLoads()
   api.mock('GET', '/api/auth/me', unauthorized)
