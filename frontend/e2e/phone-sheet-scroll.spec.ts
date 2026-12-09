@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
-import { blockTiles } from './fixtures/phone'
+import { blockTiles, LOAD, MAP_SPEC_TIMEOUT } from './fixtures/phone'
 import { scrollContainers } from './fixtures/scroll'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
@@ -29,7 +29,10 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
   api.mock('GET', '/api/auth/me', {
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
   })
-  await page.goto(`/trips/${TRIP_ID}`)
+  await page.goto(`/trips/${TRIP_ID}`, { timeout: LOAD })
+  // The day list renders once the synced days and the stays are in the local store (the hint shows as soon as the days are).
+  // On a slow machine that takes far longer than the 5 s default; the last day button is the readiness signal.
+  await expect(page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 14', exact: true })).toBeAttached({ timeout: LOAD })
 }
 
 async function toSnap(page: Page, snap: string) {
@@ -42,11 +45,11 @@ async function toSnap(page: Page, snap: string) {
 }
 
 test.describe('day sheet scrolling on a phone', () => {
+  test.setTimeout(MAP_SPEC_TIMEOUT)
+
   for (const snap of ['half', 'full']) {
     test(`overview at the ${snap} detent has exactly one scroll container`, async ({ page, api }) => {
       await setup(page, api)
-      const sheet = page.getByRole('region', { name: 'Day plan' })
-      await expect(sheet.getByRole('button', { name: 'Day 14', exact: true })).toBeAttached()
       await toSnap(page, snap)
       const found = await scrollContainers(page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 14', exact: true }), '.glass-sheet')
       expect(found.map((f) => f.cls)).toEqual(['glass-sheet__body'])
