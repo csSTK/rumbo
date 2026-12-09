@@ -168,6 +168,9 @@ describe('CityExplore', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
     expect(await screen.findByText('Gulbenkian')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Add Gulbenkian as stop$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Gulbenkian' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
   })
 
   it('disables the chips and shows the hint offline', () => {

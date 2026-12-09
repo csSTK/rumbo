@@ -282,6 +282,8 @@ describe('PoiSearch', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
     expect(screen.queryByRole('button', { name: /Add Ionity|More actions/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
   })
 
   it('offers Add to vote in the details of a result for editors', async () => {
@@ -300,6 +302,9 @@ describe('PoiSearch', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
     expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Ionity Sintra' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
   })
 
   it('tells the user to wait a minute when the search is rate limited (429)', async () => {

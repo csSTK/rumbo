@@ -159,11 +159,14 @@ describe('AddStop', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Place search failed.')
   })
 
-  it('shows no vote action without a handler', async () => {
+  it('shows no vote action or row menu without handlers', async () => {
     setup()
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     await screen.findByRole('button', { name: 'Add Camping Alfa' })
     expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Camping Alfa' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
   })
 })
 
