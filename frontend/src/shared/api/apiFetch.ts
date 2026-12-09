@@ -64,6 +64,17 @@ function requestHeaders(init: RequestInit): Headers {
 }
 
 /**
+ * The public share page /shared/<token> carries its secret in the URL, so its requests must not
+ * send that URL as Referer (nginx would write it into the error log on a 502/504). nginx sends
+ * Referrer-Policy no-referrer for /shared/ (direct load) and the page sets a referrer meta tag
+ * while mounted, but neither covers a shell served from the service worker cache or a request
+ * made before the page mounts; deciding per request from the current path covers all three cases.
+ */
+function referrerOptions(): RequestInit {
+  return window.location.pathname.startsWith('/shared/') ? { referrerPolicy: 'no-referrer' } : {}
+}
+
+/**
  * The ApiError for a non-2xx /api response. Reports a 401 to the unauthorized handler and parses
  * the body when it is JSON. Shared by apiFetch, apiFetchBytes and the streaming and blob callers
  * that cannot go through apiFetch. `path` is the API path without the /api prefix. `fallbackMessage`
@@ -99,6 +110,7 @@ export async function apiErrorFromResponse(
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
+    ...referrerOptions(),
     ...init,
     headers: requestHeaders(init),
   })
@@ -111,6 +123,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 export async function apiFetchBytes(path: string, init: RequestInit = {}): Promise<ArrayBuffer> {
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
+    ...referrerOptions(),
     ...init,
     headers: requestHeaders(init),
   })
