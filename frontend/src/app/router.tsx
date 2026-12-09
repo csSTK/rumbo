@@ -85,14 +85,15 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const tripIndexRoute = createRoute({
     getParentRoute: () => tripRoute,
     path: '/',
-    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map'; setup?: boolean } => ({
+    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map'; setup?: boolean; day?: string } => ({
       ...(search.overview === true || search.overview === 'true' ? { overview: true } : {}),
       ...(search.setup === true || search.setup === 'true' ? { setup: true } : {}),
+      ...(typeof search.day === 'string' && search.day !== '' ? { day: search.day } : {}),
       ...(search.view === 'map' ? { view: 'map' as const } : {}),
     }),
     component: function Trip() {
       const { tripId } = tripIndexRoute.useParams()
-      const { overview, view, setup } = tripIndexRoute.useSearch()
+      const { overview, view, setup, day } = tripIndexRoute.useSearch()
       const navigate = useNavigate()
       return (
         <TripPage
@@ -100,8 +101,9 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
           overview={overview === true}
           view={view}
           setup={setup === true}
+          day={day}
           // Replace, so the request does not reopen Quick setup on a reload or Back.
-          onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: overview ? { overview: true } : {}, replace: true })}
+          onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: { ...(overview ? { overview: true } : {}), ...(day ? { day } : {}) }, replace: true })}
           // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
           onOpenToday={() => void navigate({ to: '/trips/$tripId/today', params: { tripId }, replace: true })}
         />

@@ -175,7 +175,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   // The desktop rail's Plan link replaces the back link.
   const back = desktop ? null : (
-    <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__back">
+    <Link to="/trips/$tripId" params={{ tripId }} search={day ? { overview: true, day: day.id } : { overview: true }} className="today__back">
       {t("back")}
     </Link>
   );

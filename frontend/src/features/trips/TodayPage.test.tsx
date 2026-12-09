@@ -376,6 +376,16 @@ describe('TodayPage', () => {
   })
 })
 
+describe('TodayPage day link', () => {
+  it("links back to the trip with today's day open", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(screen.getByRole('link', { name: 'Trip overview' })).toHaveAttribute('data-search', '{"overview":true,"day":"d1"}')
+  })
+})
+
 describe('TodayPage on desktop', () => {
   it('drops the back link and marks the desktop layout', async () => {
     await seed()

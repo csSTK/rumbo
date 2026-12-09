@@ -58,6 +58,7 @@ export function TripPage({
   view,
   setup = false,
   onSetupSeen,
+  day,
 }: {
   tripId: string;
   /** Called once when today falls within the trip dates (the router opens Today). */
@@ -70,6 +71,8 @@ export function TripPage({
   setup?: boolean;
   /** Called once when `setup` was taken over, so the caller can drop it from the address. */
   onSetupSeen?: () => void;
+  /** Id of a day to open (from a link such as a notification or Today); unknown ids open nothing. */
+  day?: string;
 }) {
   const { t, i18n } = useTranslation("trips");
   const { data, isPending, missing } = useTrip(tripId);
@@ -84,10 +87,21 @@ export function TripPage({
   useEffect(() => {
     if (decidedFor.current === tripId || data?.id !== tripId || !dayList || !zones || !placesSynced) return;
     decidedFor.current = tripId;
-    if (overview || !onOpenToday) return;
+    if (overview || day || !onOpenToday) return;
     if (pickToday(data, dayList, new Date(), zones).status === "today") onOpenToday();
-  }, [tripId, data, dayList, zones, placesSynced, overview, onOpenToday]);
+  }, [tripId, data, dayList, zones, placesSynced, overview, day, onOpenToday]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // A link with ?day= opens that day once the local store has it; a changed id opens the next one.
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!day) {
+      openedFor.current = null;
+      return;
+    }
+    if (openedFor.current === day || !dayList?.some((d) => d.id === day)) return;
+    openedFor.current = day;
+    setSelectedId(day);
+  }, [day, dayList]);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   // Flights, trains, buses and ferries between known places: the selected day's, or all in the overview.
   const transport = useTransportLines(tripId, data, selected);

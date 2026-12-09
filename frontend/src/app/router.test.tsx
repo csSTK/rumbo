@@ -178,6 +178,21 @@ describe('templates route', () => {
 })
 
 describe('trip routes', () => {
+  it.each([
+    [{ day: 'd2' }, { day: 'd2' }],
+    [{ overview: 'true', day: 'd2' }, { overview: true, day: 'd2' }],
+    [{ day: 5 }, {}],
+    [{ day: true }, {}],
+    [{ day: '' }, {}],
+    [{ day: ['a'] }, {}],
+    [{ day: null }, {}],
+    [{}, {}],
+  ])('validateSearch of the trip route turns %j into %j', (raw, expected) => {
+    const router = createAppRouter(new QueryClient(), createMemoryHistory({ initialEntries: ['/'] }))
+    const route = router.routesById['/trips/$tripId/'] as unknown as { options: { validateSearch: (s: Record<string, unknown>) => unknown } }
+    expect(route.options.validateSearch(raw)).toEqual(expected)
+  })
+
   it('guards /trips/$tripId like the other pages', async () => {
     mockMe(unauthorized())
     const router = renderAt('/trips/abc')
