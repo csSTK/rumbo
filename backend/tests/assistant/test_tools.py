@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import uuid
 
@@ -21,6 +22,7 @@ READ = {
     "get_budget_summary",
     "get_weather",
     "get_bookings",
+    "search_travel",
 }
 WRITE = {
     "propose_changes",
@@ -34,10 +36,12 @@ WRITE = {
 class FakeGeocoder:
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[float, float] | None]] = []
+        self.langs: list[str | None] = []
         self.error = False
 
-    async def search(self, query, near=None):  # type: ignore[no-untyped-def]
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
         self.calls.append((query, near))
+        self.langs.append(lang)
         if self.error:
             raise GeocodingError("boom")
         return [
@@ -245,6 +249,15 @@ async def test_get_route_leg(db_session) -> None:
         ctx, "get_route_leg", {"from_stop_id": str(stops[0].id), "to_stop_id": str(stops[2].id)}
     )
     assert r.is_error  # not consecutive
+
+
+async def test_search_places_passes_the_chat_language_to_the_geocoder(db_session) -> None:
+    u = await _user(db_session)
+    t, days, stops, p = await _trip(db_session, u)
+    geo = FakeGeocoder()
+    ctx = dataclasses.replace(_ctx(db_session, u, t, "viewer", geo), locale="de")
+    await _run(ctx, "search_places", {"query": "beach"})
+    assert geo.langs == ["de"]
 
 
 async def test_search_places_biases_and_exposes_ids(db_session) -> None:

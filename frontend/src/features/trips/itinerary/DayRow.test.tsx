@@ -9,8 +9,8 @@ const stop = (id: string, arrival: string | null) => ({ id, planned_arrival: arr
 const day = (stops: Day["stops"], title: string | null = null) => ({ id: "d1", title, stops }) as unknown as Day;
 const issue = { day_id: "d1", severity: "warning", code: "budget", message: "Over budget.", stop_id: null } as unknown as Issue;
 
-function row(d: Day, language: "en" | "de", issues: Issue[] = [], canEdit = true) {
-  renderWithI18n(
+async function row(d: Day, language: "en" | "de", issues: Issue[] = [], canEdit = true) {
+  await renderWithI18n(
     <ul>
       <DayRow day={d} number={2} date="2026-12-01" meta={dayMeta(d, issues, canEdit)} open={false} onToggle={vi.fn()} />
     </ul>,
@@ -19,33 +19,33 @@ function row(d: Day, language: "en" | "de", issues: Issue[] = [], canEdit = true
 }
 
 describe("DayRow", () => {
-  it("shows the stop count and arrival time in English", () => {
-    row(day([stop("a", "09:00:00"), stop("b", "18:30:00")], "Old town"), "en");
+  it("shows the stop count and arrival time in English", async () => {
+    await row(day([stop("a", "09:00:00"), stop("b", "18:30:00")], "Old town"), "en");
     expect(screen.getByRole("button", { name: "Day 2: Old town" })).toHaveAccessibleDescription("2 stops · arrives 18:30");
     expect(screen.getByText("Tue")).toBeInTheDocument();
   });
 
-  it("shows the stop count and arrival time in German", () => {
-    row(day([stop("a", "18:30:00")]), "de");
+  it("shows the stop count and arrival time in German", async () => {
+    await row(day([stop("a", "18:30:00")]), "de");
     expect(screen.getByRole("button", { name: "Tag 2" })).toHaveAccessibleDescription("1 Stopp · Ankunft 18:30");
   });
 
-  it("shows the first warning instead of the counts", () => {
-    row(day([stop("a", null)]), "en", [issue]);
+  it("shows the first warning instead of the counts", async () => {
+    await row(day([stop("a", null)]), "en", [issue]);
     expect(screen.getByRole("button", { name: "Day 2" })).toHaveAccessibleDescription("Over budget.");
   });
 
-  it("shows the Ideas chip on an empty day", () => {
-    row(day([]), "en");
+  it("shows the Ideas chip on an empty day", async () => {
+    await row(day([]), "en");
     expect(screen.getByText("Ideas")).toBeInTheDocument();
   });
 
-  it("describes an empty day's row with its Ideas chip for assistive tech", () => {
-    row(day([]), "en");
+  it("describes an empty day's row with its Ideas chip for assistive tech", async () => {
+    await row(day([]), "en");
     expect(screen.getByRole("button", { name: "Day 2" })).toHaveAccessibleDescription(/^\s*Ideas$/);
   });
 
-  it("scrolls into view only when the row goes from closed to open, not when it mounts open", () => {
+  it("scrolls into view only when the row goes from closed to open, not when it mounts open", async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     const d = day([stop("a", null)]);
@@ -54,21 +54,21 @@ describe("DayRow", () => {
         <DayRow day={d} number={1} date={null} meta={dayMeta(d, [], true)} open={open} onToggle={vi.fn()} />
       </ul>
     );
-    const first = renderWithI18n(ui(true));
+    const first = await renderWithI18n(ui(true));
     expect(scrollIntoView).not.toHaveBeenCalled();
     first.unmount();
-    const second = renderWithI18n(ui(false));
+    const second = await renderWithI18n(ui(false));
     second.rerender(ui(true));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
-  it("scrolls a just-created day that mounts open, once", () => {
+  it("scrolls a just-created day that mounts open, once", async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     const d = day([]);
     const onScrolled = vi.fn();
-    renderWithI18n(
+    await renderWithI18n(
       <ul>
         <DayRow day={d} number={1} date={null} meta={dayMeta(d, [], true)} open scrollRequest onScrolled={onScrolled} onToggle={vi.fn()} />
       </ul>,
@@ -78,17 +78,17 @@ describe("DayRow", () => {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
-  it("calls the German chip Ideen, and a viewer gets none", () => {
-    row(day([]), "de");
+  it("calls the German chip Ideen, and a viewer gets none", async () => {
+    await row(day([]), "de");
     expect(screen.getByText("Ideen")).toBeInTheDocument();
   });
 
-  it("shows no chip to a viewer", () => {
-    row(day([]), "en", [], false);
+  it("shows no chip to a viewer", async () => {
+    await row(day([]), "en", [], false);
     expect(screen.queryByText("Ideas")).not.toBeInTheDocument();
   });
 
-  it("opening another day scrolls only the newly opened row, to its top", () => {
+  it("opening another day scrolls only the newly opened row, to its top", async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     const a = { ...day([stop("a", null)]), id: "a" } as Day;
@@ -102,7 +102,7 @@ describe("DayRow", () => {
         ))}
       </ul>
     );
-    const view = renderWithI18n(ui("a"));
+    const view = await renderWithI18n(ui("a"));
     expect(scrollIntoView).not.toHaveBeenCalled();
     view.rerender(ui("b"));
     expect(screen.queryByText("content a")).not.toBeInTheDocument();

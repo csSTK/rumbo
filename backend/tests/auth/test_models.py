@@ -75,3 +75,18 @@ async def test_deleting_user_removes_tokens_and_sessions(db_session: AsyncSessio
     await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": user.id})
     assert (await db_session.execute(select(MagicLinkToken))).first() is None
     assert (await db_session.execute(select(Session))).first() is None
+
+
+async def test_magic_link_token_login_code_columns_default_to_unset(
+    db_session: AsyncSession,
+) -> None:
+    user = await _user(db_session)
+    token = MagicLinkToken(user_id=user.id, token_hash="c" * 64, expires_at=_later())
+    db_session.add(token)
+    await db_session.flush()
+    await db_session.refresh(token)
+    assert token.nonce_hash is None
+    assert token.device_hint is None
+    assert token.code_hash is None
+    assert token.code_expires_at is None
+    assert token.code_attempts == 0

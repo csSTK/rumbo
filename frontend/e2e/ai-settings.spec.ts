@@ -13,7 +13,7 @@ const noUsage = {
 
 test('ai settings: save a key, see only the hint, key field is cleared', async ({ page, api, context }) => {
   api.signedIn()
-  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers } })
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers, web_search_enabled: false, web_search_supported: false } })
   api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
   api.mock('PUT', '/api/ai-settings/providers/anthropic', {
     body: { provider: 'anthropic', status: 'valid', hint: 'sk-ant-…a1b2', base_url: null, model: 'claude-opus-5-5' },
@@ -38,7 +38,7 @@ test('ai settings: save a key, see only the hint, key field is cleared', async (
 
 test('ai settings: a rejected key shows the server message', async ({ page, api }) => {
   api.signedIn()
-  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers } })
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers, web_search_enabled: false, web_search_supported: false } })
   api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
   api.mock('PUT', '/api/ai-settings/providers/gemini', {
     status: 400,
@@ -50,4 +50,17 @@ test('ai settings: a rejected key shows the server message', async ({ page, api 
   await gemini.getByLabel('API key').fill('bad')
   await gemini.getByRole('button', { name: 'Save and check' }).click()
   await expect(gemini.getByRole('alert')).toHaveText('The provider rejected this key.')
+})
+
+test('ai settings: turn on web search in chat', async ({ page, api }) => {
+  api.signedIn()
+  const settings = { active_provider: 'anthropic', providers, web_search_enabled: false, web_search_supported: true }
+  api.mock('GET', '/api/ai-settings', { body: settings })
+  api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
+  api.mock('PUT', '/api/ai-settings/web-search', { body: { ...settings, web_search_enabled: true } })
+  await page.goto('/settings/ai')
+  const toggle = page.getByRole('switch', { name: 'Web search in chat' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
 })

@@ -115,3 +115,37 @@
     transform: translateY(var(--enter-offset));
   }
 }
+
+.login__input--code {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-title-size);
+  letter-spacing: var(--text-code-tracking);
+}
+
+.login__hint {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.login__code {
+  margin: 0;
+  padding: var(--space-6) var(--space-7);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  text-align: center;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--text-code-tracking);
+  user-select: all;
+}
+
+.login__notice--caution {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-ink);
+}

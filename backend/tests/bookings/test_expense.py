@@ -1,5 +1,6 @@
 """Create an expense from a booking (rumbo-11y.25): POST /trips/{id}/bookings/{bid}/expense."""
 
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -97,3 +98,68 @@ async def test_viewer_forbidden_outsider_and_foreign_booking_not_found(  # type:
     other = (await a.post("/api/trips", {"title": "Other", "travel_style": "road_trip"})).json()
     foreign = await new_booking(a, other["id"], **PRICED)
     assert (await a.post(_url(t, foreign["id"]), {})).status_code == 404
+
+
+async def _absent(db_session, t: str, day_id: str, *user_ids: str) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.models import DayAbsence
+
+    for u in user_ids:
+        db_session.add(
+            DayAbsence(
+                id=uuid.uuid4(),
+                trip_id=uuid.UUID(t),
+                day_id=uuid.UUID(day_id),
+                user_id=uuid.UUID(u),
+            )
+        )
+    await db_session.flush()
+
+
+async def _dated_trip(make_actor, db_session):  # type: ignore[no-untyped-def]
+    # Trip starts 2027-05-01; the PRICED booking falls on 2027-05-02 (day position 1).
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, start_date="2027-05-01")
+    days = [(await a.post(f"/api/trips/{t}/days", {})).json()["id"] for _ in range(2)]
+    return a, ids, t, days
+
+
+async def test_split_skips_members_absent_on_the_booking_date(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, ids, t, days = await _dated_trip(make_actor, db_session)
+    await _absent(db_session, t, days[1], ids["b"])
+    booking = await new_booking(a, t, **PRICED)
+    r = await a.post(_url(t, booking["id"]), {})
+    assert r.status_code == 201, r.text
+    assert {s["user_id"] for s in r.json()["shares"]} == {ids["a"], ids["c"]}
+
+
+async def test_absence_on_another_day_does_not_change_the_split(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, ids, t, days = await _dated_trip(make_actor, db_session)
+    await _absent(db_session, t, days[0], ids["b"])
+    booking = await new_booking(a, t, **PRICED)
+    r = await a.post(_url(t, booking["id"]), {})
+    assert {s["user_id"] for s in r.json()["shares"]} == {ids["a"], ids["b"], ids["c"]}
+
+
+async def test_split_is_all_members_when_the_date_has_no_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, ids, t, days = await _dated_trip(make_actor, db_session)
+    await _absent(db_session, t, days[1], ids["b"])
+    booking = await new_booking(
+        a, t, price_minor=100, currency="EUR", starts_at="2027-06-20T10:00:00Z"
+    )
+    r = await a.post(_url(t, booking["id"]), {})
+    assert {s["user_id"] for s in r.json()["shares"]} == {ids["a"], ids["b"], ids["c"]}
+
+
+async def test_split_is_all_members_when_everyone_is_absent(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, ids, t, days = await _dated_trip(make_actor, db_session)
+    await _absent(db_session, t, days[1], ids["a"], ids["b"], ids["c"])
+    booking = await new_booking(a, t, **PRICED)
+    r = await a.post(_url(t, booking["id"]), {})
+    assert {s["user_id"] for s in r.json()["shares"]} == {ids["a"], ids["b"], ids["c"]}
+
+
+async def test_travellers_win_over_day_participants(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, ids, t, days = await _dated_trip(make_actor, db_session)
+    await _absent(db_session, t, days[1], ids["b"])
+    booking = await new_booking(a, t, traveller_ids=[ids["a"], ids["b"]], **PRICED)
+    r = await a.post(_url(t, booking["id"]), {})
+    assert {s["user_id"] for s in r.json()["shares"]} == {ids["a"], ids["b"]}

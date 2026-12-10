@@ -16,7 +16,7 @@ const day = (over: Partial<Day> = {}): Day => ({
 const trip = (over: Partial<Trip> = {}): Trip => ({
   id: 't1', title: 'Spain', start_date: '2027-05-01', end_date: '2027-05-03', travel_style: 'road_trip',
   vehicle_profile: null, max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
-  daily_budget_currency: null, currency: 'EUR', cover_image_url: null, destination_place_id: null, destination: null, origin_place_id: null, origin: null,
+  daily_budget_currency: null, fuel_consumption_per_100: null, fuel_price: null, fuel_price_currency: null, fuel_price_trip: null, fuel_price_rate_date: null, currency: 'EUR', cover_image_url: null, destination_place_id: null, destination: null, origin_place_id: null, origin: null,
   version: 1, created_at: '', updated_at: '', role: 'owner', ...over,
 })
 const booking = (over: Partial<Booking> = {}): Booking => ({
@@ -317,5 +317,96 @@ describe('zone precedence', () => {
     ], { places })
     expect(ics).toContain('DTSTART;TZID=Europe/Lisbon:20261110T221000')
     expect(ics).not.toContain('Asia/Tokyo')
+  })
+})
+
+describe('buildIcs regression guards', () => {
+  it('stamps DTSTAMP in UTC basic format from opts.now on every event', () => {
+    const now = new Date('2027-01-02T03:04:05Z')
+    const ics = buildIcs(trip(), [day()], [booking()], { now })
+    expect(ics).toContain('DTSTAMP:20270102T030405Z')
+    expect(ics.split('DTSTAMP:20270102T030405Z').length - 1).toBe(2)
+    expect(ics).not.toMatch(/DTSTAMP:(?!20270102T030405Z)/)
+  })
+
+  it('orders day events by position, not by input array order', () => {
+    const ics = lines(buildIcs(trip(), [
+      day({ id: 'dB', position: 1, title: 'Second', stops: [] }),
+      day({ id: 'dA', position: 0, title: 'First', stops: [] }),
+    ], []))
+    const summaries = ics.filter((l) => l.startsWith('SUMMARY:'))
+    expect(summaries).toEqual(['SUMMARY:Day 1: First', 'SUMMARY:Day 2: Second'])
+    const uids = ics.filter((l) => l.startsWith('UID:'))
+    expect(uids).toEqual(['UID:dA@rumbo', 'UID:dB@rumbo'])
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270501')
+  })
+
+  it('orders stops within a day by position in the description', () => {
+    const ics = unfold(buildIcs(trip(), [
+      day({ stops: [stop('s2', 'Park Güell', 1), stop('s1', 'Sagrada Familia', 0)] }),
+    ], []))
+    expect(ics).toContain('DESCRIPTION:Sagrada Familia\\nPark Güell')
+  })
+
+  it('names a day with no title, no stay and no stops as Day N only', () => {
+    const ics = lines(buildIcs(trip(), [day({ title: null, stay_id: null, stops: [] })], []))
+    expect(ics).toContain('SUMMARY:Day 1')
+    expect(ics.some((l) => l.startsWith('SUMMARY:Day 1:'))).toBe(false)
+    expect(ics.some((l) => l.startsWith('DESCRIPTION:'))).toBe(false)
+  })
+
+  it('treats a whitespace-only title as untitled', () => {
+    const ics = lines(buildIcs(trip(), [day({ title: '   ', stay_id: null, stops: [] })], []))
+    expect(ics).toContain('SUMMARY:Day 1')
+  })
+
+  it('takes LOCATION from details.address when the booking has no start place', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ details: { address: 'Calle Mayor 1, Madrid' } })]))
+    expect(ics).toContain('LOCATION:Calle Mayor 1\\, Madrid')
+  })
+
+  it('takes LOCATION from details.pickup_location when there is no address', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ details: { pickup_location: 'Terminal 2, Gate 5' } })]))
+    expect(ics).toContain('LOCATION:Terminal 2\\, Gate 5')
+  })
+
+  it('prefers details.address over pickup_location when both are set', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ details: { address: 'Calle Mayor 1', pickup_location: 'Dock 3' } })]))
+    expect(ics).toContain('LOCATION:Calle Mayor 1')
+    expect(ics.some((l) => l.startsWith('LOCATION:Dock'))).toBe(false)
+  })
+
+  it('skips an empty address and falls back to pickup_location', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ details: { address: '', pickup_location: 'Dock 3' } })]))
+    expect(ics).toContain('LOCATION:Dock 3')
+  })
+
+  it('prefers the start place name over details.address for LOCATION', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ start_place_id: 'p-Gare', details: { address: 'Somewhere else' } })], {
+      places: new Map([['p-Gare', place('Gare du Nord')]]),
+    }))
+    expect(ics).toContain('LOCATION:Gare du Nord')
+    expect(ics.some((l) => l.startsWith('LOCATION:Somewhere'))).toBe(false)
+  })
+
+  it('writes no LOCATION line when the booking has no location at all', () => {
+    const ics = lines(buildIcs(trip(), [], [booking({ details: {} })]))
+    expect(ics.some((l) => l.startsWith('LOCATION:'))).toBe(false)
+  })
+
+  it('falls back to a 1 h end when ends_at is before starts_at', () => {
+    const ics = buildIcs(trip(), [], [booking({ ends_at: '2027-05-01T08:00:00Z' })])
+    expect(ics).toContain('DTSTART:20270501T083000Z')
+    expect(ics).toContain('DTEND:20270501T093000Z')
+  })
+
+  it('falls back to a 1 h end when ends_at equals starts_at', () => {
+    const ics = buildIcs(trip(), [], [booking({ ends_at: '2027-05-01T08:30:00Z' })])
+    expect(ics).toContain('DTEND:20270501T093000Z')
+  })
+
+  it('falls back to a 1 h end when ends_at cannot be read', () => {
+    const ics = buildIcs(trip(), [], [booking({ ends_at: 'not a date' })])
+    expect(ics).toContain('DTEND:20270501T093000Z')
   })
 })

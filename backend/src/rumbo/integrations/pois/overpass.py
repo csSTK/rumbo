@@ -13,6 +13,8 @@ from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.geocoding.photon import ACCOMMODATION_TYPES
 from rumbo.integrations.pois.base import (
     BBox,
+    EmissionZoneResult,
+    EmissionZoneRing,
     LonLat,
     PoiCategory,
     PoiDailyLimitError,
@@ -74,6 +76,12 @@ _DETAIL_KEYS = ("capacity",)
 
 
 MAX_NAME_LENGTH = 100
+MAX_EMISSION_ZONES = 200
+MAX_ZONE_NAME_LENGTH = 200
+MAX_ZONE_WEBSITE_LENGTH = 500
+MAX_ZONE_MEMBERS = 500
+MAX_ZONE_POINTS = 20_000  # per ring, and in total per zone
+MAX_ZONE_BBOX_DEG = 2.0  # callers query small cells; bounds the `out geom` answer
 _REGEX_SPECIAL = frozenset("\\.^$|?*+()[]{}")
 
 
@@ -162,6 +170,32 @@ class OverpassClient:
         elements = await self._fetch(query)
         parsed = (_parse_lodging(e) for e in elements)
         return [r for r in parsed if r is not None][:cap]
+
+    async def search_emission_zones(self, bbox: BBox) -> list[EmissionZoneResult]:
+        """Low-emission zone boundaries (relations and ways) inside a box, with full
+        geometry (`out geom`). Rings are raw member lines; no polygon assembly here.
+
+        The box must be at most `MAX_ZONE_BBOX_DEG` degrees wide and tall (ValueError
+        otherwise, no request): geometry answers are large."""
+        min_lon, min_lat, max_lon, max_lat = _bbox(bbox)
+        if max_lon - min_lon > MAX_ZONE_BBOX_DEG or max_lat - min_lat > MAX_ZONE_BBOX_DEG:
+            raise ValueError("bounding box too large for emission zones")
+        area = f"{min_lat},{min_lon},{max_lat},{max_lon}"
+        parts = "".join(
+            f'{el}["boundary"="{boundary}"]({area});'
+            for boundary in ("low_emission_zone", "limited_traffic")
+            for el in ("relation", "way")
+        )
+        query = f"[out:json][timeout:{self._query_timeout}];({parts});out geom;"
+        elements = await self._fetch(query)
+        zones: list[EmissionZoneResult] = []
+        for element in elements:
+            zone = _parse_emission_zone(element)
+            if zone is not None:
+                zones.append(zone)
+                if len(zones) >= MAX_EMISSION_ZONES:
+                    break
+        return zones
 
     async def _run(self, area: str, categories: list[PoiCategory], limit: int | None) -> PoiResults:
         if not categories:
@@ -269,6 +303,88 @@ def _parse_lodging(element: Any) -> LodgingResult | None:
             country_code=normalize_country(tags.get("addr:country")),
         )
     except KeyError, TypeError, ValueError, AttributeError:
+        return None
+
+
+def _is_emission_zone(tags: dict[str, Any]) -> bool:
+    """`boundary=low_emission_zone`, or `boundary=limited_traffic` that is tagged as an
+    emission zone (low_emission_zone=yes or any tag key mentioning emission)."""
+    boundary = tags.get("boundary")
+    if boundary == "low_emission_zone":
+        return True
+    if boundary != "limited_traffic":
+        return False
+    if tags.get("low_emission_zone") == "yes":
+        return True
+    return any("emission" in str(k) and tags[k] != "no" for k in tags)
+
+
+def _geom_points(geometry: Any) -> list[LonLat] | None:
+    """An Overpass `geometry` list as (lon, lat) points; None when malformed or too short."""
+    if not isinstance(geometry, list) or len(geometry) > MAX_ZONE_POINTS:
+        return None
+    try:
+        points = [(float(g["lon"]), float(g["lat"])) for g in geometry]
+    except KeyError, TypeError, ValueError, OverflowError:
+        return None
+    if len(points) < 2 or not all(
+        math.isfinite(x) and math.isfinite(y) and -180 <= x <= 180 and -90 <= y <= 90
+        for x, y in points
+    ):
+        return None
+    return points
+
+
+def _zone_website(tags: dict[str, Any]) -> str | None:
+    value = str(tags.get("website") or tags.get("contact:website") or "").strip()
+    if len(value) <= MAX_ZONE_WEBSITE_LENGTH and value.lower().startswith(("http://", "https://")):
+        return value
+    return None
+
+
+def _parse_emission_zone(element: Any) -> EmissionZoneResult | None:
+    """Untrusted provider data: anything malformed or without geometry is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        tags = element["tags"]
+        if kind not in ("relation", "way") or not isinstance(tags, dict):
+            return None
+        if not _is_emission_zone(tags):
+            return None
+        rings: list[EmissionZoneRing] = []
+        if kind == "way":
+            points = _geom_points(element.get("geometry"))
+            if points:
+                rings.append(EmissionZoneRing("outer", points))
+        else:
+            members = element.get("members")
+            if not isinstance(members, list):
+                return None
+            total = 0
+            for member in members[:MAX_ZONE_MEMBERS]:
+                if not isinstance(member, dict) or member.get("type") != "way":
+                    continue
+                role = member.get("role")
+                points = _geom_points(member.get("geometry"))
+                if role in ("outer", "inner") and points:
+                    rings.append(EmissionZoneRing(role, points))
+                    total += len(points)
+                    if total > MAX_ZONE_POINTS:
+                        return None
+            if not any(r.role == "outer" for r in rings):
+                return None
+        if not rings:
+            return None
+        name = str(tags.get("name") or "").strip()[:MAX_ZONE_NAME_LENGTH]
+        return EmissionZoneResult(
+            osm_ref=f"{kind}/{osm_id}",
+            kind=str(tags["boundary"]),
+            name=name or None,
+            website=_zone_website(tags),
+            tags_country=normalize_country(tags.get("addr:country")),
+            rings=rings,
+        )
+    except KeyError, TypeError, ValueError, AttributeError, OverflowError:
         return None
 
 

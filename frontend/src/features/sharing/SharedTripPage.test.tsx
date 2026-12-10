@@ -4,12 +4,21 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
+import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
 import { SharedTripPage } from './SharedTripPage'
 import { rememberReturnTo, takeReturnTo } from './returnTo'
 
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}))
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   sessionStorage.clear()
   document.head.querySelectorAll('meta[name="referrer"]').forEach((m) => m.remove())
@@ -37,6 +46,7 @@ interface Stub {
   status?: number
   signedIn?: boolean
   copyStatus?: number
+  templateStatus?: number
 }
 
 function stubApi(stub: Stub = {}, body: unknown = shared) {
@@ -61,6 +71,13 @@ function stubApi(stub: Stub = {}, body: unknown = shared) {
         stub.copyStatus
           ? Response.json({ code: 'x', message: 'Could not copy' }, { status: stub.copyStatus })
           : Response.json({ id: 'new-trip' }, { status: 201 }),
+      )
+    }
+    if (url === '/api/shared/tok/templates' && method === 'POST') {
+      return Promise.resolve(
+        stub.templateStatus
+          ? Response.json({ code: 'x', message: 'Could not save the template' }, { status: stub.templateStatus })
+          : Response.json({ id: 'tpl-1', title: 'Portugal' }, { status: 201 }),
       )
     }
     return Promise.reject(new Error(`unexpected ${url}`))
@@ -92,7 +109,8 @@ describe('SharedTripPage', () => {
     )
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
       [9.7, 53.4],
       [10.3, 53.7],
@@ -112,7 +130,8 @@ describe('SharedTripPage', () => {
     )
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w], [e]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(e)
     expect(w).toBeLessThan(178.4)
@@ -133,7 +152,8 @@ describe('SharedTripPage', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.getByText(/Hamburg/)).toBeInTheDocument()
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(10)
     expect(e).toBeGreaterThan(10)
@@ -147,7 +167,8 @@ describe('SharedTripPage', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.queryByText(/Hamburg/)).not.toBeInTheDocument()
-    await waitFor(() => expect(MockMap.instances.length).toBeGreaterThan(0))
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances.length).toBeGreaterThan(0), { timeout: LAZY_CHUNK_TIMEOUT })
     expect(MockMap.instances[0].fitBounds).not.toHaveBeenCalled()
   })
 
@@ -300,6 +321,53 @@ describe('SharedTripPage', () => {
   })
 })
 
+describe('SharedTripPage save as template', () => {
+  it('saves the shared plan as a template for a signed-in visitor and confirms', async () => {
+    const fn = stubApi({ signedIn: true })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Save as template' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Save as template' })
+    expect(within(dialog).getByText('Copies the plan without notes.')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Template name')).toHaveValue('Portugal')
+    await user.click(within(dialog).getByRole('button', { name: 'Save template' }))
+    expect(await within(dialog).findByText('Template saved.')).toBeInTheDocument()
+    const post = fn.mock.calls.find(([u]) => u === '/api/shared/tok/templates')!
+    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ title: 'Portugal', description: null })
+  })
+
+  it('shows the error when saving fails', async () => {
+    stubApi({ signedIn: true, templateStatus: 404 })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Save as template' }))
+    await user.click(await screen.findByRole('button', { name: 'Save template' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the template')
+  })
+
+  it('disables saving and says so while offline', async () => {
+    stubApi({ signedIn: true })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Save as template' }))
+    expect(await screen.findByRole('button', { name: 'Save template' })).toBeDisabled()
+    expect(screen.getByText(/offline|connection/i)).toBeInTheDocument()
+  })
+
+  it('sends a signed-out visitor to sign-in without opening the sheet', async () => {
+    const fn = stubApi({ signedIn: false })
+    const onNeedSignIn = vi.fn()
+    const user = userEvent.setup()
+    renderPage({ onNeedSignIn })
+    await user.click(await screen.findByRole('button', { name: 'Save as template' }))
+    await waitFor(() => expect(onNeedSignIn).toHaveBeenCalled())
+    expect(takeReturnTo()).toEqual({ path: '/shared/tok', search: {} })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(fn.mock.calls.some(([u]) => u === '/api/shared/tok/templates')).toBe(false)
+  })
+})
+
 function setRaw(path: string) {
   localStorage.setItem('rumbo.returnTo', JSON.stringify({ path, at: Date.now() }))
 }
@@ -337,6 +405,8 @@ describe('SharedTripPage origin', () => {
     expect(within(first).queryByText('Back to Hamburg')).not.toBeInTheDocument()
     expect(within(last).getByText('Back to Hamburg')).toBeInTheDocument()
     await waitFor(() => expect(document.querySelector('[data-home]')).not.toBeNull())
+    // The map chunk is lazy: wait for the instance before reading its sources.
+    await waitFor(() => expect(MockMap.instances[0]).toBeDefined(), { timeout: LAZY_CHUNK_TIMEOUT })
     const lines = JSON.stringify(MockMap.instances[0].sources)
     expect(lines).toContain('"computed":true')
     expect(lines).toContain('"computed":false')
@@ -356,7 +426,8 @@ describe('SharedTripPage origin', () => {
     stubApi({}, { ...shared, trip: { ...shared.trip, origin: home }, days: [{ position: 0, title: null, stops: [] }], legs: [], origin_legs: [] })
     renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled())
+    // The map chunk is lazy: the instance only exists once vite has transformed it, which stalls under load.
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
     const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0] as [[number, number], [number, number]]
     expect(w).toBeLessThan(10)
     expect(e).toBeGreaterThan(10)
@@ -414,7 +485,7 @@ describe('SharedTripPage origin', () => {
       renderPage()
       const porto = await screen.findByRole('group', { name: 'Porto' })
       expect(within(porto).queryByRole('region', { name: 'Day 3' })).not.toBeInTheDocument()
-      const toggle = within(porto).getByRole('button', { name: /2 free days/ })
+      const toggle = within(porto).getByRole('button', { name: /^2 free days$/ })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'true')

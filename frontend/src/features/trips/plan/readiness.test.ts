@@ -55,7 +55,7 @@ describe('computeReadiness', () => {
     expect(r.firstUncoveredNight).toEqual({ first: 'd0', last: 'd0' })
     expect(r.firstOpenGap?.defaults.from?.name).toBe('Beijing')
     expect(r.firstOpenGap?.defaults.to?.name).toBe('Xian')
-    expect(r.firstOpenGap?.defaults.date).toBe('2027-04-03')
+    expect(r.firstOpenGap?.defaults.date).toBe('2027-04-02')
   })
 
   it('counts a night covered by overnight transport', () => {

@@ -56,8 +56,9 @@ function renderPage() {
     </>
   ) })
   const ai = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: () => null })
+  const templates = createRoute({ getParentRoute: () => root, path: '/templates', component: () => null })
   const router = createRouter({
-    routeTree: root.addChildren([page, ai]),
+    routeTree: root.addChildren([page, ai, templates]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -76,6 +77,17 @@ describe('SettingsPage', () => {
     expect(screen.getByLabelText('Home currency')).toHaveValue('EUR')
     expect(screen.getByLabelText('Language')).toHaveValue('en')
     expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
+  })
+
+  it('puts a back link to the trip list before the first card', async () => {
+    stubApi()
+    renderPage()
+    await screen.findByLabelText('Name')
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveAccessibleName('Back')
+    expect(links[0]).toHaveAttribute('href', '/')
+    const profile = screen.getByRole('heading', { name: 'Profile' })
+    expect(links[0].compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('switches the theme immediately and persists it', async () => {
@@ -151,6 +163,12 @@ describe('SettingsPage', () => {
     stubApi()
     renderPage()
     expect(await screen.findByRole('link', { name: 'Documents' })).toHaveAttribute('href', '/documents')
+  })
+
+  it('links to My templates', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
   })
 
   describe('offline', () => {

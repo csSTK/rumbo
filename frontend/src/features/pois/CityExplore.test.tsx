@@ -129,11 +129,26 @@ describe('CityExplore', () => {
     renderExplore({ onSaveToWishlist })
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
     await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })
-    expect(screen.queryByRole('button', { name: /wishlist|vote/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(?:Save (.+ )?to wishlist|Add to vote)$/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Gulbenkian' }))
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
     expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
+  })
+
+  it('says already on the wishlist for a duplicate and shows a translated error for a failure', async () => {
+    stubApi()
+    const onSaveToWishlist = vi.fn().mockResolvedValueOnce('already').mockRejectedValueOnce(new Error('x'))
+    renderExplore({ onSaveToWishlist })
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Gulbenkian' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Gulbenkian is already on the wishlist.')
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Gulbenkian' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Gulbenkian to the wishlist.')
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shows an added result as added and does not add it twice', async () => {
@@ -152,7 +167,10 @@ describe('CityExplore', () => {
     renderExplore({ canEdit: false })
     await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
     expect(await screen.findByText('Gulbenkian')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Add Gulbenkian/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add Gulbenkian as stop$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Gulbenkian' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
   })
 
   it('disables the chips and shows the hint offline', () => {

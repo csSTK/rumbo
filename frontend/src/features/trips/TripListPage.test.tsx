@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../app/router";
 import { localIsoDate } from "../home/nextUp";
 import { db } from "../../shared/offline/db";
+import { LAZY_CHUNK_TIMEOUT } from "../../test/waits";
 
 vi.mock("maplibre-gl", async () => (await import("../../test/maplibre-mock")).maplibreMock);
 
@@ -238,5 +239,27 @@ describe("create trip", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe("create trip opens Quick setup", () => {
+  it.each([
+    ["Road trip", "road_trip"],
+    ["Backpacking", "backpacking"],
+    ["City trip", "city_trip"],
+  ])("opens it after creating a %s", async (label, style) => {
+    const { posts } = await stubApi([]);
+    const user = userEvent.setup();
+    const router = renderAt();
+    await user.click(await screen.findByRole("button", { name: "Plan a new trip" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where to?" });
+    await user.click(within(dialog).getByRole("radio", { name: label }));
+    await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
+    const sent = await posts();
+    expect(sent[0]).toMatchObject({ travel_style: style });
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${sent[0].id}`));
+    expect(await screen.findByRole("dialog", { name: "Quick setup" }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument();
+    // The request is taken over once; the address no longer carries it.
+    await waitFor(() => expect(router.state.location.search).toEqual({ overview: true }));
   });
 });

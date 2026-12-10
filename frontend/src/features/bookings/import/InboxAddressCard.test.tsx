@@ -77,6 +77,35 @@ describe('InboxAddressCard', () => {
     expect(String(post?.[0])).toContain('/inbox/address/rotate')
   })
 
+  it('shows an alert and keeps the old address when rotating fails', async () => {
+    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+      Promise.resolve(
+        String(url).includes('/ai-settings')
+          ? Response.json(aiWithKey)
+          : init?.method === 'POST'
+            ? Response.json({ code: 'INTERNAL', message: 'boom' }, { status: 500 })
+            : Response.json({ address: 'bookings+old@rumbo.example' }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const root = createRootRoute()
+    const page = createRoute({ getParentRoute: () => root, path: '/', component: InboxAddressCard })
+    const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory({ initialEntries: ['/'] }) })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('bookings+old@rumbo.example')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'New address' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Replace address' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not change the address. Try again later.')
+    // The old address is still the one on screen and the confirm step stays open for a retry.
+    expect(screen.getByText('bookings+old@rumbo.example')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace address' })).toBeEnabled()
+    expect(fetchMock.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(1)
+  })
+
   it('explains that an AI key is needed', async () => {
     renderCard(() => Response.json({ code: 'AI_KEY_REQUIRED', message: 'x' }, { status: 403 }))
     expect(await screen.findByText(/Add an AI key/)).toBeInTheDocument()

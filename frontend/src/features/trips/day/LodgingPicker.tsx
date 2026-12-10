@@ -28,8 +28,8 @@ interface Props {
   lodgings: Lodging[];
   /** The lodging being changed (modes place and nights). */
   lodging?: Lodging;
-  /** The nights preselected when adding: first and last day id. */
-  defaults: { first: string; last: string };
+  /** The day the picker was opened on; add mode preselects the free nights of its stay run (see defaultNights). */
+  anchorDayId: string;
   /** Search centre: the day's stay place, else its last stop, else the trip destination. */
   near: [number, number] | null;
   /** City trips only: the stay place's area. */
@@ -41,7 +41,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** The nights to preselect when adding: the free nights of the stay the opened day belongs to (the run holding that day, else the first run); one day outside any stay. */
+/** The nights to preselect when adding: the free nights of the stay the opened day belongs to (the run holding that day, else the first run); the opened day alone when outside any stay or when every night of the stay is already lodged. */
 function defaultNights(days: Day[], opened: string): { first: string; last: string } {
   const day = days.find((d) => d.id === opened);
   if (!day?.stay_id) return { first: opened, last: opened };
@@ -54,17 +54,17 @@ function defaultNights(days: Day[], opened: string): { first: string; last: stri
     else runs.push([d]);
   }
   const run = runs.find((r) => r.some((d) => d.id === opened)) ?? runs[0];
-  return run ? { first: run[0].id, last: run[run.length - 1].id } : { first: stayDays[0].id, last: stayDays[stayDays.length - 1].id };
+  return run ? { first: run[0].id, last: run[run.length - 1].id } : { first: opened, last: opened };
 }
 
 const KINDS = ["hotel", "hostel", "guest_house", "camp_site", "caravan_site", "motel", "apartment", "chalet", "address"];
 
 /** The two-step picker: find the place by name, then choose the consecutive nights it covers. */
-export function LodgingPicker({ mode, days, lodgings, lodging, defaults, near, bbox, bookings, onAdd, onUpdate, onClose }: Props) {
+export function LodgingPicker({ mode, days, lodgings, lodging, anchorDayId, near, bbox, bookings, onAdd, onUpdate, onClose }: Props) {
   const { t } = useTranslation("day");
   const [picked, setPicked] = useState<AccommodationResult | null>(null);
   const startDate = useTrip(days[0]?.trip_id ?? lodging?.trip_id ?? "").data?.start_date ?? null;
-  const initial = mode === "add" ? defaultNights(days, defaults.first) : defaults;
+  const initial = defaultNights(days, anchorDayId);
   const [first, setFirst] = useState(lodging && mode === "nights" ? lodging.days[0].id : initial.first);
   const [last, setLast] = useState(lodging && mode === "nights" ? lodging.days[lodging.days.length - 1].id : initial.last);
   const nightLabel = (d: Day) => {

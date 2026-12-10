@@ -21,6 +21,7 @@
     "cancel": "Cancel"
   },
   "page": {
+    "quickSetup": "Quick setup",
     "collapsePanel": "Collapse panel",
     "expandPanel": "Expand panel",
     "allTrips": "All trips",
@@ -34,6 +35,7 @@
     "wishlist": "Wishlist",
     "loadFailed": "Could not load this trip.",
     "warningsStale": "Warnings may be out of date until your edits sync.",
+    "warningsCached": "Showing saved warnings. They may be out of date.",
     "edit": "Edit trip",
     "delete": "Delete trip",
     "deleteTitle": "Delete this trip?",
@@ -154,5 +156,37 @@
     "trigger": "More",
     "label": "Trip actions",
     "export": "Export"
+  },
+  "quickSetup": {
+    "title": "Quick setup",
+    "intro": "Add the places you will stay and how many nights each. Everything else can wait.",
+    "empty": "No places yet. Search a city or area below.",
+    "nights_one": "{{count}} night",
+    "nights_other": "{{count}} nights",
+    "fewer": "Fewer nights in {{place}}",
+    "more": "More nights in {{place}}",
+    "failed": "Could not save this change on this device.",
+    "done": "Done",
+    "stepper": "Nights in {{place}}",
+    "moreActions": "More actions for {{place}}",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove",
+    "status_one": "{{placed}} of {{count}} night placed · {{open}} without a place",
+    "status_other": "{{placed}} of {{count}} nights placed · {{open}} without a place",
+    "allPlaced_one": "All {{count}} night placed",
+    "allPlaced_other": "All {{count}} nights placed"
+  },
+  "fuel": {
+    "title": "Fuel cost",
+    "consumption": "Consumption ({{unit}}/100 km)",
+    "price": "Price per {{unit}}",
+    "litre": "litre",
+    "currency": "Price currency",
+    "consumptionInvalid": "Enter a valid consumption, or leave it empty.",
+    "priceInvalid": "Enter a valid price, or leave it empty.",
+    "afterSync": "The estimate in the trip currency appears after the next sync.",
+    "syncFirst": "This trip has not been synced yet. Connect to the internet, then add the fuel cost.",
+    "titleEv": "Charging cost"
   }
 }

@@ -113,7 +113,8 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { sele
   return { onSelect, fetchMock };
 }
 
-const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` });
+// The stay groups appear after a Dexie read and a live-query re-render, which stalls under CPU load.
+const header = (name: string) => screen.findByRole("group", { name: `Stay ${name}` }, { timeout: LOCAL_WRITE_TIMEOUT });
 const nightsOf = async () => (await readStays(db, T)).map((s) => [s.place.name, s.nights, s.days.length]);
 
 describe("stays in the itinerary", () => {
@@ -130,7 +131,7 @@ describe("stays in the itinerary", () => {
 
   it.each(["city_trip", "road_trip", "backpacking"] as const)("asks for cities and areas only and shows the hint on a %s", async (style) => {
     const { fetchMock } = await setup("owner", { style });
-    expect(await screen.findByText(/Search a city or area/)).toBeInTheDocument();
+    expect(await screen.findByText(/Search a city or area, then add your place to sleep for each night\./)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
     await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
     expect(searchUrls(fetchMock).every((u) => u.includes("scope=settlement"))).toBe(true);
@@ -200,7 +201,9 @@ describe("stays in the itinerary", () => {
   it("+ raises the nights at once through the local write", async () => {
     await setup();
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" }));
-    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]));
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]), {
+      timeout: LOCAL_WRITE_TIMEOUT,
+    });
   });
 
   it("- on a day without stops lowers the nights without asking", async () => {
@@ -252,13 +255,14 @@ describe("stays in the itinerary", () => {
 
   it("adds a stay from a place search with a number of nights", async () => {
     await setup();
-    const nights = await screen.findByRole("spinbutton", { name: "Nights" });
+    const nights = await screen.findByRole("spinbutton", { name: "Nights" }, { timeout: LOCAL_WRITE_TIMEOUT });
     await userEvent.clear(nights);
     await userEvent.type(nights, "3");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "faro");
-    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }));
-    await vi.waitFor(async () =>
-      expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1], ["Faro", 3, 3]]),
+    await userEvent.click(await screen.findByRole("button", { name: "Add Faro as a stay" }, { timeout: LOCAL_WRITE_TIMEOUT }));
+    await vi.waitFor(
+      async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1], ["Faro", 3, 3]]),
+      { timeout: LOCAL_WRITE_TIMEOUT },
     );
   });
 
@@ -355,7 +359,7 @@ describe("trip origin in the itinerary", () => {
     await setup("viewer");
     const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
     expect(bar).toHaveTextContent("No transport booked");
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /Transfer from .* to Hamburg/ })).not.toBeInTheDocument();
   });
 

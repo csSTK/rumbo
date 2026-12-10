@@ -2,10 +2,16 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from './fixtures/api'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
+
+// Before the trips (2026-11-10..12), so the trip pages show the plan and not Today.
+test.beforeEach(async ({ page }) => {
+  await pinClock(page, NOW)
+})
 const ICS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'two-bookings.ics')
 
 const trip = {
@@ -86,7 +92,7 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
       sent = request.postDataJSON()
       items[0].confirmed_booking_id = 'b-train'
       server.addBooking('b-train', TRIP_ID, { ...sent!.booking, source: 'file', has_attachment: true })
-      return { ...sent!.booking, id: 'b-train', trip_id: TRIP_ID, version: 1, has_attachment: true, source: 'file' }
+      return { ...sent!.booking, id: 'b-train', trip_id: TRIP_ID, version: 1, has_attachment: true, source: 'file', original_missing: true }
     },
   })
   api.mock('POST', '/api/inbox/emails/f1/drafts/1/dismiss', {
@@ -112,6 +118,8 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
   await trainDraft.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(page.getByText('Added: CP Comboios')).toBeVisible()
+  await expect(page.getByText("Booking saved. The original file couldn't be attached.")).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open booking' })).toHaveAttribute('href', `/trips/${TRIP_ID}/bookings/b-train`)
   expect(sent?.trip_id).toBe(TRIP_ID)
   expect(sent?.booking).toMatchObject({ provider: 'CP Alfa Pendular' })
 

@@ -143,7 +143,18 @@
   position: static;
 }
 
+/* The phone header ends before the floating buttons (trips.css), so the panel is narrower than --content-narrow
+   allows and stays inside the header. */
 .trip-page[data-layout='phone'] .trip-overflow__panel {
   right: 0;
+  min-width: 0;
   max-width: 100%;
+  /* Ends above the floating tab bar (--size-bar-clearance); the rows scroll inside, so the last one (Delete trip)
+     stays reachable. The panel's top is the page padding (space-7), the sync panel above it (--sync-warning-offset),
+     the header's block padding (2 x space-2) and border (space-1 as allowance), the touch row and the gap (space-3). */
+  max-height: calc(
+    100dvh - var(--size-bar-clearance) - var(--sync-warning-offset) - var(--space-7) - var(--space-2) * 2 - var(--space-1) -
+      var(--size-touch) - var(--space-3)
+  );
+  overscroll-behavior: contain;
 }

@@ -74,7 +74,7 @@ async function setup(opts: { transit?: boolean; style?: string; language?: 'en' 
   if (opts.stored) await db.setMeta(transitMetaKey(TRIP_ID, 'b', 'c'), opts.stored)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   if (!opts.configFails) client.setQueryData(authConfigQuery.queryKey, { dev_login: false, transit_plans: opts.transit ?? true, transit_sources_url: SOURCES })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <TodayPage tripId={TRIP_ID} />
     </QueryClientProvider>,

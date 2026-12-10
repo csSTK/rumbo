@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -45,6 +46,21 @@ class LinkRequest(BaseModel):
 
 class VerifyRequest(BaseModel):
     token: Annotated[str, StringConstraints(min_length=1, max_length=512)]
+    # Sign this browser in even though another device requested the link.
+    force: bool = False
+
+
+class CodeRequest(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{6}$")]
+
+
+class CodeOut(BaseModel):
+    """The link was opened on another device: this code signs in the requesting device."""
+
+    status: Literal["code"] = "code"
+    code: str
+    device_hint: str | None
+    requested_at: datetime
 
 
 class UserOut(BaseModel):

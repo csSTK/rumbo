@@ -11,18 +11,28 @@ interface Props {
   onAddLodging?: (nights: { first: string; last: string }) => void;
   /** Opens Add transport for the first open gap. */
   onAddTransport?: (defaults: TransportDefaults) => void;
+  /** Opens Quick setup from the 'Set up your route' line (editors only; viewers never get it). */
+  onSetUp?: () => void;
 }
 
 const RADIUS = 9;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** Progress ring with 'N% planned', then what is still open; the open parts are buttons for editors. */
-export function ReadinessLine({ readiness, canEdit, onAddLodging, onAddTransport }: Props) {
+export function ReadinessLine({ readiness, canEdit, onAddLodging, onAddTransport, onSetUp }: Props) {
   const { t } = useTranslation("plan");
   const { percent, nightsOpen, transfersOpen, firstUncoveredNight, firstOpenGap } = readiness;
 
   if (!readiness.hasStays || percent === null) {
-    return <p className="readiness readiness__setup">{t("setUp")}</p>;
+    return canEdit && onSetUp ? (
+      <p className="readiness readiness__setup">
+        <button type="button" className="readiness__action" onClick={onSetUp}>
+          {t("setUp")}
+        </button>
+      </p>
+    ) : (
+      <p className="readiness readiness__setup">{t(canEdit ? "setUp" : "noRoute")}</p>
+    );
   }
 
   const nightsText = t("nightsOpen", { count: nightsOpen });

@@ -33,6 +33,22 @@ describe('useDesktopLayout', () => {
     expect(result.current).toBe(false)
   })
 
+  it('removes the same change listener on unmount', () => {
+    const add = vi.fn()
+    const remove = vi.fn()
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: add,
+      removeEventListener: remove,
+    }))
+    const { unmount } = renderHook(() => useDesktopLayout())
+    expect(add).toHaveBeenCalledWith('change', expect.any(Function))
+    const handler = add.mock.calls[0][1]
+    expect(remove).not.toHaveBeenCalled()
+    unmount()
+    expect(remove).toHaveBeenCalledWith('change', handler)
+  })
+
   it('uses a 1024px breakpoint', () => {
     expect(DESKTOP_QUERY).toBe('(min-width: 1024px)')
   })

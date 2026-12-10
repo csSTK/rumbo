@@ -74,12 +74,40 @@ describe('AddStop', () => {
     setup(vi.fn(), onSaveToWishlist)
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     await screen.findByRole('button', { name: 'Add Camping Alfa' })
-    expect(screen.queryByRole('button', { name: /wishlist/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /vote/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Save (.+ )?to wishlist$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Camping Alfa' }))
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Save to wishlist', 'Add to vote'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
     expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'pl1' }))
+  })
+
+  async function saveVia(save: () => Promise<'saved' | 'already'>) {
+    setup(undefined, save)
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Camping Alfa' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+  }
+
+  it('confirms a saved place and clears the status when the search text changes', async () => {
+    await saveVia(() => Promise.resolve('saved'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa saved to the wishlist.')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'x')
+    expect(screen.queryByText('Camping Alfa saved to the wishlist.')).not.toBeInTheDocument()
+  })
+
+  it('says the place is already on the wishlist for a duplicate', async () => {
+    await saveVia(() => Promise.resolve('already'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa is already on the wishlist.')
+    expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
+  })
+
+  it('shows a translated error when saving to the wishlist fails', async () => {
+    await saveVia(() => Promise.reject(new Error('transaction aborted')))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not save Camping Alfa to the wishlist.')
+    expect(alert).not.toHaveTextContent('transaction aborted')
+    expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
   })
 
   it('shows an added result as added and does not add it twice', async () => {
@@ -131,22 +159,25 @@ describe('AddStop', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Place search failed.')
   })
 
-  it('shows no vote action without a handler', async () => {
+  it('shows no vote action or row menu without handlers', async () => {
     setup()
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     await screen.findByRole('button', { name: 'Add Camping Alfa' })
-    expect(screen.queryByRole('button', { name: /to vote/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Camping Alfa' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
   })
 })
 
 describe('AddStop errors', () => {
-  function failWith(response: Response | Error, language: 'en' | 'de' = 'en') {
+  async function failWith(response: Response | Error, language: 'en' | 'de' = 'en') {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response))),
     )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client}>
         <AddStop near={null} onPick={vi.fn()} />
       </QueryClientProvider>,
@@ -155,14 +186,14 @@ describe('AddStop errors', () => {
   }
 
   it('asks the user to try again in a minute when the search is rate limited (429)', async () => {
-    failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }))
+    await failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
     expect(screen.queryByText('Place search failed.')).not.toBeInTheDocument()
   })
 
   it('explains that the search cannot be used (422)', async () => {
-    failWith(Response.json({ code: 'validation_error', message: 'bbox: invalid value' }, { status: 422 }))
+    await failWith(Response.json({ code: 'validation_error', message: 'bbox: invalid value' }, { status: 422 }))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "This search can't be used. Try different words.",
@@ -170,7 +201,7 @@ describe('AddStop errors', () => {
   })
 
   it('shows the connection message when the request never reaches the server', async () => {
-    failWith(new TypeError('Failed to fetch'))
+    await failWith(new TypeError('Failed to fetch'))
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not reach the server. Check your connection and try again.',
@@ -178,7 +209,7 @@ describe('AddStop errors', () => {
   })
 
   it('shows the rate limit message in German (du-form)', async () => {
-    failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }), 'de')
+    await failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }), 'de')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Orte suchen' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent('Zu viele Suchen. Versuch es in einer Minute nochmal.')
   })

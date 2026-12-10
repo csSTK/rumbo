@@ -17,6 +17,17 @@ export interface Change {
 
 const NOW = '2026-11-09T10:00:00Z'
 
+/** The server applies a batch in this table order (backend sync TABLES), not in request order. */
+const TABLE_ORDER: Change['table'][] = [
+  'trips', 'places', 'stays', 'lodgings', 'days', 'stops', 'bookings', 'expenses', 'settlements',
+  'checklist_items', 'wishlist_items', 'journal_entries', 'private_notes', 'day_absences',
+]
+
+const LODGING_BOOKING_TYPES = ['accommodation', 'campsite']
+
+/** A change the server refuses (status `rejected`, code `invalid`). */
+class Rejected extends Error {}
+
 export class FakeSyncServer {
   trips: Row[] = []
   stays: Row[] = []
@@ -143,9 +154,48 @@ export class FakeSyncServer {
 
   push(changes: Change[]) {
     this.pushes.push(changes)
-    const results = changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: this.apply(c) }))
+    // Like the server: table order first, request order within a table; results in request order.
+    const order = changes
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => TABLE_ORDER.indexOf(a.c.table) - TABLE_ORDER.indexOf(b.c.table) || a.i - b.i)
+    const results: Record<string, unknown>[] = []
+    for (const { c, i } of order) {
+      try {
+        results[i] = { table: c.table, id: c.id, status: 'applied', row: this.apply(c) }
+      } catch (error) {
+        if (!(error instanceof Rejected)) throw error
+        results[i] = { table: c.table, id: c.id, status: 'rejected', code: 'invalid', message: error.message }
+      }
+    }
     this.deriveLegs()
     return { results }
+  }
+
+  /** A live accommodation or campsite booking of the trip, as the server requires for `booking_id`. */
+  private requireLodgingBooking(tripId: unknown, bookingId: unknown) {
+    const b = this.bookings.find((r) => r.id === bookingId)
+    if (!b || b.trip_id !== tripId || b.deleted_at || !LODGING_BOOKING_TYPES.includes(b.type as string)) {
+      throw new Rejected('booking_id must be an accommodation or campsite booking of this trip')
+    }
+  }
+
+  /** A day's `lodging_id` through sync: a live lodging of the trip stays, a deleted one becomes null, else 422. */
+  private resolveDayLodging(tripId: unknown, lodgingId: unknown): string | null {
+    const l = this.lodgings.find((r) => r.id === lodgingId)
+    if (!l || l.trip_id !== tripId) throw new Rejected('lodging_id must be a lodging of this trip')
+    return l.deleted_at ? null : (l.id as string)
+  }
+
+  /** Soft-deletes each lodging that has no live day left. */
+  private dropIfEmpty(...ids: unknown[]) {
+    for (const id of new Set(ids)) {
+      if (id == null) continue
+      const l = this.lodgings.find((r) => r.id === id)
+      if (l && !l.deleted_at && !this.days.some((d) => d.lodging_id === id && !d.deleted_at)) {
+        l.deleted_at = NOW
+        l.version += 1
+      }
+    }
   }
 
   private resequence(dayId: string) {
@@ -179,11 +229,18 @@ export class FakeSyncServer {
       if (c.table === 'days') {
         this.liveDays(row.trip_id as string).forEach((d, i) => (d.position = i))
         for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
+        this.dropIfEmpty(row.lodging_id)
+      }
+      if (c.table === 'bookings') {
+        // The server clears `booking_id` on lodgings that point at a deleted booking.
+        for (const l of this.lodgings.filter((l) => l.booking_id === row!.id)) l.booking_id = null
       }
       return row
     }
     if (!row) {
       const { position, ...data } = c.data
+      if (c.table === 'lodgings' && data.booking_id != null) this.requireLodgingBooking(data.trip_id, data.booking_id)
+      if (c.table === 'days' && data.lodging_id != null) data.lodging_id = this.resolveDayLodging(data.trip_id, data.lodging_id)
       row = { version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, ...data, id: c.id, position: 0 } as Row
       if (c.table === 'bookings') {
         delete row.position
@@ -204,12 +261,19 @@ export class FakeSyncServer {
         }))
       }
       if (c.table === 'checklist_items') {
-        // Appends to its position space (shared items, or the caller's private ones); the server
+        // Like the server: inserts at min(position, live count) of its position space (shared items,
+        // or the caller's private ones) and shifts the later rows; no position appends. The server
         // stamps the checker of a checked item.
         const priv = row.private === true
-        row.position = this.checklist_items.filter(
-          (r) => !r.deleted_at && (r.private_user_id != null) === priv,
-        ).length
+        const space = this.checklist_items
+          .filter((r) => !r.deleted_at && (priv ? r.private_user_id === 'u1' : r.private_user_id == null))
+          .sort((a, b) => (a.position as number) - (b.position as number))
+        space.splice(position == null ? space.length : Math.min(Number(position), space.length), 0, row)
+        space.forEach((r, i) => {
+          if (r.position === i) return
+          r.position = i
+          if (r !== row) r.version += 1
+        })
         row.checked_by_user_id = row.checked_at ? 'u1' : null
         // `private: true` makes it private to the caller, who is also its assignee.
         row.private_user_id = priv ? 'u1' : null
@@ -256,7 +320,20 @@ export class FakeSyncServer {
       return row
     }
     const { position, ...fields } = c.data
+    if (c.table === 'lodgings' && fields.booking_id != null && fields.booking_id !== row.booking_id) {
+      this.requireLodgingBooking(row.trip_id, fields.booking_id)
+    }
+    if (c.table === 'days' && fields.lodging_id != null) fields.lodging_id = this.resolveDayLodging(row.trip_id, fields.lodging_id)
+    const oldLodging = row.lodging_id
+    const oldChecklistOwner = row.private_user_id ?? null
     Object.assign(row, fields)
+    if (c.table === 'days' && oldLodging != null && row.lodging_id !== oldLodging) this.dropIfEmpty(oldLodging)
+    // The server converts the fuel price into the trip currency; the fake only handles the same currency.
+    if (c.table === 'trips' && 'fuel_price' in fields) {
+      const sameCurrency = row.fuel_price_currency === row.currency
+      row.fuel_price_trip = fields.fuel_price && sameCurrency ? fields.fuel_price : null
+      row.fuel_price_rate_date = null
+    }
     if (c.table === 'checklist_items' && 'checked_at' in fields) row.checked_by_user_id = fields.checked_at ? 'u1' : null
     if (c.table === 'checklist_items' && 'private' in fields) {
       // Private: the caller owns and is assigned it; shared again keeps the assignee.
@@ -264,6 +341,24 @@ export class FakeSyncServer {
       if (fields.private) row.assignee_user_id = 'u1'
     }
     if (c.table === 'checklist_items') row.private = row.private_user_id != null
+    if (c.table === 'checklist_items' && (position !== undefined || (row.private_user_id ?? null) !== oldChecklistOwner)) {
+      // Like the server: a move between the shared and my private position space closes the old one up
+      // and appends to the new one; a position inserts there; each space stays 0..n-1.
+      const space = (owner: unknown) =>
+        this.checklist_items
+          .filter((r) => !r.deleted_at && r !== row && (r.private_user_id ?? null) === owner && r.trip_id === row.trip_id)
+          .sort((a, b) => (a.position as number) - (b.position as number))
+      const renumber = (list: Row[]) =>
+        list.forEach((r, i) => {
+          if (r.position === i) return
+          r.position = i
+          if (r !== row) r.version += 1
+        })
+      if ((row.private_user_id ?? null) !== oldChecklistOwner) renumber(space(oldChecklistOwner))
+      const order = space(row.private_user_id ?? null)
+      order.splice(position === undefined ? order.length : Math.min(Number(position), order.length), 0, row)
+      renumber(order)
+    }
     if (position !== undefined && c.table === 'stops') {
       const order = this.liveStops(row.day_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)
@@ -272,6 +367,18 @@ export class FakeSyncServer {
           s.position = i
           if (s !== row) s.version += 1
         }
+      })
+    }
+    if (position !== undefined && c.table === 'wishlist_items') {
+      // Like the server: the moved item lands at `position` and the others close up (0..n-1).
+      const order = this.wishlist_items
+        .filter((r) => !r.deleted_at && r !== row && r.trip_id === row.trip_id)
+        .sort((a, b) => (a.position as number) - (b.position as number))
+      order.splice(Math.min(Number(position), order.length), 0, row)
+      order.forEach((r, i) => {
+        if (r.position === i) return
+        r.position = i
+        if (r !== row) r.version += 1
       })
     }
     if (position !== undefined && c.table === 'stays') {
@@ -323,7 +430,7 @@ export class FakeSyncServer {
         id, version: 1, trip_id: this.trips[0].id, from_stop_id: from.id, to_stop_id: to.id,
         mode: 'drive', distance_m: 30000, duration_s: 1800,
         geometry: [[a.longitude, a.latitude], [b.longitude, b.latitude]],
-        toll_countries: [], computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null,
+        toll_countries: [], low_emission_zones: null, computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null,
       } as Row)
     }
   }

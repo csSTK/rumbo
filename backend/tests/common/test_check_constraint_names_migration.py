@@ -33,7 +33,8 @@ def _doubled(names: list[str]) -> list[str]:
 def test_no_check_constraint_keeps_a_doubled_prefix_and_round_trips(database_url: str) -> None:
     config, url = _config(database_url)
 
-    command.upgrade(config, "head")
+    # 0061 is the renaming migration; later migrations add constraints, so compare at 0061.
+    command.upgrade(config, "0061")
     after = asyncio.run(_run(url, CHECKS))
     assert after
     assert _doubled(after) == []
@@ -43,8 +44,11 @@ def test_no_check_constraint_keeps_a_doubled_prefix_and_round_trips(database_url
     assert len(_doubled(before)) == 57
     assert len(before) == len(after)
 
-    command.upgrade(config, "head")
+    command.upgrade(config, "0061")
     assert asyncio.run(_run(url, CHECKS)) == after
+
+    command.upgrade(config, "head")
+    assert _doubled(asyncio.run(_run(url, CHECKS))) == []
 
 
 def test_model_check_constraint_names_match_the_database(database_url: str) -> None:

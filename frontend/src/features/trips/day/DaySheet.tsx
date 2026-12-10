@@ -8,7 +8,7 @@ import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
-import { writeAddItem } from "../../wishlist/local";
+import { writeAddItemOutcome } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { PollsSection } from "../../polls/PollsSection";
@@ -30,10 +30,14 @@ import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { DayHeaderSection, DayWarningsSection, OverviewHint, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+
+const ignoreMarkers = () => {};
 
 interface Props {
   tripId: string;
+  /** Opens Quick setup from the Plan tab (editors only; none: no entry). */
+  onQuickSetup?: () => void;
   days: Day[];
   selectedId: string | null;
   onSelect: (dayId: string | null) => void;
@@ -134,6 +138,7 @@ export function DaySheet({
   onOpenStopHandled,
   onOpenStopChange,
   onStayInView,
+  onQuickSetup,
   expanded = false,
 }: Props) {
   const { t } = useTranslation("day");
@@ -164,6 +169,17 @@ export function DaySheet({
   const transport = useTransportByDay(tripId, tripData, days);
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user opens it.
+  const [tripOpen, setTripOpen] = useState(selectedId === null);
+  // Reset during render (not in an effect) so the trip content never lingers for a frame next to the opened day.
+  const [tripOpenFor, setTripOpenFor] = useState(selectedId);
+  if (tripOpenFor !== selectedId) {
+    setTripOpenFor(selectedId);
+    setTripOpen(selectedId === null);
+  }
+  const saveToWishlist = async (poi: Parameters<typeof writeAddItemOutcome>[2]) =>
+    (await writeAddItemOutcome(db, tripId, poi)).already ? ("already" as const) : ("saved" as const);
+
   /** 'Add to vote' collects the candidate in the tray, which lives in the menu: open it so the tray shows. */
   const addToVote = (poi: Parameters<typeof tray.add>[0]) => {
     tray.add(poi);
@@ -293,7 +309,7 @@ export function DaySheet({
                     bbox={bbox}
                     onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                   />
                 )}
                 {walking ? (
@@ -305,7 +321,7 @@ export function DaySheet({
                     canEdit={canEdit}
                     onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 ) : (
@@ -322,7 +338,7 @@ export function DaySheet({
                     onUseAsLodging={async (dayId, poi) => (await edits.addLodging(poi, [dayId])) !== undefined}
                     onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 )}
@@ -389,14 +405,15 @@ export function DaySheet({
           onAddTransport={canEdit ? setAddingTransport : undefined}
           renderOpenDay={expanded ? undefined : (day) => (day.id === selected?.id ? openDay(day) : null)}
           onStayInView={onStayInView}
+          onQuickSetup={canEdit ? onQuickSetup : undefined}
         />
       )}
     </>
   );
 
-  const overview = (
+  const tripContent = (
     <>
-      {!selected && days.length > 0 && (
+      {days.length > 0 && (
         <DayWarningsSection
           tripId={tripId}
           days={days}
@@ -416,20 +433,25 @@ export function DaySheet({
 
       {!selected && <OverviewHint dayCount={days.length} canEdit={canEdit} />}
 
-      {!selected && (
-        <PollsSection
-          key="polls-trip"
-          tripId={tripId}
-          dayId={null}
-          dayLabel=""
-          canEdit={canEdit}
-          tray={tray}
-          onMarkers={onPollMarkers}
-        />
-      )}
+      <PollsSection
+        key="polls-trip"
+        tripId={tripId}
+        dayId={null}
+        dayLabel=""
+        canEdit={canEdit}
+        tray={tray}
+        // While a day is open the day's own polls own the map markers.
+        onMarkers={selected ? ignoreMarkers : onPollMarkers}
+      />
 
-      {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
+      <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />
     </>
+  );
+
+  const tripSection = (
+    <TripSection tripId={tripId} warningCount={issues.length} open={tripOpen} onOpenChange={setTripOpen}>
+      {tripContent}
+    </TripSection>
   );
 
   return (
@@ -449,15 +471,18 @@ export function DaySheet({
 
       {expanded ? (
         <div className="day-sheet__columns">
-          <div className="day-sheet__list" data-scroll-root>{itinerary}</div>
+          <div className="day-sheet__list" data-scroll-root>
+            {selected && tripSection}
+            {itinerary}
+          </div>
           <section className="day-sheet__detail" aria-label={t("sheet.detail")}>
-            {selected ? openDay(selected) : overview}
+            {selected ? openDay(selected) : tripContent}
           </section>
         </div>
       ) : (
         <>
+          {tripSection}
           {itinerary}
-          {overview}
         </>
       )}
 
@@ -476,9 +501,8 @@ export function DaySheet({
 
       {picker && canEdit && (() => {
         const pickerStay = picker.stay ?? stays?.find((s) => s.id === picker.day?.stay_id) ?? picker.lodging?.days.map((d) => stays?.find((s) => s.id === d.stay_id)).find(Boolean);
-        const free = pickerStay?.days.filter((d) => !d.lodging_id) ?? [];
-        const span = free.length > 0 ? free : (pickerStay?.days ?? []);
-        const only = picker.day ?? span[0] ?? days[0];
+        // The opened day, else the stay's first free day, else its first day, else the trip's first day.
+        const anchor = picker.day ?? pickerStay?.days.find((d) => !d.lodging_id) ?? pickerStay?.days[0] ?? days[0];
         const lastStop = picker.day?.stops[picker.day.stops.length - 1]?.place;
         const point = pickerStay?.place ?? lastStop ?? destination;
         return (
@@ -487,7 +511,7 @@ export function DaySheet({
             days={days}
             lodgings={lodgings}
             lodging={picker.lodging}
-            defaults={picker.day ? { first: only.id, last: only.id } : { first: span[0]?.id ?? only.id, last: span[span.length - 1]?.id ?? only.id }}
+            anchorDayId={anchor.id}
             near={point ? [point.longitude, point.latitude] : null}
             bbox={walking ? (pickerStay?.place.bbox ?? null) : null}
             bookings={bookings}

@@ -6,14 +6,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.limits import link_limiters
 from rumbo.auth.models import User
+from rumbo.budget.fx import get_rate_source
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router, get_router
-from rumbo.trips import invites, service
+from rumbo.trips import clone, invites, service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.invite_limit import enforce_invite_limits
 from rumbo.trips.schemas import (
+    DuplicateRequest,
     InvitationOut,
     InviteOut,
     InviteRequest,
@@ -23,6 +26,7 @@ from rumbo.trips.schemas import (
     TripOut,
     TripUpdate,
 )
+from rumbo.trips.template_limit import enforce_template_limit
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -56,8 +60,25 @@ async def update_trip(
     access: Editor,
     db: Db,
     routing: Annotated[Router, Depends(get_router)],
+    rates: Annotated[RateSource, Depends(get_rate_source)],
 ) -> TripOut:
-    return await service.update_trip(db, access, body, routing)
+    return await service.update_trip(db, access, body, routing, rates)
+
+
+@router.post("/{trip_id}/duplicate", status_code=status.HTTP_201_CREATED)
+async def duplicate_trip(
+    trip_id: uuid.UUID,
+    request: Request,
+    access: AnyMember,
+    db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+    routing: Annotated[Router, Depends(get_router)],
+    rates: Annotated[RateSource, Depends(get_rate_source)],
+    body: DuplicateRequest | None = None,
+) -> TripOut:
+    enforce_template_limit(request, settings, access.user.id)
+    body = body or DuplicateRequest()
+    return await clone.duplicate_trip(db, access, routing, body.title, body.start_date, rates)
 
 
 @router.delete("/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)

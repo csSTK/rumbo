@@ -20,20 +20,21 @@ import { WishlistPage } from '../features/wishlist/WishlistPage'
 import { StoryPage } from '../features/journal/StoryPage'
 import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
-import { clearConfirmToken, readConfirmToken } from '../features/auth/confirmToken'
+import { clearCodePending, clearConfirmToken, readConfirmToken } from '../features/auth/confirmToken'
 import { ConfirmSignInPage } from '../features/auth/ConfirmSignInPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
 import { NotificationBell } from '../features/notifications/NotificationBell'
+import { TemplatesPage } from '../features/templates/TemplatesPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
 import { TodayPage } from '../features/trips/TodayPage'
 import { TripPage } from '../features/trips/TripPage'
 import { TripShell } from '../features/trips/TripShell'
-import { BackLink, SettingsLink } from './RouteLinks'
+import { SettingsLink } from './RouteLinks'
 import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
@@ -84,19 +85,23 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const tripIndexRoute = createRoute({
     getParentRoute: () => tripRoute,
     path: '/',
-    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map' } => ({
+    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map'; setup?: boolean } => ({
       ...(search.overview === true || search.overview === 'true' ? { overview: true } : {}),
+      ...(search.setup === true || search.setup === 'true' ? { setup: true } : {}),
       ...(search.view === 'map' ? { view: 'map' as const } : {}),
     }),
     component: function Trip() {
       const { tripId } = tripIndexRoute.useParams()
-      const { overview, view } = tripIndexRoute.useSearch()
+      const { overview, view, setup } = tripIndexRoute.useSearch()
       const navigate = useNavigate()
       return (
         <TripPage
           tripId={tripId}
           overview={overview === true}
           view={view}
+          setup={setup === true}
+          // Replace, so the request does not reopen Quick setup on a reload or Back.
+          onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: overview ? { overview: true } : {}, replace: true })}
           // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
           onOpenToday={() => void navigate({ to: '/trips/$tripId/today', params: { tripId }, replace: true })}
         />
@@ -196,36 +201,28 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     getParentRoute: () => rootRoute,
     path: '/settings',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <SettingsPage />
-        <BackLink to="/" />
-      </>
-    ),
+    component: () => <SettingsPage />,
   })
 
   const aiSettingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/ai',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <AiSettingsPage />
-        <BackLink to="/settings" />
-      </>
-    ),
+    component: () => <AiSettingsPage />,
   })
 
   const documentsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/documents',
     beforeLoad: ({ location }) => requireSession(queryClient, location),
-    component: () => (
-      <>
-        <DocumentsPage />
-        <BackLink to="/settings" />
-      </>
-    ),
+    component: () => <DocumentsPage />,
+  })
+
+  const templatesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/templates',
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: () => <TemplatesPage />,
   })
 
   // Public: no session guard, and nothing here touches the sync engine or the local store.
@@ -250,7 +247,15 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     path: '/login',
     validateSearch: (search: Record<string, unknown>): { error?: string } =>
       typeof search.error === 'string' ? { error: search.error } : {},
-    beforeLoad: () => redirectIfSignedIn(queryClient),
+    beforeLoad: async () => {
+      try {
+        await redirectIfSignedIn(queryClient)
+      } catch (redirected) {
+        // A session exists: nobody is waiting for a code any more.
+        clearCodePending()
+        throw redirected
+      }
+    },
     component: function Login() {
       const { error } = loginRoute.useSearch()
       const navigate = useNavigate()
@@ -284,7 +289,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, sharedRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

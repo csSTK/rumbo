@@ -110,7 +110,7 @@ test('assistant: a skeleton proposal is confirmed and the planner shows stays, t
   await expect(card.getByText(/adds 1 day, the trip then ends 06\/04\/2027/)).toBeVisible()
   await card.getByRole('button', { name: 'Confirm' }).click()
   await expect(card.getByText('Applied')).toBeVisible()
-  await chat.getByRole('button', { name: 'Close assistant' }).click()
+  await chat.getByRole('button', { name: 'Back to trip' }).click()
 
   const sheet = page.getByRole('region', { name: 'Day plan' })
   const lisbon = sheet.getByRole('group', { name: 'Stay Lisbon' })

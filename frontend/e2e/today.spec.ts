@@ -1,6 +1,9 @@
-import type { Page } from '@playwright/test'
 import { type ApiMock, expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles, withoutWebGL } from './fixtures/tiles'
+
+// The fixtures assume Lisbon wall-clock time (stops at 09:00, clock pinned to 08:00Z = 09:00 in summer).
+test.use({ timezoneId: 'Europe/Lisbon' })
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -8,14 +11,6 @@ const trip = {
   id: TRIP_ID, title: 'Portugal', start_date: '2027-07-12', end_date: '2027-07-14', travel_style: 'road_trip',
   vehicle_profile: 'car', max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
   daily_budget_currency: null, cover_image_url: null, version: 1, created_at: NOW, updated_at: NOW, role: 'owner',
-}
-
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
-      : route.fulfill({ status: 200, body: '' }),
-  )
 }
 
 function backend(api: ApiMock, withStay = false, withLodging = false): FakeSyncServer {
@@ -58,6 +53,7 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   api.signedIn()
   backend(api)
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:00:00Z') // Lisbon 09:00, day 2
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
@@ -97,6 +93,7 @@ test('on desktop the rail Plan link opens Plan during the trip dates instead of 
   api.signedIn()
   backend(api)
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:00:00Z')
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
@@ -111,6 +108,7 @@ test('outside the trip dates the trip opens on the overview and Today shows an e
   api.signedIn()
   backend(api)
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-06-01T12:00:00Z')
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('heading', { name: 'Portugal', level: 1 })).toBeVisible()
@@ -124,6 +122,7 @@ test('Today names the current stay and the night number', async ({ page, api }) 
   api.signedIn()
   backend(api, true)
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:00:00Z') // Lisbon 09:00, day 2 = second night at Sintra
   await page.goto(`/trips/${TRIP_ID}/today`)
   await expect(page.getByRole('heading', { name: /Day 2/ })).toBeVisible()
@@ -134,6 +133,7 @@ test('Today shows tonight\'s lodging with night number and opens it in maps', as
   api.signedIn()
   backend(api, false, true)
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:00:00Z') // day 2 = second night at Cascais
   await page.goto(`/trips/${TRIP_ID}/today`)
   const lodging = page.getByRole('region', { name: "Tonight's lodging" })
@@ -179,6 +179,7 @@ test('Today offers a transit plan for now on a city trip next leg', async ({ pag
     body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
   })
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:03:00Z')
   await page.goto(`/trips/${TRIP_ID}/today`)
   const next = page.getByRole('region', { name: 'Next leg' })
@@ -204,6 +205,7 @@ test('Today says routing is unavailable and Retry asks the server again', async 
     status: 502,
   })
   await blockTiles(page)
+  await withoutWebGL(page)
   await page.clock.setFixedTime('2027-07-13T08:00:00Z')
   await page.goto(`/trips/${TRIP_ID}/today`)
   const next = page.getByRole('region', { name: 'Next leg' })
@@ -214,4 +216,33 @@ test('Today says routing is unavailable and Retry asks the server again', async 
   const before = recomputes
   await retry.click()
   await expect.poll(() => recomputes).toBeGreaterThan(before)
+})
+
+const expense = (id: string, spent_on: string, amount_minor: number, note: string) => ({
+  id, version: 1, trip_id: TRIP_ID, day_id: null, booking_id: null, paid_by_user_id: 'u1', category: 'food',
+  amount_minor, currency: 'EUR', amount_trip_minor: amount_minor, fx_rate: '1', spent_on, note,
+  split_method: 'none', shares: [], created_at: NOW, updated_at: NOW, deleted_at: null,
+})
+
+test('Today on a day without stops still shows its bookings and what was spent against the budget', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  Object.assign(server.trips[0], { daily_budget_minor: 10000, daily_budget_currency: 'EUR' })
+  server.addDay('d3', TRIP_ID, 2) // 2027-07-14, no stops
+  server.addBooking('b2', TRIP_ID, { type: 'other', provider: 'Casa da Musica', starts_at: '2027-07-14T10:00:00Z', ends_at: '2027-07-14T12:00:00Z' })
+  server.expenses.push(expense('x-today', '2027-07-14', 4200, 'Lunch'), expense('x-other', '2027-07-13', 9900, 'Dinner'))
+  await blockTiles(page)
+  await page.clock.setFixedTime('2027-07-14T08:00:00Z')
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  await expect(page.getByRole('heading', { name: /Day 3/ })).toBeVisible()
+  await expect(page.getByText('Nothing planned for today')).toBeVisible()
+  await expect(page.getByRole('list', { name: "Today's stops" })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Next leg' })).toHaveCount(0)
+  const bookings = page.getByRole('list', { name: "Today's bookings" })
+  await expect(bookings).toContainText('Casa da Musica')
+  await expect(bookings).toContainText('Hotel Sol')
+  const spending = page.getByRole('region', { name: "Today's spending" })
+  await expect(spending).toContainText('€42.00 of €100.00') // only today's expense counts
+  await expect(spending).not.toContainText('Over budget')
+  await expect(spending.getByRole('button', { name: 'Add expense' })).toBeVisible()
 })

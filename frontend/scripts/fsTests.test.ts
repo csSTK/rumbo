@@ -19,6 +19,16 @@ describe('fsTests', () => {
   })
 })
 
+describe('fsTests on this repo', () => {
+  it('runs every noHardcodedStrings test and the scanner test through the scripts/hardcodedStrings helper', () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    const found: string[] = fsTests(root)
+    expect(found).toContain('scripts/hardcodedStrings.test.ts')
+    expect(found).toContain('src/test/noHardcodedStrings.home.test.ts')
+    expect(found.filter((f) => f.includes('noHardcodedStrings.')).length).toBeGreaterThanOrEqual(13)
+  })
+})
+
 describe('fsBackendPaths', () => {
   const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const repoRoot = resolve(frontendRoot, '..')
@@ -38,6 +48,9 @@ describe('fsBackendPaths', () => {
     const frontendFilter = ci.slice(ci.indexOf('            frontend:'), ci.indexOf('            docker:'))
     const paths = fsBackendPaths(frontendRoot)
     expect(paths).toContain('backend/src/rumbo/checklist/categories.py')
+    expect(paths).toContain('backend/src/rumbo/pois/emission_stickers.py')
+    expect(paths).toContain('backend/src/rumbo/assistant/tools/*.py')
+    expect(frontendFilter).toContain("- 'backend/src/rumbo/assistant/tools/*.py'")
     for (const path of paths) {
       expect(frontendFilter).toContain(`- '${path}'`)
     }

@@ -21,7 +21,7 @@ export interface ExpenseGroup {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number)
   const next = new Date(y, m - 1, d + days)
   return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`
@@ -30,6 +30,14 @@ function addDays(date: string, days: number): string {
 function dateLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number)
   return weekdayDate(new Date(y, m - 1, d))
+}
+
+/** "Day N · date" for the trip day at `position`, or "Day N" when the trip has no start date. */
+export function tripDayLabel(position: number, tripStart: string | null): string {
+  const n = position + 1
+  return tripStart
+    ? i18n.t('budget:dayLabel', { n, date: dateLabel(addDays(tripStart, position)) })
+    : i18n.t('budget:dayNumber', { n })
 }
 
 /** Local calendar date (YYYY-MM-DD) of today. */

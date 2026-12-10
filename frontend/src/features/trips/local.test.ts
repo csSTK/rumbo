@@ -1,7 +1,7 @@
 import Dexie from 'dexie'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeCreateEntry } from '../journal/local'
-import { enqueueChange } from '../../shared/offline/outbox'
+import { enqueueChange, onOutboxWrite } from '../../shared/offline/outbox'
 import { readNote } from '../notes/local'
 import { RumboDb, SYNC_TABLES } from '../../shared/offline/db'
 import {
@@ -165,7 +165,7 @@ describe('reading', () => {
       { id: 'l2', version: 1, trip_id: T, from_stop_id: 's2', to_stop_id: 's3', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [], deleted_at: NOW },
     ])
     expect(await readLegs(db, T)).toEqual([
-      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true },
+      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true, low_emission_zones: null },
     ])
   })
 })
@@ -763,6 +763,22 @@ describe('stays', () => {
     expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null, id])
   })
 
+  it('changing the nights notifies the outbox listeners only after the transaction, never inside it', async () => {
+    await seedStays()
+    const seen: Array<boolean> = []
+    const off = onOutboxWrite(() => seen.push(Dexie.currentTransaction != null))
+    try {
+      await writeSetStayNights(db, 'A', 3)
+      await writeSetStayNights(db, 'A', 1)
+    } finally {
+      off()
+    }
+    // A listener that starts async work (the sync engine) must not run inside the write transaction:
+    // real IndexedDB commits it early (PrematureCommitError) while that work is pending.
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((inside) => !inside)).toBe(true)
+  })
+
   it('nights + adds days after the stay last day; nights - removes its last days with their unsynced stops', async () => {
     await seedStays()
     await writeSetStayNights(db, 'A', 3)
@@ -1188,5 +1204,22 @@ describe('trip origin', () => {
     const legs = await readOriginLegs(db, T)
     expect(legs.map((l) => [l.origin_end, l.stop_id])).toEqual([['start', 's1'], ['end', 's3']])
     expect(await readLegs(db, T)).toEqual([])
+  })
+})
+
+describe('readLegs low-emission zones', () => {
+  const row = (id: string, extra: Record<string, unknown>) => ({
+    id, version: 1, trip_id: T, from_stop_id: 's1', to_stop_id: 's2', mode: 'drive', distance_m: 5, duration_s: 6,
+    geometry: null, toll_countries: [], deleted_at: null, ...extra,
+  })
+  it('passes null, an empty list and a list through', async () => {
+    const zones = [{ osm_ref: 'relation/1', name: 'Umweltzone Berlin', country_code: 'DE', website: null }]
+    await db.route_legs.bulkPut([row('a', {}), row('b', { low_emission_zones: null }), row('c', { low_emission_zones: [] }), row('d', { low_emission_zones: zones })])
+    const legs = await readLegs(db, T)
+    const by = (id: string) => legs.find((l) => l.id === id)?.low_emission_zones
+    expect(by('a')).toBeNull()
+    expect(by('b')).toBeNull()
+    expect(by('c')).toEqual([])
+    expect(by('d')).toEqual(zones)
   })
 })

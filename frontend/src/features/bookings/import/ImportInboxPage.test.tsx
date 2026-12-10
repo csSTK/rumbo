@@ -386,3 +386,63 @@ describe('file wording', () => {
     expect(screen.getAllByText(/Imported file/)).toHaveLength(1)
   })
 })
+
+describe('original not attached notice', () => {
+  const confirmUrl = '/api/inbox/emails/e1/drafts/0/confirm'
+  const booking = { id: 'b1', trip_id: TRIP_A, version: 1 }
+  const notice = "Booking saved. The original file couldn't be attached."
+
+  it('shows a notice with a link to the booking when the original could not be attached, and keeps it after the refetch', async () => {
+    let confirmed = false
+    await setup([], (c) => {
+      if (c.url === confirmUrl) {
+        confirmed = true
+        return Response.json({ ...booking, original_missing: true }, { status: 201 })
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        return Response.json([email('e1', { drafts: [draft(0, confirmed ? { confirmed_booking_id: 'b1' } : {}), draft(1)] })])
+      }
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
+    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open booking' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings/b1`)
+  })
+
+  it('keeps the notice when the confirmed email leaves the list', async () => {
+    let confirmed = false
+    await setup([], (c) => {
+      if (c.url === confirmUrl) {
+        confirmed = true
+        return Response.json({ ...booking, original_missing: true }, { status: 201 })
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') return Response.json(confirmed ? [] : [email('e1')])
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open booking' })).toBeInTheDocument()
+  })
+
+  it('shows no notice when the original is attached', async () => {
+    let confirmed = false
+    await setup([], (c) => {
+      if (c.url === confirmUrl) {
+        confirmed = true
+        return Response.json({ ...booking, original_missing: false }, { status: 201 })
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        return Response.json([email('e1', { drafts: [draft(0, confirmed ? { confirmed_booking_id: 'b1' } : {}), draft(1)] })])
+      }
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
+    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    expect(screen.queryByText(notice)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open booking' })).toBeNull()
+  })
+})

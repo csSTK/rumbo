@@ -251,7 +251,11 @@ describe('TripPage opens Today', () => {
     const onOpenToday = vi.fn()
     renderPage({ onOpenToday })
     await screen.findByRole('heading', { name: 'Portugal' })
-    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1))
+    // Today opens once the live queries have delivered the days and the places of their stops (placesSynced, a
+    // second live query with no DOM of its own). The stop marker shows the days read already carry the stop's
+    // place, the closest observable; the call itself is then awaited with the local-write timeout.
+    await screen.findByRole('img', { name: 'Lisbon' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await waitFor(() => expect(onOpenToday).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   })
 
   // Trip day 0 is 2027-06-01. At 2027-06-01T20:00Z it is still June 1 in Lisbon (UTC+1) but already June 2 in Auckland.
@@ -375,9 +379,9 @@ describe('TripPage phone header', () => {
     await openMenu()
     const items = within(await screen.findByRole('menu', { name: 'Trip actions' })).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual([
-      'Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
+      'Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story',
       expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
-      expect.stringContaining('Subscribe'), 'Delete trip',
+      expect.stringContaining('Subscribe'), 'Duplicate trip', 'Save as template', 'Delete trip',
     ])
     expect(screen.getByRole('menuitem', { name: 'Packing list' })).toHaveAttribute('href', '/trips/$tripId/checklist')
     expect(screen.getByRole('menuitem', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')
@@ -462,6 +466,46 @@ describe('TripPage tab bar', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'More' }))
     expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Members' })).toBeInTheDocument()
+  })
+
+  it.each(['owner', 'editor', 'viewer'] as const)('offers Duplicate trip and Save as template on the phone to a %s', async (role) => {
+    await setup([], role)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Duplicate trip' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save as template' }))
+    expect(await screen.findByRole('dialog', { name: 'Save as template' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Template name')).toHaveValue('Portugal')
+  })
+
+  it('opens the new trip and closes the Duplicate dialog after a duplicate', async () => {
+    await setup([])
+    const base = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) =>
+        url === `/api/trips/${TRIP_ID}/duplicate`
+          ? Promise.resolve(Response.json({ ...trip, id: 'new-trip', title: 'Portugal' }, { status: 201 }))
+          : base(url, init),
+      ),
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/trips/$tripId', params: { tripId: 'new-trip' }, search: { overview: true } }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Duplicate trip' })).not.toBeInTheDocument())
+  })
+
+  it.each(['owner', 'editor', 'viewer'] as const)('offers Duplicate trip and Save as template on desktop to a %s', async (role) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([], role)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Save as template' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    expect(await screen.findByRole('dialog', { name: 'Duplicate trip' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Portugal')
   })
 
   it('Map collapses the day sheet to its peek, Plan expands it again', async () => {
@@ -579,6 +623,21 @@ describe('desktop layout', () => {
       removeEventListener: () => {},
     }))
   }
+
+  it('hides the trip header (Edit and Delete) while the assistant is open and brings it back after', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete trip' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete trip' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete trip' })).toBeInTheDocument()
+  })
 
   it('uses the phone layout with the resize handle by default', async () => {
     await setup([twoStopDay()])
@@ -752,12 +811,26 @@ describe('day sheet', () => {
     expect(screen.getByText(/can only be refreshed online/)).toBeInTheDocument()
   })
 
-  it('does not ask the server for warnings while offline', async () => {
+  it('shows the last stored warnings while offline', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [issue('budget', 'Over budget.')] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
     setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
     renderPage()
     await screen.findByRole('region', { name: 'Day plan' })
-    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(false)
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/feasibility'))).toBe(true),
+    )
+  })
+
+  it('hints that warnings may be out of date when they are the stored copy', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [] })
+    await db.setMeta(`feasibility:${TRIP_ID}`, [issue('budget', 'Over budget.')])
+    setOnline(false)
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
+    renderPage()
+    expect(await screen.findByText('Showing saved warnings. They may be out of date.')).toBeInTheDocument()
+    expect(screen.queryByText(/until your edits sync/)).not.toBeInTheDocument()
   })
 
   it('hints that warnings may be out of date while offline with pending edits', async () => {
@@ -1143,7 +1216,8 @@ describe('TripPage ETAs', () => {
       schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    // The day rows come from the local store's live queries (Dexie read plus re-render), which stall under load.
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
     expect(screen.queryByText(/Times may be outdated/)).not.toBeInTheDocument()
     setOnline(false)
@@ -1192,7 +1266,7 @@ describe('day and stop links in assistant replies', () => {
     await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Check Day 2 first.') })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: /Day 2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open day Day 2' }))
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     expect(sheet).toHaveAttribute('data-snap', 'half')
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
@@ -1204,8 +1278,43 @@ describe('day and stop links in assistant replies', () => {
     await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Stop at Estoril.') })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: /Estoril/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show Estoril on its day' }))
     expect(await screen.findByRole('region', { name: 'Stop details' })).toBeInTheDocument()
+  })
+})
+
+describe('way back from the assistant', () => {
+  it('returns to the Plan tab with the same day at half height', async () => {
+    await setup([twoStopDay(), day('d2', 1, [stop('s3', 'Cascais', -9.42, 38.7, 0)])], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'half')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    expect(screen.queryByRole('navigation', { name: 'Trip' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Assistant' })).getByText('Plan')).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to plan' }))
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+    expect(await screen.findByText('Cascais')).toBeInTheDocument()
+  })
+
+  it('returns to the Map tab with the sheet at its peek', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage({ view: 'map' })
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'peek')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to map' }))
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toHaveAttribute('data-snap', 'peek')
+  })
+
+  it('closes the chat with Escape and brings the day sheet back', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
   })
 })
 
@@ -1218,7 +1327,7 @@ describe('assistant context chip with an open stop', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
     const chat = await screen.findByRole('region', { name: 'Assistant' })
     expect(await within(chat).findByRole('button', { name: 'Remove Sintra from the question' })).toBeInTheDocument()
-    await userEvent.click(within(chat).getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(within(chat).getByRole('button', { name: 'Back to plan' }))
 
     // The day sheet is back with the detail closed; the next chat gets the day only.
     await screen.findByRole('region', { name: 'Day plan' })
@@ -1238,7 +1347,7 @@ describe('assistant chat when the connection drops', () => {
     expect(screen.queryByRole('region', { name: 'Day plan' })).not.toBeInTheDocument()
     setOnline(false)
     expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back to plan' }))
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
@@ -1351,7 +1460,7 @@ describe('suggest chargers for EV range warnings', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Ionity Sintra to the day.')
-    expect(screen.queryByRole('button', { name: /from the route/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^.+ from the route$/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
   })
 

@@ -631,3 +631,96 @@ async def test_apply_keeps_the_leg_of_a_kept_pair_with_an_unchanged_place(  # ty
     )
     assert kept is not None and kept.deleted_at is None
     assert len(router.calls) == 1  # only the new pair Old two -> New cafe
+
+
+async def test_apply_after_a_stay_day_delete_keeps_nights_equal_to_live_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    """Deleting a day of a stay lowers its nights (rumbo-11y.111); the reflow apply of another
+    day of that stay leaves nights = live days, no 500."""
+    a, t, day, stops = await _setup(make_actor, db_session)
+    place = await db_session.get(Place, uuid.UUID(str(await _place(db_session, "Sintra"))))
+    assert place is not None
+    place.external_ref = f"osm:{uuid.uuid4()}"
+    await db_session.commit()
+    r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 3})
+    assert r.status_code == 201, r.text
+    stay = r.json()
+    days = await _days(a, t)
+    assert [d["stay_id"] for d in days] == [None] + [stay["id"]] * 3  # an undated trip appends
+    target = days[1]
+    await _stop(a, t, target["id"], await _place(db_session, "Stay stop"), kind="sight")
+    run = await _reflow(a, db_session, llm, t, target, [reply(reflow_json([rs("New cafe")]))])
+    assert (await a.delete(f"/api/trips/{t}/days/{days[3]['id']}")).status_code == 204
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    live = await _days(a, t)
+    assert len(live) == 3
+    got = (await a.get(f"/api/trips/{t}/stays")).json()
+    assert [(s["nights"], sum(1 for d in live if d["stay_id"] == s["id"])) for s in got] == [(2, 2)]
+
+
+async def test_apply_for_a_day_deleted_with_its_stay_is_409_not_500(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, day, stops = await _setup(make_actor, db_session)
+    place = await db_session.get(Place, uuid.UUID(str(await _place(db_session, "Sintra"))))
+    assert place is not None
+    place.external_ref = f"osm:{uuid.uuid4()}"
+    await db_session.commit()
+    r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 1})
+    assert r.status_code == 201, r.text
+    target = (await _days(a, t))[1]
+    await _stop(a, t, target["id"], await _place(db_session, "Stay stop"), kind="sight")
+    run = await _reflow(a, db_session, llm, t, target, [reply(reflow_json([rs("New cafe")]))])
+    assert (await a.delete(f"/api/trips/{t}/days/{target['id']}")).status_code == 204
+    assert (await a.get(f"/api/trips/{t}/stays")).json() == []  # emptied stay is gone
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 409, r.text
+    assert [d["id"] for d in await _days(a, t)] == [day["id"]]
+
+
+async def test_apply_routes_the_legs_of_a_kept_stop_whose_place_changes(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    """A kept stop moved to another place loses its legs in update_stop; the same apply must
+    route its pairs again (live legs, router called for them)."""
+    from sqlalchemy import select as _select
+
+    from rumbo.trips.models import RouteLeg
+    from tests.helpers.routing import FakeRouter as RoutingFake
+    from tests.helpers.routing import _use
+
+    a, t, day, stops = await _setup(make_actor, db_session)
+    db_session.add(_leg(t, stops[0], stops[1], km=5))
+    await db_session.commit()
+    run = await _reflow(
+        a,
+        db_session,
+        llm,
+        t,
+        day,
+        [reply(reflow_json([rs("Old one", keep=0), rs("Old two", keep=1)]))],
+    )
+    elsewhere = await _place(db_session, "Elsewhere")
+    proposal = json.loads(json.dumps(run.proposal))
+    proposal["days"][0]["stops"][1]["place_id"] = elsewhere
+    run.proposal = proposal
+    await db_session.commit()
+    router = RoutingFake()
+    _use(a, router)
+    r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
+    assert r.status_code == 200, r.text
+    live = list(
+        await db_session.scalars(
+            _select(RouteLeg)
+            .where(
+                RouteLeg.from_stop_id == uuid.UUID(stops[0]["id"]),
+                RouteLeg.to_stop_id == uuid.UUID(stops[1]["id"]),
+                RouteLeg.deleted_at.is_(None),
+            )
+            .execution_options(populate_existing=True)
+        )
+    )
+    assert len(live) == 1
+    assert len(router.calls) == 1

@@ -6,6 +6,18 @@ import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { DocumentsPage } from './DocumentsPage'
 import { expiryBadge } from './expiry'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import type { ReactElement } from 'react'
+
+function routed(page: ReactElement) {
+  const root = createRootRoute()
+  const documents = createRoute({ getParentRoute: () => root, path: '/documents', component: () => page })
+  const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: () => null })
+  return createRouter({
+    routeTree: root.addChildren([documents, settings]),
+    history: createMemoryHistory({ initialEntries: ['/documents'] }),
+  })
+}
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -32,9 +44,7 @@ describe('DocumentsPage in German', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(docs))))
     await i18n.changeLanguage('de')
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentsPage />
-      </QueryClientProvider>,
+      <RouterProvider router={routed(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DocumentsPage /></QueryClientProvider>)} />
     )
     expect(await screen.findByRole('heading', { name: 'Dokumente' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Reisepässe' })).toBeInTheDocument()
@@ -58,9 +68,7 @@ describe('DocumentsPage in German', () => {
     )
     await i18n.changeLanguage('de')
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentsPage />
-      </QueryClientProvider>,
+      <RouterProvider router={routed(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DocumentsPage /></QueryClientProvider>)} />
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Dokument hinzufügen' }))
     const dialog = screen.getByRole('dialog', { name: 'Dokument hinzufügen' })

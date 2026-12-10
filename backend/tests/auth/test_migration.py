@@ -27,3 +27,47 @@ def test_auth_migration_upgrades_and_downgrades(database_url: str) -> None:
 
     command.upgrade(config, "head")
     assert AUTH_TABLES <= _tables(url)
+
+
+def test_login_code_migration_keeps_existing_tokens_and_round_trips(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    columns_sql = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'magic_link_tokens' AND column_name IN "
+        "('nonce_hash', 'device_hint', 'code_hash', 'code_expires_at', 'code_attempts')"
+    )
+
+    command.upgrade(config, "0063")
+    assert not asyncio.run(_run(url, columns_sql))
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO magic_link_tokens (id, email, token_hash, expires_at) "
+            "VALUES (gen_random_uuid(), 'old@example.com', 'h1', now() + interval '1 hour')",
+        )
+    )
+
+    command.upgrade(config, "head")
+    assert len(asyncio.run(_run(url, columns_sql))) == 5
+    rows = asyncio.run(
+        _run(
+            url,
+            "SELECT concat_ws('|', nonce_hash IS NULL, code_attempts) "
+            "FROM magic_link_tokens WHERE token_hash = 'h1'",
+        )
+    )
+    assert rows == ["t|0"]
+    indexes = asyncio.run(
+        _run(url, "SELECT indexname FROM pg_indexes WHERE tablename = 'magic_link_tokens'")
+    )
+    assert any("nonce_hash" in i for i in indexes)
+
+    command.downgrade(config, "0063")
+    assert not asyncio.run(_run(url, columns_sql))
+    command.upgrade(config, "head")
+    assert len(asyncio.run(_run(url, columns_sql))) == 5

@@ -55,6 +55,48 @@ function setup(extra: Record<string, () => Response> = {}) {
 }
 
 describe('ChatSheet proposal preview', () => {
+  it('moves focus into the input when the sheet goes from hidden to visible', async () => {
+    stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([]),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const sheet = (hidden: boolean) => (
+      <QueryClientProvider client={client}>
+        <ChatSheet tripId={TRIP} canConfirm hidden={hidden} onClose={() => {}} />
+      </QueryClientProvider>
+    )
+    const view = render(sheet(true))
+    const box = (await screen.findByRole('textbox', { name: 'Message', hidden: true })) as HTMLInputElement
+    await waitFor(() => expect(box).toBeEnabled())
+    box.blur()
+    view.rerender(sheet(false))
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+  })
+
+  it('sets no map preview while the sheet is closed but mounted, and sets it on reopen', async () => {
+    const calls = stubApi({
+      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([session]),
+      'GET /api/chat-sessions/s1/messages': () => json([message]),
+      'GET /api/chat-messages/a1/preview?ops=0%2C1': () => json(previewOut),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const sheet = (hidden: boolean) => (
+      <QueryClientProvider client={client}>
+        <ChatSheet tripId={TRIP} canConfirm hidden={hidden} onClose={() => {}} />
+      </QueryClientProvider>
+    )
+    const view = render(sheet(true))
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/chat-sessions/s1/messages')).toBe(true))
+    await new Promise((r) => setTimeout(r, 400))
+    expect(calls.some((c) => c.key.includes('/preview'))).toBe(false)
+    expect(getSnapshot().preview).toBeNull()
+    view.rerender(sheet(false))
+    await waitFor(() => expect(getSnapshot().preview?.added).toEqual([{ lat: 38.8, lon: -9.4, name: 'Sintra' }]))
+    view.rerender(sheet(true))
+    expect(getSnapshot().preview).toBeNull()
+  })
+
   it('sets the map preview while the card is visible', async () => {
     setup()
     await screen.findByRole('group', { name: 'Proposed changes' })

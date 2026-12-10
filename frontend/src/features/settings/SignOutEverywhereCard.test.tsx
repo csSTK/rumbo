@@ -10,12 +10,12 @@ import { SignOutEverywhereCard } from './SignOutEverywhereCard'
 const syncNow = vi.hoisted(() => vi.fn(async () => 'ok'))
 vi.mock('../../shared/offline/instance', () => ({ syncEngine: { syncNow } }))
 
-function setup(language: 'en' | 'de' = 'en') {
+async function setup(language: 'en' | 'de' = 'en') {
   const logoutAll = vi.spyOn(api, 'logoutAll').mockResolvedValue(undefined)
   const client = new QueryClient()
   client.setQueryData(['trips'], [{ id: 't1' }])
   const onSignedOut = vi.fn()
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <SignOutEverywhereCard onSignedOut={onSignedOut} />
     </QueryClientProvider>,
@@ -32,7 +32,7 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('SignOutEverywhereCard', () => {
   it('asks for confirmation before ending all sessions', async () => {
-    const { logoutAll } = setup()
+    const { logoutAll } = await setup()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent(/every device, including this one/i)
@@ -40,7 +40,7 @@ describe('SignOutEverywhereCard', () => {
   })
 
   it('cancel keeps the session', async () => {
-    const { logoutAll, onSignedOut } = setup()
+    const { logoutAll, onSignedOut } = await setup()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -49,7 +49,7 @@ describe('SignOutEverywhereCard', () => {
   })
 
   it('confirming ends all sessions, forgets cached data and leaves like a sign-out', async () => {
-    const { logoutAll, client, onSignedOut } = setup()
+    const { logoutAll, client, onSignedOut } = await setup()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out everywhere' }))
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
@@ -59,7 +59,7 @@ describe('SignOutEverywhereCard', () => {
 
   it('syncs first and warns about changes that are still unsynced', async () => {
     await db.outbox.put({ key: 'trips:t1', table: 'trips', id: 't1', base_version: 1, deleted: false, data: {}, rev: 1 })
-    setup()
+    await setup()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(syncNow).toHaveBeenCalled()
@@ -67,7 +67,7 @@ describe('SignOutEverywhereCard', () => {
   })
 
   it('shows an error and keeps the user signed in when it fails', async () => {
-    const { logoutAll, onSignedOut, client } = setup()
+    const { logoutAll, onSignedOut, client } = await setup()
     logoutAll.mockRejectedValue(new Error('network down'))
     await userEvent.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out everywhere' }))
@@ -76,14 +76,14 @@ describe('SignOutEverywhereCard', () => {
     expect(client.getQueryData(['trips'])).toBeDefined()
   })
 
-  it('is disabled while offline', () => {
+  it('is disabled while offline', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    setup()
+    await setup()
     expect(screen.getByRole('button', { name: 'Sign out on all devices' })).toBeDisabled()
   })
 
   it('is translated (de)', async () => {
-    setup('de')
+    await setup('de')
     await userEvent.click(screen.getByRole('button', { name: 'Auf allen Geräten abmelden' }))
     expect(await screen.findByRole('button', { name: 'Überall abmelden' })).toBeInTheDocument()
   })

@@ -1,6 +1,5 @@
 {
   "title": "Assistant",
-  "close": "Close assistant",
   "send": "Send",
   "messageLabel": "Message",
   "placeholder": "Ask the assistant",
@@ -19,6 +18,7 @@
     "get_day": "Reading the day…",
     "search_places": "Searching places…",
     "search_accommodation": "Searching stays…",
+    "search_travel": "Searching travel options…",
     "get_route_leg": "Checking drive times…",
     "run_feasibility": "Checking the plan…",
     "get_budget_summary": "Checking the budget…",
@@ -101,6 +101,42 @@
     "openDay": "Open day {{name}}",
     "openStop": "Show {{name}} on its day"
   },
+  "travel": {
+    "kind": {
+      "flight": "Flight",
+      "train": "Train",
+      "bus": "Bus",
+      "ferry": "Ferry",
+      "accommodation": "Stay"
+    },
+    "region": "Travel options",
+    "approx": "approx. {{price}}",
+    "approxBasis": "approx. {{price}} {{basis}}",
+    "basis": {
+      "total": "total",
+      "per_night": "per night",
+      "per_person": "per person"
+    },
+    "estimateNote": "Prices are estimates from a web search and can differ on the booking site.",
+    "arrives": "arrives {{time}}",
+    "stayDates": "{{checkIn}} to {{checkOut}}",
+    "newTab": "(opens in a new tab)",
+    "searchOn": "Search on…",
+    "site": {
+      "google_flights": "Google Flights",
+      "booking": "Booking.com",
+      "google_hotels": "Google Hotels",
+      "trip_com": "Trip.com",
+      "rome2rio": "Rome2rio",
+      "google_maps": "Google Maps"
+    },
+    "disabled": "Web search is off, so you only get search links. You can turn it on in the AI settings.",
+    "disabledLink": "Open AI settings",
+    "unsupported": "Your AI provider has no web search, so you only get search links.",
+    "search_failed": "The search did not work this time. Use the links below instead.",
+    "search_limit": "That is the most travel searches for one message. Use the search links for the other places, or ask again in a new message.",
+    "afterBooking": "After you book, import the confirmation in Bookings, or tell the assistant which one you booked so it can propose it for your plan."
+  },
   "places": {
     "day": "Day",
     "dayOption": "Day {{n}}",
@@ -162,5 +198,19 @@
       "transfers": "Which transfers between my stays still need transport?"
     },
     "asksAssistant": "Sends a question to the assistant"
+  },
+  "back": {
+    "plan": {
+      "label": "Back to plan",
+      "text": "Plan"
+    },
+    "map": {
+      "label": "Back to map",
+      "text": "Map"
+    },
+    "trip": {
+      "label": "Back to trip",
+      "text": "Trip"
+    }
   }
 }

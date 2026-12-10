@@ -20,9 +20,9 @@ function failWith(response: Response | Error) {
   )
 }
 
-function setup(language: 'en' | 'de' = 'en') {
+async function setup(language: 'en' | 'de' = 'en') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <ChargerSuggestions tripId={TRIP} legId={LEG} onMarkers={vi.fn()} onPick={vi.fn()} />
     </QueryClientProvider>,
@@ -38,14 +38,14 @@ async function openSuggestions(name = 'Suggest chargers') {
 describe('ChargerSuggestions errors', () => {
   it('asks the user to try again in a minute when the search is rate limited (429)', async () => {
     failWith(Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }))
-    setup()
+    await setup()
     expect(await openSuggestions()).toHaveTextContent('Too many searches. Try again in a minute.')
     expect(screen.queryByText('Could not load charger suggestions. Try again later.')).not.toBeInTheDocument()
   })
 
   it('explains why there are no suggestions for the leg (422)', async () => {
     failWith(Response.json({ code: 'validation_error', message: 'Leg is within EV range' }, { status: 422 }))
-    setup()
+    await setup()
     expect(await openSuggestions()).toHaveTextContent(
       'No charger suggestions for this leg. It may be within your EV range or have no route yet.',
     )
@@ -53,13 +53,13 @@ describe('ChargerSuggestions errors', () => {
 
   it('shows the load failure for a provider error (502)', async () => {
     failWith(Response.json({ code: 'bad_gateway', message: 'POI search failed' }, { status: 502 }))
-    setup()
+    await setup()
     expect(await openSuggestions()).toHaveTextContent('Could not load charger suggestions. Try again later.')
   })
 
   it('shows the connection message when the request never reaches the server', async () => {
     failWith(new TypeError('Failed to fetch'))
-    setup()
+    await setup()
     expect(await openSuggestions()).toHaveTextContent(
       'Could not reach the server. Check your connection and try again.',
     )
@@ -67,7 +67,7 @@ describe('ChargerSuggestions errors', () => {
 
   it('shows the rate limit message in German (du-form)', async () => {
     failWith(Response.json({ code: 'rate_limited', message: 'Too many POI searches' }, { status: 429 }))
-    setup('de')
+    await setup('de')
     expect(await openSuggestions('Ladesäulen vorschlagen')).toHaveTextContent(
       'Zu viele Suchen. Versuch es in einer Minute nochmal.',
     )

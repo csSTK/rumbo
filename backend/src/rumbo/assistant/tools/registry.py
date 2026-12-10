@@ -9,12 +9,14 @@ from rumbo.assistant.tools.bookings import BOOKINGS_TOOLS
 from rumbo.assistant.tools.budget import BUDGET_TOOLS
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import READ_TOOLS
+from rumbo.assistant.tools.travel import TRAVEL_TOOLS
 from rumbo.assistant.tools.weather import WEATHER_TOOLS
 from rumbo.integrations.llm.types import ToolSpec
 
 ALL_TOOLS: tuple[Tool, ...] = (
     *READ_TOOLS,
     *WEATHER_TOOLS,
+    *TRAVEL_TOOLS,
     *BOOKINGS_TOOLS,
     *BUDGET_TOOLS,
     *PROPOSAL_TOOLS,

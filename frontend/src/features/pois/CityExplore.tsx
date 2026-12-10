@@ -8,6 +8,7 @@ import type { Bbox } from "../trips/api";
 import type { MapMarker } from "../map/TripMap";
 import { RowMenu, type RowMenuItem } from "../../shared/ui/RowMenu";
 import { CheckIcon, PlusIcon } from "../trips/day/icons";
+import { wishlistSaveStatus } from "../wishlist/saveStatus";
 import { CITY_POI_CATEGORIES, type CityPoiCategory, POI_CHIP_LABEL, type Poi, poiNearbyQuery } from "./api";
 import { CHIP_DEBOUNCE_MS, useDebouncedValue } from "./useDebouncedValue";
 import "./pois.css";
@@ -22,7 +23,7 @@ export interface CityExploreProps {
   /** Collects a result as a candidate for a vote (editors). */
   onAddToVote?: (poi: Poi) => void;
   /** Saves a result to the trip wishlist (editors). */
-  onSaveToWishlist?: (poi: Poi) => void;
+  onSaveToWishlist?: (poi: Poi) => Promise<"saved" | "already"> | void;
   /** Result markers for the map; an empty list when cleared or unmounted. */
   onMarkers: (markers: MapMarker[]) => void;
 }
@@ -40,6 +41,8 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  // The text of a failed wishlist save, so the status line shows it as an alert.
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
 
   // The chips update at once; the search waits for a short pause so a burst of toggles sends one request.
@@ -72,9 +75,10 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
     setCategories((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
   }
 
-  function save(poi: Poi) {
-    onSaveToWishlist?.(poi);
-    setAdded(t("wishlist:savedToWishlist", { name: poi.name }));
+  async function save(poi: Poi) {
+    const status = await wishlistSaveStatus(() => onSaveToWishlist?.(poi), poi.name, t);
+    setSaveFailure(status.error ? status.text : null);
+    setAdded(status.text);
   }
 
   function add(poi: Poi) {
@@ -106,7 +110,7 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
       )}
 
       {added && (
-        <p role="status" className="day-sheet__hint">
+        <p role={added === saveFailure ? "alert" : "status"} className={added === saveFailure ? "day-sheet__notice" : "day-sheet__hint"}>
           {added}
         </p>
       )}
@@ -125,7 +129,7 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
         {pois?.map((p) => {
           const isAdded = addedIds.has(p.id);
           const menu: RowMenuItem[] = [];
-          if (canEdit && onSaveToWishlist) menu.push({ key: "wishlist", label: t("wishlist:saveToWishlist"), onSelect: () => save(p) });
+          if (canEdit && onSaveToWishlist) menu.push({ key: "wishlist", label: t("wishlist:saveToWishlist"), onSelect: () => void save(p) });
           if (canEdit && onAddToVote) menu.push({ key: "vote", label: t("addToVote"), onSelect: () => onAddToVote(p) });
           return (
             <li key={p.id} className="city-explore__item" aria-current={highlightId === p.id || undefined}>

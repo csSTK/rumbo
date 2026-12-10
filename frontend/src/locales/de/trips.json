@@ -21,6 +21,7 @@
     "cancel": "Abbrechen"
   },
   "page": {
+    "quickSetup": "Orte & Nächte",
     "collapsePanel": "Bereich verkleinern",
     "expandPanel": "Bereich erweitern",
     "allTrips": "Alle Reisen",
@@ -34,6 +35,7 @@
     "wishlist": "Merkliste",
     "loadFailed": "Diese Reise konnte nicht geladen werden.",
     "warningsStale": "Warnungen sind evtl. veraltet, bis deine Änderungen synchronisiert sind.",
+    "warningsCached": "Gespeicherte Warnungen werden angezeigt. Sie sind evtl. veraltet.",
     "edit": "Reise bearbeiten",
     "delete": "Reise löschen",
     "deleteTitle": "Diese Reise löschen?",
@@ -154,5 +156,37 @@
     "trigger": "Mehr",
     "label": "Reiseaktionen",
     "export": "Exportieren"
+  },
+  "quickSetup": {
+    "title": "Orte & Nächte",
+    "intro": "Füge die Orte hinzu, an denen du übernachtest, und wie viele Nächte jeweils. Alles andere hat Zeit.",
+    "empty": "Noch keine Orte. Suche unten eine Stadt oder Region.",
+    "nights_one": "{{count}} Nacht",
+    "nights_other": "{{count}} Nächte",
+    "fewer": "Weniger Nächte in {{place}}",
+    "more": "Mehr Nächte in {{place}}",
+    "failed": "Diese Änderung konnte nicht auf diesem Gerät gespeichert werden.",
+    "done": "Fertig",
+    "stepper": "Nächte in {{place}}",
+    "moreActions": "Weitere Aktionen für {{place}}",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "remove": "Entfernen",
+    "status_one": "{{placed}} von {{count}} Nacht zugeordnet · {{open}} ohne Ort",
+    "status_other": "{{placed}} von {{count}} Nächten zugeordnet · {{open}} ohne Ort",
+    "allPlaced_one": "Die {{count}} Nacht ist zugeordnet",
+    "allPlaced_other": "Alle {{count}} Nächte sind zugeordnet"
+  },
+  "fuel": {
+    "title": "Spritkosten",
+    "consumption": "Verbrauch ({{unit}}/100 km)",
+    "price": "Preis pro {{unit}}",
+    "litre": "Liter",
+    "currency": "Preiswährung",
+    "consumptionInvalid": "Gib einen gültigen Verbrauch ein oder lass das Feld leer.",
+    "priceInvalid": "Gib einen gültigen Preis ein oder lass das Feld leer.",
+    "afterSync": "Die Schätzung in der Reisewährung erscheint nach der nächsten Synchronisierung.",
+    "syncFirst": "Diese Reise wurde noch nicht synchronisiert. Geh online und trag die Spritkosten danach ein.",
+    "titleEv": "Ladekosten"
   }
 }

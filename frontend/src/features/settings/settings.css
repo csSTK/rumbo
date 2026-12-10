@@ -142,6 +142,7 @@
 }
 
 .settings__segment-label {
+  pointer-events: none; /* clicks land on the radio overlay */
   display: flex;
   flex: 1;
   align-items: center;
@@ -207,11 +208,24 @@
   padding: 0 var(--space-7);
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--size-touch);
+  border-radius: var(--radius-control);
   color: var(--color-accent);
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
   text-decoration: none;
+}
+
+.settings__back:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+/* The page already pads its cards and title, so the top link lines up with them. */
+.settings__back--top {
+  margin: 0 auto;
+  padding: 0;
 }
 
 @keyframes settings-in {

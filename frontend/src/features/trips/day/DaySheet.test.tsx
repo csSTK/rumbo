@@ -519,7 +519,7 @@ describe("DaySheet itinerary", () => {
     const empty = within(stay).getByRole("button", { name: "Day 1" });
     expect(empty).toBeInTheDocument();
     expect(within(empty).queryByText("Ideas")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /More nights|Fewer nights/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(?:More|Fewer) nights in .+$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add hotel" })).not.toBeInTheDocument();
   });
 
@@ -610,7 +610,10 @@ describe("DaySheet save to wishlist", () => {
     await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, { role: "viewer" });
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
     expect(await screen.findByText("Gulbenkian")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /to wishlist/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Save (.+ )?to wishlist$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions for Gulbenkian" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Save to wishlist" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Add to vote" })).toBeNull();
     nearbyResults = [];
   });
 });

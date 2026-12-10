@@ -97,9 +97,12 @@ async def purge_inbound_mail(_session: AsyncSession, now: datetime) -> int:
     await _sweep_orphans(sessionmaker, storage, now)
     # temp files of crashed writes, in the inbound dir and in the documents/attachments root
     stale = (now - ORPHAN_GRACE).timestamp()
-    for target in (storage, FileStorage(settings.storage_dir)):
-        with contextlib.suppress(Exception):
+    for kind, target in (("inbound", storage), ("storage_dir", FileStorage(settings.storage_dir))):
+        try:
             await target.sweep_temp_files(older_than=stale)
+        except Exception as exc:
+            # kind and exception type only: no paths, no mail content
+            logger.warning("temp file sweep failed (%s): %s", kind, type(exc).__name__)
     return purged
 
 

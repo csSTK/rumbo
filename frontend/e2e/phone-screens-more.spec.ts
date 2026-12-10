@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { type ApiMock, expect, test } from './fixtures/api'
 import { appRendered, blockTiles, boxSettled, line, scrollIdle, scrollInfo, touch, type Point } from './fixtures/phone'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 
@@ -201,10 +202,12 @@ test.describe('phone screens, second pass', () => {
     const before = await scrollInfo(message)
     expect(before?.max, '30 messages overflow the sheet').toBeGreaterThan(100)
     // The latest messages are in view on open, so drag the content down to reach earlier ones (up if not yet at the end).
-    const area = await boxSettled(chat)
+    // The messages scroll inside their own region (the composer is a fixed row below it): swipe within that region.
+    const area = await boxSettled(chat.locator('.chat__scroll'))
     const mid = area.y + area.height / 2
-    if (before!.top >= before!.max - 1) await touch(page, [line({ x: 195, y: mid - 100 }, { x: 195, y: mid + 100 }, 15)])
-    else await swipeUp(page, { x: 195, y: mid + 100 }, 200)
+    const reach = area.height / 2 - 20
+    if (before!.top >= before!.max - 1) await touch(page, [line({ x: 195, y: mid - reach }, { x: 195, y: mid + reach }, 15)])
+    else await swipeUp(page, { x: 195, y: mid + reach }, reach * 2)
     await expect.poll(async () => (await scrollInfo(message))?.top ?? -1, { message: 'messages scrolled' }).not.toBe(before!.top)
     expect(await noOverflow(page)).toBeLessThanOrEqual(390)
   })
@@ -227,6 +230,7 @@ test.describe('phone screens, second pass', () => {
   })
 
   test('transit plan on a city-trip leg: loaded plan fits the phone width', async ({ page, api }) => {
+    await pinClock(page, NOW) // before the trip (2026-11-25), so the trip page opens the plan
     baseMocks(api)
     await blockTiles(page)
     api.mock('GET', '/api/auth/config', { body: { dev_login: false, transit_plans: true, transit_sources_url: 'https://transitous.org/sources' } })

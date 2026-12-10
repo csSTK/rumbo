@@ -10,7 +10,8 @@
     "route_legs": "Routenabschnitt",
     "stays": "Station",
     "lodgings": "Unterkunft",
-    "bookings": "Buchung"
+    "bookings": "Buchung",
+    "expenses": "Ausgabe"
   },
   "notAvailable": "nicht verfügbar",
   "problems": "Synchronisierungsprobleme",
@@ -20,6 +21,7 @@
   "keepMine": "Meine behalten",
   "held": "Eine Änderung ({{label}}) konnte nicht synchronisiert werden und wartet. Bearbeite sie erneut, um es noch einmal zu versuchen.",
   "notSaved": "Eine Änderung ({{label}}) wurde nicht gespeichert ({{code}}).",
+  "bookingExpenseExists": "Zu dieser Buchung gibt es schon eine Ausgabe, deine neue wurde deshalb nicht gespeichert. Die bestehende Ausgabe bleibt erhalten.",
   "discardChange": "Änderung verwerfen",
   "discard": "Verwerfen",
   "cancel": "Abbrechen",

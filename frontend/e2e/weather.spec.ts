@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles, withoutWebGL } from './fixtures/tiles'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -18,17 +18,10 @@ const trip = {
   cover_image_url: null,
 }
 
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
-      : route.fulfill({ status: 200, body: '' }),
-  )
-}
-
 test('the day view shows the forecast chip and a weather warning', async ({ page, api }) => {
   api.signedIn()
   await blockTiles(page)
+  await withoutWebGL(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addDay('d2', TRIP_ID, 1)

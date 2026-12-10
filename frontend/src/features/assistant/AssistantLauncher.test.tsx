@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssistantLauncher } from './AssistantLauncher'
-import { stubApi } from './testUtil'
+import { liveStream, stubApi } from './testUtil'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -75,7 +75,7 @@ describe('AssistantLauncher', () => {
   it('returns focus to the sparkle button when the sheet closes', async () => {
     setup(settings('anthropic', 'valid'))
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to trip' }))
     expect(screen.getByRole('button', { name: 'Ask the assistant' })).toHaveFocus()
   })
 
@@ -111,5 +111,127 @@ describe('AssistantLauncher', () => {
     })
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(onOpenChange).toHaveBeenLastCalledWith(false)
+  })
+  describe('way back', () => {
+    const open = async () => userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+
+    it('closes the sheet on browser back and leaves the page where it is', async () => {
+      const here = window.location.href
+      setup(settings('anthropic', 'valid'))
+      await open()
+      await screen.findByRole('region', { name: 'Assistant' })
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      expect(window.location.href).toBe(here)
+    })
+
+    it('names the tab it goes back to with a visible label and returns focus to the sparkle button', async () => {
+      setup(settings('anthropic', 'valid'))
+      await open()
+      expect(await screen.findByText('Trip')).toBeVisible()
+      await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+      expect(screen.getByRole('button', { name: 'Ask the assistant' })).toHaveFocus()
+    })
+
+    it('takes its history entry back when closed with the back control', async () => {
+      window.history.replaceState(null, '')
+      setup(settings('anthropic', 'valid'))
+      await open()
+      expect(window.history.state).toMatchObject({ rumboChat: true })
+      await userEvent.click(await screen.findByRole('button', { name: 'Back to trip' }))
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      // The entry is taken back, so a later browser back leaves the page instead of landing on a dead chat entry.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(window.history.state).toBeNull()
+      expect(screen.getByRole('button', { name: 'Ask the assistant' })).toBeInTheDocument()
+    })
+
+    it('close then immediate reopen leaves exactly one chat entry and one back closes it', async () => {
+      window.history.pushState(null, '', '/base') // the pointer is at the tail, so the length is exact
+      const before = window.history.length
+      setup(settings('anthropic', 'valid'))
+      await open()
+      const back = await screen.findByRole('button', { name: 'Back to trip' })
+      // Same tick: the reopen happens before the pending history.back() of the close has popped.
+      act(() => {
+        fireEvent.click(back)
+      })
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ask the assistant' }))
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
+      expect(window.history.length).toBe(before + 1)
+      expect(window.history.state).toMatchObject({ rumboChat: true })
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      expect(window.history.state).toBeNull()
+    })
+
+    it('skips a dead chat entry when the page is reached again after navigating away', async () => {
+      window.history.replaceState(null, '')
+      setup(settings('anthropic', 'valid'))
+      await open()
+      await screen.findByRole('region', { name: 'Assistant' })
+      // Navigate away with the chat open: the page unmounts, the chat entry stays below the new page.
+      cleanup()
+      window.history.pushState(null, '', '/elsewhere')
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(window.history.state).toMatchObject({ rumboChat: true })
+      // The trip page mounts again on the dead entry: it steps over it.
+      setup(settings('anthropic', 'valid'))
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(window.history.state).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    })
+
+    it('does not cancel a running reply when closed and shows it again on reopen', async () => {
+      const live = liveStream()
+      let signal: AbortSignal | undefined
+      document.cookie = 'rumbo_csrf=tok'
+      stubApi({
+        'GET /api/ai-settings': settings('anthropic', 'valid'),
+        'GET /api/trips/t1/chat-sessions': () => Response.json([session]),
+        'GET /api/chat-sessions/s1/messages': () => Response.json([]),
+        'POST /api/chat-sessions/s1/messages': (init) => {
+          signal = init?.signal ?? undefined
+          return live.response
+        },
+      })
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <AssistantLauncher tripId="t1" role="owner" selectedDayId={null} />
+        </QueryClientProvider>,
+      )
+      await open()
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi')
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await vi.waitFor(() => expect(signal).toBeDefined())
+      live.push('text', { delta: 'Working on it' })
+      await screen.findByText('Working on it')
+      await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      expect(signal?.aborted).toBe(false)
+      live.push('text', { delta: ' now' })
+      await open()
+      expect(await screen.findByText('Working on it now')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Stop generating' })).toBeInTheDocument()
+    })
   })
 })

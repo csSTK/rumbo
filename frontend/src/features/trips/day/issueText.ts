@@ -1,9 +1,20 @@
+import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatters } from "../../../shared/i18n";
-import { countryName } from "../../tolls/api";
+import { countryName, stickersQuery } from "../../tolls/api";
 import { fromMinor } from "../../../shared/money";
 
-type Params = Record<string, string | number>;
+/** A zone in a low_emission_zone issue. */
+export interface IssueZone {
+  name: string | null;
+  country_code: string;
+}
+
+type Params = Record<string, string | number | string[] | IssueZone[]>;
+
+// For hosts without a QueryClientProvider (the hook stays callable everywhere); never fetches.
+const NO_CLIENT = new QueryClient();
 
 /** What the text needs: a feasibility issue or a draft issue (code is any string there). */
 export interface IssueLike {
@@ -20,12 +31,37 @@ export interface IssueLike {
 export function useIssueText(): (issue: IssueLike) => string {
   const { t, i18n } = useTranslation("day");
   const { formatDate, formatNumber, formatCurrency } = useFormatters();
+  // The sticker table is only read from the cache here (whoever shows the warning loads it).
+  const client = useContext(QueryClientContext);
+  const stickers = useQuery({ ...stickersQuery, enabled: false }, client ?? NO_CLIENT).data;
   const hours = (n: unknown) => formatNumber(Math.round(Number(n) * 10) / 10);
+
+  /** Zone names plus, per country, the sticker or registration it may need (else "check local rules"). */
+  function lezText(p: Params | undefined, fallback: string): string {
+    if (!p || p.day === undefined || !Array.isArray(p.zones)) return fallback;
+    const zones = p.zones as IssueZone[];
+    const names = zones.map((z) => z.name).filter(Boolean).join(", ");
+    const countries = Array.isArray(p.countries) ? (p.countries as string[]) : [];
+    const lead = t("issues.low_emission_zone", {
+      day: p.day,
+      zones: names ? ` ${t("issues.low_emission_zone_zones", { names })}` : "",
+    });
+    const parts = countries.map((code) => {
+      const entry = stickers?.find((s) => s.country_code === code);
+      const nameKey = `tolls:lez.stickers.${entry?.sticker}.name`;
+      const country = countryName(code);
+      if (!entry || !i18n.exists(nameKey)) return t("issues.lez_check", { country });
+      const kind = entry.requirement === "registration" ? "lez_registration" : "lez_sticker";
+      return t(`issues.${kind}`, { country, name: t(nameKey) });
+    });
+    return [lead, ...parts].join(" ");
+  }
 
   return (issue) => {
     const key = (k: string) => `issues.${k}`;
-    if (i18n.language === "en") return issue.message; // English is the server's own wording
     const p = issue.params;
+    if (issue.code === "low_emission_zone") return lezText(p, issue.message);
+    if (i18n.language === "en") return issue.message; // English is the server's own wording
     if (issue.code === "routing_unavailable") return t(key("routing_unavailable"));
     if (!p || Object.keys(p).length === 0) return issue.message;
     const known = (k: string) => i18n.exists(key(k), { ns: "day" });

@@ -7,7 +7,9 @@ null). The changes run in reverse op order; a change that renumbers neighbours (
 their versions, so a later change on such a neighbour can come back as a sync conflict instead of
 a silent overwrite. The sync push does not run the list in order: it sorts by table (`TABLES`
 order: trips, places, stays, lodgings, days, stops, ..., expenses, checklist_items) and then by
-list index, so only the order within one table is the order built here.
+list index, so only the order within one table is the order built here. That puts a days change
+that points at a stop created in the same push (the overnight restore) before the stop: the server
+rejects it, so the client must push it after the stop exists (a follow-up push).
 """
 
 import uuid
@@ -31,6 +33,7 @@ from rumbo.assistant.tools.proposals import (
     SetLodging,
     SetStayNights,
 )
+from rumbo.bookings.models import Booking
 from rumbo.budget.models import Expense
 from rumbo.checklist.models import ChecklistItem
 from rumbo.trips.models import Day, Lodging, Stay, Stop, Trip
@@ -45,6 +48,7 @@ class Snapshot:
     stay_nights: dict[uuid.UUID, int]
     lodgings: dict[uuid.UUID, dict[str, Any]]
     end_date: date | None = None  # the trip's end date (stay growth moves it)
+    booked_stops: set[uuid.UUID] = field(default_factory=set)  # stops a live booking links
 
 
 @dataclass
@@ -59,7 +63,12 @@ class Created:
 
 async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> Snapshot:
     days = {
-        d.id: {"position": d.position, "title": d.title, "lodging_id": d.lodging_id}
+        d.id: {
+            "position": d.position,
+            "title": d.title,
+            "lodging_id": d.lodging_id,
+            "overnight_stop_id": d.overnight_stop_id,
+        }
         for d in await db.scalars(
             select(Day)
             .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
@@ -95,7 +104,16 @@ async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> Snapshot:
         )
     }
     end_date = await db.scalar(select(Trip.end_date).where(Trip.id == trip_id))
-    return Snapshot(days, stops, stays, lodgings, end_date)
+    booked = set(
+        await db.scalars(
+            select(Booking.stop_id).where(
+                Booking.trip_id == trip_id,
+                Booking.deleted_at.is_(None),
+                Booking.stop_id.is_not(None),
+            )
+        )
+    )
+    return Snapshot(days, stops, stays, lodgings, end_date, {s for s in booked if s is not None})
 
 
 def undoable(ops: list[Any], before: Snapshot) -> bool:
@@ -104,6 +122,8 @@ def undoable(ops: list[Any], before: Snapshot) -> bool:
             return False
         if isinstance(op, SetStayNights) and op.nights < before.stay_nights.get(op.stay_id, 0):
             return False
+        if isinstance(op, RemoveStop) and op.stop_id in before.booked_stops:
+            return False  # the booking link is not restored, so the stop is not either
     return True
 
 
@@ -246,6 +266,8 @@ async def build(
                     wanted[Stop].add(op.stop_id)
                 case RenameDay():
                     wanted[Day].add(op.day_id)
+                case RemoveStop():
+                    wanted[Day].add(before.stops[op.stop_id]["day_id"])
                 case SetStayNights():
                     wanted[Stay].add(op.stay_id)
                     wanted[Day] |= set(after.days) - set(before.days)
@@ -272,7 +294,19 @@ async def build(
                     deletes += [_change("stops", i, versions["Stop"][i], deleted=True) for i in ids]
                 case RemoveStop():
                     row = before.stops[op.stop_id]
-                    creates.append(_change("stops", uuid.uuid4(), None, _stop_data(row)))
+                    fresh_stop = uuid.uuid4()
+                    creates.append(_change("stops", fresh_stop, None, _stop_data(row)))
+                    day_id = row["day_id"]
+                    if before.days[day_id]["overnight_stop_id"] == op.stop_id:
+                        # after the create above (same list, so after it within one push)
+                        creates.append(
+                            _change(
+                                "days",
+                                day_id,
+                                versions["Day"][day_id],
+                                {"overnight_stop_id": str(fresh_stop)},
+                            )
+                        )
                 case MoveStop():
                     row = before.stops[op.stop_id]
                     base = versions["Stop"][op.stop_id]
@@ -328,6 +362,14 @@ async def build(
         # a later position first: deleting a stop never shifts one that is still to be deleted
         deletes.sort(key=lambda c: -after.stops.get(c.id, {}).get("position", 0))
         plan = deletes + changes + creates
+        # several changes on one day row (rename, lodging, overnight): each applied one bumps it
+        seen: dict[uuid.UUID, int] = {}
+        for c in plan:
+            if c.table != "days" or c.base_version is None:
+                continue
+            if c.id in seen and "overnight_stop_id" in c.data:
+                c.base_version += seen[c.id]
+            seen[c.id] = seen.get(c.id, 0) + 1
     touched |= lodging_days
     return plan, await _applied_days(db, after, touched)
 

@@ -27,7 +27,7 @@ describe('ChatSheet in German', () => {
           },
         ]),
     })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
       </QueryClientProvider>,
@@ -35,7 +35,7 @@ describe('ChatSheet in German', () => {
     )
     expect(await screen.findByRole('heading', { name: 'Assistent' })).toBeInTheDocument()
     expect(await screen.findByRole('textbox', { name: 'Nachricht' })).toHaveAttribute('placeholder', 'Frag den Assistenten')
-    expect(screen.getByRole('button', { name: 'Assistent schließen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zurück zur Reise' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Senden' })).toBeInTheDocument()
     expect(await screen.findByRole('group', { name: 'Vorgeschlagene Änderungen' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeInTheDocument()
@@ -49,7 +49,7 @@ describe('ChatSheet in German', () => {
       'POST /api/chat-sessions/s1/messages': () =>
         Response.json({ code: 'AI_DAILY_LIMIT', message: 'Daily limit reached.' }, { status: 429 }),
     })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
       </QueryClientProvider>,
@@ -70,7 +70,7 @@ describe('ChatSheet in German', () => {
       'POST /api/chat-sessions/s1/messages': () =>
         Response.json({ code: 'conflict', message: 'A reply is still being written in this chat. Please wait.' }, { status: 409 }),
     })
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ChatSheet tripId="trip-1" canConfirm onClose={() => {}} />
       </QueryClientProvider>,

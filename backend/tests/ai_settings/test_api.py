@@ -304,3 +304,65 @@ async def test_key_never_in_responses_or_logs(  # type: ignore[no-untyped-def]
         assert KEY not in r.text
     assert KEY not in caplog.text
     assert "SECRETSECRET" not in caplog.text
+
+
+async def test_get_web_search_defaults_off_and_unsupported_without_provider(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    body = (await a.get("/api/ai-settings")).json()
+    assert body["web_search_enabled"] is False
+    assert body["web_search_supported"] is False
+
+
+@pytest.mark.parametrize(
+    ("provider", "extra", "supported"),
+    [
+        ("anthropic", {}, True),
+        ("gemini", {"model": "gemini-x"}, True),
+        ("openai_compatible", {"model": "m", "base_url": PUBLIC_URL}, False),
+    ],
+)
+async def test_web_search_supported_follows_the_active_provider(  # type: ignore[no-untyped-def]
+    make_actor, fake_factory, provider, extra, supported
+) -> None:
+    a = await make_actor("a@example.com")
+    r = await _save(a, provider, **extra)
+    assert r.status_code == 200, r.text
+    r = await put(a, "/api/ai-settings/active", {"provider": provider})
+    assert r.json()["web_search_supported"] is supported
+
+
+async def test_toggle_web_search_only_for_current_user(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    r = await put(a, "/api/ai-settings/web-search", {"enabled": True})
+    assert r.status_code == 200 and r.json()["web_search_enabled"] is True
+    assert (await a.get("/api/ai-settings")).json()["web_search_enabled"] is True
+    assert (await b.get("/api/ai-settings")).json()["web_search_enabled"] is False
+    r = await put(a, "/api/ai-settings/web-search", {"enabled": False})
+    assert r.json()["web_search_enabled"] is False
+
+
+async def test_toggle_web_search_keeps_active_provider(make_actor, fake_factory) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    await _save(a)
+    await put(a, "/api/ai-settings/active", {"provider": "anthropic"})
+    r = await put(a, "/api/ai-settings/web-search", {"enabled": True})
+    assert r.json()["active_provider"] == "anthropic"
+
+
+async def test_toggle_web_search_needs_session_and_csrf(client, make_actor) -> None:  # type: ignore[no-untyped-def]
+    r = await client.put("/api/ai-settings/web-search", json={"enabled": True})
+    assert r.status_code == 401
+    a = await make_actor("a@example.com")
+    r = await a.client.put("/api/ai-settings/web-search", json={"enabled": True})
+    assert r.status_code == 403
+
+
+def test_factory_reports_web_search_support_per_provider_and_endpoint() -> None:
+    from rumbo.ai_settings.factory import web_search_supported
+
+    assert web_search_supported("anthropic", None) is True
+    assert web_search_supported("gemini", None) is True
+    assert web_search_supported("openai_compatible", "https://api.openai.com/v1") is True
+    assert web_search_supported("openai_compatible", "https://llm.example.com/v1") is False
+    assert web_search_supported("openai_compatible", None) is False

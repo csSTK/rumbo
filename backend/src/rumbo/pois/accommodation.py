@@ -108,10 +108,10 @@ async def _lodging(
 
 
 async def _addresses(
-    query: str, near: tuple[float, float], bbox: BBox | None, geocoder: Geocoder
+    query: str, near: tuple[float, float], bbox: BBox | None, lang: str, geocoder: Geocoder
 ) -> _Outcome:
     try:
-        found = await geocoder.search(query, near, bbox, None)
+        found = await geocoder.search(query, near, bbox, None, lang=lang)
     except GeocodingError:  # includes "not configured"
         return _Outcome([], failed=True)
     return _Outcome([(g, _kind(g)) for g in found])
@@ -149,11 +149,11 @@ async def search_accommodation(
     `AccommodationUnavailableError` (`AccommodationRateLimitedError` when a provider rate limit
     was among the failures). The caller commits."""
     text = query.strip()
-    key = (text.casefold(), round(near[0], 2), round(near[1], 2), bbox, lang if photon else "")
+    key = (text.casefold(), round(near[0], 2), round(near[1], 2), bbox, lang)
     entries = cache.get(key)
     if entries is None:
         lodging = await _lodging(text, near, bbox, lang, photon, overpass)
-        addresses = await _addresses(text, near, bbox, geocoder)
+        addresses = await _addresses(text, near, bbox, lang, geocoder)
         if lodging.failed and addresses.failed:
             if lodging.rate_limited:
                 raise AccommodationRateLimitedError(lodging.retry_after)

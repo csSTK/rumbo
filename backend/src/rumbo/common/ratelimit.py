@@ -52,8 +52,30 @@ class RateLimiter:
         now = time.monotonic()
         return max(0, self._limit - sum(1 for h in hits if now - h <= self._window))
 
+    def charge_many(self, key: str, count: int) -> list[float] | None:
+        """Like allow_many, but returns the recorded hits (for `refund`); None if they don't fit."""
+        if count > self.remaining(key):
+            return None
+        if count == 0:
+            return []
+        known = list(self._hits.get(key, ()))
+        if not all(self.allow(key) for _ in range(count)):  # pragma: no cover - checked above
+            return None
+        recorded = list(self._hits[key])
+        for stamp in known:
+            if stamp in recorded:
+                recorded.remove(stamp)
+        return recorded
+
     def allow_many(self, key: str, count: int) -> bool:
         """Record `count` hits for key, all or none: False (nothing counted) if they don't fit."""
-        if count > self.remaining(key):
-            return False
-        return all(self.allow(key) for _ in range(count))
+        return self.charge_many(key, count) is not None
+
+    def refund(self, key: str, hits: list[float]) -> None:
+        """Remove exactly the given hits (from `charge_many`) again; other hits stay."""
+        recorded = self._hits.get(key)
+        if recorded is None:
+            return
+        for stamp in hits:
+            if stamp in recorded:
+                recorded.remove(stamp)

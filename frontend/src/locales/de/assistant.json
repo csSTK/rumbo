@@ -1,6 +1,5 @@
 {
   "title": "Assistent",
-  "close": "Assistent schließen",
   "send": "Senden",
   "messageLabel": "Nachricht",
   "placeholder": "Frag den Assistenten",
@@ -19,6 +18,7 @@
     "get_day": "Tag wird gelesen…",
     "search_places": "Orte werden gesucht…",
     "search_accommodation": "Unterkünfte werden gesucht…",
+    "search_travel": "Reiseoptionen werden gesucht…",
     "get_route_leg": "Fahrzeiten werden geprüft…",
     "run_feasibility": "Plan wird geprüft…",
     "get_weather": "Wetter wird geprüft…",
@@ -101,6 +101,42 @@
     "openDay": "{{name}} öffnen",
     "openStop": "{{name}} an seinem Tag zeigen"
   },
+  "travel": {
+    "kind": {
+      "flight": "Flug",
+      "train": "Zug",
+      "bus": "Bus",
+      "ferry": "Fähre",
+      "accommodation": "Unterkunft"
+    },
+    "region": "Reiseoptionen",
+    "approx": "ca. {{price}}",
+    "approxBasis": "ca. {{price}} {{basis}}",
+    "basis": {
+      "total": "gesamt",
+      "per_night": "pro Nacht",
+      "per_person": "pro Person"
+    },
+    "estimateNote": "Die Preise sind Schätzungen aus einer Websuche und können auf der Buchungsseite abweichen.",
+    "arrives": "Ankunft {{time}}",
+    "stayDates": "{{checkIn}} bis {{checkOut}}",
+    "newTab": "(öffnet in neuem Tab)",
+    "searchOn": "Suchen auf …",
+    "site": {
+      "google_flights": "Google Flights",
+      "booking": "Booking.com",
+      "google_hotels": "Google Hotels",
+      "trip_com": "Trip.com",
+      "rome2rio": "Rome2rio",
+      "google_maps": "Google Maps"
+    },
+    "disabled": "Die Websuche ist aus, deshalb bekommst du nur Suchlinks. Du kannst sie in den KI-Einstellungen einschalten.",
+    "disabledLink": "KI-Einstellungen öffnen",
+    "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
+    "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
+    "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Suchlinks für die anderen Orte oder frag in einer neuen Nachricht erneut.",
+    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen oder sagst dem Assistenten, welche du gebucht hast, damit er sie für deinen Plan vorschlägt."
+  },
   "places": {
     "day": "Tag",
     "dayOption": "Tag {{n}}",
@@ -162,5 +198,19 @@
       "transfers": "Für welche Transfers zwischen meinen Stationen fehlt noch ein Transport?"
     },
     "asksAssistant": "Schickt eine Frage an den Assistenten"
+  },
+  "back": {
+    "plan": {
+      "label": "Zurück zum Plan",
+      "text": "Plan"
+    },
+    "map": {
+      "label": "Zurück zur Karte",
+      "text": "Karte"
+    },
+    "trip": {
+      "label": "Zurück zur Reise",
+      "text": "Reise"
+    }
   }
 }

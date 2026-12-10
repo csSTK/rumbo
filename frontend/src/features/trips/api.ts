@@ -23,6 +23,15 @@ export interface Trip {
   ev_range_km: number | null;
   daily_budget_minor: number | null;
   daily_budget_currency: string | null;
+  /** Litres or kWh per 100 km; a decimal string from the server, null when not set. */
+  fuel_consumption_per_100: string | null;
+  /** Price per litre or kWh in `fuel_price_currency`; a decimal string. */
+  fuel_price: string | null;
+  fuel_price_currency: string | null;
+  /** `fuel_price` in the trip currency (server-converted, read-only); null until converted. */
+  fuel_price_trip: string | null;
+  /** Date of the exchange rate behind `fuel_price_trip` (read-only). */
+  fuel_price_rate_date: string | null;
   /** What expenses, shares, balances and settlements are held in; fixed once the trip has any. */
   currency: string;
   cover_image_url: string | null;
@@ -73,6 +82,9 @@ export type TripPatch = Partial<
     | "daily_budget_currency"
     | "destination_place_id"
     | "origin_place_id"
+    | "fuel_consumption_per_100"
+    | "fuel_price"
+    | "fuel_price_currency"
   >
 >;
 
@@ -203,7 +215,8 @@ export interface AccommodationResult extends PlaceResult {
 
 /**
  * `bbox` (the anchor's area) biases the search to that city; omitted, the search is as before.
- * `scope` "settlement" restricts results to cities and areas.
+ * `scope` "settlement" restricts results to cities and areas. The key holds the UI language (the
+ * server localises names), so callers re-render on language change (useTranslation).
  */
 export function placeSearchQuery(
   q: string,
@@ -216,7 +229,7 @@ export function placeSearchQuery(
   if (bbox) params.set("bbox", bbox.join(","));
   if (scope) params.set("scope", scope);
   return queryOptions({
-    queryKey: ["places", "search", q, near, bbox?.join(",") ?? "", scope ?? ""],
+    queryKey: ["places", "search", i18n.language, q, near, bbox?.join(",") ?? "", scope ?? ""],
     queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
     staleTime: 60_000,
   });
@@ -260,6 +273,16 @@ export interface Leg {
   unpaved_m?: number | null;
   /** The leg crosses a ferry; null when unknown. */
   has_ferry?: boolean | null;
+  /** Low-emission zones the route crosses (snapshot); null = unknown, [] = none. */
+  low_emission_zones?: LezZone[] | null;
+}
+
+/** A low-emission zone on a driving leg, as stored when the leg was computed. */
+export interface LezZone {
+  osm_ref: string;
+  name: string | null;
+  country_code: string;
+  website: string | null;
 }
 
 /**
@@ -289,6 +312,7 @@ export type IssueCode =
   | "unpaved_road"
   | "ferry_on_leg"
   | "driving_after_dark"
+  | "low_emission_zone"
   | "weather";
 
 export interface Issue {
@@ -298,13 +322,36 @@ export interface Issue {
   code: IssueCode;
   message: string;
   /** Values behind `message`; the UI words the text from code + params. */
-  params?: Record<string, string | number>;
+  params?: Record<string, string | number | string[] | { name: string; country_code: string }[]>;
 }
 
+/** The warnings as the query returns them; `fromCache` is set when it is the stored copy, not a fresh answer. */
+export type CachedIssues = Issue[] & { fromCache?: boolean };
+
+const feasibilityMetaKey = (tripId: string) => `feasibility:${tripId}`;
+
+/**
+ * Server-computed warnings. Every successful fetch is kept (best effort) in the Dexie `meta` table;
+ * when the request fails because the network is unreachable, the stored list answers (flagged
+ * `fromCache`). A server answer (ApiError) is never replaced by stale data.
+ */
 export function feasibilityQuery(tripId: string) {
   return queryOptions({
     queryKey: ["trips", tripId, "feasibility"],
-    queryFn: () => apiFetch<Issue[]>(`/trips/${tripId}/feasibility`),
+    queryFn: async (): Promise<CachedIssues> => {
+      const key = feasibilityMetaKey(tripId);
+      try {
+        const data = await apiFetch<Issue[]>(`/trips/${tripId}/feasibility`);
+        await db.setMeta(key, data).catch(() => undefined); // storage unavailable: the fresh answer still counts
+        return data;
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        const stored = await db.getMeta<Issue[]>(key).catch(() => undefined);
+        if (stored) return Object.assign([...stored], { fromCache: true });
+        throw error;
+      }
+    },
+    networkMode: "always",
   });
 }
 

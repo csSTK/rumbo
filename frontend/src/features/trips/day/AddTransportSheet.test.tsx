@@ -66,6 +66,42 @@ const fill = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const submit = () => userEvent.click(screen.getByRole("button", { name: "Add transport" }));
 
 describe("AddTransportSheet", () => {
+  it("adopts the trip origin that loads after the sheet opened, until the user picks a place", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([], { status: 200 }))));
+    render(
+      <QueryClientProvider client={client()}>
+        <AddTransportSheet tripId={T} defaults={{ from: null, to: null, date: "2027-06-01" }} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("group", { name: "From" })).not.toBeInTheDocument();
+    await seed();
+    await waitFor(() => expect(screen.getByRole("group", { name: "From" })).toHaveTextContent("Hamburg"));
+    expect(screen.getByRole("group", { name: "To" })).toHaveTextContent("Hamburg");
+  });
+
+  it("keeps a place the user picked and an end the user cleared when the origin is there", async () => {
+    await seed();
+    const found = { id: "p-fra", name: "Frankfurt Airport", longitude: 8.5, latitude: 50, address: "Frankfurt", country_code: "DE", timezone: "Europe/Berlin", category: "airport" };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([found]))));
+    render(
+      <QueryClientProvider client={client()}>
+        <AddTransportSheet tripId={T} defaults={{ from: null, to: null, date: "2027-06-01" }} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const group = (name: string) => screen.getByRole("group", { name });
+    await waitFor(() => expect(group("From")).toHaveTextContent("Hamburg"));
+    await userEvent.click(within(group("From")).getByRole("button", { name: /Change/ }));
+    await userEvent.click(within(group("To")).getByRole("button", { name: /Change/ }));
+    await userEvent.type(screen.getByLabelText("From"), "Frank");
+    await userEvent.click(await screen.findByRole("button", { name: /Frankfurt Airport/ }));
+    // The trip re-emits from the local store; the origin must not overwrite either end.
+    await db.trips.update(T, { version: 2 } as never);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(group("From")).toHaveTextContent("Frankfurt Airport");
+    expect(screen.queryByRole("group", { name: "To" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("To")).toBeInTheDocument();
+  });
+
   it("queues a flight with UTC times converted from each place's zone and the number", async () => {
     const { onClose } = await renderSheet();
     await userEvent.type(screen.getByLabelText("Flight number"), "LH 720");
@@ -119,7 +155,7 @@ describe("AddTransportSheet", () => {
   });
 
   it("offers a search for a missing end and caches the picked place when saving", async () => {
-    await seed();
+    await seedItinerary({ ...trip, origin_place_id: null }, "owner", [day("d1", 0)]);
     const found = { id: "p-fra", name: "Frankfurt Airport", longitude: 8.5, latitude: 50, address: "Frankfurt", country_code: "DE", timezone: "Europe/Berlin", category: "airport" };
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([found]))));
     render(
@@ -146,9 +182,17 @@ describe("transport defaults", () => {
   const stays = [stay("a", brief("p-a", "Lisbon", null), [0, 1]), stay("b", brief("p-b", "Porto", null), [3, 4])];
 
   it("gap: previous stay to the next stay, first gap from the origin, last gap back to it", () => {
-    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01")).toMatchObject({ from: { name: "Lisbon" }, to: { name: "Porto" }, date: "2027-06-04" });
-    expect(gapDefaults(stays, stays[0], HAM, "2027-06-01")).toMatchObject({ from: { name: "Hamburg" }, to: { name: "Lisbon" } });
-    expect(gapDefaults(stays, null, HAM, "2027-06-01")).toMatchObject({ from: { name: "Porto" }, to: { name: "Hamburg" }, date: "2027-06-06" });
+    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01")).toMatchObject({ from: { name: "Lisbon" }, to: { name: "Porto" }, date: "2027-06-02" });
+    expect(gapDefaults(stays, stays[0], HAM, "2027-06-01")).toMatchObject({ from: { name: "Hamburg" }, to: { name: "Lisbon" }, date: "2027-06-01" });
+    expect(gapDefaults(stays, null, HAM, "2027-06-01")).toMatchObject({ from: { name: "Porto" }, to: { name: "Hamburg" }, date: "2027-06-05" });
+  });
+
+  it("gap: never departs after the arrival, also when the first stay starts on a later day", () => {
+    const late = [stay("c", brief("p-c", "Beijing", null), [1, 2])];
+    expect(gapDefaults(late, late[0], HAM, "2027-06-01")).toMatchObject({ date: "2027-06-01" });
+    const first = [stay("d", brief("p-d", "Beijing", null), [0, 1])];
+    expect(gapDefaults(first, first[0], HAM, "2027-06-01")).toMatchObject({ date: "2027-06-01" });
+    expect(gapDefaults(stays, stays[1], HAM, "2027-06-01").date! <= "2027-06-04").toBe(true);
   });
 
   it("day: a travel day between stays, and no origin means search", () => {
@@ -202,13 +246,13 @@ describe("Add transport entry points", () => {
   it("gives viewers no entry points", async () => {
     await setup("viewer", "d1");
     await screen.findByRole("group", { name: "Participants" }).catch(() => undefined);
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
   });
 
   it("gives viewers no entry points in the stay list", async () => {
     await setup("viewer", null);
     await screen.findByRole("group", { name: "Start: Hamburg" });
-    expect(screen.queryByRole("button", { name: /Add transport/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add transport( from .+ to .+)?$/ })).not.toBeInTheDocument();
   });
 });
 
@@ -216,7 +260,7 @@ describe("AddTransportSheet (de)", () => {
   it("shows German labels and the arrival error", async () => {
     await seed();
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([]))));
-    renderWithI18n(
+    await renderWithI18n(
       <QueryClientProvider client={client()}>
         <AddTransportSheet tripId={T} defaults={{ from: HAM, to: PEK, date: "2027-06-01" }} onClose={vi.fn()} />
       </QueryClientProvider>,

@@ -137,3 +137,40 @@ async def test_failing_client_construction_releases_the_reservation(  # type: ig
         async with metered_client(db_session, access, "chat", settings, **kwargs):  # type: ignore[arg-type]
             pass
     assert (await db_session.scalars(select(AiUsage))).all() == []
+
+
+class SearchClient(LlmClient):
+    provider = "anthropic"
+
+    @property
+    def supports_web_search(self) -> bool:
+        return True
+
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        return LlmResponse(
+            content=[],
+            stop_reason="end_turn",
+            usage=Usage(input_tokens=3, output_tokens=2, web_searches=2),
+            model="m",
+        )
+
+    def stream(self, request):  # type: ignore[no-untyped-def]
+        raise NotImplementedError
+
+    async def check_connection(self) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_web_searches_are_stored_in_usage_and_support_is_forwarded(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    async with metered_client(db_session, Access(uid, SearchClient()), "chat", settings) as c:  # type: ignore[arg-type]
+        assert c.supports_web_search is True
+        await c.complete(REQ)
+        await c.complete(REQ)
+    row = (await db_session.scalars(select(AiUsage))).one()
+    assert row.web_searches == 4

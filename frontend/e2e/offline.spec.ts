@@ -38,6 +38,9 @@ test('the trip opens and can be edited offline; the edit is sent when back onlin
   context,
   api,
 }) => {
+  // A fresh context loads the app and the lazy map chunk from the dev server before going offline: about
+  // 10 s with 2 workers and 22 s with 4 on a loaded 4-core box, which left no headroom under the 30 s default.
+  test.setTimeout(60_000)
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })

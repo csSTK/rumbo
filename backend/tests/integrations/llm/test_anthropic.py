@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, AnthropicClient
+from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, WEB_SEARCH_TOOL, AnthropicClient
 from rumbo.integrations.llm.types import (
     DocumentPart,
     ImagePart,
@@ -33,6 +33,7 @@ from .contract import (
     Answer,
     Handler,
     LlmClientContract,
+    WebSearchContract,
     check_image_bytes_never_leak,
     check_image_rejection_is_unsupported_input,
 )
@@ -170,8 +171,65 @@ class AnthropicHarness(AdapterHarness):
                 status, etype, msg = 500, "api_error", "boom"
         return _json(status, {"type": "error", "error": {"type": etype, "message": msg}})
 
+    def search_client(self, handler: Handler) -> AnthropicClient:
+        return self.client(handler)
 
-class TestAnthropicContract(LlmClientContract):
+    def search_reply(
+        self, text: str, sources: list[tuple[str, str]], searches: int
+    ) -> httpx.Response:
+        content: list[Any] = [
+            {
+                "type": "server_tool_use",
+                "id": "srvtoolu_1",
+                "name": "web_search",
+                "input": {"query": "q"},
+            },
+            {
+                "type": "web_search_tool_result",
+                "tool_use_id": "srvtoolu_1",
+                "content": [
+                    {
+                        "type": "web_search_result",
+                        "url": url,
+                        "title": title,
+                        "encrypted_content": "enc",
+                        "page_age": None,
+                    }
+                    for url, title in sources
+                ],
+            },
+            {
+                "type": "text",
+                "text": text,
+                "citations": [
+                    {
+                        "type": "web_search_result_location",
+                        "url": url,
+                        "title": title,
+                        "cited_text": "...",
+                        "encrypted_index": "idx",
+                    }
+                    for url, title in sources
+                ],
+            },
+        ]
+        usage = {**_usage(None), "server_tool_use": {"web_search_requests": searches}}
+        return _json(
+            200,
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": MODEL,
+                "content": content,
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": usage,
+            },
+        )
+
+
+class TestAnthropicContract(LlmClientContract, WebSearchContract):
     @pytest.fixture
     def harness(self) -> AdapterHarness:
         return AnthropicHarness()
@@ -412,3 +470,31 @@ async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> 
 
 async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureFixture) -> None:
     await check_image_bytes_never_leak(AnthropicHarness(), _image_400(), caplog)
+
+
+async def test_web_search_sends_only_the_search_tool_with_max_uses() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_max_uses=2)))
+    assert body["tools"] == [{"type": WEB_SEARCH_TOOL, "name": "web_search", "max_uses": 2}]
+
+
+async def test_web_search_without_max_uses_omits_it() -> None:
+    body = _body(await _capture(_plain(web_search=True)))
+    assert body["tools"] == [{"type": WEB_SEARCH_TOOL, "name": "web_search"}]
+
+
+async def test_web_search_allowed_domains_are_sent_on_the_tool() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_allowed_domains=["a.example"])))
+    assert body["tools"] == [
+        {"type": WEB_SEARCH_TOOL, "name": "web_search", "allowed_domains": ["a.example"]}
+    ]
+
+
+async def test_default_request_has_no_search_tool() -> None:
+    assert "tools" not in _body(await _capture(_plain()))
+
+
+async def test_web_search_pause_turn_is_other_stop_reason() -> None:
+    harness = AnthropicHarness()
+    reply = _message([{"type": "text", "text": "partial"}], "pause_turn", None)
+    response = await harness.client(lambda _r: reply).complete(_plain(web_search=True))
+    assert response.stop_reason == "other"

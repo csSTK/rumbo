@@ -31,3 +31,26 @@ def link_limiters(request: Request, settings: Settings) -> LinkLimiters:
         )
     limiters: LinkLimiters = state.link_limiters
     return limiters
+
+
+# Typing a login code: each try counts. The per-row cap (5 tries) is the main brake; these keep a
+# flood of rows or addresses from being guessed in bulk.
+CODE_IP_LIMIT = 20
+CODE_INSTANCE_LIMIT = 300
+
+
+@dataclass
+class CodeLimiters:
+    by_ip: RateLimiter
+    instance: RateLimiter
+
+
+def code_limiters(request: Request) -> CodeLimiters:
+    state = request.app.state
+    if not hasattr(state, "code_limiters"):
+        state.code_limiters = CodeLimiters(
+            RateLimiter(CODE_IP_LIMIT, WINDOW_SECONDS),
+            RateLimiter(CODE_INSTANCE_LIMIT, WINDOW_SECONDS),
+        )
+    limiters: CodeLimiters = state.code_limiters
+    return limiters

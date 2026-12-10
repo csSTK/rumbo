@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { pinClock } from './fixtures/clock'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -59,6 +60,7 @@ test('a city-trip day shows the walking time and a take-transit link between two
 })
 
 test('a city-trip leg opens a transit plan with lines and the attribution', async ({ page, api }) => {
+  await pinClock(page, NOW) // before the trip (2026-11-25), so the trip page opens the plan
   api.signedIn()
   await blockTiles(page)
   api.mock('GET', '/api/auth/config', {
@@ -104,4 +106,78 @@ test('a city-trip leg opens a transit plan with lines and the attribution', asyn
   await expect(sheet.getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', 'https://transitous.org/sources')
   await expect(sheet.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
   expect(requested[0]).toMatch(/^2026-11-25T09:00:00[+-]\d{2}:\d{2}$/)
+})
+
+const okPlan = {
+  status: 'ok',
+  departure: '2026-11-25T09:05:00+00:00',
+  arrival: '2026-11-25T09:40:00+00:00',
+  duration_s: 2100,
+  transfers: 0,
+  sources_url: 'https://transitous.org/sources',
+  parts: [
+    { mode: 'transit', from_name: 'Alfama', to_name: 'Belem', departure: '2026-11-25T09:05:00+00:00', arrival: '2026-11-25T09:40:00+00:00', duration_s: 2100, line_short_name: '15E', line_name: null, transit_mode: 'tram', headsign: 'Algés' },
+  ],
+}
+
+async function openTransitDay(page: Page, api: Parameters<typeof serveSync>[0], transitPlans: boolean) {
+  await pinClock(page, NOW)
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', '/api/auth/config', {
+    body: { dev_login: false, transit_plans: transitPlans, transit_sources_url: 'https://transitous.org/sources' },
+  })
+  const server = new FakeSyncServer({ trip: { ...trip, start_date: '2026-11-25', end_date: '2026-11-25' }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Alfama', -9.13, 38.71)
+  server.addPlace('p-s2', 'Belem', -9.2, 38.69)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  return sheet
+}
+
+test('the transit plan button is hidden when the server has transit plans off, the deep link stays', async ({ page, api }) => {
+  const sheet = await openTransitDay(page, api, false)
+  await expect(sheet.getByRole('link', { name: 'Take transit to Belem' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Transit plan to Belem' })).toHaveCount(0)
+})
+
+test('a 429 on the transit plan shows the try-again text', async ({ page, api }) => {
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, {
+    status: 429,
+    body: { code: 'rate_limited', message: 'Too many requests' },
+  })
+  const sheet = await openTransitDay(page, api, true)
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Try again in a minute.')
+  await expect(sheet.getByTestId('transit-summary')).toHaveCount(0)
+})
+
+test('a saved transit plan stays readable offline, flagged as saved, while loading is disabled', async ({ page, context, api }) => {
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, { body: okPlan })
+  const sheet = await openTransitDay(page, api, true)
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  await expect(sheet.getByTestId('transit-saved')).toHaveCount(0)
+
+  // Reload: the plan comes from the device copy only, then the connection drops.
+  await page.reload()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await expect(sheet.getByTestId('transit-saved')).toContainText('Saved plan, may be outdated.')
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+
+  await context.setOffline(true)
+  await expect(sheet.getByTestId('leg-connector').getByText('Needs a connection')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Load plan' })).toBeDisabled()
+  await expect(sheet.getByTestId('transit-saved')).toBeVisible()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  await context.setOffline(false)
 })

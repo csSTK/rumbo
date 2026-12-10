@@ -30,6 +30,51 @@ export interface ChatPlace {
   opening_hours: string | null
 }
 
+export interface TravelPlaceRef {
+  name: string
+  lat: number | null
+  lon: number | null
+}
+
+/** One travel search the assistant ran in a turn (`search_travel`), as the server stored it. */
+export interface TravelSearch {
+  query: {
+    kind: 'flight' | 'train' | 'bus' | 'ferry' | 'accommodation'
+    from: TravelPlaceRef | null
+    to: TravelPlaceRef | null
+    place: TravelPlaceRef | null
+    depart_date: string | null
+    return_date: string | null
+    check_in: string | null
+    check_out: string | null
+    travellers: number | null
+  }
+  mode: 'web' | 'links'
+  reason: 'disabled' | 'unsupported' | null
+  error: 'search_failed' | 'search_limit' | null
+  results: TravelResult[]
+}
+
+/** One option found by the provider's web search. Estimates only; titles and providers are untrusted text. */
+export interface TravelResult {
+  kind: TravelSearch['query']['kind']
+  title: string
+  provider: string | null
+  /** Local wall-clock time, YYYY-MM-DDTHH:MM. */
+  depart_at: string | null
+  arrive_at: string | null
+  check_in: string | null
+  check_out: string | null
+  price: number | null
+  currency: string | null
+  /** What the price covers, as the page states it; absent on results stored before this field. */
+  price_basis?: 'total' | 'per_night' | 'per_person' | null
+  /** One short distinguishing fact (untrusted text). */
+  note?: string | null
+  price_is_estimate: true
+  url: string
+}
+
 export type ProposalStatus = 'pending' | 'confirmed' | 'rejected'
 
 /** One sync-push change that reverts part of a confirm (same shape as the outbox entries). */
@@ -65,6 +110,8 @@ export interface ChatMessage {
   proposal_applied?: ProposalApplied | null
   /** Places the reply names (final assistant replies only). */
   places?: ChatPlace[]
+  /** Travel searches of the turn (final assistant replies only). */
+  travel_results?: TravelSearch[]
   created_at: string
 }
 
@@ -77,7 +124,7 @@ export type StreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { type: 'proposal'; message_id: string; summary: string; ops: ProposalOp[]; status: ProposalStatus }
-  | { type: 'done'; message_id: string; limit_reached: boolean; places: ChatPlace[] }
+  | { type: 'done'; message_id: string; limit_reached: boolean; places: ChatPlace[]; travel_results: TravelSearch[] }
   | { type: 'error'; code: string; message: string }
 
 export const listSessions = (tripId: string) =>
@@ -169,6 +216,7 @@ function asEvent(event: string, data: unknown): StreamEvent | null {
             message_id: d.message_id,
             limit_reached: d.limit_reached === true,
             places: Array.isArray(d.places) ? (d.places as ChatPlace[]) : [],
+            travel_results: Array.isArray(d.travel_results) ? (d.travel_results as TravelSearch[]) : [],
           }
         : null
     case 'error':
@@ -190,6 +238,7 @@ export async function* sendMessage(
   text: string,
   view: ViewContext | undefined,
   signal: AbortSignal,
+  onAccepted?: () => void, // the server took the message (its question is stored)
 ): AsyncGenerator<StreamEvent> {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' })
   const csrf = readCsrfToken()
@@ -202,6 +251,7 @@ export async function* sendMessage(
     body: JSON.stringify(view && Object.keys(view).length ? { text, view } : { text }),
   })
   if (!response.ok || !response.body) throw await apiErrorFromResponse(response, '/chat-sessions')
+  onAccepted?.()
   for await (const { event, data } of readSse(response.body)) {
     const parsed = asEvent(event, data)
     if (parsed) yield parsed

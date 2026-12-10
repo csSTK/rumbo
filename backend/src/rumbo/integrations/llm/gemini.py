@@ -26,11 +26,13 @@ from google.genai import types as gt
 
 from rumbo.integrations.llm.base import (
     LlmClient,
+    add_citation,
     finalize_response,
     rejects_image_input,
     require_api_key,
 )
 from rumbo.integrations.llm.types import (
+    Citation,
     Completed,
     ContentPart,
     DocumentPart,
@@ -98,12 +100,17 @@ class GeminiClient(LlmClient):
     def __repr__(self) -> str:  # never show the key
         return f"GeminiClient(model={self.model!r})"
 
+    @property
+    def supports_web_search(self) -> bool:
+        return True
+
     async def aclose(self) -> None:
         # The SDK builds its own sync httpx client eagerly and only the SDK closes it.
         self._sdk.close()
         await self._http.aclose()
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
+        self.check_web_search(request)
         contents, config = _params(request)
         try:
             result = await self._sdk.aio.models.generate_content(
@@ -121,6 +128,7 @@ class GeminiClient(LlmClient):
         return self._stream(request)
 
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        self.check_web_search(request)
         contents, config = _params(request)
         acc = _Accumulator(self.model)
         error: LlmError | None = None
@@ -175,6 +183,11 @@ def _params(request: LlmRequest) -> tuple[list[gt.ContentUnion], gt.GenerateCont
                 ]
             )
         ]
+    if request.web_search:
+        # Google Search grounding; it has no max-uses setting, so ``web_search_max_uses``
+        # is ignored here. It cannot filter domains either: ``web_search_allowed_domains`` is
+        # not sent and the response reports ``web_search_filter_applied=False``.
+        config["tools"] = [gt.Tool(google_search=gt.GoogleSearch())]
     if request.response_schema is not None:
         config["response_mime_type"] = "application/json"
         config["response_json_schema"] = request.response_schema.model_json_schema()
@@ -252,6 +265,8 @@ class _Accumulator:
         self.blocked = False
         self.usage: Any = None
         self.has_calls = False
+        self.citations: list[Citation] = []
+        self.queries: set[str] = set()
 
     def add(self, result: Any) -> str:
         self.model = result.model_version or self.model
@@ -263,6 +278,7 @@ class _Accumulator:
         for candidate in result.candidates or []:
             if candidate.finish_reason:
                 self.finish = candidate.finish_reason.value
+            self._grounding(candidate.grounding_metadata)
             parts = (candidate.content.parts if candidate.content else None) or []
             for part in parts:
                 if part.thought:
@@ -273,6 +289,14 @@ class _Accumulator:
                     text += part.text
                     self._text(part.text)
         return text
+
+    def _grounding(self, meta: Any) -> None:
+        if meta is None:
+            return
+        for chunk in meta.grounding_chunks or []:
+            if chunk.web is not None:
+                add_citation(self.citations, chunk.web.uri, chunk.web.title or chunk.web.domain)
+        self.queries.update(q for q in meta.web_search_queries or [] if q)
 
     def _text(self, text: str) -> None:
         if self.content and isinstance(self.content[-1], TextPart):
@@ -298,8 +322,9 @@ class _Accumulator:
         return LlmResponse(
             content=self.content,
             stop_reason=self._stop_reason(),
-            usage=_usage(self.usage),
+            usage=_usage(self.usage).model_copy(update={"web_searches": len(self.queries)}),
             model=self.model,
+            citations=self.citations,
         )
 
     def _stop_reason(self) -> StopReason:

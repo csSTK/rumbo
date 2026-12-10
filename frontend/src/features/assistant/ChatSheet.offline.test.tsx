@@ -82,6 +82,26 @@ describe('assistant sheet when the connection drops', () => {
     for (const b of within(group).getAllByRole('button')) expect(b).toBeDisabled()
   })
 
+  it('keeps stored travel cards and search links readable offline', async () => {
+    await seed()
+    const tr = [
+      {
+        query: { kind: 'flight', from: { name: 'Lisbon', lat: 1, lon: 2 }, to: { name: 'Porto', lat: 3, lon: 4 }, place: null, depart_date: '2027-05-01', return_date: null, check_in: null, check_out: null, travellers: null },
+        mode: 'web',
+        reason: null,
+        error: null,
+        results: [{ kind: 'flight', title: 'TAP TP1932', provider: 'TAP', depart_at: '2027-05-01T09:30', arrive_at: null, check_in: null, check_out: null, price: 89, currency: 'EUR', price_is_estimate: true, url: 'https://www.flytap.com/x' }],
+      },
+    ]
+    stubApi(routes([msg({ id: 'a1', travel_results: tr })]))
+    renderLauncher()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByText('TAP TP1932')
+    setOnline(false)
+    expect(screen.getByText('TAP TP1932')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
+  })
+
   it('disables Clear chat offline', async () => {
     await seed()
     stubApi(routes([msg({ id: 'a1' })]))
@@ -116,7 +136,7 @@ describe('assistant sheet when the connection drops', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
     await screen.findByRole('region', { name: 'Assistant' })
     setOnline(false)
-    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
     expect(onOpenChange).toHaveBeenLastCalledWith(false)

@@ -24,6 +24,7 @@ def backend(tmp_path: Path) -> Path:
         "src/rumbo/trips/service.py": "X = 1\n",
         "src/rumbo/bookings/service.py": "from rumbo import budget\n",
         "src/rumbo/common/db.py": "X = 1\n",
+        "tests/deploy/test_a.py": "X = 1\n",
         "tests/budget/test_a.py": "X = 1\n",
         "tests/bookings/test_a.py": "X = 1\n",
         "tests/trips/test_a.py": "X = 1\n",
@@ -66,6 +67,12 @@ def test_gate_selects_import_closure(backend: Path) -> None:
     run = FakeRun(["backend/src/rumbo/budget/service.py"])
     assert mod.main([], run, backend) == 0
     assert run.pytest_calls == [["tests/bookings", "tests/budget"]]
+
+
+def test_prod_compose_change_runs_tests_deploy_in_default_mode(backend: Path) -> None:
+    run = FakeRun(["docker-compose.prod.yml"])
+    assert mod.main([], run, backend) == 0
+    assert run.pytest_calls == [["tests/deploy"]]
 
 
 def test_direct_selects_only_changed_package(backend: Path) -> None:

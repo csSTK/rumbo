@@ -24,12 +24,14 @@ import httpx
 
 from rumbo.integrations.llm.base import (
     LlmClient,
+    add_citation,
     finalize_response,
     redact_sdk_request_logs,
     rejects_image_input,
     require_api_key,
 )
 from rumbo.integrations.llm.types import (
+    Citation,
     Completed,
     ContentPart,
     DocumentPart,
@@ -75,6 +77,10 @@ _STOP_REASONS: dict[str, StopReason] = {
 
 
 _DEFAULT_BASE_URL = "https://api.anthropic.com"
+# Basic web search: no code-execution dependency (the 2026 versions filter results with it).
+WEB_SEARCH_TOOL = "web_search_20250305"
+# Blocks of the provider-run search; they never leave the adapter (the search is one-shot).
+_SERVER_TOOL_BLOCKS = {"server_tool_use", "web_search_tool_result"}
 
 
 class AnthropicClient(LlmClient):
@@ -103,10 +109,15 @@ class AnthropicClient(LlmClient):
     def __repr__(self) -> str:  # never show the key
         return f"AnthropicClient(model={self.model!r})"
 
+    @property
+    def supports_web_search(self) -> bool:
+        return True
+
     async def aclose(self) -> None:
         await self._http.aclose()
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
+        self.check_web_search(request)
         try:
             if request.max_tokens > STREAM_ABOVE_MAX_TOKENS:
                 async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
@@ -116,7 +127,7 @@ class AnthropicClient(LlmClient):
         except anthropic.AnthropicError as exc:
             error = _map_error(exc, request)
         else:
-            return finalize_response(_to_response(message), request)
+            return finalize_response(_to_response(message, request), request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
         raise error
@@ -125,6 +136,7 @@ class AnthropicClient(LlmClient):
         return self._stream(request)
 
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
+        self.check_web_search(request)
         error: LlmError | None = None
         try:
             async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
@@ -138,7 +150,7 @@ class AnthropicClient(LlmClient):
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
             raise error
-        yield Completed(response=finalize_response(_to_response(message), request))
+        yield Completed(response=finalize_response(_to_response(message, request), request))
 
     async def check_connection(self) -> None:
         request = LlmRequest(
@@ -174,6 +186,13 @@ class AnthropicClient(LlmClient):
         }
         if request.tools:
             params["tools"] = [t.model_dump() for t in request.tools]
+        if request.web_search:
+            tool: dict[str, Any] = {"type": WEB_SEARCH_TOOL, "name": "web_search"}
+            if request.web_search_max_uses is not None:
+                tool["max_uses"] = request.web_search_max_uses
+            if request.web_search_allowed_domains:
+                tool["allowed_domains"] = request.web_search_allowed_domains
+            params["tools"] = [tool]
         if output_config:
             params["output_config"] = output_config
         return params
@@ -221,11 +240,21 @@ def _block(part: ContentPart) -> dict[str, Any] | None:
     return None
 
 
-def _to_response(message: Any) -> LlmResponse:
+def _to_response(message: Any, request: LlmRequest) -> LlmResponse:
     content: list[ContentPart] = []
+    citations: list[Citation] = []
     for block in message.content:
         if block.type == "text":
             content.append(TextPart(text=block.text))
+            for cite in getattr(block, "citations", None) or []:
+                if cite.type == "web_search_result_location":
+                    add_citation(citations, cite.url, cite.title)
+        elif block.type in _SERVER_TOOL_BLOCKS:
+            # Search results count as sources too; error results carry no list.
+            results = getattr(block, "content", None)
+            if block.type == "web_search_tool_result" and isinstance(results, list):
+                for result in results:
+                    add_citation(citations, getattr(result, "url", None), result.title)
         elif block.type == "tool_use":
             content.append(ToolUsePart(id=block.id, name=block.name, input=dict(block.input)))
         else:  # thinking / redacted_thinking / server tools: round-trip unchanged
@@ -241,9 +270,17 @@ def _to_response(message: Any) -> LlmResponse:
             output_tokens=usage.output_tokens,
             cache_read_tokens=usage.cache_read_input_tokens or 0,
             cache_write_tokens=usage.cache_creation_input_tokens or 0,
+            web_searches=_web_searches(usage),
         ),
         model=message.model,
+        citations=citations,
+        web_search_filter_applied=bool(request.web_search_allowed_domains),
     )
+
+
+def _web_searches(usage: Any) -> int:
+    server = getattr(usage, "server_tool_use", None)
+    return (getattr(server, "web_search_requests", 0) or 0) if server else 0
 
 
 def _map_error(exc: anthropic.AnthropicError, request: LlmRequest) -> LlmError:

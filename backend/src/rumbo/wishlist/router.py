@@ -169,7 +169,7 @@ async def import_preview(
     await db.commit()  # no connection held while the geocoder works
     todo = [i for i, row in enumerate(rows) if row.lat is None]
     results = await import_service.geocode_titles(
-        [rows[i].name for i in todo], geocoder, near, bbox
+        [rows[i].name for i in todo], geocoder, near, bbox, lang=user.locale[:2]
     )
     found: list[GeocodedPlace | None] = [None] * len(rows)
     for i, result in zip(todo, results, strict=True):
@@ -195,7 +195,10 @@ async def import_commit(
     coordinate item creates a place and is charged to the same daily place quota as sync."""
     # Charged all or nothing up front, so a refusal burns no quota units.
     new_places = sum(1 for item in body.items if item.place_id is None)
-    if not request.app.state.place_quota.allow_many(str(access.user.id), new_places):
+    quota = request.app.state.place_quota
+    quota_key = str(access.user.id)
+    charged = quota.charge_many(quota_key, new_places)
+    if charged is None:
         raise CodedHTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "place_quota",
@@ -205,7 +208,9 @@ async def import_commit(
         items = await import_service.commit_items(db, access, body.items)
         outs = await service.item_outs(db, items)
         await db.commit()
-    except Exception:
+    except BaseException:
+        # Nothing was saved, so give back exactly the units this call charged.
+        quota.refund(quota_key, charged)
         await db.rollback()
         raise
     return outs

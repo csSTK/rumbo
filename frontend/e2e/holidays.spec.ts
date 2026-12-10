@@ -94,3 +94,21 @@ test('the stored copy answers when the holidays request fails', async ({ page, a
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(page.getByRole('group', { name: /Public holiday: Tag der Deutschen Einheit/ })).toBeVisible()
 })
+
+test('German UI shows only the local name of a German holiday', async ({ page, api }) => {
+  backend(api, day1([UNITY]))
+  // The user's locale setting selects the German UI (see german.spec.ts).
+  api.mock('GET', '/api/auth/me', {
+    body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'de', theme: 'system' },
+  })
+  await blockTiles(page)
+  await page.clock.setFixedTime('2026-12-01T08:00:00Z')
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Tag 1', exact: true }).click()
+  const badge = page.getByRole('group', { name: 'Feiertag: Tag der Deutschen Einheit', exact: true })
+  await expect(badge).toBeVisible()
+  // The English name is hidden for DE holidays in the German UI.
+  await expect(badge).toHaveText('Tag der Deutschen Einheit')
+  await expect(page.getByText('German Unity Day')).toHaveCount(0)
+})

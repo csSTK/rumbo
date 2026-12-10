@@ -1116,7 +1116,9 @@ button.participants__chip:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-7);
-  height: 100%;
+  /* Fills what the sheet body leaves below a notice; the body is a flex column here (sheet.css). */
+  flex: 1;
+  min-height: 0;
 }
 
 .day-sheet__list,
@@ -1124,4 +1126,44 @@ button.participants__chip:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The columns scroll by wheel, touch and keyboard; the bar itself is hidden so it takes no gutter. */
+  scrollbar-width: none;
+}
+
+.day-sheet__list::-webkit-scrollbar,
+.day-sheet__detail::-webkit-scrollbar {
+  display: none;
+}
+
+.trip-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.trip-section__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-block: var(--space-3);
+}
+
+.trip-section__trigger > svg {
+  flex: none;
+}
+
+.trip-section__label {
+  text-align: start;
+  min-width: 0;
+}
+
+.trip-section__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.trip-section__panel[hidden] {
+  display: none;
 }

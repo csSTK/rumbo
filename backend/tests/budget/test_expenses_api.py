@@ -408,3 +408,32 @@ async def test_update_booking_id_is_checked_too(make_actor, db_session) -> None:
     r = await a.patch(f"{url}/{e['id']}", {"booking_id": ok})
     assert r.status_code == 200 and r.json()["booking_id"] == ok
     assert (await a.patch(f"{url}/{e['id']}", {"booking_id": None})).json()["booking_id"] is None
+
+
+async def test_second_live_expense_for_a_booking_is_refused_with_code(
+    make_actor, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a, _, _, _, _, t = await _setup(make_actor, db_session)
+    url = f"/api/trips/{t}/expenses"
+    booking = await _booking(a, t)
+    first = await a.post(url, _body(booking_id=booking))
+    assert first.status_code == 201, first.text
+    r = await a.post(url, _body(booking_id=booking))
+    assert r.status_code == 409 and r.json()["code"] == "booking_expense_exists"
+    # A soft-deleted expense does not block a new one.
+    assert (await a.delete(f"{url}/{first.json()['id']}")).status_code == 204
+    assert (await a.post(url, _body(booking_id=booking))).status_code == 201
+
+
+async def test_update_to_a_booking_with_a_live_expense_is_refused(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, _, _, _, _, t = await _setup(make_actor, db_session)
+    url = f"/api/trips/{t}/expenses"
+    b1, b2 = await _booking(a, t), await _booking(a, t)
+    e1 = (await a.post(url, _body(booking_id=b1))).json()
+    e2 = (await a.post(url, _body())).json()
+    r = await a.patch(f"{url}/{e2['id']}", {"booking_id": b1})
+    assert r.status_code == 409 and r.json()["code"] == "booking_expense_exists"
+    # Its own booking does not count; a free booking is fine.
+    assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b1})).status_code == 200
+    assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b2})).status_code == 200
+    assert (await a.patch(f"{url}/{e2['id']}", {"booking_id": b1})).status_code == 200

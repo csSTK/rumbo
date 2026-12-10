@@ -34,6 +34,13 @@ def _too_large() -> HTTPException:
     return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Request body is too large")
 
 
+class _UploadFields(BaseModel):
+    kind: DocumentKind
+    title: Title
+    expires_on: date | None = None
+    trip_id: uuid.UUID | None = None
+
+
 _UPLOAD_BODY: dict[str, object] = {
     "requestBody": {
         "required": True,
@@ -45,7 +52,16 @@ _UPLOAD_BODY: dict[str, object] = {
                     "properties": {
                         "file": {"type": "string", "format": "binary"},
                         "kind": {"type": "string", "enum": list(get_args(DocumentKind))},
-                        "title": {"type": "string"},
+                        "title": {
+                            "type": "string",
+                            **{
+                                k: v
+                                for k, v in _UploadFields.model_json_schema()["properties"][
+                                    "title"
+                                ].items()
+                                if k in ("minLength", "maxLength")
+                            },
+                        },
                         "expires_on": {"type": "string", "format": "date"},
                         "trip_id": {"type": "string", "format": "uuid"},
                     },
@@ -89,13 +105,6 @@ async def list_documents(
 ) -> list[DocumentOut]:
     docs = await service.list_documents(db, user, trip_id)
     return [DocumentOut.model_validate(d) for d in docs]
-
-
-class _UploadFields(BaseModel):
-    kind: DocumentKind
-    title: Title
-    expires_on: date | None = None
-    trip_id: uuid.UUID | None = None
 
 
 def _parse_fields(form: FormData) -> _UploadFields:

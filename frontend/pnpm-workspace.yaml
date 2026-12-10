@@ -1,0 +1,10 @@
+# Security overrides for transitive dependencies.
+# glob@11 (via workbox-build@7.4.1) is affected by GHSA-3g3m-2fjr-6pw4 and
+# GHSA-c6wh-w8c3-cv3g; no patched 11.x exists and workbox-build has no newer
+# release, so the 11.x line is lifted to 14.x. workbox-build only calls
+# globSync(pattern, { cwd, follow, ignore }), which is unchanged in glob 14.
+# glob 14 depends on minimatch ^11, which also drops the vulnerable
+# minimatch@10 (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4).
+# Remove once workbox-build depends on a patched glob.
+overrides:
+  glob@11: ^15.0.0

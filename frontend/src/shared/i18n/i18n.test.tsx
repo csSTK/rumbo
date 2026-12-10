@@ -45,7 +45,7 @@ describe('resolveLanguage', () => {
 
 describe('language switching', () => {
   it('updates rendered text and html lang without a reload', async () => {
-    renderWithI18n(<Probe />)
+    await renderWithI18n(<Probe />)
     expect(screen.getByText('City trip')).toBeInTheDocument()
     expect(document.documentElement.lang).toBe('en')
     await act(() => setLanguage('de'))
@@ -53,9 +53,24 @@ describe('language switching', () => {
     expect(document.documentElement.lang).toBe('de')
   })
 
-  it('renders in German via the helper option', () => {
-    renderWithI18n(<Probe />, { language: 'de' })
+  it('renders in German via the helper option', async () => {
+    await renderWithI18n(<Probe />, { language: 'de' })
     expect(screen.getByText('Städtereise')).toBeInTheDocument()
+  })
+
+  it('waits for a slow language switch before rendering', async () => {
+    const real = i18n.changeLanguage.bind(i18n)
+    const spy = vi.spyOn(i18n, 'changeLanguage').mockImplementation(async (lng) => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return real(lng)
+    })
+    try {
+      await renderWithI18n(<Probe />, { language: 'de' })
+      expect(i18n.language).toBe('de')
+      expect(screen.getByText('Städtereise')).toBeInTheDocument()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('caches the language in Dexie and restores it', async () => {
@@ -134,7 +149,7 @@ describe('language switching', () => {
       await vi.advanceTimersByTimeAsync(CACHED_LANGUAGE_TIMEOUT_MS)
       await restore
       // what main.tsx does after the restore: mount the app, which shows the default language
-      const { unmount } = renderWithI18n(<Probe />)
+      const { unmount } = await renderWithI18n(<Probe />)
       expect(screen.getByText('City trip')).toBeInTheDocument()
       unmount()
     } finally {
@@ -167,6 +182,14 @@ describe('missing key guard (test setup)', () => {
 })
 
 describe('formatters', () => {
+  it('formats currency in whole units on request, also for unknown codes', () => {
+    const f = createFormatters('en')
+    expect(f.formatCurrency(514.76, 'USD', { maximumFractionDigits: 0 })).toBe('$515')
+    expect(f.formatCurrency(89, 'EUR', { maximumFractionDigits: 0 })).toBe('€89')
+    expect(f.formatCurrency(45.5, 'EURO', { maximumFractionDigits: 0 })).toBe('46 EURO')
+    expect(f.formatCurrency(45.5, 'EURO')).toBe('45.5 EURO')
+  })
+
   it('format dates and numbers for de', () => {
     const f = createFormatters('de')
     expect(f.formatDate('2026-11-11')).toBe('11.11.2026')
@@ -204,7 +227,7 @@ describe('formatters', () => {
   })
 
   it('formats the date range and daily budget in the active language', async () => {
-    renderWithI18n(<Probe />, { language: 'de' })
+    await renderWithI18n(<Probe />, { language: 'de' })
     expect(screen.getByTestId('date')).toHaveTextContent('11.11.2026')
     expect(createFormatters('de').formatDateRange('2027-05-01', '2027-05-08')).toBe('1. Mai – 8. Mai 2027')
     expect(createFormatters('en').formatWeekday('2026-12-01')).toBe('Tue')

@@ -40,11 +40,17 @@ describe('apiErrorText', () => {
       ['storage_unavailable', 'File storage is unavailable, try again later'],
       ['rate_limited', 'Too many sign-in attempts.'],
       ['internal_error', 'Internal server error'],
-      ['unknown_error', 'Request failed'],
-      ['degraded', 'Service degraded (database: unavailable)'],
       ['UNKNOWN_CURRENCY', 'Unsupported currency: XYZ'],
       ['INBOX_NOT_CONFIGURED', 'IMAP_ADDRESS is not set'],
     ]) expect(apiErrorText(err(code, message))).toBe(message)
+  })
+
+  it('en shows a catalog sentence for the client-side fallback codes, not the diagnostic message', () => {
+    void i18n.changeLanguage('en')
+    expect(apiErrorText(err('unknown_error', 'Request failed', 500))).toBe('The request failed.')
+    expect(apiErrorText(err('degraded', 'Service degraded (database: unavailable)', 503))).toBe(
+      'The service is limited right now. Try again later.',
+    )
   })
 
   it('falls back to the server message for an unknown code', () => {
@@ -78,5 +84,20 @@ describe('isRoutingUnavailable', () => {
     expect(isRoutingUnavailable(err('rate_limited', 'x', 429))).toBe(false)
     expect(isRoutingUnavailable(new Error('network'))).toBe(false)
     expect(isRoutingUnavailable(null)).toBe(false)
+  })
+})
+
+describe('template error codes', () => {
+  it.each([
+    ['template_limit_reached', 409],
+    ['template_too_large', 413],
+    ['template_unsupported', 422],
+  ])('%s has its own en and de text, not the server message', (code, status) => {
+    for (const lng of ['en', 'de']) {
+      void i18n.changeLanguage(lng)
+      const text = apiErrorText(err(code, 'Server English.', status))
+      expect(text, `${lng} ${code}`).not.toBe('Server English.')
+      expect(text).not.toBe(`errors:codes.${code}`)
+    }
   })
 })

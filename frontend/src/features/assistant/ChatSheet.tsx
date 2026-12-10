@@ -29,11 +29,12 @@ import {
   type ViewContext,
 } from './api'
 import { ContextChip } from './ContextChip'
-import { CloseIcon, SendIcon, TrashIcon } from './icons'
+import { ChevronLeftIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
+import { markdownToSpeech } from './markdown'
 import { markdownToPlain } from './plainText'
-import { proposalTitle } from './ProposalCard'
+import { PreviewGate, proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
 import { TripStatusCard } from './TripStatusCard'
 import { pickStarters } from './starters'
@@ -87,7 +88,8 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     // The text of a proposal built from a code is a fixed English line for the model's history.
     const shown = proposal?.summaryCode && !proposal.summary ? '' : text
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
-    if (shown || proposal || places) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places })
+    const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
+    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel })
   }
   return items
 }
@@ -99,12 +101,21 @@ export function ChatSheet({
   view,
   onOpenDay,
   onClose,
+  hidden = false,
+  onBusyChange,
+  backTo = 'trip',
 }: {
   tripId: string
   canConfirm: boolean
   view?: ViewContext
   onOpenDay?: (dayId: string, stopId?: string) => void
   onClose: () => void
+  /** Closed but kept mounted so a running reply is not cancelled; reopening shows it as it is. */
+  hidden?: boolean
+  /** True while a reply is being written or awaited, so the launcher knows whether a closed sheet must stay alive. */
+  onBusyChange?: (busy: boolean) => void
+  /** Where the back button goes: the tab the chat was opened from ('trip' on desktop). */
+  backTo?: 'plan' | 'map' | 'trip'
 }) {
   const { t } = useTranslation('assistant')
   const client = useQueryClient()
@@ -143,13 +154,24 @@ export function ChatSheet({
   const refocus = useRef(false)
   const clearButton = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef(false)
-  const dangling = useRef(new Set<string>()) // stored user messages whose text went back to the input
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   itemsRef.current = items
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   confirmRef.current = confirmClear
+  const busyRef = useRef(onBusyChange)
+  busyRef.current = onBusyChange
+  useEffect(() => busyRef.current?.(streaming), [streaming])
+  // Markers and the proposal preview belong to the visible chat only; showing it again puts focus back in the input.
+  const wasHidden = useRef(hidden)
+  useEffect(() => {
+    if (hidden) {
+      setPlaceMarkers(null)
+      setPreview(null)
+    } else if (wasHidden.current) input.current?.focus()
+    wasHidden.current = hidden
+  }, [hidden])
   const closeConfirm = () => {
     setConfirmClear(false)
     clearButton.current?.focus() // the focused confirm button unmounts
@@ -186,6 +208,7 @@ export function ChatSheet({
   }, [recovering])
 
   useEffect(() => {
+    if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (confirmRef.current) closeConfirm() // Escape backs out of the confirm first
@@ -193,7 +216,7 @@ export function ChatSheet({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  }, [hidden])
 
   useEffect(() => {
     let live = true
@@ -220,7 +243,7 @@ export function ChatSheet({
       setStreaming(true)
       const result = await recover(controller.signal)
       if (controller.signal.aborted) return
-      if (result.messages) setItems(toItems(result.messages).filter((i) => !dangling.current.has(i.key)))
+      if (result.messages) setItems(toItems(result.messages))
       else setError(result.unreachable ? t('unreachable') : t('turnBusy'))
       refocus.current = true
       setWaiting(false)
@@ -264,8 +287,14 @@ export function ChatSheet({
       })
     } else if (event.type === 'done') {
       setLimitReached(event.limit_reached)
-      if (event.places.length > 0) {
-        setItems((all) => all.map((i) => (i.key === draftKey ? { ...i, messageId: event.message_id, places: event.places } : i)))
+      const places = event.places.length > 0 ? event.places : undefined
+      const travel = event.travel_results.length > 0 ? event.travel_results : undefined
+      if (places || travel) {
+        setItems((all) =>
+          all.map((i) =>
+            i.key === draftKey ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}) } : i,
+          ),
+        )
       }
     } else if (event.type === 'error') {
       setError(codeText(event.code, event.message))
@@ -324,26 +353,30 @@ export function ChatSheet({
     setStreaming(true)
     setWaiting(true)
     const draftKey = `draft-${Date.now()}`
+    // A question left without a reply by an interrupted turn is reused by the server on a resend: show it once.
+    const last = itemsRef.current[itemsRef.current.length - 1]
+    const reuse = last?.role === 'user' && last.text === message
     setItems((all) => [
       ...all,
-      { key: `user-${draftKey}`, role: 'user', text: message },
+      ...(reuse ? [] : [{ key: `user-${draftKey}`, role: 'user' as const, text: message }]),
       { key: draftKey, role: 'assistant', text: '' },
     ])
     const controller = new AbortController()
     abort.current = controller
     let reply = ''
     let received = false
+    let accepted = false // the server answered the POST, so it stored the question
     let summary = ''
     const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
     try {
       if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
-      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal)) {
+      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal, () => (accepted = true))) {
         received = true
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
-        if (event.type === 'done') setAnnounce(reply || summary)
+        if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -360,31 +393,26 @@ export function ChatSheet({
           if (controller.signal.aborted) return
           refocus.current = true
           if (stored) {
-            const next = toItems(stored).filter((i) => !dangling.current.has(i.key))
+            const next = toItems(stored)
             setItems(next)
             // Stored when the chat now holds more user messages than before this send (never on 409).
-            const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
+            const echoed = !busy && (reuse ? accepted : next.filter((i) => i.role === 'user').length > userCountBefore)
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
               .filter((i) => i.role === 'assistant')
               .map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : ''))
               .join(' ')
-            setAnnounce(reply)
+            setAnnounce(markdownToSpeech(reply))
             if (!echoed) {
               setText(message)
               setRestored(true)
+              if (reuse && !busy) setError(t('unreachable')) // the reused question is stored, but this send never arrived
             } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
               setText(message)
               setRestored(true)
               setError(t('interrupted'))
-              // The stored question stays on the server, but the resend shows it once: hide this one.
-              const last = next[lastUser]
-              if (last) {
-                dangling.current.add(last.key)
-                setItems(next.filter((i) => i.key !== last.key))
-              }
             }
           } else {
             // Nothing to show: drop the question and the half-written reply, give the text back.
@@ -526,10 +554,14 @@ export function ChatSheet({
     return day.title || t('chip.day', { n: (openDay?.number ?? 0) })
   })()
 
-  return (
+  const sheet = (
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
+          <button type="button" className="chat__back" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+            <ChevronLeftIcon />
+            <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
+          </button>
           <h2 className="chat__title">{t('title')}</h2>
           <div className="chat__header-actions">
             {(items.length > 0 || sessionId.current) && (
@@ -544,9 +576,6 @@ export function ChatSheet({
                 <TrashIcon />
               </button>
             )}
-            <button type="button" className="chat__icon-button" aria-label={t('close')} onClick={onClose}>
-              <CloseIcon />
-            </button>
           </div>
         </div>
         {confirmClear && (
@@ -562,89 +591,91 @@ export function ChatSheet({
             </div>
           </div>
         )}
-        <MessageList
-          items={items}
-          tool={tool}
-          working={waiting}
-          workingLabel={recovering ? t('recovering') : undefined}
-          canConfirm={canConfirm}
-          busyId={busyId}
-          onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
-          onReject={(id) => void answer(id, 'reject')}
-          tripId={tripId}
-          onOpenDay={onOpenDay}
-          openDayId={view?.day_id}
-          onAddPlaces={addPlacesToDay}
-          onCopy={(key, reply) => void copyReply(key, reply)}
-          copiedKey={copiedKey}
-          onRetry={error ? undefined : retry}
-          retryDisabled={!online}
-        />
-        {streaming && (
-          <button type="button" className="chat__button chat__stop" onClick={stop}>
-            {t('stop')}
-          </button>
-        )}
-        {limitReached && !streaming && (
-          <button
-            type="button"
-            disabled={!online}
-            className="chat__button chat__button--primary chat__continue"
-            onClick={() => void send(t('continuePrompt'))}
-          >
-            {t('continue')}
-          </button>
-        )}
-        {items.length === 0 && ready && trip && days && stays && (
-          <TripStatusCard
-            days={days}
-            stays={stays}
-            transport={transport}
-            origin={trip.origin}
-            startDate={trip.start_date}
-            holidays={holidays ?? EMPTY_DAYS}
-            canEdit={canConfirm}
-            disabled={streaming || recovering || !online}
+        <div className="chat__scroll">
+          <MessageList
+            items={items}
+            tool={tool}
+            working={waiting}
+            workingLabel={recovering ? t('recovering') : undefined}
+            canConfirm={canConfirm}
+            busyId={busyId}
+            onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
+            onReject={(id) => void answer(id, 'reject')}
+            tripId={tripId}
             onOpenDay={onOpenDay}
-            onSend={(message) => {
-              input.current?.focus()
-              void send(message)
-            }}
+            openDayId={view?.day_id}
+            onAddPlaces={addPlacesToDay}
+            onCopy={(key, reply) => void copyReply(key, reply)}
+            copiedKey={copiedKey}
+            onRetry={error ? undefined : retry}
+            retryDisabled={!online}
           />
-        )}
-        {items.length === 0 && ready && trip && (
-          <Starters
-            starters={pickStarters({
-              style: trip.travel_style,
-              issues: issues ?? [],
-              openDay: openDay && { id: openDay.id, number: openDay.number },
-              days: dayInfo,
-              budgetSet: trip.daily_budget_minor != null,
-              bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
-            })}
-            disabled={streaming || recovering || !online}
-            onPick={(message) => {
-              input.current?.focus() // the tapped starter unmounts
-              void send(message)
-            }}
-          />
-        )}
-        {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
-        <div role="status" aria-live="polite" className="chat__sr">
-          {announce}
-        </div>
-        {error && (
-          <div className="chat__error-row">
-            <p role="alert" className="chat__error">
-              {error}
-            </p>
-            {retry && (
-              <button type="button" className="chat__button" disabled={!online} onClick={retry}>
-                {t('retry')}
-              </button>
-            )}
+          {streaming && (
+            <button type="button" className="chat__button chat__stop" onClick={stop}>
+              {t('stop')}
+            </button>
+          )}
+          {limitReached && !streaming && (
+            <button
+              type="button"
+              disabled={!online}
+              className="chat__button chat__button--primary chat__continue"
+              onClick={() => void send(t('continuePrompt'))}
+            >
+              {t('continue')}
+            </button>
+          )}
+          {items.length === 0 && ready && trip && days && stays && (
+            <TripStatusCard
+              days={days}
+              stays={stays}
+              transport={transport}
+              origin={trip.origin}
+              startDate={trip.start_date}
+              holidays={holidays ?? EMPTY_DAYS}
+              canEdit={canConfirm}
+              disabled={streaming || recovering || !online}
+              onOpenDay={onOpenDay}
+              onSend={(message) => {
+                input.current?.focus()
+                void send(message)
+              }}
+            />
+          )}
+          {items.length === 0 && ready && trip && (
+            <Starters
+              starters={pickStarters({
+                style: trip.travel_style,
+                issues: issues ?? [],
+                openDay: openDay && { id: openDay.id, number: openDay.number },
+                days: dayInfo,
+                budgetSet: trip.daily_budget_minor != null,
+                bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
+              })}
+              disabled={streaming || recovering || !online}
+              onPick={(message) => {
+                input.current?.focus() // the tapped starter unmounts
+                void send(message)
+              }}
+            />
+          )}
+          {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
+          <div role="status" aria-live="polite" className="chat__sr">
+            {announce}
           </div>
-        )}
+          {error && (
+            <div className="chat__error-row">
+              <p role="alert" className="chat__error">
+                {error}
+              </p>
+              {retry && (
+                <button type="button" className="chat__button" disabled={!online} onClick={retry}>
+                  {t('retry')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {chipName && <ContextChip name={chipName} onRemove={() => {
             setRemovedKey(viewKey)
             input.current?.focus() // the focused remove button unmounts
@@ -675,5 +706,10 @@ export function ChatSheet({
         )}
       </div>
     </GlassSheet>
+  )
+  return (
+    <div className="chat-host" hidden={hidden}>
+      <PreviewGate.Provider value={!hidden}>{sheet}</PreviewGate.Provider>
+    </div>
   )
 }

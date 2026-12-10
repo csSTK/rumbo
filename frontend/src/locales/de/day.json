@@ -158,7 +158,7 @@
     "keepDays": "Tage behalten",
     "deleteDays": "Tage auch löschen",
     "add": "Aufenthalt hinzufügen",
-    "cityHint": "Suche eine Stadt oder Region und trag dein Hotel dann pro Nacht in den Tagen ein.",
+    "cityHint": "Suche eine Stadt oder Region und trag dann für jede Nacht ein, wo du schläfst.",
     "searchPlace": "Ort für den Aufenthalt suchen",
     "placeholder": "Ort suchen",
     "needsConnection": "Die Ortssuche braucht eine Verbindung.",
@@ -214,7 +214,12 @@
     "driving_after_dark_polar": "Tag {{day}}: Du kommst um {{arrival}} in {{name}} an – es ist Polarnacht.",
     "driving_after_dark_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an, {{minutes}} Min. nach Sonnenuntergang.",
     "driving_after_dark_polar_unnamed": "Tag {{day}}: Du kommst um {{arrival}} an einem Stopp an – es ist Polarnacht.",
-    "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme."
+    "routing_unavailable": "Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme.",
+    "low_emission_zone": "Tag {{day}}: Deine Fahrt führt durch eine Umweltzone{{zones}}.",
+    "low_emission_zone_zones": "({{names}})",
+    "lez_sticker": "In {{country}} brauchst du eventuell eine Plakette ({{name}}).",
+    "lez_registration": "In {{country}} musst du dich eventuell registrieren ({{name}}).",
+    "lez_check": "In {{country}}: Prüfe die lokalen Regeln."
   },
   "participants": {
     "title": "Wer ist an diesem Tag dabei",
@@ -393,6 +398,13 @@
     "missing": "Kein Transport von {{from}} nach {{to}} gebucht",
     "missingUnknown": "Für diesen Transfer ist kein Transport gebucht",
     "warningPrefix": "Warnung: "
+  },
+  "tripSection": {
+    "label": "Reiseübersicht",
+    "warnings_one": "{{count}} Warnung",
+    "warnings_other": "{{count}} Warnungen",
+    "votes_one": "{{count}} offene Abstimmung",
+    "votes_other": "{{count}} offene Abstimmungen"
   },
   "more": {
     "startVote": "Abstimmung starten",

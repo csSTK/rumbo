@@ -17,9 +17,9 @@ const ROUTES = {
 const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
- * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Members, Share (owner),
- * Export and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Share,
- * Members, Packing, Wishlist, Story, Export, the offline map and Delete last (confirmed by the caller).
+ * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner),
+ * Export, Duplicate trip, Save as template and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
+ * Members, Packing, Wishlist, Story, Export, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
   tripId,
@@ -29,7 +29,10 @@ export function TripOverflowMenu({
   onShare,
   sections = false,
   onEdit,
+  onQuickSetup,
   onDelete,
+  onDuplicate,
+  onSaveTemplate,
   children,
 }: {
   tripId: string
@@ -41,12 +44,18 @@ export function TripOverflowMenu({
   sections?: boolean
   /** Shown when set (editors and owners). */
   onEdit?: () => void
+  /** Opens Quick setup (places and nights); shown when set (editors and owners). */
+  onQuickSetup?: () => void
   /** Shown when set (owner); the caller confirms. */
   onDelete?: () => void
+  /** Duplicate trip and Save as template; shown when set, for every role (the sheets explain being offline). */
+  onDuplicate?: () => void
+  onSaveTemplate?: () => void
   /** The offline map control; shown below the items. */
   children?: ReactNode
 }) {
   const { t } = useTranslation('trips')
+  const { t: tt } = useTranslation('templates')
   const [open, setOpen] = useState(false)
   const [feedOpen, setFeedOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -145,6 +154,11 @@ export function TripOverflowMenu({
                   {t('page.edit')}
                 </button>
               )}
+              {onQuickSetup && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onQuickSetup)}>
+                  {t('page.quickSetup')}
+                </button>
+              )}
               {sections && shareItem}
               {link('members')}
               {!sections && shareItem}
@@ -161,6 +175,16 @@ export function TripOverflowMenu({
                   embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
                 />
               </div>
+              {onDuplicate && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onDuplicate)}>
+                  {tt('menu.duplicate')}
+                </button>
+              )}
+              {onSaveTemplate && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onSaveTemplate)}>
+                  {tt('menu.saveAsTemplate')}
+                </button>
+              )}
             </>
           )}
           {children && (

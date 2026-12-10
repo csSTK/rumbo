@@ -31,11 +31,14 @@ async function renderMenu(
     onShare?: () => void
     sections?: boolean
     onEdit?: () => void
+    onQuickSetup?: () => void
     onDelete?: () => void
+    onDuplicate?: () => void
+    onSaveTemplate?: () => void
   } = {},
 ) {
   await seedItinerary(trip, 'owner', [])
-  renderWithI18n(
+  await renderWithI18n(
     <TripOverflowMenu
       tripId={TRIP_ID}
       selectedDayId={null}
@@ -44,20 +47,23 @@ async function renderMenu(
       onShare={props.onShare ?? (() => {})}
       sections={props.sections}
       onEdit={props.onEdit}
+      onQuickSetup={props.onQuickSetup}
       onDelete={props.onDelete}
+      onDuplicate={props.onDuplicate}
+      onSaveTemplate={props.onSaveTemplate}
     >
       <p>offline-map-slot</p>
     </TripOverflowMenu>,
     { language: props.language ?? 'en' },
   )
-  return screen.getByRole('button', { name: 'More' })
+  return screen.getByRole('button', { name: props.language === 'de' ? 'Mehr' : 'More' })
 }
 
 describe('TripOverflowMenu phone sections', () => {
   it('lists the destinations in order with the offline map before Delete', async () => {
-    await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onDelete: () => {} }))
+    await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onQuickSetup: () => {}, onDelete: () => {} }))
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items.slice(0, 7)).toEqual(['Today', 'Edit trip', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
+    expect(items.slice(0, 8)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
     expect(items.at(-1)).toBe('Delete trip')
     const slot = screen.getByText('offline-map-slot')
     const del = screen.getByRole('menuitem', { name: 'Delete trip' })
@@ -176,7 +182,7 @@ describe('TripOverflowMenu', () => {
   it('uses the German labels', async () => {
     await userEvent.click(await (async () => {
       await seedItinerary(trip, 'owner', [])
-      renderWithI18n(
+      await renderWithI18n(
         <TripOverflowMenu tripId={TRIP_ID} selectedDayId={null} isOwner online onShare={() => {}} />,
         { language: 'de' },
       )
@@ -184,5 +190,58 @@ describe('TripOverflowMenu', () => {
     })())
     expect(screen.getByRole('menuitem', { name: 'Mitglieder' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Teilen' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu Quick setup', () => {
+  it('runs Quick setup and closes the menu, on phone and desktop', async () => {
+    for (const sections of [true, false]) {
+      const onQuickSetup = vi.fn()
+      await userEvent.click(await renderMenu({ sections, onQuickSetup }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Quick setup' }))
+      expect(onQuickSetup).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menuitem', { name: 'Quick setup' })).not.toBeInTheDocument()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('leaves it out without a handler', async () => {
+    await userEvent.click(await renderMenu({ sections: true }))
+    expect(screen.queryByRole('menuitem', { name: 'Quick setup' })).not.toBeInTheDocument()
+  })
+
+  it('names it Orte & Nächte in German', async () => {
+    await userEvent.click(await renderMenu({ onQuickSetup: () => {}, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Orte & Nächte' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu templates', () => {
+  it.each([false, true])('lists Duplicate trip and Save as template before the offline map and Delete (sections %s)', async (sections) => {
+    await userEvent.click(await renderMenu({ sections, isOwner: false, onDuplicate: () => {}, onSaveTemplate: () => {}, onDelete: () => {} }))
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(items.slice(-3)).toEqual(['Duplicate trip', 'Save as template', 'Delete trip'])
+    const slot = screen.getByText('offline-map-slot')
+    const save = screen.getByRole('menuitem', { name: 'Save as template' })
+    expect(save.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('runs the handlers and stays enabled offline', async () => {
+    const onDuplicate = vi.fn()
+    const onSaveTemplate = vi.fn()
+    const trigger = await renderMenu({ online: false, onDuplicate, onSaveTemplate })
+    await userEvent.click(trigger)
+    expect(screen.getByRole('menuitem', { name: 'Duplicate trip' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate trip' }))
+    expect(onDuplicate).toHaveBeenCalledOnce()
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save as template' }))
+    expect(onSaveTemplate).toHaveBeenCalledOnce()
+  })
+
+  it('shows the German labels', async () => {
+    await userEvent.click(await renderMenu({ language: 'de', onDuplicate: () => {}, onSaveTemplate: () => {} }))
+    expect(screen.getByRole('menuitem', { name: 'Reise duplizieren' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Als Vorlage speichern' })).toBeInTheDocument()
   })
 })

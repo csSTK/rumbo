@@ -5,6 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { DocumentsPage } from './DocumentsPage'
 import type { VaultDocument } from './api'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import type { ReactElement } from 'react'
+
+function routed(page: ReactElement) {
+  const root = createRootRoute()
+  const documents = createRoute({ getParentRoute: () => root, path: '/documents', component: () => page })
+  const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: () => null })
+  return createRouter({
+    routeTree: root.addChildren([documents, settings]),
+    history: createMemoryHistory({ initialEntries: ['/documents'] }),
+  })
+}
 
 const day = 24 * 60 * 60 * 1000
 const iso = (offsetDays: number) => {
@@ -76,9 +88,7 @@ function calls(fn: ReturnType<typeof stubApi>, method: string, matcher: RegExp |
 
 function renderPage() {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <DocumentsPage />
-    </QueryClientProvider>,
+    <RouterProvider router={routed(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DocumentsPage /></QueryClientProvider>)} />
   )
 }
 
@@ -101,6 +111,16 @@ afterEach(() => {
 })
 
 describe('DocumentsPage', () => {
+  it('puts a back link to settings before the page heading', async () => {
+    stubApi({ docs: [] })
+    renderPage()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Documents' })
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveAccessibleName('Back')
+    expect(links[0]).toHaveAttribute('href', '/settings')
+    expect(links[0].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('lists documents grouped by kind with expiry badges', async () => {
     stubApi({
       docs: [

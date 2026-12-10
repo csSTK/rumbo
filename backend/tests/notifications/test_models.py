@@ -1,10 +1,20 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
-from rumbo.notifications.models import NOTIFICATION_KINDS, Notification, PushSubscription
+from rumbo.notifications.models import (
+    NOTIFICATION_KINDS,
+    PUSH_KIND_GROUPS,
+    Notification,
+    PushMute,
+    PushSubscription,
+    ReminderLedger,
+)
 from rumbo.trips.models import Trip
 
 ENDPOINT = "https://push.example.com/send/abc"
@@ -59,6 +69,9 @@ def test_notification_kinds_are_the_documented_kinds() -> None:
         "poll_closed",
         "trip_invite",
         "poll_started",
+        "check_in",
+        "time_to_leave",
+        "lodging_check_out",
     )
 
 
@@ -145,3 +158,68 @@ async def test_subscription_keys_are_required(db_session: AsyncSession) -> None:
     user = await _user(db_session)
     with pytest.raises(IntegrityError):
         await _subscription(db_session, user, auth=None)
+
+
+async def test_reminders_group_covers_the_three_reminder_kinds() -> None:
+    assert PUSH_KIND_GROUPS["reminders"] == ("check_in", "time_to_leave", "lodging_check_out")
+    covered = [kind for kinds in PUSH_KIND_GROUPS.values() for kind in kinds]
+    assert sorted(covered) == sorted(NOTIFICATION_KINDS)
+
+
+async def test_push_mute_accepts_reminders_group_and_rejects_unknown(
+    db_session: AsyncSession,
+) -> None:
+    user = await _user(db_session)
+    db_session.add(PushMute(user_id=user.id, kind_group="reminders"))
+    await db_session.flush()
+    with pytest.raises(IntegrityError):
+        db_session.add(PushMute(user_id=user.id, kind_group="weather"))
+        await db_session.flush()
+
+
+DUE = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
+
+
+async def _ledger(db: AsyncSession, user: User, trip: Trip, **kwargs: object) -> ReminderLedger:
+    values: dict[str, object] = {
+        "kind": "check_in",
+        "subject_id": uuid.UUID("00000000-0000-0000-0000-000000000001"),
+        "user_id": user.id,
+        "trip_id": trip.id,
+        "due_at": DUE,
+    }
+    values.update(kwargs)
+    row = ReminderLedger(**values)
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def test_ledger_rejects_duplicate_and_accepts_other_due_at(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    trip = await _trip(db_session)
+    row = await _ledger(db_session, user, trip)
+    assert row.created_at is not None
+    await _ledger(db_session, user, trip, due_at=DUE + timedelta(hours=1))
+    with pytest.raises(IntegrityError):
+        await _ledger(db_session, user, trip)
+
+
+async def test_ledger_rejects_unknown_kind(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    trip = await _trip(db_session)
+    with pytest.raises(IntegrityError):
+        await _ledger(db_session, user, trip, kind="poll_closed")
+
+
+async def test_ledger_cascades_with_user_and_trip(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    other = await _user(db_session, "b@example.com")
+    trip = await _trip(db_session)
+    await _ledger(db_session, user, trip)
+    await db_session.execute(text("DELETE FROM trips WHERE id = :id"), {"id": trip.id})
+    assert (await db_session.execute(select(ReminderLedger))).first() is None
+    trip2 = await _trip(db_session)
+    await _ledger(db_session, other, trip2)
+    await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": other.id})
+    assert (await db_session.execute(select(ReminderLedger))).first() is None

@@ -64,6 +64,11 @@ test('German UI: create a trip, then the day sheet, budget and bookings', async 
   await dialog.getByLabel('Bis', { exact: true }).fill('2027-06-07')
   await dialog.getByRole('button', { name: 'Reise anlegen' }).click()
 
+  // A new trip opens Quick setup; close it to reach the trip.
+  const quick = page.getByRole('dialog', { name: 'Orte & Nächte' })
+  await expect(quick).toBeVisible()
+  await quick.getByRole('button', { name: 'Fertig' }).click()
+  await expect(quick).toBeHidden()
   await expect(page.getByRole('heading', { level: 1, name: 'Neue Reise' })).toBeVisible()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'Tagesplan' })).toBeVisible()

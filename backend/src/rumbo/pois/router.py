@@ -45,6 +45,7 @@ from rumbo.pois.accommodation import (
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import ChargerInputError, suggest_chargers
+from rumbo.pois.emission_stickers import COUNTRY_STICKERS
 from rumbo.pois.hints import build_hints, day_stops
 from rumbo.pois.schemas import (
     AccommodationOut,
@@ -53,6 +54,7 @@ from rumbo.pois.schemas import (
     HintsOut,
     PlaceOut,
     PoiOut,
+    StickerOut,
     TollCountryOut,
     parse_bbox,
     parse_near,
@@ -76,6 +78,7 @@ from rumbo.trips.models import Day, RouteLeg
 router = APIRouter(prefix="/places", tags=["places"])
 trip_router = APIRouter(prefix="/trips", tags=["places"])
 tolls_router = APIRouter(prefix="/tolls", tags=["tolls"])
+low_emission_router = APIRouter(prefix="/low-emission-zones", tags=["low-emission-zones"])
 
 # The toll table only changes with a release, so clients may keep it for a week.
 _TOLLS_CACHE_CONTROL = "private, max-age=604800"
@@ -541,4 +544,22 @@ async def list_tolls(
             foreign_only=info.foreign_only,
         )
         for code, info in sorted(COUNTRY_TOLLS.items())
+    ]
+
+
+@low_emission_router.get("/stickers")
+async def list_stickers(
+    response: Response,
+    user: Annotated[User, Depends(current_user)],
+) -> list[StickerOut]:
+    response.headers["Cache-Control"] = _TOLLS_CACHE_CONTROL
+    return [
+        StickerOut(
+            country_code=code,
+            sticker=info.sticker,
+            requirement=info.requirement,
+            info_url=info.info_url,
+            as_of=info.as_of,
+        )
+        for code, info in sorted(COUNTRY_STICKERS.items())
     ]

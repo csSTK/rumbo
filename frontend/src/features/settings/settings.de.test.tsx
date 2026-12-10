@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
@@ -27,9 +28,16 @@ describe('AiSettingsPage (de)', () => {
         ),
       ),
     )
-    renderWithI18n(
+    const root = createRootRoute()
+    const page = createRoute({ getParentRoute: () => root, path: '/settings/ai', component: AiSettingsPage })
+    const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: () => null })
+    const router = createRouter({
+      routeTree: root.addChildren([page, settings]),
+      history: createMemoryHistory({ initialEntries: ['/settings/ai'] }),
+    })
+    await renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
-        <AiSettingsPage />
+        <RouterProvider router={router} />
       </QueryClientProvider>,
       { language: 'de' },
     )
@@ -38,5 +46,6 @@ describe('AiSettingsPage (de)', () => {
     expect(screen.getByRole('button', { name: 'Speichern und prüfen' })).toBeInTheDocument()
     expect(await screen.findByText('Reiseentwürfe')).toBeInTheDocument()
     expect(screen.getAllByText('1.200').length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: 'Zurück' })).toHaveAttribute('href', '/settings')
   })
 })

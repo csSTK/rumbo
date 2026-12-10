@@ -170,24 +170,32 @@ async def test_mail_failure_is_retried_next_run(
     assert sorted(await _sent(maker, doc)) == [30, 90]
 
 
+async def _email(maker: async_sessionmaker[AsyncSession], doc: Document) -> str:
+    async with maker() as db:
+        user = await db.get(User, doc.user_id)
+        assert user is not None
+        return user.email
+
+
 async def test_failure_of_one_document_does_not_block_others(
     maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
-    await _doc(maker, TODAY + 7 * DAY)
-    await _doc(maker, TODAY + 7 * DAY)
+    failing = await _doc(maker, TODAY + 7 * DAY)
+    other = await _doc(maker, TODAY + 7 * DAY)
+    # Row order is not fixed, so the mail to the failing document's owner is the one that fails.
+    failing_email = await _email(maker, failing)
 
     original = mailer.send
-    calls = 0
 
     async def flaky(**kwargs: str) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
+        if kwargs["to"] == failing_email:
             raise MailError("boom")
         await original(**kwargs)
 
     mailer.send = flaky  # type: ignore[method-assign]
     assert await send_document_reminders(maker, NOW) == 1
+    assert await _sent(maker, failing) == []
+    assert sorted(await _sent(maker, other)) == [7, 30, 90]
 
 
 async def test_unexpected_error_on_second_document_keeps_first_mark(

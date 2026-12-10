@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../../shared/offline/db'
@@ -31,6 +33,9 @@ const day = (id: string, position: number, stops: SeedStop[]): SeedDay => ({
 
 const trip = { id: 't1', title: 'Trip' }
 
+const colorLiteral = /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i
+const routePreviewCss = readFileSync(join(process.cwd(), 'src/features/trips/route-preview.css'), 'utf8')
+
 beforeEach(async () => {
   await db.clearAll()
 })
@@ -55,7 +60,20 @@ describe('RoutePreviewView', () => {
 
   it('uses no hardcoded colors', () => {
     const { container } = render(<RoutePreviewView coordinates={[[0, 0], [1, 1]]} />)
-    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,6}|rgb\(/i)
+    expect(container.innerHTML).not.toMatch(colorLiteral)
+  })
+
+  it('uses no hardcoded colors in route-preview.css', () => {
+    expect(routePreviewCss).not.toMatch(colorLiteral)
+  })
+
+  it('the color literal guard catches hex, rgb and hsl values', () => {
+    expect('fill: #fff;').toMatch(colorLiteral)
+    expect('fill: #a1b2c3;').toMatch(colorLiteral)
+    expect('fill: rgb(1, 2, 3);').toMatch(colorLiteral)
+    expect('fill: rgba(1, 2, 3, .5);').toMatch(colorLiteral)
+    expect('fill: hsl(0 0% 0%);').toMatch(colorLiteral)
+    expect('fill: var(--color-accent);').not.toMatch(colorLiteral)
   })
 })
 

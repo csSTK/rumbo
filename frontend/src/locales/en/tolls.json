@@ -13,5 +13,42 @@
   "badge": {
     "vignette": "Vignette: {{countries}}",
     "tolls": "Tolls: {{countries}}"
+  },
+  "lez": {
+    "title": "Low-emission zones",
+    "fallback": "Low-emission zone, check local rules",
+    "asOf": "As of {{date}}",
+    "info": "Official info",
+    "infoLabel": "Official info: low-emission zone {{name}}",
+    "zone": "{{name}} · {{days}}",
+    "zoneDay": "Day {{number}}",
+    "zoneDays": "Days {{numbers}}",
+    "unnamedZone": "Low-emission zone",
+    "stickers": {
+      "umweltplakette": {
+        "name": "Umweltplakette",
+        "howTo": "Many German cities require this green sticker in their environmental zones. Check the zone before you drive in."
+      },
+      "crit_air": {
+        "name": "Crit'Air",
+        "howTo": "The Crit'Air certificate is required in French low-emission zones and during pollution peaks. Order it online before you travel."
+      },
+      "umweltpickerl": {
+        "name": "Umweltpickerl",
+        "howTo": "Austria's sticker mainly concerns commercial vehicles; a passenger car may need nothing. Check local rules for the zone."
+      },
+      "distintivo_ambiental": {
+        "name": "Distintivo ambiental",
+        "howTo": "Spanish cities set their own rules for the DGT environmental badge (0, ECO, C or B). Check the city's rules and how to get the badge."
+      },
+      "lez_registration": {
+        "name": "Brussels LEZ registration",
+        "howTo": "A vehicle registered abroad may need to be registered for the Brussels zone before you drive in. Check the official page."
+      },
+      "miljoezone": {
+        "name": "Miljøzone registration",
+        "howTo": "This mainly concerns heavy diesel vehicles; a passenger car usually needs nothing. Check the official page before you travel."
+      }
+    }
   }
 }

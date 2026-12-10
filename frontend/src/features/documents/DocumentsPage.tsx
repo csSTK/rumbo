@@ -7,6 +7,7 @@ import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { BackLink } from '../../app/RouteLinks'
 import { deleteDocument, documentsQuery, type DocumentKind, type VaultDocument } from './api'
 import { AddDocumentSheet } from './AddDocumentSheet'
 import { expiryBadge } from './expiry'
@@ -35,6 +36,7 @@ export function DocumentsPage() {
 
   return (
     <section className="documents" aria-busy={!usingStored && isPending}>
+      <BackLink to="/settings" placement="top" />
       <div className="documents__head">
         <h1 className="documents__title">{t('title')}</h1>
         <button type="button" className="documents__button" disabled={!online} onClick={() => setAdding(true)}>

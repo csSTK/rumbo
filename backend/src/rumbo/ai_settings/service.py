@@ -114,9 +114,14 @@ async def get_settings_view(db: AsyncSession, user_id: uuid.UUID) -> AiSettingsO
     )
     by_provider = {r.provider: r for r in rows}
     state = await db.get(UserAiSettings, user_id)
+    active = state.active_provider if state else None
+    active_row = by_provider.get(active) if active else None
     return AiSettingsOut(
-        active_provider=state.active_provider if state else None,
+        active_provider=active,
         providers=[_provider_out(p, by_provider.get(p)) for p in PROVIDERS],
+        web_search_enabled=bool(state and state.web_search_enabled),
+        web_search_supported=active_row is not None
+        and factory.web_search_supported(active_row.provider, active_row.base_url),
     )
 
 
@@ -243,6 +248,15 @@ async def set_active_provider(
     await db.commit()
 
 
+async def set_web_search_enabled(db: AsyncSession, user_id: uuid.UUID, enabled: bool) -> None:
+    state = await db.get(UserAiSettings, user_id)
+    if state is None:
+        state = UserAiSettings(user_id=user_id)
+        db.add(state)
+    state.web_search_enabled = enabled
+    await db.commit()
+
+
 async def mark_config_invalid(db: AsyncSession, user_id: uuid.UUID, provider: str) -> None:
     """Call when a provider answers 401 (``LlmAuthError``): the key is revoked or wrong.
 
@@ -285,6 +299,7 @@ async def record_usage(
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cache_read_tokens=usage.cache_read_tokens,
+            web_searches=usage.web_searches,
         )
     )
     await db.commit()
@@ -339,6 +354,7 @@ async def finish_usage(db: AsyncSession, usage_id: uuid.UUID, usage: Usage) -> N
     row.input_tokens = usage.input_tokens
     row.output_tokens = usage.output_tokens
     row.cache_read_tokens = usage.cache_read_tokens
+    row.web_searches = usage.web_searches
     await db.commit()
 
 

@@ -47,11 +47,11 @@ interface Opts {
   onIdeas?: () => void;
 }
 
-function renderTimeline(o: Opts = {}) {
+async function renderTimeline(o: Opts = {}) {
   const days = o.days ?? [d1, d2];
   const open = o.open ?? d2;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  renderWithI18n(
+  await renderWithI18n(
     <QueryClientProvider client={client}>
       <DayTimeline
         tripId="t"

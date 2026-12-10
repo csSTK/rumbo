@@ -314,3 +314,167 @@ async def test_group_spend_skips_expenses_of_deleted_days(make_actor, db_session
     await db_session.flush()
     r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
     assert [x["day_id"] for x in r["daily_group"]] == [d1["id"]]
+
+
+async def _hotel(db, trip, starts, ends, type_="accommodation", tz="Europe/Lisbon"):  # type: ignore[no-untyped-def]
+    from datetime import datetime
+
+    from rumbo.bookings.models import Booking
+
+    b = Booking(
+        trip_id=trip.id,
+        type=type_,
+        provider="Hotel",
+        starts_at=datetime.fromisoformat(starts),
+        ends_at=datetime.fromisoformat(ends),
+        timezone=tz,
+    )
+    db.add(b)
+    await db.flush()
+    return b
+
+
+def _linked(trip, payer, day_id, amount, booking):  # type: ignore[no-untyped-def]
+    e = _expense(trip, payer, day_id, amount)
+    e.booking_id = booking.id
+    return e
+
+
+async def _spread_ctx(make_actor, db_session):  # type: ignore[no-untyped-def]
+    from datetime import date
+
+    ctx, trip, me, d1, d2 = await _tool_ctx(make_actor, db_session)
+    trip.start_date, trip.end_date = date(2026, 11, 10), date(2026, 11, 12)
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, trip.currency
+    from rumbo.trips.models import Day
+
+    day3 = Day(trip_id=trip.id, position=2)
+    db_session.add(day3)
+    await db_session.flush()
+    return ctx, trip, me, d1, d2, str(day3.id)
+
+
+async def _daily(ctx):  # type: ignore[no-untyped-def]
+    from rumbo.assistant.tools import run_tool
+
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    return {x["day_id"]: x for x in r["daily_group"]}
+
+
+async def test_multi_night_accommodation_expense_spreads_over_its_nights(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    # 10 Nov 15:00 -> 13 Nov 11:00 local = 3 nights (10, 11, 12 Nov)
+    b = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00")
+    db_session.add(_linked(trip, me, d1["id"], 30000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert [by_day[d]["spent_minor"] for d in (d1["id"], d2["id"], d3)] == [10000, 10000, 10000]
+    assert all(by_day[d]["over_budget"] is True for d in (d1["id"], d2["id"], d3))  # 10000 > 5000
+
+
+async def test_uneven_spread_puts_remainder_on_first_night(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    b = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00")
+    db_session.add(_linked(trip, me, d1["id"], 10000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert [by_day[d]["spent_minor"] for d in (d1["id"], d2["id"], d3)] == [3334, 3333, 3333]
+    assert not any(by_day[d]["over_budget"] for d in by_day)
+
+
+async def test_one_night_and_unlinked_and_non_accommodation_expenses_stay_whole(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    one = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-11T09:00:00+00:00")
+    train = await _hotel(
+        db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00", "train"
+    )
+    on_two = _linked(trip, me, d2["id"], 3000, train)
+    on_two.spent_on = date(2026, 11, 11)
+    on_three = _expense(trip, me, d3, 2000)
+    on_three.spent_on = date(2026, 11, 12)
+    db_session.add_all([_linked(trip, me, d1["id"], 4000, one), on_two, on_three])
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert by_day[d1["id"]]["spent_minor"] == 4000
+    assert by_day[d2["id"]]["spent_minor"] == 3000
+    assert by_day[d3]["spent_minor"] == 2000
+
+
+async def test_whole_expense_counts_on_its_spent_on_day_not_day_id(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    no_day = _expense(trip, me, d1["id"], 1000)
+    no_day.day_id, no_day.spent_on = None, date(2026, 11, 11)  # trip day 2
+    moved = _expense(trip, me, d1["id"], 2000)  # day_id says day 1, date says day 3
+    moved.spent_on = date(2026, 11, 12)
+    off_trip = _expense(trip, me, d1["id"], 4000)
+    off_trip.spent_on = date(2026, 12, 25)
+    db_session.add_all([no_day, moved, off_trip])
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d2["id"]: 1000, d3: 2000}
+
+
+async def test_deleted_booking_does_not_spread_its_expense(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import func
+
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    b = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00")
+    b.deleted_at = func.now()
+    db_session.add(_linked(trip, me, d1["id"], 30000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000}
+
+
+async def test_nights_follow_the_booking_timezone_not_the_utc_date(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    # 10 Nov 23:30 UTC is already 11 Nov 00:30 in Berlin (+1): local nights are
+    # 11 and 12 Nov, not 10 and 11 Nov.
+    b = await _hotel(
+        db_session,
+        trip,
+        "2026-11-10T23:30:00+00:00",
+        "2026-11-13T08:00:00+00:00",
+        tz="Europe/Berlin",
+    )
+    db_session.add(_linked(trip, me, d1["id"], 20000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d2["id"]: 10000, d3: 10000}
+
+
+async def test_nights_outside_the_trips_days_are_dropped(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    # 4 nights from 11 Nov: 11 and 12 Nov are trip days, 13 and 14 Nov are not.
+    b = await _hotel(db_session, trip, "2026-11-11T15:00:00+00:00", "2026-11-15T11:00:00+00:00")
+    db_session.add(_linked(trip, me, d1["id"], 40000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d2["id"]: 10000, d3: 10000}
+
+
+async def test_trip_without_start_date_counts_expense_whole_on_its_day_id(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    trip.start_date = None
+    b = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00")
+    linked = _linked(trip, me, d1["id"], 30000, b)  # a multi-night booking is not spread
+    moved = _expense(trip, me, d2["id"], 2000)
+    moved.spent_on = date(2026, 11, 10)  # the date says day 1, day_id says day 2
+    db_session.add_all([linked, moved])
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000, d2["id"]: 2000}

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
@@ -71,9 +71,12 @@ export function DeleteStayDialog({
 export function AddStay({
   near,
   onAdd,
+  inputRef,
 }: {
   near: [number, number] | null;
   onAdd: (place: PlaceResult, nights: number) => void;
+  /** Gives the caller the search input (to focus it); when set, the input keeps focus after a place is added. */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useTranslation("day");
   const [text, setText] = useState("");
@@ -101,6 +104,7 @@ export function AddStay({
       <div className="stay__add">
         <input
           id={id}
+          ref={inputRef}
           type="search"
           className="add-stop__input"
           aria-label={t("stay.searchPlace")}
@@ -150,6 +154,7 @@ export function AddStay({
                 onAdd(p, count);
                 setText("");
                 setQ("");
+                inputRef?.current?.focus();
               }}
             >
               <span className="stop-row__text">

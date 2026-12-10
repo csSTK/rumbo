@@ -48,14 +48,17 @@ interface Props {
   onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
   /** The stay whose section is in view changed (null: none); the map highlights it. */
   onStayInView?: (stayId: string | null) => void;
+  /** Opens Quick setup (editors only; none: no entry). */
+  onQuickSetup?: () => void;
 }
 
 /**
  * The whole trip as one list: the readiness line, then each stay as a section with its day rows, travel days,
  * days without a stay and the origin rows. Exactly one day is open; it shows its content in place.
  */
-export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, onStayInView }: Props) {
+export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, onStayInView, onQuickSetup }: Props) {
   const { t } = useTranslation("day");
+  const { t: tTrips } = useTranslation("trips");
   const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
   // The day Add day created: its row scrolls into view once, whenever it first shows.
@@ -162,6 +165,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
           if (stay) onLodging({ mode: "add", stay });
         } : undefined}
         onAddTransport={onAddTransport}
+        onSetUp={canEdit ? onQuickSetup : undefined}
       />
       {originRow("start")}
       {stays.map((stay, i) => (
@@ -209,6 +213,12 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
         })}>
           <PlusIcon />
           {t("sheet.addDay")}
+        </button>
+      )}
+
+      {canEdit && onQuickSetup && stays.length > 0 && loose.length > 0 && (
+        <button type="button" className="lodging-list__add" onClick={onQuickSetup}>
+          {tTrips("page.quickSetup")}
         </button>
       )}
 

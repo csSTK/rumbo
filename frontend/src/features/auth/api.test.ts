@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { applyTheme } from '../settings/theme'
-import { confirmLink, meQuery } from './api'
+import { confirmLink, meQuery, submitCode } from './api'
 
 let client: QueryClient
 
@@ -116,5 +116,23 @@ describe('confirmLink', () => {
     expect(url).toBe('/api/auth/verify')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body as string)).toEqual({ token: 'tok-1' })
+  })
+
+  it('sends force and returns the code answer', async () => {
+    const answer = { status: 'code', code: '123456', device_hint: null, requested_at: '2026-12-06T10:00:00Z' }
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await confirmLink('tok-1', true)).toEqual(answer)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toEqual({ token: 'tok-1', force: true })
+  })
+
+  it('submitCode POSTs the code to /auth/code', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await submitCode('123456')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/auth/code')
+    expect(JSON.parse(init.body as string)).toEqual({ code: '123456' })
   })
 })

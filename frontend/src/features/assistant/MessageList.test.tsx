@@ -36,7 +36,7 @@ describe('MessageList', () => {
     await seedItinerary({ id: 't1', title: 'T' }, 'owner', [day('d1', 0, []), day('d2', 1, [stop('s1', 'p1', 'Sintra', 0)])])
     const onOpenDay = vi.fn()
     render(<MessageList {...base} tripId="t1" onOpenDay={onOpenDay} items={[{ key: 'a', role: 'assistant', text: 'Go to **Day 2** soon' }]} />)
-    await userEvent.click(await screen.findByRole('button', { name: /Day 2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open day Day 2' }))
     expect(onOpenDay).toHaveBeenCalledWith('d2', undefined)
   })
 
@@ -44,7 +44,7 @@ describe('MessageList', () => {
     await seedItinerary({ id: 't1', title: 'T' }, 'owner', [day('d1', 0, []), day('d2', 1, [stop('s1', 'p1', 'Sintra', 0)])])
     const onOpenDay = vi.fn()
     render(<MessageList {...base} tripId="t1" onOpenDay={onOpenDay} items={[{ key: 'a', role: 'assistant', text: 'Visit Sintra.' }]} />)
-    await userEvent.click(await screen.findByRole('button', { name: /Sintra/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show Sintra on its day' }))
     expect(onOpenDay).toHaveBeenCalledWith('d2', 's1')
   })
 

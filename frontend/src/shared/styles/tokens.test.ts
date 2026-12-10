@@ -57,23 +57,30 @@ describe('design tokens', () => {
 
   it('feature, app and shared CSS set z-index only from the layer scale', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
+    // Collect every offender before asserting, so one run lists all of them (not just the first file).
+    const offenders: string[] = []
     for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
       const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
-      for (const m of stripped.matchAll(/z-index:\s*([^;]+);/g)) expect(m[1].trim(), path).toMatch(/^var\(--z-[\w-]+\)$/)
+      for (const m of stripped.matchAll(/z-index:\s*([^;]+);/g)) {
+        if (!/^var\(--z-[\w-]+\)$/.test(m[1].trim())) offenders.push(`${path}: z-index: ${m[1].trim()}`)
+      }
     }
+    expect(offenders).toEqual([])
   })
 
   it('fixed-position backdrops declare a z-index from the scale', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
     let found = 0
+    const offenders: string[] = []
     for (const path of [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]) {
       const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
       for (const m of stripped.matchAll(/([^{};]*backdrop[^{};]*)\{([^{}]*)\}/g)) {
         if (!/position:\s*fixed/.test(m[2])) continue
         found++
-        expect(m[2], `${path} ${m[1].trim()}`).toMatch(/z-index:\s*var\(--z-[\w-]+\)/)
+        if (!/z-index:\s*var\(--z-[\w-]+\)/.test(m[2])) offenders.push(`${path} ${m[1].trim()}`)
       }
     }
+    expect(offenders).toEqual([])
     expect(found).toBeGreaterThanOrEqual(4)
   })
 
@@ -87,14 +94,16 @@ describe('design tokens', () => {
     const sharedFiles = cssFiles(join(src, 'shared')).filter((path) => !path.startsWith(join(src, 'shared', 'styles') + '/'))
     const files = [...cssFiles(join(src, 'features')), ...cssFiles(join(src, 'app')), ...sharedFiles]
     expect(files.length).toBeGreaterThan(0)
+    // Every file is checked and every hit listed (one "path: value" line each), not just the first file.
+    const patterns = [/#[0-9a-fA-F]{3,8}\b/, /\b(rgb|rgba|hsl|hsla|oklch|color-mix)\(/, /\d(px|rem|em|ms)\b/, /cubic-bezier\(/]
+    const offenders: string[] = []
     for (const path of files) {
-      const css = read(path)
-      const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
-      expect(stripped, path).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
-      expect(stripped, path).not.toMatch(/\b(rgb|rgba|hsl|hsla|oklch|color-mix)\(/)
-      expect(stripped, path).not.toMatch(/\d(px|rem|em|ms)\b/)
-      expect(stripped, path).not.toMatch(/cubic-bezier\(/)
+      const stripped = read(path).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const pattern of patterns) {
+        for (const m of stripped.matchAll(new RegExp(pattern.source, 'g'))) offenders.push(`${path}: ${m[0]}`)
+      }
     }
+    expect(offenders).toEqual([])
   })
 })
 
@@ -133,6 +142,7 @@ const lightExpected: Record<string, string> = {
   '--color-ink': '#0f2530',
   '--color-ink-muted': '#4a6470',
   '--color-ink-inverse-muted': '#a9bec7',
+  '--color-ink-inverse': '#ffffff',
   '--color-accent': '#0b6e8f',
   '--color-pop': '#ff6b4a',
   '--color-surface-glass': 'rgb(255 255 255 / 86%)',
@@ -162,6 +172,7 @@ const lightExpected: Record<string, string> = {
   '--text-display-size': '1.625rem',
   '--text-display-weight': '800',
   '--text-display-tracking': '-0.03em',
+  '--text-code-tracking': '0.3em',
   '--text-title-size': '1.25rem',
   '--text-title-weight': '700',
   '--text-body-size': '0.9375rem',
@@ -185,6 +196,7 @@ const lightExpected: Record<string, string> = {
 const darkExpected: Record<string, string> = {
   '--color-ink': '#e8f1f4',
   '--color-ink-muted': '#9db3bc',
+  '--color-ink-inverse': '#e8f1f4',
   '--color-accent': '#4fb3d4',
   '--color-pop': '#ff8466',
   '--color-surface-glass': 'rgb(16 30 38 / 82%)',
@@ -199,6 +211,16 @@ const darkExpected: Record<string, string> = {
 }
 
 describe('design token values (docs/DESIGN.md)', () => {
+  it('tab bar height token --size-bar matches docs/DESIGN.md', () => {
+    expect(root['--size-bar']).toBe('4rem')
+  })
+
+  it('tab bar clearance token --size-bar-clearance matches docs/DESIGN.md', () => {
+    expect(root['--size-bar-clearance']).toBe(
+      'calc(var(--size-bar) + var(--space-5) * 2 + env(safe-area-inset-bottom))',
+    )
+  })
+
   it('light values match', () => {
     for (const [name, value] of Object.entries(lightExpected)) expect(light[name], name).toBe(value)
   })

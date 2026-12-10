@@ -20,6 +20,7 @@ from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.assistant.schemas import AddPlaceIn, ChatMessageOut, ChatPlaceOut
 from rumbo.assistant.tools.base import ToolContext, ToolError
 from rumbo.assistant.tools.proposals import AddStop, ProposeChangesArgs, propose_changes
+from rumbo.assistant.tools.travel import travel_results_by_message
 from rumbo.auth.models import User
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import get_trip_access
@@ -150,8 +151,11 @@ async def message_outs(
 ) -> list[ChatMessageOut]:
     """`ChatMessageOut` for the given (complete, ordered) session messages, with places."""
     places = await _places(db, messages, only)
+    travel = travel_results_by_message(messages)
     return [
-        ChatMessageOut.model_validate(m).model_copy(update={"places": places.get(m.id, [])})
+        ChatMessageOut.model_validate(m).model_copy(
+            update={"places": places.get(m.id, []), "travel_results": travel.get(m.id, [])}
+        )
         for m in messages
     ]
 
@@ -162,6 +166,14 @@ async def places_for_event(
     messages = await service.list_messages(db, session)
     placed = await _places(db, messages, {message_id})
     return [p.model_dump(mode="json") for p in placed.get(message_id, [])]
+
+
+async def travel_for_event(
+    db: AsyncSession, session: ChatSession, message_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    messages = await service.list_messages(db, session)
+    found = travel_results_by_message(messages).get(message_id, [])
+    return [t.model_dump(mode="json", by_alias=True) for t in found]
 
 
 class _NoGeocoder:

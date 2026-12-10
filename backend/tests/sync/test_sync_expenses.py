@@ -278,3 +278,59 @@ async def test_unknown_currency_is_rejected_with_its_code_not_500(make_actor, db
     assert r.status_code == 200, r.text
     res = r.json()["results"][0]
     assert res["status"] == "rejected" and res["code"] == "UNKNOWN_CURRENCY", res
+
+
+async def test_second_expense_for_one_booking_is_rejected_and_retry_is_a_noop(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    for actor in (a, b):
+        actor.app.dependency_overrides[get_rate_source] = OfflineSource
+    booking = (await a.post(f"/api/trips/{t}/bookings", {"type": "accommodation"})).json()["id"]
+    e1, e2 = _id(), _id()
+    first = (await push(a, expense_change(e1, t, uid, booking_id=booking))).json()["results"][0]
+    assert first["status"] == "applied", first
+    second = (await push(b, expense_change(e2, t, uid, booking_id=booking))).json()["results"][0]
+    assert second["status"] == "rejected" and second["code"] == "booking_expense_exists", second
+    # A retry of the first create is still a no-op.
+    again = (await push(a, expense_change(e1, t, uid, booking_id=booking))).json()["results"][0]
+    assert again["status"] == "applied", again
+    body = await pull(a)
+    assert row_ids(body["expenses"]) == {e1}
+    # After the first is deleted, the booking is free again.
+    version = first["row"]["version"]
+    gone = (await push(a, change("expenses", e1, {}, version, deleted=True))).json()["results"][0]
+    assert gone["status"] == "applied", gone
+    third = (await push(b, expense_change(_id(), t, uid, booking_id=booking))).json()["results"][0]
+    assert third["status"] == "applied", third
+
+
+async def test_update_moving_onto_a_booking_with_a_live_expense_is_rejected(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    for actor in (a, b):
+        actor.app.dependency_overrides[get_rate_source] = OfflineSource
+    booking = (await a.post(f"/api/trips/{t}/bookings", {"type": "accommodation"})).json()["id"]
+    e1, e2 = _id(), _id()
+    first = (await push(a, expense_change(e1, t, uid, booking_id=booking))).json()["results"][0]
+    assert first["status"] == "applied", first
+    free = (await push(b, expense_change(e2, t, uid))).json()["results"][0]
+    assert free["status"] == "applied", free
+    version = free["row"]["version"]
+    moved = (await push(b, change("expenses", e2, {"booking_id": booking}, version))).json()[
+        "results"
+    ][0]
+    assert moved["status"] == "rejected" and moved["code"] == "booking_expense_exists", moved
+    # The rejected update changed nothing: e2 stays unlinked at its version.
+    rows = {r["id"]: r for r in (await pull(a))["expenses"]}
+    assert rows[e2]["booking_id"] is None and rows[e2]["version"] == version
+    # Once the first expense is deleted, the same update goes through.
+    gone = (
+        await push(a, change("expenses", e1, {}, first["row"]["version"], deleted=True))
+    ).json()["results"][0]
+    assert gone["status"] == "applied", gone
+    ok = (await push(b, change("expenses", e2, {"booking_id": booking}, version))).json()[
+        "results"
+    ][0]
+    assert ok["status"] == "applied" and ok["row"]["booking_id"] == booking, ok

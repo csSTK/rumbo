@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { devLogin, fetchAuthConfig, meQuery, requestLink } from './api'
+import { ApiError } from '../../shared/api/apiFetch'
+import { devLogin, fetchAuthConfig, meQuery, requestLink, submitCode } from './api'
+import { clearCodePending, isCodePending, markCodePending } from './confirmToken'
 import './login.css'
 
 interface LoginPageProps {
@@ -14,10 +16,27 @@ interface LoginPageProps {
 export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const { t } = useTranslation('auth')
   const [email, setEmail] = useState('')
-  const [sentTo, setSentTo] = useState<string | null>(null)
-  const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
-
+  const [sentTo, setSentTo] = useState<string | null>(() => {
+    // A dead link in this tab ends the wait for a code: show the notice and the email form.
+    if (invalidLink) {
+      clearCodePending()
+      return null
+    }
+    return isCodePending() ? '' : null
+  })
   const client = useQueryClient()
+  const [code, setCode] = useState('')
+  const codeInput = useRef<HTMLInputElement>(null)
+  const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
+  const codeSignIn = useMutation({
+    mutationFn: (value: string) => submitCode(value),
+    // A full load, like the confirm page: fresh session, nothing stale in memory.
+    onSuccess: () => {
+      clearCodePending()
+      window.location.replace('/')
+    },
+  })
+
   const config = useQuery({
     queryKey: ['auth', 'config'],
     queryFn: fetchAuthConfig,
@@ -32,31 +51,113 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
     },
   })
 
+  useEffect(() => {
+    if (sentTo !== null) codeInput.current?.focus()
+  }, [sentTo])
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const address = email.trim()
-    send.mutate(address, { onSuccess: () => setSentTo(address) })
+    send.mutate(address, {
+      onSuccess: () => {
+        markCodePending()
+        setSentTo(address)
+      },
+    })
   }
 
   if (sentTo !== null) {
+    const codeError = codeSignIn.error
+    const invalidCode = codeError instanceof ApiError && codeError.code === 'invalid_code'
+    const codeErrorText =
+      codeError === null
+        ? null
+        : codeError instanceof ApiError && codeError.status === 429
+          ? t('login.rateLimited')
+          : codeError instanceof ApiError && codeError.code === 'invalid_code'
+            ? t('login.invalidCode')
+            : t('login.codeError')
     return (
       <section className="login">
-        <div className="login__card">
+        <form
+          className="login__card"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (/^\d{6}$/.test(code)) codeSignIn.mutate(code)
+          }}
+        >
           <h1 className="login__title">{t('login.sentTitle')}</h1>
           <p className="login__text">
-            {t('login.sentText', { email: sentTo })}
+            {sentTo === '' ? t('login.sentTextReloaded') : t('login.sentText', { email: sentTo })}
           </p>
+          <label className="login__label" htmlFor="login-code">
+            {t('login.codeLabel')}
+          </label>
+          <input
+            id="login-code"
+            ref={codeInput}
+            className="login__input login__input--code"
+            type="text"
+            name="code"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            pattern="[0-9]{6}"
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+          <p className="login__hint">{t('login.codeHint')}</p>
+          {codeErrorText !== null && (
+            <p role="alert" className="login__notice">
+              {codeErrorText}
+            </p>
+          )}
+          {invalidCode && (
+            <>
+              <p className="login__hint">
+                {sentTo === '' ? t('login.codeUsedHintReloaded') : t('login.codeUsedHint')}
+              </p>
+              {sentTo !== '' && (
+                <button
+                  type="button"
+                  className="login__button login__button--quiet"
+                  disabled={send.isPending}
+                  onClick={() =>
+                    send.mutate(sentTo, {
+                      onSuccess: () => {
+                        codeSignIn.reset()
+                        setCode('')
+                        codeInput.current?.focus()
+                      },
+                    })
+                  }
+                >
+                  {send.isPending ? t('login.sending') : t('login.sendNew')}
+                </button>
+              )}
+              {send.isError && (
+                <p role="alert" className="login__notice">
+                  {t('login.sendError')}
+                </p>
+              )}
+            </>
+          )}
+          <button type="submit" className="login__button" disabled={codeSignIn.isPending || code.length !== 6}>
+            {codeSignIn.isPending ? t('login.codeBusy') : t('login.codeSubmit')}
+          </button>
           <button
             type="button"
             className="login__button login__button--quiet"
             onClick={() => {
+              clearCodePending()
               send.reset()
+              codeSignIn.reset()
+              setCode('')
               setSentTo(null)
             }}
           >
             {t('login.differentEmail')}
           </button>
-        </div>
+        </form>
       </section>
     )
   }

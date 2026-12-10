@@ -28,7 +28,10 @@ vi.mock('../features/sharing/SharedTripPage', async (importOriginal) => {
   }
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
 
 function mockMe(response: Response | Error) {
   const fn = vi.fn((url: string) =>
@@ -95,6 +98,15 @@ describe('auth guard', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
+  it('forgets a pending login code when a signed-in visit to /login redirects away', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    mockMe(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+    const router = renderAt('/login')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
+  })
+
   it('shows the expired-link state for /login?error=invalid_link', async () => {
     mockMe(unauthorized())
     renderAt('/login?error=invalid_link')
@@ -151,6 +163,29 @@ describe('ai settings route', () => {
     const router = renderAt('/settings/ai')
     expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
+  })
+})
+
+describe('templates route', () => {
+  it('guards /templates like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/templates')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('shows My templates to a signed-in user', async () => {
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: 'u1', email: 'a@b.c', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' }))
+        : url === '/api/templates'
+          ? Promise.resolve(Response.json([]))
+          : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/templates')
+    expect(await screen.findByRole('heading', { name: 'My templates' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/templates')
   })
 })
 

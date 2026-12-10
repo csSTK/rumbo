@@ -80,9 +80,30 @@ export function requestLink(email: string): Promise<void> {
   return apiFetch<void>('/auth/link', { method: 'POST', body: JSON.stringify({ email }) })
 }
 
-/** Sign in with the token of a mailed link (400 `invalid_link` when it is unknown, used or expired). */
-export function confirmLink(token: string): Promise<void> {
-  return apiFetch<void>('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) })
+/** The answer when the link was opened on another device than the one that asked for it. */
+export interface CodeAnswer {
+  status: 'code'
+  code: string
+  /** e.g. 'Firefox on Windows' (the device that asked); null when unknown. */
+  device_hint: string | null
+  requested_at: string
+}
+
+/**
+ * Sign in with the token of a mailed link. Resolves undefined when signed in (204) and a CodeAnswer
+ * when the link was opened on another device and no session was created (`force` signs in anyway).
+ * 400 `invalid_link` when the token is unknown, used or expired.
+ */
+export function confirmLink(token: string, force = false): Promise<CodeAnswer | undefined> {
+  return apiFetch<CodeAnswer | undefined>('/auth/verify', {
+    method: 'POST',
+    body: JSON.stringify(force ? { token, force: true } : { token }),
+  })
+}
+
+/** Sign in with the 6-digit code shown on the device that opened the link (400 `invalid_code`, 429 `rate_limited`). */
+export function submitCode(code: string): Promise<void> {
+  return apiFetch<void>('/auth/code', { method: 'POST', body: JSON.stringify({ code }) })
 }
 
 export interface AuthConfig {

@@ -52,3 +52,26 @@ async def test_deleting_a_document_frees_quota(make_actor, settings: Settings) -
 async def test_default_quota_is_one_gib(settings: Settings) -> None:
     assert Settings().user_storage_quota_mb == 1024
     assert Settings().upload_rate_limit == 30
+
+
+async def test_oversized_non_file_part_is_422_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, settings: Settings
+) -> None:
+    # Starlette caps every non-file multipart part at 1 MiB, however high the file limit is.
+    settings.document_max_bytes = 3 * 1024 * 1024
+    a = await make_actor("a@example.com")
+    r = await upload(a, title="t" * (1024 * 1024 + 1))
+    assert r.status_code == 422
+    assert r.json() == {"code": "validation_error", "message": "Invalid multipart form"}
+    assert (await a.get(URL)).json() == []
+    assert not [p for p in settings.storage_dir.rglob("*") if p.is_file()]
+
+
+async def test_non_file_part_up_to_one_mib_reaches_field_validation(  # type: ignore[no-untyped-def]
+    make_actor, settings: Settings
+) -> None:
+    settings.document_max_bytes = 3 * 1024 * 1024
+    a = await make_actor("a@example.com")
+    r = await upload(a, title="t" * 1024)  # under the part cap, over the 200 char title limit
+    assert r.status_code == 422
+    assert "string_too_long" in r.json()["message"]

@@ -4,6 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { meQuery } from "../auth/api";
+import { templatesQuery, type TripTemplate } from "../templates/api";
+import { NewTripFromSourceSheet } from "../templates/NewTripFromSourceSheet";
+import { TemplatePicker } from "../templates/TemplatePicker";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
@@ -51,6 +54,7 @@ export function NewTripSheet({
   onCreated: (tripId: string) => void;
 }) {
   const { t } = useTranslation("trips");
+  const { t: tt } = useTranslation("templates");
   const desktop = useDesktopLayout();
   const online = useOnlineStatus();
   const searchId = useId();
@@ -97,6 +101,9 @@ export function NewTripSheet({
   const totalNights = cities.reduce((sum, c) => sum + c.nights, 0);
   const atCap = totalNights >= MAX_GENERATED_DAYS;
   const home = useQuery(meQuery).data?.home_currency;
+  const templates = useQuery(templatesQuery()).data;
+  const [picking, setPicking] = useState(false);
+  const [using, setUsing] = useState<TripTemplate | null>(null);
   const addEnabled = online && adding && addQ.length >= 2;
   const addResults = useQuery({ ...placeSearchQuery(addQ, null, null, scope), enabled: addEnabled });
 
@@ -199,6 +206,12 @@ export function NewTripSheet({
         <h2 id="new-trip-title" className="sheet__title">
           {t("new.title")}
         </h2>
+
+        {templates && templates.length > 0 && (
+          <button type="button" className="sheet__button sheet__button--quiet" onClick={() => setPicking(true)}>
+            {tt("picker.entry")}
+          </button>
+        )}
 
         <div className="new-trip__search">
           <input
@@ -391,6 +404,21 @@ export function NewTripSheet({
           </button>
         </div>
       </form>
+      {/* Outside the form: a portalled sheet's submit would bubble through React to this form. */}
+      {picking && !using && templates && (
+        <TemplatePicker
+          templates={templates}
+          onClose={() => setPicking(false)}
+          onPick={(template) => setUsing(template)}
+        />
+      )}
+      {using && (
+        <NewTripFromSourceSheet
+          source={{ kind: "template", id: using.id, title: using.title }}
+          onClose={() => setUsing(null)}
+          onCreated={onClose}
+        />
+      )}
     </div>
   );
 }

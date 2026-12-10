@@ -11,6 +11,7 @@ from pydantic import (
     PositiveInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from rumbo.auth.schemas import CurrencyCode
@@ -27,6 +28,12 @@ LengthM = Annotated[Decimal, Field(ge=2.5, le=20.0, decimal_places=2, max_digits
 WeightT = Annotated[Decimal, Field(ge=0.5, le=40.0, decimal_places=1, max_digits=3)]
 
 
+FuelConsumption = Annotated[Decimal, Field(gt=0, le=100, max_digits=6, decimal_places=2)]
+FuelPrice = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=4)]
+# Server-owned: converted by the server, so a client that sends them is ignored.
+FUEL_SERVER_FIELDS = ("fuel_price_trip", "fuel_price_rate_date")
+
+
 def _check_dates(start: date | None, end: date | None) -> None:
     if start is not None and end is not None and end < start:
         raise ValueError("end_date must not be before start_date")
@@ -36,6 +43,16 @@ def _http_url(value: str | None) -> str | None:
     if value is not None and not value.startswith(("https://", "http://")):
         raise ValueError("cover_image_url must be an http(s) URL")
     return value
+
+
+class DuplicateRequest(BaseModel):
+    """Duplicate a trip: both fields optional (title defaults to the source title, no start date
+    makes the copy undated)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    start_date: date | None = None
 
 
 class TripCreate(BaseModel):
@@ -95,8 +112,19 @@ class TripUpdate(BaseModel):
     cover_image_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
     destination_place_id: uuid.UUID | None = None
     origin_place_id: uuid.UUID | None = None
+    # Road trips with a vehicle only. The price currency defaults to the trip currency.
+    fuel_consumption_per_100: FuelConsumption | None = None
+    fuel_price: FuelPrice | None = None
+    fuel_price_currency: CurrencyCode | None = None
 
     _check_url = field_validator("cover_image_url")(_http_url)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_server_fields(cls, data: object) -> object:
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in FUEL_SERVER_FIELDS}
+        return data
 
     def model_post_init(self, __context: object) -> None:
         for field in ("title", "travel_style", "currency"):
@@ -138,6 +166,15 @@ class TripOut(BaseModel):
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
     origin_place_id: uuid.UUID | None
+    fuel_consumption_per_100: Decimal | None = None
+    fuel_price: Decimal | None = None
+    fuel_price_currency: str | None = None
+    fuel_price_trip: Decimal | None = Field(
+        default=None, description="fuel_price in the trip currency (read-only, server-converted)."
+    )
+    fuel_price_rate_date: date | None = Field(
+        default=None, description="Date of the exchange rate behind fuel_price_trip (read-only)."
+    )
     origin: OriginOut | None = None
     version: int
     created_at: datetime

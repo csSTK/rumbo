@@ -210,6 +210,28 @@ def _append(messages: list[Message], role: str, parts: list[ContentPart]) -> Non
         messages.append(Message(role=role, content=list(parts)))
 
 
+def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
+    """Index of the last user message when it is `text` and nothing visible follows it.
+
+    Same rule as the chat sheet's `toItems`: tool messages and assistant messages without
+    text or proposal (tool calls only) are not shown, so a turn cut off in the tool loop
+    leaves the question as the last thing the user sees."""
+    last = next((i for i in range(len(stored) - 1, -1, -1) if stored[i].role == "user"), None)
+    if last is None or stored[last].content != [{"type": "text", "text": text}]:
+        return None
+    for m in stored[last + 1 :]:
+        if m.role == "tool":
+            continue
+        if (
+            m.role == "assistant"
+            and m.proposal is None
+            and not any(b.get("type") == "text" and b.get("text") for b in m.content)
+        ):
+            continue
+        return None
+    return last
+
+
 def to_messages(stored: list[ChatMessage]) -> list[Message]:
     """Replay stored messages (the last MAX_HISTORY_MESSAGES, starting at a user message).
 
@@ -235,6 +257,8 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
     content: tool input and data may hold user text)."""
     try:
         result = await run_tool(ctx, call.name, call.input)
+    except LlmError:
+        raise  # a search sub-call hit auth, quota, rate limit or connection: end the turn as usual
     except Exception as exc:
         logger.error("chat tool %r crashed: %s", call.name, type(exc).__name__)
         if isinstance(exc, SQLAlchemyError):
@@ -280,11 +304,16 @@ async def run_turn(
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
+    web_search_enabled: bool = False,
 ) -> AsyncIterator[Event]:
     """Yield ``(event, data)``: text, tool, proposal, done. Raises the client's ``LlmError``
     (the caller turns it into an ``error`` event)."""
     stored = await service.list_messages(db, session)
-    messages = to_messages(stored)
+    # A turn cut off before any visible reply leaves its question as the last thing shown: a resend
+    # of the same text reuses it, so the history (and the model) see the question once.
+    dangling = _dangling_question(stored, user_text)
+    # The replay drops the question together with its orphaned tool exchange (rows stay stored).
+    messages = to_messages(stored if dangling is None else stored[:dangling])
     ctx = ToolContext(
         db=db,
         access=access,
@@ -292,10 +321,13 @@ async def run_turn(
         lodging_search=lodging_search,
         weather=weather,
         locale=locale,
+        search_client=client,  # the metered client: sub-call usage is recorded with the turn
+        web_search_enabled=web_search_enabled,
         known_place_ids=place_ids_in_tool_results(stored[-MAX_HISTORY_MESSAGES:]),
     )
-    await service.append_message(db, session, "user", [{"type": "text", "text": user_text}])
-    await db.commit()
+    if dangling is None:
+        await service.append_message(db, session, "user", [{"type": "text", "text": user_text}])
+        await db.commit()
     # Trip data and view come after the static system prompt (the cached prefix).
     _append(messages, "user", [TextPart(text=context), TextPart(text=user_text)])
 
@@ -340,6 +372,7 @@ async def run_turn(
                     "message_id": str(message.id),
                     "limit_reached": bool(calls),
                     "places": await places.places_for_event(db, session, message.id),
+                    "travel_results": await places.travel_for_event(db, session, message.id),
                 },
             )
             return
@@ -467,6 +500,7 @@ async def event_stream(
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
+    web_search_enabled: bool = False,
 ) -> AsyncIterator[str]:
     """SSE text for the response body. Errors become an ``error`` event (the HTTP status is
     already 200); a failed turn still gets an assistant notice so the history stays valid.
@@ -485,6 +519,7 @@ async def event_stream(
             locale=locale,
             lodging_search=lodging_search,
             weather=weather,
+            web_search_enabled=web_search_enabled,
         ):
             yield sse(event, data)
     except Exception as exc:

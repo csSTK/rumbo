@@ -20,7 +20,7 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   await expect(page.getByLabel('Name')).toHaveValue('Ada')
 
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/me'))
-  await page.getByRole('radio', { name: 'Dark' }).click({ force: true })
+  await page.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
   const request = await patch
@@ -33,6 +33,17 @@ test('settings: theme switches immediately and changes persist via PATCH /api/me
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
+test('settings: the back link at the top of the page returns to the trip list', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/trips', { body: [] })
+  await page.goto('/settings')
+  const back = page.getByRole('link', { name: 'Back' })
+  await expect(back).toBeVisible()
+  await back.click()
+  await expect(page).toHaveURL(/\/$/)
+})
+
 test('settings: AI settings entry point opens /settings/ai', async ({ page, api }) => {
   api.signedIn()
   api.mock('GET', '/api/auth/me', { body: me })
@@ -41,7 +52,10 @@ test('settings: AI settings entry point opens /settings/ai', async ({ page, api 
     body: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } },
   })
   await page.goto('/settings')
-  await page.getByRole('link', { name: /AI settings/ }).click()
+  // The booking-import card repeats an 'AI settings' link to the same page when no key is saved (keyless mock below),
+  // so the link is scoped to the Assistant card rather than matched page-wide.
+  const assistant = page.locator('.settings__card', { has: page.getByRole('heading', { level: 2, name: 'Assistant' }) })
+  await assistant.getByRole('link', { name: 'AI settings' }).click()
   await expect(page).toHaveURL(/\/settings\/ai$/)
   await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
 })

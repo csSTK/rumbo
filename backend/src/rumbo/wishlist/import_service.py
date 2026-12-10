@@ -106,6 +106,7 @@ async def geocode_titles(
     bbox: BBox | None,
     *,
     deadline: float | None = None,
+    lang: str | None = None,
 ) -> list[GeocodedPlace | None]:
     """The best match per title (None when nothing was found, the lookup failed or the overall
     deadline passed). At most `GEOCODE_CONCURRENCY` lookups run at once."""
@@ -116,7 +117,7 @@ async def geocode_titles(
     async def one(title: str) -> GeocodedPlace | None:
         async with gate:
             try:
-                found = await geocoder.search(title, near, bbox, None)
+                found = await geocoder.search(title, near, bbox, None, lang=lang)
             except GeocodingError:
                 return None
         return found[0] if found else None

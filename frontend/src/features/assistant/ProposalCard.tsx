@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { useEffect, useId, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { useIssueText } from '../trips/day/issueText'
@@ -28,6 +28,9 @@ export function proposalTitle(
 ): string {
   return p.summary || (p.summaryCode ? t(`proposal.summary.${p.summaryCode}`, { ...p.summaryParams }) : '')
 }
+
+/** False while the chat is closed but still mounted: its cards publish no map preview. */
+export const PreviewGate = createContext(true)
 
 /** The assistant's proposed itinerary changes. Nothing is saved until the user confirms. */
 export function ProposalCard({
@@ -115,7 +118,8 @@ export function ProposalCard({
       : undo.state === 'undone'
         ? t(undo.pending ? (online ? 'proposal.undoneSyncing' : 'proposal.undoneOffline') : 'proposal.undone')
         : ''
-  const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible)
+  const gate = useContext(PreviewGate)
+  const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible && gate)
   // The preview belongs to the card in view: one that scrolled out of the list gives the map back.
   useEffect(() => {
     const el = root.current

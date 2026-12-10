@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useFormatters } from '../../../shared/i18n'
+import { BackLink } from '../../../app/RouteLinks'
+import '../settings.css'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { apiErrorText } from '../../../shared/api/errorText'
 import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
@@ -12,6 +14,7 @@ import {
   removeProvider,
   saveProvider,
   setActiveProvider,
+  setWebSearchEnabled,
   type AiSettings,
   type Provider,
   type ProviderState,
@@ -32,6 +35,7 @@ export function AiSettingsPage() {
   if (!online && data === undefined) {
     return (
       <section className="ai-settings">
+        <BackLink to="/settings" placement="top" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
           {t('ai.needsConnection')}
@@ -42,6 +46,7 @@ export function AiSettingsPage() {
   if (isPending) {
     return (
       <section className="ai-settings" aria-busy="true">
+        <BackLink to="/settings" placement="top" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
           {t('ai.loading')}
@@ -52,6 +57,7 @@ export function AiSettingsPage() {
   if (isError) {
     return (
       <section className="ai-settings">
+        <BackLink to="/settings" placement="top" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="alert" className="ai-settings__notice">
           {t('ai.loadError')}
@@ -82,6 +88,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
 
   return (
     <section className="ai-settings">
+      <BackLink to="/settings" placement="top" />
       <h1 className="ai-settings__title">{t('ai.title')}</h1>
       {!online && (
         <p role="status" className="ai-settings__notice">
@@ -121,7 +128,62 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
         </p>
       )}
 
+      <WebSearchSection settings={settings} />
+
       <UsageSection />
+    </section>
+  )
+}
+
+/** Switch for web search in the chat: optimistic while saving, the stored value comes back when saving fails. */
+function WebSearchSection({ settings }: { settings: AiSettings }) {
+  const { t } = useTranslation('settings')
+  const client = useQueryClient()
+  const online = useOnlineStatus()
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => setWebSearchEnabled(enabled),
+    onSuccess: (updated) => client.setQueryData(aiSettingsQuery.queryKey, updated),
+  })
+  const supported = settings.web_search_supported
+  const checked = save.isPending ? save.variables : settings.web_search_enabled
+  return (
+    <section className="ai-settings__card" aria-labelledby="ai-websearch-title">
+      <h2 id="ai-websearch-title" className="ai-settings__heading">
+        {t('ai.webSearch.title')}
+      </h2>
+      <label className="settings__row settings__switch-row ai-settings__switch-row">
+        <span>{t('ai.webSearch.toggle')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="settings__switch"
+          checked={checked}
+          disabled={!supported || !online}
+          aria-busy={save.isPending}
+          aria-describedby={online ? 'ai-websearch-note' : 'ai-websearch-note ai-websearch-offline'}
+          onChange={(e) => {
+            if (!save.isPending) save.mutate(e.target.checked)
+          }}
+        />
+      </label>
+      <p id="ai-websearch-note" className="ai-settings__text">
+        {supported
+          ? t('ai.webSearch.cost')
+          : settings.active_provider === null
+            ? t('ai.webSearch.noProvider')
+            : t('ai.webSearch.unsupported')}
+      </p>
+      {supported && !checked && <p className="ai-settings__text">{t('ai.webSearch.off')}</p>}
+      {!online && (
+        <p id="ai-websearch-offline" className="ai-settings__text">
+          {t('ai.offline')}
+        </p>
+      )}
+      {save.isError && (
+        <p role="alert" className="ai-settings__notice">
+          {errorMessage(save.error, t)}
+        </p>
+      )}
     </section>
   )
 }

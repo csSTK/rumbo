@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin
@@ -40,6 +40,15 @@ class MagicLinkToken(IdTimestampMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+    # Device binding: the SHA-256 of the nonce cookie set on the requesting browser, a coarse label
+    # of that browser, and an optional 6-digit code (hash only) to sign in on the requesting device
+    # when the link is opened elsewhere. All unset on links issued before this existed.
+    nonce_hash: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
+    device_hint: Mapped[str | None] = mapped_column(String(80), default=None)
+    code_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    code_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Session(IdTimestampMixin, Base):

@@ -1,8 +1,10 @@
 from datetime import UTC, date, datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.holidays.models import HolidayFetch
+from rumbo.holidays.models import PublicHoliday as HolidayRow
 from rumbo.holidays.service import refresh_holidays
 from rumbo.integrations.holidays import HolidayError, PublicHoliday
 from rumbo.jobs.holiday_refresh import JOB
@@ -105,3 +107,64 @@ async def test_day_past_end_date_adds_its_year(db_session: AsyncSession) -> None
     source = FakeSource()
     await refresh_holidays(db_session, source, NOW)
     assert sorted(source.calls) == [("DE", 2026), ("DE", 2027)]
+
+
+class ChangedSource:
+    """Returns a different list than the one stored: one holiday dropped, one renamed."""
+
+    async def fetch(self, country: str, year: int) -> list[PublicHoliday]:
+        return [
+            PublicHoliday(date(year, 1, 1), "Neujahr", "New Year"),
+            PublicHoliday(date(year, 10, 3), "Tag der Deutschen Einheit (neu)", "German Unity Day"),
+        ]
+
+
+async def test_stale_refetch_replaces_the_stored_rows(db_session: AsyncSession) -> None:
+    await _trip(db_session, date(2027, 1, 5), date(2027, 1, 9))
+    fetched_at = NOW - timedelta(days=31)
+    db_session.add(HolidayFetch(country="DE", year=2027, fetched_at=fetched_at))
+    db_session.add_all(
+        [
+            HolidayRow(
+                country="DE",
+                year=2027,
+                date=date(2027, 1, 1),
+                local_name="Neujahr",
+                name="New Year",
+            ),
+            HolidayRow(
+                country="DE",
+                year=2027,
+                date=date(2027, 5, 1),
+                local_name="Tag der Arbeit",
+                name="Labour Day",
+            ),
+            HolidayRow(
+                country="DE",
+                year=2027,
+                date=date(2027, 10, 3),
+                local_name="Tag der Deutschen Einheit",
+                name="German Unity Day",
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    assert await refresh_holidays(db_session, ChangedSource(), NOW) == 1
+
+    stored = (
+        await db_session.scalars(
+            select(HolidayRow)
+            .where(HolidayRow.country == "DE", HolidayRow.year == 2027)
+            .order_by(HolidayRow.date)
+        )
+    ).all()
+    assert [(r.date, r.local_name, r.name) for r in stored] == [
+        (date(2027, 1, 1), "Neujahr", "New Year"),
+        (date(2027, 10, 3), "Tag der Deutschen Einheit (neu)", "German Unity Day"),
+    ]
+    fetch = await db_session.scalar(
+        select(HolidayFetch).where(HolidayFetch.country == "DE", HolidayFetch.year == 2027)
+    )
+    assert fetch is not None
+    assert fetch.fetched_at == NOW

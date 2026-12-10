@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
-import { blockTiles, boxSettled, mapGestures, type Point } from './fixtures/phone'
+import { blockTiles, boxSettled, LOAD, MAP_SPEC_TIMEOUT, mapGestures, type Point } from './fixtures/phone'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 
 /** A point inside the map canvas that nothing else covers (scanned, so layout changes don't matter). */
 async function freeCanvasPoint(page: Page): Promise<Point> {
-  await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: LOAD })
   const point = await page.evaluate(() => {
     const canvas = document.querySelector('.maplibregl-canvas')!.getBoundingClientRect()
     const top = Math.max(0, canvas.top)
@@ -39,13 +39,15 @@ const shared = {
 }
 
 test.describe('map gestures on a phone (other map screens)', () => {
+  test.describe.configure({ timeout: MAP_SPEC_TIMEOUT })
+
   test('public shared trip page: drag and pinch', async ({ page, api }) => {
     await blockTiles(page)
     api.mock('GET', '/api/auth/me', { status: 401, body: { code: 'unauthorized', message: 'Not signed in' } })
     api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
     await page.goto(`/shared/${TOKEN}`)
     const first = page.getByRole('img', { name: 'Reine' })
-    await expect(first).toBeVisible()
+    await expect(first).toBeVisible({ timeout: LOAD })
     const area = await freeCanvasPoint(page)
     await mapGestures(page, first, page.getByRole('img', { name: 'Hamnoy' }), area)
   })
@@ -71,14 +73,14 @@ test.describe('map gestures on a phone (other map screens)', () => {
     await page.getByRole('button', { name: 'Plan a new trip' }).click()
     const dialog = page.getByRole('dialog', { name: 'Where to?' })
     await boxSettled(page.getByRole('dialog', { name: 'Where to?' })) // sheet entrance animation
-    await dialog.getByRole('radio', { name: 'City trip' }).check({ force: true })
+    await dialog.getByRole('radio', { name: 'City trip' }).check()
     await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Lis')
     await dialog.getByRole('button', { name: /Lisbon/ }).click()
     await dialog.getByRole('button', { name: 'Add another city' }).click()
     await dialog.getByRole('searchbox', { name: 'Add another city' }).fill('Por')
     await dialog.getByRole('button', { name: /Porto/ }).click()
     const first = page.getByRole('img', { name: 'Lisbon' })
-    await expect(first).toBeVisible()
+    await expect(first).toBeVisible({ timeout: LOAD })
     const area = await freeCanvasPoint(page)
     await mapGestures(page, first, page.getByRole('img', { name: 'Porto' }), area)
   })

@@ -11,7 +11,7 @@ vi.mock('./undo', () => ({
 
 describe('ProposalCard when the undo plan no longer holds', () => {
   it('says it cannot be undone any more and focuses that text', async () => {
-    renderWithI18n(
+    await renderWithI18n(
       <ProposalCard
         messageId="m1"
         summary="x"

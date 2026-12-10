@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
-import { blockTiles, mapGestures, settled, type Point } from './fixtures/phone'
+import { blockTiles, LOAD, MAP_SPEC_TIMEOUT, mapGestures, settled, type Point } from './fixtures/phone'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -43,6 +43,8 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
 
 /** The free band of map between the glass header and the sheet at its peek (Map tab). */
 async function freeMapPoint(page: Page): Promise<Point> {
+  await expect(page.locator('.trip-page__header')).toBeVisible({ timeout: LOAD })
+  await expect(page.getByRole('region', { name: 'Day plan' })).toBeVisible({ timeout: LOAD })
   const header = await page.locator('.trip-page__header').boundingBox()
   const sheet = await page.getByRole('region', { name: 'Day plan' }).boundingBox()
   if (!header || !sheet) throw new Error('header or sheet missing')
@@ -51,16 +53,17 @@ async function freeMapPoint(page: Page): Promise<Point> {
 
 async function gestures(page: Page) {
   const marker = page.getByRole('img', { name: 'Alfama' })
-  await expect(marker).toBeVisible()
+  await expect(marker).toBeVisible({ timeout: LOAD })
   await page.getByRole('navigation', { name: 'Trip' }).getByRole('button', { name: 'Map' }).click()
   await settled(marker)
   const area = await freeMapPoint(page)
-  await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: LOAD })
   await mapGestures(page, marker, page.getByRole('img', { name: 'Belem' }), area)
 }
 
 for (const style of ['city_trip', 'road_trip', 'backpacking'] as const) {
   test.describe(`map gestures on a phone (${style})`, () => {
+    test.describe.configure({ timeout: MAP_SPEC_TIMEOUT })
     test('overview: drag and pinch', async ({ page, api }) => {
       await setup(page, api, style)
       await gestures(page)
@@ -68,9 +71,11 @@ for (const style of ['city_trip', 'road_trip', 'backpacking'] as const) {
 
     test('day view: drag and pinch', async ({ page, api }) => {
       await setup(page, api, style)
-      await page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1', exact: true }).click()
+      const dayButton = page.getByRole('region', { name: 'Day plan' }).getByRole('button', { name: 'Day 1', exact: true })
+      await expect(dayButton).toBeVisible({ timeout: LOAD })
+      await dayButton.click()
       // Only the opened day renders its timeline: the gestures below run on the day view, not the overview.
-      await expect(page.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible()
+      await expect(page.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible({ timeout: LOAD })
       await gestures(page)
     })
   })

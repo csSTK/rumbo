@@ -61,6 +61,11 @@ class TripRow(SyncRow):
     cover_image_url: str | None
     destination_place_id: uuid.UUID | None
     origin_place_id: uuid.UUID | None
+    fuel_consumption_per_100: Decimal | None
+    fuel_price: Decimal | None
+    fuel_price_currency: str | None
+    fuel_price_trip: Decimal | None
+    fuel_price_rate_date: date | None
 
 
 class DayRow(SyncRow):
@@ -130,6 +135,13 @@ class PlaceRow(SyncRow):
     bbox: tuple[float, float, float, float] | None
 
 
+class LezSnapshot(BaseModel):
+    osm_ref: str
+    name: str | None = None
+    country_code: str
+    website: str | None = None
+
+
 class RouteLegRow(SyncRow):
     trip_id: uuid.UUID
     # Origin legs (server-derived): from_stop_id is null for 'start', to_stop_id for 'end'.
@@ -143,6 +155,8 @@ class RouteLegRow(SyncRow):
     toll_countries: list[str]
     unpaved_m: int | None = None
     has_ferry: bool | None = None
+    # Zones the leg crosses (snapshot): null = not checked, [] = none.
+    low_emission_zones: list[LezSnapshot] | None = None
     computed_at: datetime
 
 

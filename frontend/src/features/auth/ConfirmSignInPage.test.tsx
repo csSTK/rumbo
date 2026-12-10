@@ -36,7 +36,7 @@ describe('ConfirmSignInPage', () => {
     setup('tok-1', { onSignedIn })
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1))
-    expect(spy).toHaveBeenCalledWith('tok-1')
+    expect(spy).toHaveBeenCalledWith('tok-1', false)
   })
 
   it('shows the invalid-link state with a way to request a new link', async () => {
@@ -66,6 +66,74 @@ describe('ConfirmSignInPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not sign you in/i)
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  })
+})
+
+describe('ConfirmSignInPage on another device', () => {
+  const answer = { status: 'code' as const, code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' }
+
+  it('shows the code, device and warning and does not sign in', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValue(answer)
+    const onSignedIn = vi.fn()
+    setup('tok-1', { onSignedIn })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('482913')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('482913')
+    expect(screen.getByRole('heading', { name: 'Your sign-in code' })).toHaveFocus()
+    expect(screen.getByText(/Firefox on Windows/)).toBeInTheDocument()
+    expect(screen.getByText(/only enter this code on the device where you asked/i)).toBeInTheDocument()
+    expect(onSignedIn).not.toHaveBeenCalled()
+  })
+
+  it('omits the device line when the hint is null', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValue({ ...answer, device_hint: null })
+    setup('tok-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('482913')
+    expect(screen.queryByText(/Requested from/)).not.toBeInTheDocument()
+  })
+
+  it('signs in anyway with force=true', async () => {
+    const spy = vi.spyOn(api, 'confirmLink').mockResolvedValueOnce(answer).mockResolvedValueOnce(undefined)
+    const onSignedIn = vi.fn()
+    setup('tok-1', { onSignedIn })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in on this device anyway' }))
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1))
+    expect(spy).toHaveBeenLastCalledWith('tok-1', true)
+  })
+})
+
+describe('ConfirmSignInPage after a reload of the code screen', () => {
+  const answer = { status: 'code' as const, code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' }
+
+  it('keeps the code only in the history entry, not in the address or storage', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValue(answer)
+    setup('tok-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('482913')
+    expect(window.history.state.rumboLoginCode.code).toBe('482913')
+    expect(window.location.href).not.toContain('482913')
+    expect(window.location.href).not.toContain('tok-1')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('482913')
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('482913')
+  })
+
+  it('shows the code again without a token and offers to re-open the link instead of a sign-in button', async () => {
+    const spy = vi.spyOn(api, 'confirmLink')
+    window.history.replaceState({ rumboLoginCode: answer }, '', '/login/confirm')
+    setup(null)
+    expect(await screen.findByText('482913')).toBeInTheDocument()
+    expect(screen.getByText(/open the link from the email again/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in on this device anyway' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/expired or invalid/i)).not.toBeInTheDocument()
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('ignores a malformed code in the history entry', () => {
+    window.history.replaceState({ rumboLoginCode: { code: '<b>x</b>', requested_at: 'now' } }, '', '/login/confirm')
+    setup(null)
+    expect(screen.getByText(/expired or invalid/i)).toBeInTheDocument()
   })
 })
 

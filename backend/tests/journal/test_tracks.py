@@ -2,8 +2,9 @@ import math
 import threading
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, false, func, select
 
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.config import get_settings
 from rumbo.journal import tracks
@@ -256,3 +257,49 @@ async def test_track_days_never_leaks_another_trips_days(make_actor, storage: Fi
     assert (await b.get(f"/api/trips/{ta}/track-days")).status_code == 404
     assert (await b.get(f"/api/trips/{tb}/track-days")).json() == {"day_ids": [db_day]}
     assert (await a.get(f"/api/trips/{ta}/track-days")).json() == {"day_ids": [da]}
+
+
+async def test_replace_that_loses_the_race_to_a_concurrent_upload_is_409(
+    make_actor,  # type: ignore[no-untyped-def]
+    storage: FileStorage,
+    monkeypatch,  # type: ignore[no-untyped-def]
+) -> None:
+    a, t, d = await setup(make_actor, storage)
+    assert (await put(a, t, d, gpx(TURNS))).status_code == 201
+    # Simulate the race at the save point: the replace's DELETE sees nothing (as if a concurrent
+    # upload had not committed yet), so the INSERT collides with the existing row on
+    # uq_trip_tracks_day_id and the database raises IntegrityError.
+    monkeypatch.setattr(tracks, "delete", lambda model: delete(model).where(false()))
+    r = await put(a, t, d, gpx(TURNS[:3]))
+    assert r.status_code == 409, r.text
+    monkeypatch.undo()
+    got = (await a.get(f"/api/trips/{t}/days/{d}/track")).json()
+    assert got["point_count"] == 4
+
+
+async def test_track_without_trk_points_falls_back_to_rte_points(
+    make_actor, storage: FileStorage
+) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    rte = "".join(f'<rtept lat="{lat}" lon="{lon}"/>' for lat, lon in TURNS)
+    data = (
+        '<?xml version="1.0"?><gpx version="1.1" creator="t" '
+        'xmlns="http://www.topografix.com/GPX/1/1">'
+        "<trk><trkseg></trkseg></trk>"
+        f"<rte>{rte}</rte></gpx>"
+    ).encode()
+    r = await put(a, t, d, data)
+    assert r.status_code == 201, r.text
+    assert r.json()["point_count"] == 4
+    got = (await a.get(f"/api/trips/{t}/days/{d}/track")).json()
+    assert got["geometry"]["coordinates"] == [[lon, lat] for lat, lon in TURNS]
+
+
+async def test_track_upload_rate_limited(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    # A small limit with an hour-long window: the outcome cannot depend on how fast uploads run.
+    # Each upload goes to a new day, since a replace on the same day answers 200, not 201.
+    a.app.state.track_upload_limiter = RateLimiter(3, 3600.0)
+    days = [d] + [(await a.post(f"/api/trips/{t}/days", {})).json()["id"] for _ in range(3)]
+    codes = [(await put(a, t, day, gpx(TURNS))).status_code for day in days]
+    assert codes == [201, 201, 201, 429]

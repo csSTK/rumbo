@@ -205,7 +205,8 @@
 
 .budget-backdrop {
   position: fixed;
-  inset: 0;
+  /* Starts below the sync conflict panel so its Keep mine / Keep theirs buttons stay reachable. */
+  inset: var(--sync-warning-offset) 0 0;
   z-index: var(--z-dialog);
   display: flex;
   align-items: flex-end;
@@ -220,7 +221,7 @@
 }
 
 .budget-backdrop[data-bar='true'] .budget-sheet {
-  max-height: calc(92dvh - var(--size-bar-clearance));
+  max-height: calc(92dvh - var(--size-bar-clearance) - var(--sync-warning-offset));
   padding-bottom: var(--space-9);
   border-radius: var(--radius-sheet);
 }
@@ -243,7 +244,7 @@
   gap: var(--space-5);
   width: 100%;
   max-width: var(--content-form);
-  max-height: 92dvh;
+  max-height: calc(92dvh - var(--sync-warning-offset));
   overflow-y: auto;
   padding: var(--space-9) var(--space-9) max(var(--space-9), env(safe-area-inset-bottom));
   border: thin solid var(--color-glass-border);
@@ -337,6 +338,7 @@
 }
 
 .budget-sheet__segment-label {
+  pointer-events: none; /* clicks land on the radio overlay */
   display: flex;
   flex: 1;
   align-items: center;
@@ -582,4 +584,52 @@
 .budget-sheet__button:disabled {
   cursor: not-allowed;
   opacity: var(--opacity-disabled);
+}
+
+/* Fuel estimate: a planned cost, drawn as dashed and tinted so it never reads as an expense. */
+.budget__fuel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.budget__chip--estimate {
+  background: transparent;
+  border: thin dashed var(--color-glass-border);
+  color: var(--color-ink-muted);
+}
+
+.budget__fuel-total,
+.budget__fuel-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-7);
+  border: thin dashed var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+.budget__fuel-total .budget__amount,
+.budget__fuel-row .budget__amount {
+  grid-row: 1;
+}
+
+.budget__fuel-add {
+  grid-column: 1 / -1;
+  justify-self: start;
+  background: transparent;
+  border: thin solid var(--color-glass-border);
+  color: var(--color-accent);
+}
+
+.budget__fuel-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
