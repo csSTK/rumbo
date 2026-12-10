@@ -1134,3 +1134,36 @@ button.participants__chip:focus-visible {
 .day-sheet__detail::-webkit-scrollbar {
   display: none;
 }
+
+.trip-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.trip-section__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-block: var(--space-3);
+}
+
+.trip-section__trigger > svg {
+  flex: none;
+}
+
+.trip-section__label {
+  text-align: start;
+  min-width: 0;
+}
+
+.trip-section__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.trip-section__panel[hidden] {
+  display: none;
+}

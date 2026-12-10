@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from rumbo.bookings.extraction_schemas import ExtractedBooking
-from rumbo.bookings.schemas import BookingCreate
+from rumbo.bookings.schemas import BookingCreate, BookingOut
 
 InboxStatus = Literal["pending", "parsed", "needs_review", "failed", "ignored"]
 
@@ -45,3 +45,10 @@ class ConfirmDraftIn(BaseModel):
 
     trip_id: uuid.UUID
     booking: BookingCreate
+
+
+class ConfirmedBookingOut(BookingOut):
+    """The booking of a confirmed draft. `original_missing`: the draft came from a file import
+    whose stored original could not be read, so the booking was saved without its attachment."""
+
+    original_missing: bool = False

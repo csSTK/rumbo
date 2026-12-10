@@ -23,9 +23,14 @@ from rumbo.auth.models import User
 from rumbo.bookings import extraction, inbox_service
 from rumbo.bookings.inbound import inbound_storage
 from rumbo.bookings.inbox import forwarding_address
-from rumbo.bookings.inbox_schemas import ConfirmDraftIn, InboundEmailOut, InboxStatus
+from rumbo.bookings.inbox_schemas import (
+    ConfirmDraftIn,
+    ConfirmedBookingOut,
+    InboundEmailOut,
+    InboxStatus,
+)
 from rumbo.bookings.router import get_storage
-from rumbo.bookings.schemas import BookingOut, InboxAddressOut
+from rumbo.bookings.schemas import InboxAddressOut
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session, get_sessionmaker
 from rumbo.common.ratelimit import RateLimiter
@@ -104,7 +109,11 @@ async def get_email(email_id: uuid.UUID, user: CurrentUser, db: Db) -> InboundEm
     return await inbox_service.get_email(db, user, email_id)
 
 
-@router.post("/emails/{email_id}/drafts/{index}/confirm", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/emails/{email_id}/drafts/{index}/confirm",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ConfirmedBookingOut,
+)
 async def confirm_draft(
     email_id: uuid.UUID,
     index: int,
@@ -114,7 +123,7 @@ async def confirm_draft(
     storage: Annotated[FileStorage, Depends(get_storage)],
     inbound: Annotated[FileStorage, Depends(get_inbound_storage)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> BookingOut:
+) -> ConfirmedBookingOut:
     return await inbox_service.confirm_draft(
         db, user, email_id, index, body, storage=storage, inbound=inbound, settings=settings
     )

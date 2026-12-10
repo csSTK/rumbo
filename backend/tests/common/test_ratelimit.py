@@ -63,3 +63,30 @@ def test_allow_many_is_all_or_nothing() -> None:
     assert limiter.remaining("k") == 2
     assert limiter.allow_many("k", 2)
     assert limiter.remaining("k") == 0
+
+
+def test_refund_removes_only_the_hits_of_that_charge(clock: list[float]) -> None:
+    limiter = RateLimiter(10, 10)
+    first = limiter.charge_many("k", 3)
+    clock[0] += 1
+    second = limiter.charge_many("k", 2)
+    assert first is not None and second is not None
+    assert limiter.remaining("k") == 5
+    limiter.refund("k", first)
+    assert limiter.remaining("k") == 8
+    limiter.refund("k", first)  # a second refund of the same hits changes nothing
+    assert limiter.remaining("k") == 8
+    limiter.refund("k", second)
+    assert limiter.remaining("k") == 10
+
+
+def test_charge_many_refuses_without_recording() -> None:
+    limiter = RateLimiter(2, 10)
+    assert limiter.charge_many("k", 3) is None
+    assert limiter.remaining("k") == 2
+
+
+def test_charge_many_of_zero_records_nothing() -> None:
+    limiter = RateLimiter(2, 10)
+    assert limiter.charge_many("k", 0) == []
+    assert limiter.remaining("k") == 2

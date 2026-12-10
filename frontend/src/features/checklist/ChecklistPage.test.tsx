@@ -7,6 +7,11 @@ import { createAppRouter } from '../../app/router'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+import { readTrip } from '../trips/local'
+
+// Per-test budget for the suggest tests that wait on a Dexie write: the default 5 s test cap would
+// otherwise end the test before its own LOCAL_WRITE_TIMEOUT wait (5 s) can finish under load.
+const SUGGEST_WRITE_BUDGET = LOCAL_WRITE_TIMEOUT * 2
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada' }
@@ -679,7 +684,10 @@ describe('checklist page', () => {
     }
 
     async function openSuggestions() {
-      await userEvent.click(await screen.findByRole('button', { name: 'Suggest items' }))
+      // The button is disabled until the AI settings load (React Query, so not instant under load); a click before that does nothing.
+      const button = await screen.findByRole('button', { name: 'Suggest items' })
+      await waitFor(() => expect(button).toBeEnabled(), { timeout: LOCAL_WRITE_TIMEOUT })
+      await userEvent.click(button)
       const dialog = await screen.findByRole('dialog', { name: 'Suggest items' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Get suggestions' }))
       return dialog
@@ -700,9 +708,10 @@ describe('checklist page', () => {
       await userEvent.click(within(dialog).getByRole('checkbox', { name: /Socks/ }))
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (3)' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(await screen.findByRole('status')).toHaveTextContent('3 items added')
+      // The status is set after the Dexie write of writeAddItems, which can outrun the default 1 s under load.
+      expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('3 items added')
       await waitFor(async () => expect((await outboxTitles()).sort()).toEqual(['Power bank', 'Rain jacket', 'Sunscreen']))
-    })
+    }, SUGGEST_WRITE_BUDGET)
 
     it('names a suggestion group with a multi-word category', async () => {
       await setup('owner')
@@ -890,13 +899,14 @@ describe('checklist page', () => {
       expect(bodies).toEqual([{ for_me: true }])
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
       // The status is set after writeAddItems resolved, so no write is still in flight when the test ends.
-      expect(await screen.findByRole('status')).toHaveTextContent('4 items added')
+      // That write is a Dexie write, which can outrun the default 1 s under load.
+      expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('4 items added')
       await waitFor(async () => {
         const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
         expect(rows).toHaveLength(4)
         for (const r of rows) expect(r.data.private).toBe(true)
       })
-    })
+    }, SUGGEST_WRITE_BUDGET)
 
     it('from Everyone adds the ticked items shared', async () => {
       await setup('owner')
@@ -906,7 +916,8 @@ describe('checklist page', () => {
       await within(dialog).findByRole('heading', { name: 'Clothing' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add selected (4)' }))
       // The status is set after writeAddItems resolved, so no write is still in flight when the test ends.
-      expect(await screen.findByRole('status')).toHaveTextContent('4 items added')
+      // That write is a Dexie write, which can outrun the default 1 s under load.
+      expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('4 items added')
       await waitFor(async () => {
         const rows = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items')
         expect(rows).toHaveLength(4)
@@ -915,15 +926,18 @@ describe('checklist page', () => {
           expect(r.data.assignee_user_id).toBeUndefined()
         }
       })
-    })
+    }, SUGGEST_WRITE_BUDGET)
 
     it('hides the button from viewers', async () => {
       await setup('viewer')
       stubAi(KEY_OK)
       renderPage()
-      await screen.findByText('Nothing on the list yet.')
+      // The list is loaded from Dexie (setup writes it). The button also needs the trip and its role, which
+      // useTrip reads with the same readTrip query; wait for that before the absence means anything.
+      await screen.findByText('Nothing on the list yet.', {}, { timeout: LOCAL_WRITE_TIMEOUT })
+      await waitFor(async () => expect((await readTrip(db, TRIP)).trip?.role).toBeDefined(), { timeout: LOCAL_WRITE_TIMEOUT })
       expect(screen.queryByRole('button', { name: 'Suggest items' })).not.toBeInTheDocument()
-    })
+    }, SUGGEST_WRITE_BUDGET)
   })
 })
 

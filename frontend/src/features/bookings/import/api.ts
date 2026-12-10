@@ -99,8 +99,11 @@ export function rotateInboxAddress(): Promise<InboxAddress> {
 /** What the user confirms: the (edited) booking and the trip it goes into. */
 export type ConfirmBooking = BookingInput & { start_place_id: string | null; end_place_id: string | null }
 
-export function confirmDraft(emailId: string, index: number, tripId: string, booking: ConfirmBooking): Promise<Booking> {
-  return apiFetch<Booking>(`/inbox/emails/${emailId}/drafts/${index}/confirm`, {
+/** The saved booking; `original_missing` is true when a file import's original could not be attached to it. */
+export type ConfirmedBooking = Booking & { original_missing?: boolean }
+
+export function confirmDraft(emailId: string, index: number, tripId: string, booking: ConfirmBooking): Promise<ConfirmedBooking> {
+  return apiFetch<ConfirmedBooking>(`/inbox/emails/${emailId}/drafts/${index}/confirm`, {
     method: 'POST',
     body: JSON.stringify({ trip_id: tripId, booking }),
   })
