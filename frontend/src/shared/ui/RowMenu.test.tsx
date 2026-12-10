@@ -42,6 +42,40 @@ describe('RowMenu', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('returns focus to the trigger after a pick by click and by Enter', async () => {
+    setup()
+    const trigger = screen.getByRole('button', { name: 'More actions' })
+    await userEvent.click(trigger)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Action A' }))
+    expect(trigger).toHaveFocus()
+    await userEvent.click(trigger)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('keeps focus where the picked action moved it on purpose', async () => {
+    const onSelect = vi.fn(() => screen.getByRole('button', { name: 'outside' }).focus())
+    render(
+      <>
+        <RowMenu label="More actions" items={[{ key: 'a', label: 'Action A', onSelect }]} />
+        <button>outside</button>
+      </>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Action A' }))
+    expect(screen.getByRole('button', { name: 'outside' })).toHaveFocus()
+  })
+
+  it('puts focus on the trigger when a trigger click closes the menu', async () => {
+    setup()
+    const trigger = screen.getByRole('button', { name: 'More actions' })
+    await userEvent.click(trigger)
+    await userEvent.click(trigger)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
   it('moves between items with the arrow keys and closes on an outside press', async () => {
     setup()
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))

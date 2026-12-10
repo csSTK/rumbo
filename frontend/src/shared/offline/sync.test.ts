@@ -892,6 +892,87 @@ describe('push', () => {
     expect(await db.outbox.count()).toBe(0)
     expect((await db.days.get(D1))?.overnight_stop_id).toBe('s1')
   })
+
+  describe('a day overnight stop that is created in the same push', () => {
+    const NEW = 'new-stop'
+    const day = (over: Record<string, unknown> = {}) => ({
+      id: D1, version: 3, trip_id: T1, position: 0, stay_id: null, title: null, notes: null, overnight_stop_id: null, deleted_at: null, ...over,
+    })
+
+    it('is sent in a second push, after the stop exists', async () => {
+      await db.days.put(day() as never)
+      await enqueueChange(db, 'stops', NEW, { day_id: D1, place_id: 'p1', position: 0, kind: 'sight' })
+      await enqueueChange(db, 'days', D1, { title: 'Back', overnight_stop_id: NEW })
+      const bodies: { changes: Record<string, unknown>[] }[] = []
+      route({
+        post: (body) => {
+          bodies.push(body)
+          const results = body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: c.table === 'days' ? day({ version: 4 + bodies.length - 1, title: 'Back', overnight_stop_id: bodies.length > 1 ? NEW : null }) : { id: c.id, version: 1, day_id: D1, position: 0 },
+          }))
+          return Response.json({ results })
+        },
+      })
+      await engine.syncNow()
+      expect(bodies).toHaveLength(2)
+      const dayFirst = bodies[0].changes.find((c) => c.table === 'days')!
+      expect(dayFirst.data).toEqual({ title: 'Back' })
+      expect(bodies[0].changes.some((c) => c.table === 'stops')).toBe(true)
+      expect(bodies[1].changes).toEqual([
+        expect.objectContaining({ table: 'days', id: D1, base_version: 4, data: { overnight_stop_id: NEW } }),
+      ])
+      expect(await db.outbox.count()).toBe(0)
+      expect((await db.days.get(D1))?.overnight_stop_id).toBe(NEW)
+    })
+
+    it('holds back a day entry that only sets the overnight stop and still runs the next round', async () => {
+      await db.days.put(day() as never)
+      await enqueueChange(db, 'stops', NEW, { day_id: D1, place_id: 'p1', position: 0, kind: 'sight' })
+      await enqueueChange(db, 'days', D1, { overnight_stop_id: NEW })
+      const bodies: { changes: Record<string, unknown>[] }[] = []
+      route({
+        post: (body) => {
+          bodies.push(body)
+          return Response.json({
+            results: body.changes.map((c) => ({
+              table: c.table,
+              id: c.id,
+              status: 'applied',
+              row: c.table === 'days' ? day({ version: 4, overnight_stop_id: NEW }) : { id: c.id, version: 1, day_id: D1, position: 0 },
+            })),
+          })
+        },
+      })
+      await engine.syncNow()
+      expect(bodies).toHaveLength(2)
+      expect(bodies[0].changes.map((c) => c.table)).toEqual(['stops'])
+      expect(bodies[1].changes).toEqual([
+        expect.objectContaining({ table: 'days', base_version: 3, data: { overnight_stop_id: NEW } }),
+      ])
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('sends an overnight stop that is already synced as is, in one push', async () => {
+      await db.days.put(day() as never)
+      await db.stops.put({ id: 's-old', version: 1, day_id: D1, position: 0, deleted_at: null } as never)
+      await enqueueChange(db, 'days', D1, { overnight_stop_id: 's-old' })
+      const bodies: { changes: Record<string, unknown>[] }[] = []
+      route({
+        post: (body) => {
+          bodies.push(body)
+          return Response.json({
+            results: [{ table: 'days', id: D1, status: 'applied', row: day({ version: 4, overnight_stop_id: 's-old' }) }],
+          })
+        },
+      })
+      await engine.syncNow()
+      expect(bodies).toHaveLength(1)
+      expect(bodies[0].changes[0]).toMatchObject({ table: 'days', data: { overnight_stop_id: 's-old' } })
+    })
+  })
 })
 
 describe('conflicts', () => {

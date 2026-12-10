@@ -90,7 +90,10 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (open) triggerRef.current?.focus();
+          setOpen((o) => !o);
+        }}
       >
         <Ellipsis size={20} strokeWidth={2} aria-hidden="true" />
       </button>
@@ -104,6 +107,8 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
               className="row-menu__item"
               onClick={() => {
                 setOpen(false);
+                // Focus the trigger first so an action that moves focus on purpose (a sheet, an input) still wins.
+                triggerRef.current?.focus();
                 item.onSelect();
               }}
             >
