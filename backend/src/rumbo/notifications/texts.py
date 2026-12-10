@@ -58,6 +58,10 @@ _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
         "en": ("Trip invitation", "You were invited to {trip}."),
         "de": ("Einladung zu einer Reise", "Du wurdest zu {trip} eingeladen."),
     },
+    "member_joined": {
+        "en": ("New member", "{name} joined {trip}."),
+        "de": ("Neues Mitglied", "{name} ist {trip} beigetreten."),
+    },
     "check_in": {
         "en": (
             "Time to check in",

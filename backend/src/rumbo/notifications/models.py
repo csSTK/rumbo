@@ -32,6 +32,7 @@ NOTIFICATION_KINDS = (
     "check_in",
     "time_to_leave",
     "lodging_check_out",
+    "member_joined",
 )
 
 REMINDER_KINDS = ("check_in", "time_to_leave", "lodging_check_out")
@@ -49,7 +50,7 @@ PUSH_KIND_GROUPS: dict[str, tuple[str, ...]] = {
     "settle_up": ("settle_up",),
     "document_expiry": ("document_expiring",),
     "poll_closed": ("poll_closed", "poll_started"),
-    "trip_invite": ("trip_invite",),
+    "trip_invite": ("trip_invite", "member_joined"),
     "reminders": REMINDER_KINDS,
 }
 

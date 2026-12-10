@@ -72,6 +72,7 @@ def test_notification_kinds_are_the_documented_kinds() -> None:
         "check_in",
         "time_to_leave",
         "lodging_check_out",
+        "member_joined",
     )
 
 
@@ -223,3 +224,11 @@ async def test_ledger_cascades_with_user_and_trip(db_session: AsyncSession) -> N
     await _ledger(db_session, other, trip2)
     await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": other.id})
     assert (await db_session.execute(select(ReminderLedger))).first() is None
+
+
+async def test_member_joined_kind_is_accepted_and_in_the_trip_invite_group(
+    db_session: AsyncSession,
+) -> None:
+    user = await _user(db_session)
+    await _notification(db_session, user, kind="member_joined")
+    assert PUSH_KIND_GROUPS["trip_invite"] == ("trip_invite", "member_joined")
