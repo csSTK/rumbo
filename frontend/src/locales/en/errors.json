@@ -39,7 +39,9 @@
     "unauthorized": "{{message}}",
     "validation_error": "{{message}}",
     "bad_request": "{{message}}",
-    "network": "Could not reach the server. Check your connection and try again."
+    "network": "Could not reach the server. Check your connection and try again.",
+    "trip_full": "This trip has reached its member limit.",
+    "invite_link_invalid": "This invite link is no longer valid."
   },
   "run": {
     "ai_key_removed": "{{message}}",

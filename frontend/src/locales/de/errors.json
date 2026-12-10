@@ -39,7 +39,9 @@
     "unauthorized": "Du bist nicht angemeldet. Melde dich an und versuch es noch einmal.",
     "validation_error": "Bitte prüfe deine Eingaben.",
     "bad_request": "Die Anfrage ist ungültig.",
-    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal."
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.",
+    "trip_full": "Diese Reise hat das Limit für Mitglieder erreicht.",
+    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",
