@@ -58,7 +58,34 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Text = Annotated[str, StringConstraints(max_length=2_000)]
 
 
-class DraftStop(BaseModel):
+PlaceCheckReason = Literal["too_far", "name_mismatch"]
+MAX_PLACE_ALTERNATIVES = 5
+
+
+class PlaceAlternative(BaseModel):
+    """Another geocoder result for a flagged place (`place_id` is its stored place row)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID
+    name: Name
+    longitude: Annotated[float, Field(ge=-180, le=180)]
+    latitude: Annotated[float, Field(ge=-90, le=90)]
+    country: Annotated[str, StringConstraints(max_length=10)] = ""
+
+
+class PlaceCheckFields(BaseModel):
+    """Shared by draft stops, stays and lodgings (and so by reflow and fix proposals): a place
+    the plausibility check flagged, with the alternatives to re-pick from. Both optional, so
+    proposals stored before they existed still validate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    check_place: PlaceCheckReason | None = None
+    alternatives: Annotated[list[PlaceAlternative], Field(max_length=MAX_PLACE_ALTERNATIVES)] = []
+
+
+class DraftStop(PlaceCheckFields):
     """One proposed stop. `place_id` is a place the pipeline resolved (OpenStreetMap/MapTiler
     via our geocoder), never invented by the model; without one the stop is `unresolved`."""
 
@@ -91,7 +118,7 @@ class DraftDay(BaseModel):
     stops: Annotated[list[DraftStop], Field(max_length=100)] = []
 
 
-class DraftLodging(BaseModel):
+class DraftLodging(PlaceCheckFields):
     """A proposed lodging for nights `first_night`..`last_night` (0-based, inclusive) of its stay.
     Only lodgings the pipeline resolved are kept, so `place_id` is always one the lodging search
     returned, never from the model."""
@@ -112,7 +139,7 @@ class DraftLodging(BaseModel):
         return self
 
 
-class DraftStay(BaseModel):
+class DraftStay(PlaceCheckFields):
     """A proposed stay: `nights` consecutive proposal days at one place. Days belong to stays
     in order. `place_id` comes from the pipeline's geocoding, never from the model."""
 
