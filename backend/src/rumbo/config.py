@@ -250,6 +250,7 @@ class Settings(BaseSettings):
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
     ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
+    ai_daily_limit_import: int = Field(default=20, ge=0, validation_alias="RUMBO_AI_LIMIT_IMPORT")
 
     # Overall time limit (seconds) for one draft/reflow pipeline run (LLM + geocoding + routing).
     draft_timeout: float = Field(default=300, gt=0, validation_alias="RUMBO_DRAFT_TIMEOUT")

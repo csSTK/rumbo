@@ -324,6 +324,15 @@ class PlannerRunCreate(BaseModel):
         return self
 
 
+class ImportTextRequest(BaseModel):
+    """JSON body of the import endpoint (pasted text). The cap here only bounds the body; the
+    importer's own limit gives the coded error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, Field(max_length=200_000)]
+
+
 class PlannerRunApply(BaseModel):
     """`days`: indexes into `proposal.days`; omitted = every day not applied yet."""
 
