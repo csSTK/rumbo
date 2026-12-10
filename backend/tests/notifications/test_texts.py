@@ -147,3 +147,12 @@ def test_reminder_bodies_match_the_frontend_wording() -> None:
         render_push("lodging_check_out", params, "de", "t")["body"]
         == "Heute checkst du aus: Hotel Mar (Portugal)."
     )
+
+
+def test_member_joined_text_in_both_languages() -> None:
+    payload = {"name": "Mia", "trip": "Portugal", "url": "/trips/1/members"}
+    en = render_push("member_joined", payload, "en", "t")
+    de = render_push("member_joined", payload, "de", "t")
+    assert en["body"] == "Mia joined Portugal via link."
+    assert de["body"] == "Mia ist Portugal per Link beigetreten."
+    assert en["url"] == "/trips/1/members"
