@@ -13,7 +13,7 @@ H = 60
 
 
 def straight(lon0: float, lon1: float, minutes: float) -> DriveLeg:
-    return DriveLeg([(lon0, 45.0), (lon1, 45.0)], minutes, None)
+    return DriveLeg([(lon0, 45.0), (lon1, 45.0)], minutes)
 
 
 def test_13h_day_6h_limit_gives_two_cuts():
@@ -58,7 +58,7 @@ def test_no_part_exceeds_limit_over_a_sweep():
 
 
 def test_cut_inside_second_leg_is_at_the_right_fraction():
-    legs = [straight(0, 2, 100), DriveLeg([(2, 45.0), (3, 46.0), (6, 46.0)], 100, None)]
+    legs = [straight(0, 2, 100), DriveLeg([(2, 45.0), (3, 46.0), (6, 46.0)], 100)]
     plan = plan_cuts(legs, 120)  # B = 108, total 200 -> 1 cut at 108
     cut = plan.cuts[0]
     assert cut.leg_index == 1

@@ -25,7 +25,6 @@ class OvernightRouteError(Exception):
 class DriveLeg:
     line: list[LonLat] | None
     duration_minutes: float | None
-    distance_m: float | None = None
 
 
 @dataclass(frozen=True)

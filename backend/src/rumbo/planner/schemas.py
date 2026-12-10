@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from rumbo.planner.draft_schemas import check_lodging_nights
 from rumbo.planner.feasibility import Code, Params, Severity
+from rumbo.pois.schemas import PlaceOut, PoiServicesOut
 from rumbo.trips.itinerary_schemas import StopKind
 
 
@@ -296,3 +297,33 @@ class PlannerRunOut(BaseModel):
     created_by_user_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class OvernightCandidateOut(BaseModel):
+    """A place to sleep near an overnight cut point."""
+
+    place: PlaceOut
+    category: str
+    distance_m: int
+    services: PoiServicesOut | None = None
+    has_charger_nearby: bool = False
+
+
+class OvernightNightOut(BaseModel):
+    """One extra night of a split drive day."""
+
+    index: int  # 1-based
+    longitude: float
+    latitude: float
+    drive_minutes: int  # the drive that ends at this night
+    stop_ids: list[uuid.UUID]  # stops reached on that drive
+    candidates: list[OvernightCandidateOut]
+
+
+class OvernightSuggestionsOut(BaseModel):
+    travel_style: str
+    limit_minutes: int
+    total_minutes: int
+    nights: list[OvernightNightOut]
+    last_part_minutes: int  # the drive after the last night
+    last_part_stop_ids: list[uuid.UUID]
