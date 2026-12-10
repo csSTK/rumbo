@@ -1,0 +1,263 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/api'
+import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+const TRIP_A = 'a1111111-1111-4111-8111-111111111111'
+
+/** The trip whose Members page is opened: "Alpine loop" (Austria and Switzerland). */
+const alpine = {
+  id: TRIP_ID,
+  title: 'Alpine loop',
+  start_date: '2026-07-10',
+  end_date: '2026-07-18',
+  travel_style: 'road_trip',
+  vehicle_profile: 'car',
+  max_drive_minutes_per_day: null,
+  ev_range_km: null,
+  daily_budget_minor: null,
+  daily_budget_currency: null,
+  cover_image_url: null,
+  version: 1,
+  created_at: '2026-11-09T10:00:00Z',
+  updated_at: '2026-11-09T10:00:00Z',
+}
+
+const stats = (over: Record<string, unknown>) => ({
+  countries: 0,
+  places: 0,
+  trips: 0,
+  nights: 0,
+  km_driven: 0,
+  km_other: 0,
+  first_trip: null,
+  latest_trip: null,
+  ...over,
+})
+
+const madrid = {
+  id: 'pm',
+  name: 'Madrid',
+  lon: -3.7,
+  lat: 40.4,
+  country: 'ES',
+  kind: 'stay',
+  years: [2025],
+  trip_ids: [TRIP_A],
+  visits: [{ trip_id: TRIP_A, day_id: 'dm', date: '2025-05-02' }],
+}
+const innsbruck = {
+  id: 'pi',
+  name: 'Innsbruck',
+  lon: 11.4,
+  lat: 47.3,
+  country: 'AT',
+  kind: 'stay',
+  years: [2026],
+  trip_ids: [TRIP_ID],
+  visits: [{ trip_id: TRIP_ID, day_id: 'di', date: '2026-07-11' }],
+}
+const zurich = {
+  id: 'pz',
+  name: 'Zurich',
+  lon: 8.5,
+  lat: 47.4,
+  country: 'CH',
+  kind: 'stay',
+  years: [2026],
+  trip_ids: [TRIP_ID],
+  visits: [{ trip_id: TRIP_ID, day_id: 'dz', date: '2026-07-15' }],
+}
+
+const spainTrip = {
+  id: TRIP_A,
+  name: 'Madrid weekend',
+  travel_style: 'city_trip',
+  first_date: '2025-05-01',
+  last_date: '2025-05-04',
+  countries: ['ES'],
+  years: [2025],
+}
+const alpineTrip = {
+  id: TRIP_ID,
+  name: 'Alpine loop',
+  travel_style: 'road_trip',
+  first_date: '2026-07-10',
+  last_date: '2026-07-18',
+  countries: ['AT', 'CH'],
+  years: [2026],
+}
+
+/** Both trips counted: Spain (2025), Austria and Switzerland (2026). */
+const BOTH = {
+  years: [2026, 2025],
+  stats: stats({
+    countries: 3,
+    places: 3,
+    trips: 2,
+    nights: 10,
+    km_driven: 420.4,
+    km_other: 0,
+    first_trip: { trip_id: TRIP_A, name: 'Madrid weekend', date: '2025-05-01' },
+    latest_trip: { trip_id: TRIP_ID, name: 'Alpine loop', date: '2026-07-10' },
+  }),
+  stats_by_year: {
+    '2026': stats({ countries: 2, places: 2, trips: 1, nights: 8, km_driven: 420.4 }),
+    '2025': stats({ countries: 1, places: 1, trips: 1, nights: 2 }),
+  },
+  countries: [
+    { code: 'ES', years: [2025], trip_ids: [TRIP_A] },
+    { code: 'AT', years: [2026], trip_ids: [TRIP_ID] },
+    { code: 'CH', years: [2026], trip_ids: [TRIP_ID] },
+  ],
+  places: [madrid, innsbruck, zurich],
+  trips: [spainTrip, alpineTrip],
+}
+
+/** The same payload after the Alpine loop is switched off on its Members page: only Madrid counts. */
+const SPAIN_ONLY = {
+  years: [2025],
+  stats: stats({
+    countries: 1,
+    places: 1,
+    trips: 1,
+    nights: 2,
+    first_trip: { trip_id: TRIP_A, name: 'Madrid weekend', date: '2025-05-01' },
+    latest_trip: { trip_id: TRIP_A, name: 'Madrid weekend', date: '2025-05-01' },
+  }),
+  stats_by_year: {
+    '2025': stats({ countries: 1, places: 1, trips: 1, nights: 2 }),
+  },
+  countries: [{ code: 'ES', years: [2025], trip_ids: [TRIP_A] }],
+  places: [madrid],
+  trips: [spainTrip],
+}
+
+/** Answers the map style host locally, as in tiles.ts, so the world map never waits on the network. */
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({
+          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
+        })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+test('shows the countries and stats of both trips, then only the counted trip after switching one off', async ({
+  page,
+  api,
+}) => {
+  // Three full page loads (two of them on the Vite dev server with the map chunk) on a loaded box
+  // need more than the 30 s default, as in offline.spec.ts.
+  test.setTimeout(60_000)
+  api.signedIn()
+  await blockTiles(page)
+  serveSync(api, new FakeSyncServer({ trip: alpine, role: 'owner' }))
+  api.mock('GET', `/api/trips/${TRIP_ID}/invites`, { body: [] })
+
+  // The server's answer is read at request time, so a later request sees the switched-off payload.
+  let visited: unknown = BOTH
+  api.mock('GET', '/api/me/visited', { respond: () => visited })
+
+  // The Members page's switch: on until the PATCH turns it off.
+  let countInVisited = true
+  api.mock('GET', `/api/trips/${TRIP_ID}/members/me`, {
+    respond: () => ({ role: 'owner', count_in_visited: countInVisited }),
+  })
+  api.mock('PATCH', `/api/trips/${TRIP_ID}/members/me`, {
+    respond: (request) => {
+      countInVisited = (request.postDataJSON() as { count_in_visited: boolean }).count_in_visited
+      return { role: 'owner', count_in_visited: countInVisited }
+    },
+  })
+
+  // Both trips counted: the stats, the two countries and their trips.
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: "Where I've been" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Switzerland', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Alpine loop/ })).toHaveCount(2)
+  await expect(page.getByRole('definition')).toHaveText([
+    '3',
+    '3',
+    '2',
+    '10',
+    '420 km',
+    '0 km',
+    /Madrid weekend/,
+    /Alpine loop/,
+  ])
+
+  // Switch the Alpine loop off on its Members page.
+  await page.goto(`/trips/${TRIP_ID}/members`)
+  const alpineSwitch = page.getByRole('switch', { name: "Count in Where I've been" })
+  // The switch is disabled until the member's own setting has loaded; wait for that, then click.
+  await expect(alpineSwitch).toBeEnabled()
+  await expect(alpineSwitch).toBeChecked()
+  visited = SPAIN_ONLY
+  // Wait for the PATCH itself, then assert the retried state (the switch follows the pending mutation).
+  const patched = page.waitForResponse(
+    (response) => response.request().method() === 'PATCH' && response.url().endsWith(`/api/trips/${TRIP_ID}/members/me`),
+  )
+  await alpineSwitch.click()
+  expect((await patched).status()).toBe(200)
+  await expect(alpineSwitch).toBeEnabled()
+  await expect(alpineSwitch).not.toBeChecked()
+
+  // /visited now shows only the Madrid weekend: its country and its counts, none of the Alpine loop.
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Switzerland', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Alpine loop/ })).toHaveCount(0)
+  await expect(page.getByRole('definition')).toHaveText([
+    '1',
+    '1',
+    '1',
+    '2',
+    '0 km',
+    '0 km',
+    /Madrid weekend/,
+    /Madrid weekend/,
+  ])
+})
+
+test('a visited page opened offline shows the last result as possibly outdated', async ({
+  page,
+  context,
+  api,
+}) => {
+  api.signedIn()
+  await blockTiles(page)
+  serveSync(api, new FakeSyncServer({ trip: alpine, role: 'owner' }))
+  api.mock('GET', '/api/me/visited', { body: SPAIN_ONLY })
+
+  // Online: the page loads and stores the payload on this device.
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
+  await expect(page.getByText(/may be outdated/)).toHaveCount(0)
+
+  // Offline, without a network reload (the chromium project has no service worker, so the app shell
+  // cannot load from a reload while offline): leave the page in-app and come back through Home.
+  // Playwright still answers routed requests while the context is offline, so the /api calls are
+  // aborted here as a real network would fail them.
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+  await page.getByRole('link', { name: 'Back' }).click()
+  await expect(page.getByRole('link', { name: "Where I've been" })).toBeVisible()
+
+  offline = true
+  await context.setOffline(true)
+  await expect(page.getByText("You're offline")).toBeVisible()
+
+  await page.getByRole('link', { name: "Where I've been" }).click()
+  await expect(page.getByRole('heading', { name: "Where I've been" })).toBeVisible()
+  await expect(page.getByText(/may be outdated/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
+  await expect(page.getByRole('definition').first()).toHaveText('1')
+
+  offline = false
+  await context.setOffline(false)
+})

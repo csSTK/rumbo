@@ -114,6 +114,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | --- | --- | --- |
 | trip_id, user_id | uuid | composite PK |
 | role | enum | `owner`, `editor`, `viewer` |
+| count_in_visited | boolean | NOT NULL, default true (migration 0071). The member's own Where I've been switch: when false, this trip's places, countries, days and stats are left out of their `/me/visited` result. Read and written only through `GET`/`PATCH /trips/{id}/members/me` (any role, own row only); never in the member list or in the sync memberships, so other members never see it |
 
 MVP: one owner and optional editors/viewers. Per-person date ranges come later (group travel).
 
@@ -665,6 +666,19 @@ Low-emission zones and limited-traffic zones from OSM, cached per 1-degree cell 
 | cell | varchar(16) | PK; `lon:lat` of the cell's south-west corner |
 | fetched_at | timestamptz | |
 | failed | boolean | default false; a failed fetch is a negative cache entry |
+
+### Visited cache (`visited_cache`)
+
+One computed Where I've been result per user (migration 0071; model in `visited/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| user_id | uuid | PK, FK users ON DELETE CASCADE |
+| fingerprint | text | the inputs the payload was computed from: today, my switches and counted trips, per table row count, summed `version` and max `updated_at` |
+| payload | JSONB | the `/api/me/visited` result (stats, years, countries, places, trips) |
+| computed_at | timestamptz | |
+
+`GET /api/me/visited` returns the stored payload while the fingerprint matches, and otherwise recomputes and upserts the row. The device keeps its own copy in Dexie meta (`visited`) for offline reading.
 
 ## Offline and sync
 
