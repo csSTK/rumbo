@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import type { NoteTarget } from './local'
-import { PrivateNote } from './PrivateNote'
+import { NOTE_AUTOSAVE_MS, PrivateNote } from './PrivateNote'
 
 const TRIP = 't1'
 
@@ -45,16 +46,23 @@ describe('PrivateNote', () => {
 
   // Regression guard, red shown by mutation of PrivateNote.tsx (the unmount cleanup flush).
   it('saves a pending edit when unmounted before the autosave pause ends', async () => {
-    const view = render(<PrivateNote tripId={TRIP} target={{ kind: 'stop', id: 's1' }} />)
-    await userEvent.type(await screen.findByRole('textbox', { name: 'My private note' }), 'Last words')
-    view.unmount()
-    // Must land well inside the autosave pause (NOTE_AUTOSAVE_MS = 500): without the flush the
-    // debounced save only runs after the pause, so a 300 ms window tells the two apart.
-    await waitFor(
-      async () => expect((await db.outbox.toArray()).map((e) => e.data)).toEqual([{ trip_id: TRIP, stop_id: 's1', text: 'Last words' }]),
-      { timeout: 300 },
-    )
-  })
+    // Stretch the debounce so it can never fire during the test: only the unmount flush can write.
+    // No wall-clock window is needed to tell the two apart.
+    const realSetTimeout = globalThis.setTimeout
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) =>
+      realSetTimeout(fn, ms === NOTE_AUTOSAVE_MS ? 600_000 : ms, ...args)) as typeof setTimeout)
+    try {
+      const view = render(<PrivateNote tripId={TRIP} target={{ kind: 'stop', id: 's1' }} />)
+      await userEvent.type(await screen.findByRole('textbox', { name: 'My private note' }), 'Last words')
+      view.unmount()
+      await waitFor(
+        async () => expect((await db.outbox.toArray()).map((e) => e.data)).toEqual([{ trip_id: TRIP, stop_id: 's1', text: 'Last words' }]),
+        { timeout: LOCAL_WRITE_TIMEOUT },
+      )
+    } finally {
+      spy.mockRestore()
+    }
+  }, LOCAL_WRITE_TIMEOUT * 2)
 
   it('shows the stored note and edits it in place', async () => {
     await db.private_notes.put({ id: 'n1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', stop_id: null, text: 'Stored' })

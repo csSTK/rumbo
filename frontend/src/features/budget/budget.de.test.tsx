@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
+import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
+// Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 import { categoryLabel } from './api'
 import { dailySpendLabel, groupExpenses } from './summary'
 import type { Expense } from './api'
@@ -58,22 +60,24 @@ describe('budget in German', () => {
   it('translates the screen, categories, day label and formats money and dates for de', async () => {
     await renderBudget([expense('e1')])
     expect(await screen.findByRole('heading', { name: 'Budget' })).toBeInTheDocument()
-    const day = await screen.findByRole('region', { name: /^Tag 1 · / })
+    // First render of the file: the day list waits for the Dexie read, so it gets the longer budget.
+    const day = await screen.findByRole('region', { name: /^Tag 1 · / }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(day).getByText('Essen')).toBeInTheDocument()
     expect(within(day).getByText(/42,00.*von.*60,00/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ausgabe hinzufügen' })).toBeInTheDocument()
     expect(screen.getByText(/Ausgegeben/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dinner bearbeiten' })).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('translates balances and the settle-up list, and formats the settlement date', async () => {
     await renderBudget([expense('e1')])
-    expect(await screen.findByRole('heading', { name: 'Salden' })).toBeInTheDocument()
+    // The balances render after the settlements read from Dexie and the members fetch: the first wait for them gets the longer budget.
+    expect(await screen.findByRole('heading', { name: 'Salden' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByText('bekommt 21,00', { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Ausgleichen' })).toBeInTheDocument()
     expect(screen.getByText('Bo zahlt dir')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Als ausgeglichen markieren: Bo zahlt dir' })).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('shows the empty state in German', async () => {
     await renderBudget([])

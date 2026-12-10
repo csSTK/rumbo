@@ -144,6 +144,10 @@ test('travel search: three stays in one reply show three headings, one limit not
   await expect(cards.getByText('booking.com', { exact: true })).toHaveCount(0)
   await expect(cards.getByText('Booking.com', { exact: true })).toHaveCount(1)
   await expect(cards.getByRole('link', { name: /^Trip\.com/ })).toHaveCount(3)
-  await expect(chat.getByText('See the Aliados page first.')).toBeVisible()
+  await expect(chat.locator('.chat__md-p', { hasText: 'See the Aliados page first.' })).toBeVisible()
   await expect(chat.getByRole('link', { name: 'the Aliados page' })).toHaveCount(0)
+  // the screen reader status region announces the same plain text, never the URL or markdown syntax
+  await expect(chat.getByRole('status').filter({ hasText: 'See the Aliados page first.' })).toHaveCount(1)
+  await expect(chat.getByText('https://www.booking.com/hotel/pt/aliados.html')).toHaveCount(0)
+  await expect(chat.getByText('](')).toHaveCount(0)
 })

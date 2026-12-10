@@ -28,7 +28,10 @@ vi.mock('../features/sharing/SharedTripPage', async (importOriginal) => {
   }
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
 
 function mockMe(response: Response | Error) {
   const fn = vi.fn((url: string) =>
@@ -93,6 +96,15 @@ describe('auth guard', () => {
     const router = renderAt('/login')
     expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('forgets a pending login code when a signed-in visit to /login redirects away', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    mockMe(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+    const router = renderAt('/login')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
   })
 
   it('shows the expired-link state for /login?error=invalid_link', async () => {
