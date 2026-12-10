@@ -22,6 +22,9 @@ export default defineConfig({
         // Workbox silently drops precache entries above this cap (default 2 MiB), which would break
         // offline trip screens. Keep it above chunkSizeWarningLimit so no chunk can be dropped silently.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // The Natural Earth countries GeoJSON (features/visited, lazy chunk named after its file) is only
+        // needed on the 'where I've been' map, online; it stays out of the precache.
+        globIgnores: ['**/countries110m-*.js'],
       },
     }),
   ],
