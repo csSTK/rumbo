@@ -346,20 +346,18 @@ async def import_plan(
     )
     try:
         run = await runs.create_limited_import_run(db, access, label)
-        job = importer.import_job(
-            await _draft_job(
-                db,
-                access,
-                ai,
-                "",
-                user=user,
-                settings=settings,
-                geocoder=geocoder,
-                routing=routing,
-                lodging_search=_lodging_search(request, geocoder, overpass, photon),
-            ),
-            text,
+        base = await _draft_job(
+            db,
+            access,
+            ai,
+            "",
+            user=user,
+            settings=settings,
+            geocoder=geocoder,
+            routing=routing,
+            lodging_search=_lodging_search(request, geocoder, overpass, photon),
         )
+        run_id = run.id
         out = PlannerRunOut.model_validate(run)
     except BaseException:
         await db.rollback()
@@ -368,8 +366,15 @@ async def import_plan(
         except Exception:
             logger.exception("import run reservation could not be released")
         raise
-    background.add_task(runner, dataclasses.replace(job, run_id=run.id, reservation=reservation))
-    return out
+    job = await importer.start_import(
+        db, dataclasses.replace(base, run_id=run_id, reservation=reservation), text
+    )
+    if job is not None:
+        background.add_task(runner, job)
+        return out
+    # the run failed before any LLM call (reservation released): answer with its failed state
+    run = await runs.get_run(db, access.trip.id, run_id)
+    return PlannerRunOut.model_validate(run)
 
 
 @router.get("/planner-runs")

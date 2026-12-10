@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
 from rumbo.planner import runs
-from rumbo.planner.draft import DraftJob, run_draft
+from rumbo.planner.draft import DraftJob
 from rumbo.planner.import_schemas import LlmImport
 from rumbo.planner.prompts import IMPORT_SYSTEM_PROMPT, import_turn
 
@@ -72,20 +72,17 @@ async def _fail_before_start(db: AsyncSession, job: DraftJob, message: str, code
         logger.error("import run %s could not be failed: %s", job.run_id, type(inner).__name__)
 
 
-async def run_import(db: AsyncSession, job: DraftJob, text: str) -> None:
-    """Runs the import for a `running` planner run and finishes it: `proposed`, or `failed` with
-    a safe message and an error code. Text that is empty or too long fails the run before any
-    LLM call, and so does an unexpected error while building the prompt (the reservation is
-    released). Never raises."""
+async def start_import(db: AsyncSession, job: DraftJob, text: str) -> DraftJob | None:
+    """The import job for a `running` planner run, ready for the draft runner, or None after the
+    run failed before any LLM call: text that is empty or too long, or an unexpected error while
+    building the prompt (coded `unexpected`; the reservation is released). Never raises."""
     try:
-        ready = import_job(job, text)
+        return import_job(job, text)
     except ImportTextError as exc:
         await _fail_before_start(db, job, str(exc), exc.code)
-        return
     except Exception as exc:
         logger.error("import run %s could not start: %s", job.run_id, type(exc).__name__)
         await _fail_before_start(
             db, job, "The import failed unexpectedly. Try again.", "unexpected"
         )
-        return
-    await run_draft(db, ready)
+    return None

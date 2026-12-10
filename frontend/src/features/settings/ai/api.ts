@@ -3,7 +3,15 @@ import { apiFetch } from '../../../shared/api/apiFetch'
 
 export type Provider = 'anthropic' | 'openai_compatible' | 'gemini'
 export type ProviderStatus = 'not_set' | 'valid' | 'invalid'
-export type Feature = 'draft' | 'repair' | 'feasibility_text' | 'extraction' | 'chat'
+export type Feature =
+  | 'draft'
+  | 'repair'
+  | 'feasibility_text'
+  | 'extraction'
+  | 'chat'
+  | 'reflow'
+  | 'hints'
+  | 'import'
 
 export interface ProviderState {
   provider: Provider

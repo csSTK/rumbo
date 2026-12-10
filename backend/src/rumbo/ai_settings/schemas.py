@@ -5,7 +5,16 @@ from pydantic import BaseModel, Field, field_validator
 
 Provider = Literal["anthropic", "openai_compatible", "gemini"]
 ProviderStatus = Literal["not_set", "valid", "invalid"]
-Feature = Literal["draft", "repair", "feasibility_text", "extraction", "chat"]
+Feature = Literal[
+    "draft",
+    "repair",
+    "feasibility_text",
+    "extraction",
+    "chat",
+    "reflow",
+    "hints",
+    "import",
+]
 
 
 class ProviderConfigIn(BaseModel):

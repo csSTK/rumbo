@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner import importer
+from rumbo.planner.draft import run_draft
 from rumbo.planner.import_schemas import LlmImport
 from rumbo.planner.models import PlannerRun
 from rumbo.planner.prompts import IMPORT_SYSTEM_PROMPT
@@ -98,7 +99,9 @@ async def _start(make_actor, locale: str | None = None):  # type: ignore[no-unty
 
 
 async def _run(db: AsyncSession, job, rid, text: str = POST) -> PlannerRun:  # type: ignore[no-untyped-def]
-    await importer.run_import(db, job, text)
+    ready = await importer.start_import(db, job, text)
+    if ready is not None:
+        await run_draft(db, ready)
     run = await db.scalar(
         select(PlannerRun).where(PlannerRun.id == rid).execution_options(populate_existing=True)
     )

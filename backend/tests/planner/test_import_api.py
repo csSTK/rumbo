@@ -263,7 +263,7 @@ async def test_run_failing_before_the_llm_call_releases_its_reservation(  # type
 ) -> None:
     a, t = await _actor(make_actor)
     assert (await a.post(url(t), {"text": PLAN})).status_code == 201
-    await importer.run_import(db_session, _fake_job(a.jobs[0]), "   ")
+    assert await importer.start_import(db_session, _fake_job(a.jobs[0]), "   ") is None
     run = (await db_session.scalars(select(PlannerRun))).one()
     await db_session.refresh(run)
     assert run.status == "failed" and run.kind == "import"
@@ -378,3 +378,22 @@ async def test_owner_password_only_pdf_starts_a_run(make_actor) -> None:  # type
     a, t = await _actor(make_actor)
     r = await _post_file(a, t, "plan.pdf", out.getvalue(), "application/pdf")
     assert r.status_code == 201, r.text
+
+
+async def test_unexpected_error_building_the_prompt_fails_the_run_and_releases_the_reservation(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, monkeypatch
+) -> None:
+    from rumbo.planner.draft import TripSnapshot
+
+    def boom(self) -> None:  # type: ignore[no-untyped-def]
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(TripSnapshot, "for_prompt", boom)
+    a, t = await _actor(make_actor)
+    r = await a.post(url(t), {"text": PLAN})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "failed" and body["error_code"] == "unexpected"
+    assert "secret" not in r.text
+    assert a.jobs == [] and llm.requests == []
+    assert await _usage(db_session) == []
