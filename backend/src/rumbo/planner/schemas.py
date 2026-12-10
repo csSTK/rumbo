@@ -85,6 +85,32 @@ class PlaceCheckFields(BaseModel):
     alternatives: Annotated[list[PlaceAlternative], Field(max_length=MAX_PLACE_ALTERNATIVES)] = []
 
 
+class PickPlaceRequest(BaseModel):
+    """Re-pick a flagged place of a proposed run: the item (a stop: `day_index` + `stop_index`; a
+    stay: `stay_index`; a lodging: `stay_index` + `lodging_index`) and one of its stored
+    alternatives."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    stop_index: Annotated[int, Field(ge=0, le=99)] | None = None
+    stay_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    lodging_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    place_id: uuid.UUID
+
+    @model_validator(mode="after")
+    def _one_item(self) -> PickPlaceRequest:
+        stop = (self.day_index is not None, self.stop_index is not None)
+        if stop == (True, True):
+            if self.stay_index is not None or self.lodging_index is not None:
+                raise ValueError("name a stop, a stay or a lodging, not several")
+        elif stop != (False, False):
+            raise ValueError("a stop needs day_index and stop_index")
+        elif self.stay_index is None:
+            raise ValueError("name a stop, a stay or a lodging")
+        return self
+
+
 class DraftStop(PlaceCheckFields):
     """One proposed stop. `place_id` is a place the pipeline resolved (OpenStreetMap/MapTiler
     via our geocoder), never invented by the model; without one the stop is `unresolved`."""

@@ -36,6 +36,7 @@ from rumbo.planner.schemas import (
     DayWeatherOut,
     FixRequest,
     IssueOut,
+    PickPlaceRequest,
     PlannerRunApply,
     PlannerRunCreate,
     PlannerRunOut,
@@ -271,3 +272,12 @@ async def discard_run(
     trip_id: uuid.UUID, run_id: uuid.UUID, access: Editor, db: Db
 ) -> PlannerRunOut:
     return PlannerRunOut.model_validate(await apply.discard_run(db, access, run_id))
+
+
+@router.patch("/planner-runs/{run_id}/pick-place")
+async def pick_place(
+    trip_id: uuid.UUID, run_id: uuid.UUID, body: PickPlaceRequest, access: Editor, db: Db
+) -> PlannerRunOut:
+    """Re-picks a flagged place of a proposed run from its stored alternatives. Changes only
+    the proposal. 409 unless the run is `proposed`, 422 for a place that is not an alternative."""
+    return PlannerRunOut.model_validate(await runs.pick_place(db, access, run_id, body))

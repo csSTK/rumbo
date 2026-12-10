@@ -1,5 +1,6 @@
 """Planner runs: create, read, and the hooks the draft pipeline calls to finish a run."""
 
+import copy
 import hashlib
 import uuid
 from datetime import datetime
@@ -14,10 +15,12 @@ from rumbo.planner.models import PlannerRun
 from rumbo.planner.schemas import (
     DraftProposal,
     FeasibilityProposal,
+    PickPlaceRequest,
     PlannerRunCreate,
     ReflowProposal,
 )
 from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Place
 
 
 class InvalidProposal(ValueError):
@@ -228,3 +231,71 @@ async def create_limited_reflow_run(
     db: AsyncSession, access: TripAccess, body: PlannerRunCreate, max_running: int
 ) -> PlannerRun:
     return await _create_limited(db, access, body, "reflow", max_running)
+
+
+def _invalid_pick(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+
+
+def _picked_item(proposal: dict[str, Any], body: PickPlaceRequest) -> dict[str, Any]:
+    """The stop, stay or lodging dict of the stored proposal the request names (422 if none)."""
+    try:
+        if body.day_index is not None and body.stop_index is not None:
+            return proposal["days"][body.day_index]["stops"][body.stop_index]  # type: ignore[no-any-return]
+        if body.stay_index is None:
+            raise KeyError
+        stay = proposal["stays"][body.stay_index]
+        if body.lodging_index is None:
+            return stay  # type: ignore[no-any-return]
+        return stay["lodgings"][body.lodging_index]  # type: ignore[no-any-return]
+    except KeyError, IndexError, TypeError:
+        raise _invalid_pick("No such place in this proposal") from None
+
+
+async def pick_place(
+    db: AsyncSession, access: TripAccess, run_id: uuid.UUID, body: PickPlaceRequest
+) -> PlannerRun:
+    """Swaps a flagged place of a `proposed` run for one of its stored alternatives (name,
+    location, place) and clears the flag. Writes nothing but the proposal. 409 when the run is
+    not `proposed`, 422 for an unknown item or a place that is not one of its alternatives."""
+    run = await db.scalar(
+        select(PlannerRun)
+        .where(PlannerRun.id == run_id, PlannerRun.trip_id == access.trip.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if run is None:
+        raise run_not_found()
+    if run.status != "proposed" or run.proposal is None:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a proposed run can be changed")
+    proposal = copy.deepcopy(run.proposal)
+    item = _picked_item(proposal, body)
+    if str(body.place_id) not in {str(a.get("place_id")) for a in item.get("alternatives") or []}:
+        await db.rollback()
+        raise _invalid_pick("That place is not one of the alternatives")
+    place = await db.scalar(
+        select(Place).where(Place.id == body.place_id, Place.deleted_at.is_(None))
+    )
+    if place is None:
+        await db.rollback()
+        raise _invalid_pick("That place is not one of the alternatives")
+    lon, lat = place.location
+    item.update(
+        name=place.name[:200],
+        place_id=str(place.id),
+        longitude=lon,
+        latitude=lat,
+        check_place=None,
+        alternatives=[],
+    )
+    if "unresolved" in item:
+        item["unresolved"] = False
+    try:
+        run.proposal = validate_proposal(run.kind, proposal)
+    except InvalidProposal:
+        await db.rollback()
+        raise _invalid_pick("No such place in this proposal") from None
+    await db.commit()
+    await db.refresh(run)
+    return run
