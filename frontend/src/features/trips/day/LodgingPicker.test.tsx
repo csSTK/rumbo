@@ -431,6 +431,20 @@ describe("lodging picker add mode anchor", () => {
     expect(screen.getByRole("combobox", { name: "First night" })).toHaveValue("d2");
     expect(screen.getByRole("combobox", { name: "Last night" })).toHaveValue("d3");
   });
+
+  it("preselects only the opened day when every night of the stay is already lodged", async () => {
+    const days = [day("d1", 0, "A", "L9"), day("d2", 1, "A", "L9"), day("d3", 2, "A", "L9")] as never[];
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([HOTEL]))));
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <LodgingPicker mode="add" days={days} lodgings={[]} anchorDayId="d2" near={[-9.14, 38.72]} bbox={null} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by name" }), "Alf");
+    await userEvent.click(await screen.findByRole("button", { name: /Hotel Alfama/ }));
+    expect(screen.getByRole("combobox", { name: "First night" })).toHaveValue("d2");
+    expect(screen.getByRole("combobox", { name: "Last night" })).toHaveValue("d2");
+  });
 });
 
 describe("lodging picker night labels", () => {

@@ -20,7 +20,7 @@ import { WishlistPage } from '../features/wishlist/WishlistPage'
 import { StoryPage } from '../features/journal/StoryPage'
 import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
-import { clearConfirmToken, readConfirmToken } from '../features/auth/confirmToken'
+import { clearCodePending, clearConfirmToken, readConfirmToken } from '../features/auth/confirmToken'
 import { ConfirmSignInPage } from '../features/auth/ConfirmSignInPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
@@ -247,7 +247,15 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     path: '/login',
     validateSearch: (search: Record<string, unknown>): { error?: string } =>
       typeof search.error === 'string' ? { error: search.error } : {},
-    beforeLoad: () => redirectIfSignedIn(queryClient),
+    beforeLoad: async () => {
+      try {
+        await redirectIfSignedIn(queryClient)
+      } catch (redirected) {
+        // A session exists: nobody is waiting for a code any more.
+        clearCodePending()
+        throw redirected
+      }
+    },
     component: function Login() {
       const { error } = loginRoute.useSearch()
       const navigate = useNavigate()

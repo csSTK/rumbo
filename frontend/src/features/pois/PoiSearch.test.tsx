@@ -225,6 +225,46 @@ describe('PoiSearch', () => {
     expect(onAdd).toHaveBeenCalledWith('d1', expect.objectContaining({ id: 'poi-1' }), 'charging')
   })
 
+  async function saveFromMenu(save: () => Promise<'saved' | 'already'>) {
+    stubApi()
+    renderSearch({ onSaveToWishlist: save })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Ionity Sintra' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+  }
+
+  it('confirms a result saved to the wishlist and clears the status on a new chip', async () => {
+    await saveFromMenu(() => Promise.resolve('saved'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Ionity Sintra saved to the wishlist.')
+    await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
+    expect(screen.queryByText('Ionity Sintra saved to the wishlist.')).not.toBeInTheDocument()
+  })
+
+  it('says a result is already on the wishlist for a duplicate', async () => {
+    await saveFromMenu(() => Promise.resolve('already'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Ionity Sintra is already on the wishlist.')
+  })
+
+  it('shows a translated error when saving a result to the wishlist fails', async () => {
+    await saveFromMenu(() => Promise.reject(new Error('forbidden')))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not save Ionity Sintra to the wishlist.')
+    expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
+  })
+
+  it('saves the opened result from the detail view and reports a failure', async () => {
+    stubApi()
+    const save = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce('saved')
+    renderSearch({ onSaveToWishlist: save })
+    await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ionity Sintra to wishlist' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Ionity Sintra to the wishlist.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ionity Sintra to wishlist' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Ionity Sintra saved to the wishlist.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows an added result as added and does not add it twice', async () => {
     stubApi()
     const { onAdd } = renderSearch()
@@ -242,6 +282,8 @@ describe('PoiSearch', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await screen.findByRole('button', { name: 'Details for Ionity Sintra' })
     expect(screen.queryByRole('button', { name: /Add Ionity|More actions/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
   })
 
   it('offers Add to vote in the details of a result for editors', async () => {
@@ -260,6 +302,9 @@ describe('PoiSearch', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Chargers' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }))
     expect(screen.queryByRole('button', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions for Ionity Sintra' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Add to vote' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Save to wishlist' })).not.toBeInTheDocument()
   })
 
   it('tells the user to wait a minute when the search is rate limited (429)', async () => {

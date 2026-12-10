@@ -162,7 +162,7 @@ jobs:
           full=1
           if [ -n "$BASE" ] && [ "${BASE//0/}" != "" ]; then
             if changed=$(git diff --name-only --no-renames "$BASE...HEAD"); then
-              if printf '%s\n' "$changed" | grep -Eq '^(\.github/workflows/|frontend/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.|vitest\.|tsconfig|src/test/|src/app/))'; then
+              if printf '%s\n' "$changed" | grep -Eq '^(\.github/workflows/|frontend/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.|vitest\.|tsconfig|scripts/hardcodedStrings|src/test/|src/app/))'; then
                 echo "dependency, config or app shell changed: full suite" >&2
               else
                 full=0

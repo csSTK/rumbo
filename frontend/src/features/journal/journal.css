@@ -212,7 +212,8 @@
 
 .photo-viewer {
   position: fixed;
-  inset: 0;
+  /* Starts below the sync conflict panel so its Keep mine / Keep theirs buttons stay reachable. */
+  inset: var(--sync-warning-offset) 0 0;
   z-index: var(--z-dialog);
   display: flex;
   flex-direction: column;

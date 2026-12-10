@@ -34,19 +34,27 @@ export function AssistantLauncher({
   // The open chat owns one history entry: browser back closes it instead of leaving the trip.
   const entry = useRef(false)
   const ignorePops = useRef(0)
+  // Reopened while the back() of the last close is still pending: the entry is pushed once that pop has fired.
+  const pushAfterPop = useRef(false)
+  const pushEntry = () => {
+    window.history.pushState({ ...(window.history.state as object | null), rumboChat: true }, '')
+    entry.current = true
+  }
   const setOpen = (value: boolean) => {
     setOpenState(value)
     onOpenChange?.(value)
     if (value) {
       setMounted(true)
       if (!entry.current) {
-        window.history.pushState({ ...(window.history.state as object | null), rumboChat: true }, '')
-        entry.current = true
+        if (ignorePops.current > 0) pushAfterPop.current = true
+        else pushEntry()
       }
     } else if (entry.current) {
       entry.current = false
       ignorePops.current += 1
       window.history.back()
+    } else {
+      pushAfterPop.current = false
     }
   }
   const dropEntryRef = useRef(() => {})
@@ -59,12 +67,23 @@ export function AssistantLauncher({
     const onPop = () => {
       if (ignorePops.current > 0) {
         ignorePops.current -= 1
+        if (ignorePops.current === 0 && pushAfterPop.current) {
+          pushAfterPop.current = false
+          pushEntry()
+        }
         return
       }
       if (entry.current) dropEntryRef.current()
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  // A chat entry left behind by navigating away (or a reload) is dead: step over it so one back leaves the page.
+  const skippedDead = useRef(false)
+  useEffect(() => {
+    if (skippedDead.current) return
+    skippedDead.current = true
+    if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) window.history.back()
   }, [])
   // Once closed and idle the sheet unmounts.
   useEffect(() => {
@@ -85,6 +104,7 @@ export function AssistantLauncher({
   const closeOnInvalid = open && configInvalid
   useEffect(() => {
     if (closeOnInvalid) {
+      pushAfterPop.current = false
       if (entry.current) {
         entry.current = false
         ignorePops.current += 1

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -28,7 +29,12 @@ NOTIFICATION_KINDS = (
     "poll_closed",
     "trip_invite",
     "poll_started",
+    "check_in",
+    "time_to_leave",
+    "lodging_check_out",
 )
+
+REMINDER_KINDS = ("check_in", "time_to_leave", "lodging_check_out")
 
 # Push preference groups (the switches users see) and the kinds each one covers. Every kind is in
 # exactly one group.
@@ -44,6 +50,7 @@ PUSH_KIND_GROUPS: dict[str, tuple[str, ...]] = {
     "document_expiry": ("document_expiring",),
     "poll_closed": ("poll_closed", "poll_started"),
     "trip_invite": ("trip_invite",),
+    "reminders": REMINDER_KINDS,
 }
 
 
@@ -115,3 +122,28 @@ class PushMute(IdTimestampMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind_group: Mapped[str] = mapped_column(Text)
+
+
+class ReminderLedger(Base):
+    """One on-trip reminder already created for a user: the worker inserts a row before it
+    notifies, so a reminder is never sent twice. `subject_id` is the booking or lodging id with
+    no foreign key, so the row outlives soft and hard deletes of its subject. Never synced, no
+    API. Deleted with its user or its trip."""
+
+    __tablename__ = "reminder_ledger"
+    __table_args__ = (
+        UniqueConstraint(
+            "kind", "subject_id", "user_id", "due_at", name="uq_reminder_ledger_reminder"
+        ),
+        Index("ix_reminder_ledger_user_id", "user_id"),
+        Index("ix_reminder_ledger_trip_id", "trip_id"),
+        CheckConstraint(_in("kind", REMINDER_KINDS), name="kind"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(Text)
+    subject_id: Mapped[uuid.UUID] = mapped_column()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    trip_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

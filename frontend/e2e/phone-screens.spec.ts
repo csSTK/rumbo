@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect as baseExpect, test } from './fixtures/api'
-import { appRendered, blockTiles, boxSettled, line, scrollIdle, touch, type Point } from './fixtures/phone'
+import { appRendered, blockTiles, boxSettled, line, LOAD, MAP_SPEC_TIMEOUT, scrollIdle, touch, type Point } from './fixtures/phone'
+import { withoutWebGL } from './fixtures/tiles'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const expect = baseExpect
@@ -30,6 +31,8 @@ const trip = {
 async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api'], path = '') {
   api.signedIn()
   await blockTiles(page)
+  // No test here looks at the map; software WebGL would block the page on a slow machine.
+  await withoutWebGL(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   for (let i = 0; i < 14; i++) {
@@ -62,19 +65,21 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
   api.mock('GET', '/api/auth/me', {
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
   })
-  await page.goto(`/trips/${TRIP_ID}${path}`)
+  await page.goto(`/trips/${TRIP_ID}${path}`, { timeout: LOAD })
 }
 
 const swipeUp = (page: Page, from: Point, distance = 300) => touch(page, [line(from, { x: from.x, y: from.y - distance }, 15)])
 
 test.describe('phone screens (city trip)', () => {
+  test.describe.configure({ timeout: MAP_SPEC_TIMEOUT })
+
   /** Opens the trip and waits until the compact header and the half sheet are rendered. */
   async function planReady(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
     await setup(page, api)
     const sheet = page.getByRole('region', { name: 'Day plan' })
-    await expect(sheet).toHaveAttribute('data-snap', 'half')
-    await expect(page.locator('.trip-page__header').getByRole('heading', { name: 'Lisbon weekend' })).toBeVisible()
-    await expect(sheet.getByRole('button', { name: 'Resize' })).toBeVisible()
+    await expect(sheet).toHaveAttribute('data-snap', 'half', { timeout: LOAD })
+    await expect(page.locator('.trip-page__header').getByRole('heading', { name: 'Lisbon weekend' })).toBeVisible({ timeout: LOAD })
+    await expect(sheet.getByRole('button', { name: 'Resize' })).toBeVisible({ timeout: LOAD })
     return sheet
   }
 
@@ -101,8 +106,10 @@ test.describe('phone screens (city trip)', () => {
   test('Map tab: touch drag on the handle lifts the sheet from its peek and back', async ({ page, api }) => {
     await setup(page, api)
     const sheet = page.getByRole('region', { name: 'Day plan' })
-    await page.getByRole('navigation', { name: 'Trip' }).getByRole('button', { name: 'Map' }).click()
-    await expect(sheet).toHaveAttribute('data-snap', 'peek')
+    const mapTab = page.getByRole('navigation', { name: 'Trip' }).getByRole('button', { name: 'Map' })
+    await expect(mapTab).toBeVisible({ timeout: LOAD })
+    await mapTab.click()
+    await expect(sheet).toHaveAttribute('data-snap', 'peek', { timeout: LOAD })
     const grip = async (): Promise<Point> => {
       const b = await boxSettled(sheet.getByRole('button', { name: 'Resize' }))
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
@@ -117,8 +124,10 @@ test.describe('phone screens (city trip)', () => {
 
   test('day list scrolls by touch inside the full sheet', async ({ page, api }) => {
     const sheet = await planReady(page, api)
-    await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
-    await expect(sheet.getByRole('list').first()).toBeVisible()
+    const dayButton = sheet.getByRole('button', { name: 'Day 1', exact: true })
+    await expect(dayButton).toBeVisible({ timeout: LOAD })
+    await dayButton.click()
+    await expect(sheet.getByRole('list').first()).toBeVisible({ timeout: LOAD })
     const handle = await boxSettled(sheet.getByRole('button', { name: 'Resize' }))
     await touch(page, [line({ x: handle.x + handle.width / 2, y: handle.y + 10 }, { x: handle.x + handle.width / 2, y: 40 })])
     await expect(sheet).toHaveAttribute('data-snap', 'full')
@@ -131,8 +140,10 @@ test.describe('phone screens (city trip)', () => {
   for (const screen of ['checklist', 'bookings', 'budget', 'wishlist']) {
     test(`${screen}: scrolls by touch and the last content ends above the tab bar`, async ({ page, api }) => {
       await setup(page, api, `/${screen}`)
-      await expect(page.getByRole('navigation', { name: 'Trip' })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Trip' })).toBeVisible({ timeout: LOAD })
       await appRendered(page)
+      // The synced rows arrive after the first render; swiping a still-short page would stop at scrollY 0.
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight), { timeout: LOAD }).toBeGreaterThan(1500)
       // Swipe until the page stops moving (the bottom).
       let last = -1
       for (let i = 0; i < 60; i++) {
@@ -158,12 +169,11 @@ test.describe('phone screens (city trip)', () => {
     })
   }
 
-  test('no screen overflows the phone width', async ({ page, api }) => {
-    await setup(page, api)
-    for (const path of ['', '/checklist', '/bookings', '/budget', '/wishlist', '/members', '/story', '/today']) {
-      await page.goto(`/trips/${TRIP_ID}${path}${path === '' ? '?overview=true' : ''}`)
+  for (const path of ['', '/checklist', '/bookings', '/budget', '/wishlist', '/members', '/story', '/today']) {
+    test(`${path || 'plan'}: does not overflow the phone width`, async ({ page, api }) => {
+      await setup(page, api, path === '' ? '?overview=true' : path)
       await appRendered(page)
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path || 'plan' }).toBeLessThanOrEqual(390)
-    }
-  })
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { timeout: LOAD }).toBeLessThanOrEqual(390)
+    })
+  }
 })

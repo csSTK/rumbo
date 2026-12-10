@@ -41,7 +41,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** The nights to preselect when adding: the free nights of the stay the opened day belongs to (the run holding that day, else the first run); one day outside any stay. */
+/** The nights to preselect when adding: the free nights of the stay the opened day belongs to (the run holding that day, else the first run); the opened day alone when outside any stay or when every night of the stay is already lodged. */
 function defaultNights(days: Day[], opened: string): { first: string; last: string } {
   const day = days.find((d) => d.id === opened);
   if (!day?.stay_id) return { first: opened, last: opened };
@@ -54,7 +54,7 @@ function defaultNights(days: Day[], opened: string): { first: string; last: stri
     else runs.push([d]);
   }
   const run = runs.find((r) => r.some((d) => d.id === opened)) ?? runs[0];
-  return run ? { first: run[0].id, last: run[run.length - 1].id } : { first: stayDays[0].id, last: stayDays[stayDays.length - 1].id };
+  return run ? { first: run[0].id, last: run[run.length - 1].id } : { first: opened, last: opened };
 }
 
 const KINDS = ["hotel", "hostel", "guest_house", "camp_site", "caravan_site", "motel", "apartment", "chalet", "address"];

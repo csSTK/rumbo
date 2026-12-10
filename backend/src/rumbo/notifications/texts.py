@@ -9,7 +9,8 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-# kind -> locale -> (title, body). Params: trip, label, minutes, date, title, kind.
+# kind -> locale -> (title, body). Params: trip, label, minutes, date, title, kind, mode, time,
+# place.
 _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
     "transport_delay": {
         "en": ("Delay on your trip", "{label} is about {minutes} min late ({trip})."),
@@ -57,7 +58,33 @@ _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
         "en": ("Trip invitation", "You were invited to {trip}."),
         "de": ("Einladung zu einer Reise", "Du wurdest zu {trip} eingeladen."),
     },
+    "check_in": {
+        "en": (
+            "Time to check in",
+            "Online check-in for your {mode} at {time} is usually open now ({trip}).",
+        ),
+        "de": (
+            "Zeit zum Einchecken",
+            "Online-Check-in ist meist jetzt offen: {mode} um {time} ({trip}).",
+        ),
+    },
+    "time_to_leave": {
+        "en": ("Time to leave", "Leave in time for your {mode} at {time} ({trip})."),
+        "de": ("Zeit zum Aufbruch", "Brich rechtzeitig auf: {mode} um {time} ({trip})."),
+    },
+    "lodging_check_out": {
+        "en": ("Check-out today", "You check out of {place} today ({trip})."),
+        "de": ("Heute Check-out", "Heute checkst du aus: {place} ({trip})."),
+    },
 }
+# Reminder kinds whose `mode` param is a travel mode, rendered as a word. German words are
+# article-free so they fit both sentences ("Flug um 10:30"); other values read as the neutral word.
+_MODE_KINDS = frozenset({"check_in", "time_to_leave"})
+_MODE_WORDS: dict[str, dict[str, str]] = {
+    "en": {"flight": "flight", "train": "train", "bus": "bus", "ferry": "ferry"},
+    "de": {"flight": "Flug", "train": "Zug", "bus": "Bus", "ferry": "Fähre"},
+}
+_MODE_NEUTRAL = {"en": "departure", "de": "Abfahrt"}
 _FALLBACK = {
     "en": ("Rumbo", "You have a new notification."),
     "de": ("Rumbo", "Du hast eine neue Benachrichtigung."),
@@ -113,6 +140,13 @@ def render_push(kind: str, payload: dict[str, Any], locale: str, tag: str) -> di
     for key, value in payload.items():
         if isinstance(value, str | int | float) and not isinstance(value, bool):
             params[key] = str(value)[:_MAX_PARAM]
+    if kind in _MODE_KINDS:
+        mode = payload.get("mode")
+        params["mode"] = (
+            _MODE_WORDS[lang].get(mode, _MODE_NEUTRAL[lang])
+            if isinstance(mode, str)
+            else _MODE_NEUTRAL[lang]
+        )
     if kind == "document_expiring":
         if "kind" in params:
             params["kind"] = _DOCUMENT_KINDS[lang].get(params["kind"], _GENERIC_DOCUMENT[lang])

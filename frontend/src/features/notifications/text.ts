@@ -13,9 +13,13 @@ const KINDS = new Set([
   'poll_closed',
   'trip_invite',
   'poll_started',
+  'check_in',
+  'time_to_leave',
+  'lodging_check_out',
 ])
 
 const DOCUMENT_KINDS = new Set(['passport', 'visa', 'insurance', 'id_card', 'other'])
+const TRANSPORT_MODES = new Set(['flight', 'train', 'bus', 'ferry'])
 
 /** Title and body of a notification from its kind and params (mirrors the push texts of the server). */
 export function notificationText(t: TFunction<'notifications'>, n: AppNotification, formatDate?: Formatters['formatDate']): { title: string; body: string } {
@@ -32,7 +36,9 @@ export function notificationText(t: TFunction<'notifications'>, n: AppNotificati
   const date = formatDate && ISO_DATE.test(rawDate) ? formatDate(rawDate) : rawDate
   const rawKind = n.payload.kind
   const kind = typeof rawKind === 'string' && DOCUMENT_KINDS.has(rawKind) ? rawKind : 'other'
-  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: t(`documentKind.${kind}`), date }
+  const rawMode = n.payload.mode
+  const mode = typeof rawMode === 'string' && TRANSPORT_MODES.has(rawMode) ? t(`modes.${rawMode}`) : t('modes.unknown')
+  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: t(`documentKind.${kind}`), date, mode, time: param('time'), place: param('place') }
   return { title: t(`kinds.${notificationKind}.title`, params), body: t(`kinds.${notificationKind}.body`, params) }
 }
 
