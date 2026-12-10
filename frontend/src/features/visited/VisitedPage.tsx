@@ -110,6 +110,9 @@ export function VisitedPage() {
         <div className="visited__empty">
           <h2 className="visited__heading">{t('emptyTitle')}</h2>
           <p className="visited__note">{t('emptyText')}</p>
+          <Link to="/" className="visited__button">
+            {t('planTrip')}
+          </Link>
         </div>
       ) : (
         <>

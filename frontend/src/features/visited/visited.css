@@ -58,6 +58,9 @@
   font: inherit;
   font-weight: var(--text-title-weight);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .visited__years {

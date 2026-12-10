@@ -2,6 +2,7 @@
   "title": "Where I've been",
   "loadError": "Could not load your travels.",
   "offline": "You're offline and nothing is saved on this device yet. Open this page once while online.",
+  "planTrip": "Plan a trip",
   "retry": "Try again",
   "stale": "This may be outdated. Last updated {{date}}.",
   "emptyTitle": "Nothing here yet",

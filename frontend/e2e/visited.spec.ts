@@ -261,3 +261,69 @@ test('a visited page opened offline shows the last result as possibly outdated',
   offline = false
   await context.setOffline(false)
 })
+
+test('a year chip narrows the stats, countries and trips to that year', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', '/api/me/visited', { body: BOTH })
+
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByRole('button', { name: '2025' }).click()
+  await expect(page.getByRole('button', { name: '2025' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Alpine loop/ })).toHaveCount(0)
+  await expect(page.getByRole('definition').first()).toHaveText('1')
+  await expect(page.getByRole('definition').nth(3)).toHaveText('2')
+
+  await page.getByRole('button', { name: 'All' }).click()
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toBeVisible()
+  await expect(page.getByRole('definition').first()).toHaveText('3')
+})
+
+test('a trip in the country list opens that trip', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: alpine, role: 'owner' })
+  server.addDay('di', TRIP_ID, 0)
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', '/api/me/visited', { body: BOTH })
+
+  await page.goto('/visited')
+  await page.getByRole('link', { name: /Alpine loop/ }).first().click()
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}$`))
+  await expect(page.getByRole('heading', { name: 'Alpine loop' })).toBeVisible()
+})
+
+test('the link a tapped place opens (?day=) shows that day of the trip', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: alpine, role: 'owner' })
+  server.addDay('di', TRIP_ID, 0)
+  server.addDay('dz', TRIP_ID, 1)
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+
+  await page.goto(`/trips/${TRIP_ID}?day=dz`)
+  await expect(page.getByRole('button', { name: /Day 2/ }).first()).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('the empty page links to the trip list, and Home links to the page', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', '/api/me/visited', {
+    body: { years: [], stats: stats({}), stats_by_year: {}, countries: [], places: [], trips: [] },
+  })
+
+  await page.goto('/')
+  await page.getByRole('link', { name: "Where I've been" }).click()
+  await expect(page).toHaveURL(/\/visited$/)
+  await expect(page.getByText('Nothing here yet')).toBeVisible()
+  await page.getByRole('link', { name: 'Plan a trip' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('link', { name: "Where I've been" })).toBeVisible()
+})

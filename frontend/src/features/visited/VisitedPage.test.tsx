@@ -94,6 +94,7 @@ describe('VisitedPage', () => {
     apiFetch.mockResolvedValue(EMPTY satisfies VisitedPayload)
     await renderPage()
     expect(await screen.findByText('Nothing here yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Plan a trip' })).toHaveAttribute('href', '/')
     expect(screen.queryByTestId('visited-map')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Year' })).not.toBeInTheDocument()
   })
