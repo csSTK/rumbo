@@ -69,9 +69,9 @@ def test_reminders_migration_upgrades_and_downgrades(database_url: str) -> None:
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0068")
-    assert "reminder_ledger" not in _tables(url)
     command.upgrade(config, "0069")
+    assert "reminder_ledger" not in _tables(url)
+    command.upgrade(config, "0070")
     assert "reminder_ledger" in _tables(url)
     user = uuid.uuid4()
     asyncio.run(
@@ -96,7 +96,7 @@ def test_reminders_migration_upgrades_and_downgrades(database_url: str) -> None:
             f"('{uuid.uuid4()}', '{user}', 'settle_up')",
         )
     )
-    command.downgrade(config, "0068")
+    command.downgrade(config, "0069")
     assert "reminder_ledger" not in _tables(url)
     assert asyncio.run(_run(url, "SELECT kind FROM notifications")) == ["poll_started"]
     assert asyncio.run(_run(url, "SELECT kind_group FROM notification_push_mutes")) == ["settle_up"]
