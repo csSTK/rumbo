@@ -251,3 +251,18 @@ async def test_search_reads_relevance_and_settlement_flag() -> None:
     assert (a.importance, a.settlement) == (0.9, True)
     assert (b.importance, b.settlement) == (0.7, False)
     assert c.importance is None
+
+
+async def test_settlement_feature_stores_its_place_type_as_category() -> None:
+    city = {
+        **CABO,
+        "id": "municipality.1",
+        "place_type": ["municipality"],
+        "properties": {"categories": ["administrative"]},
+    }
+    poi = {**CABO, "properties": {"categories": ["natural"]}}
+    no_cats = {**CABO, "id": "locality.2", "place_type": ["locality"], "properties": {}}
+    a, b, c = await _geocoder(_ok([city, poi, no_cats])).search("x")
+    assert (a.settlement, a.category) == (True, "municipality")
+    assert (b.settlement, b.category) == (False, "natural")
+    assert (c.settlement, c.category) == (True, "locality")
