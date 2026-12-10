@@ -32,6 +32,7 @@ import { ContextChip } from './ContextChip'
 import { ChevronLeftIcon, SendIcon, TrashIcon } from './icons'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
+import { markdownToSpeech } from './markdown'
 import { markdownToPlain } from './plainText'
 import { PreviewGate, proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
@@ -153,7 +154,6 @@ export function ChatSheet({
   const refocus = useRef(false)
   const clearButton = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef(false)
-  const dangling = useRef(new Set<string>()) // stored user messages whose text went back to the input
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   itemsRef.current = items
@@ -243,7 +243,7 @@ export function ChatSheet({
       setStreaming(true)
       const result = await recover(controller.signal)
       if (controller.signal.aborted) return
-      if (result.messages) setItems(toItems(result.messages).filter((i) => !dangling.current.has(i.key)))
+      if (result.messages) setItems(toItems(result.messages))
       else setError(result.unreachable ? t('unreachable') : t('turnBusy'))
       refocus.current = true
       setWaiting(false)
@@ -353,26 +353,30 @@ export function ChatSheet({
     setStreaming(true)
     setWaiting(true)
     const draftKey = `draft-${Date.now()}`
+    // A question left without a reply by an interrupted turn is reused by the server on a resend: show it once.
+    const last = itemsRef.current[itemsRef.current.length - 1]
+    const reuse = last?.role === 'user' && last.text === message
     setItems((all) => [
       ...all,
-      { key: `user-${draftKey}`, role: 'user', text: message },
+      ...(reuse ? [] : [{ key: `user-${draftKey}`, role: 'user' as const, text: message }]),
       { key: draftKey, role: 'assistant', text: '' },
     ])
     const controller = new AbortController()
     abort.current = controller
     let reply = ''
     let received = false
+    let accepted = false // the server answered the POST, so it stored the question
     let summary = ''
     const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
     try {
       if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
-      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal)) {
+      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal, () => (accepted = true))) {
         received = true
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
-        if (event.type === 'done') setAnnounce(reply || summary)
+        if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -389,31 +393,26 @@ export function ChatSheet({
           if (controller.signal.aborted) return
           refocus.current = true
           if (stored) {
-            const next = toItems(stored).filter((i) => !dangling.current.has(i.key))
+            const next = toItems(stored)
             setItems(next)
             // Stored when the chat now holds more user messages than before this send (never on 409).
-            const echoed = !busy && next.filter((i) => i.role === 'user').length > userCountBefore
+            const echoed = !busy && (reuse ? accepted : next.filter((i) => i.role === 'user').length > userCountBefore)
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
               .filter((i) => i.role === 'assistant')
               .map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : ''))
               .join(' ')
-            setAnnounce(reply)
+            setAnnounce(markdownToSpeech(reply))
             if (!echoed) {
               setText(message)
               setRestored(true)
+              if (reuse && !busy) setError(t('unreachable')) // the reused question is stored, but this send never arrived
             } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
               setText(message)
               setRestored(true)
               setError(t('interrupted'))
-              // The stored question stays on the server, but the resend shows it once: hide this one.
-              const last = next[lastUser]
-              if (last) {
-                dangling.current.add(last.key)
-                setItems(next.filter((i) => i.key !== last.key))
-              }
             }
           } else {
             // Nothing to show: drop the question and the half-written reply, give the text back.

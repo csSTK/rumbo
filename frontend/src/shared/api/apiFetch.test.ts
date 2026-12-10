@@ -8,7 +8,29 @@ function mockFetch(response: Response) {
   return fn
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
+})
+
+describe('apiFetch referrer on the public share page', () => {
+  it('sends no referrer from /shared/<token>, whatever route the shell was loaded on', async () => {
+    window.history.replaceState(null, '', '/shared/tok')
+    const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(Response.json({})))
+    vi.stubGlobal('fetch', fn)
+    await apiFetch('/auth/me')
+    await apiFetchBytes('/x')
+    expect(fn.mock.calls[0]![1]?.referrerPolicy).toBe('no-referrer')
+    expect(fn.mock.calls[1]![1]?.referrerPolicy).toBe('no-referrer')
+  })
+
+  it('leaves the page default on other routes', async () => {
+    window.history.replaceState(null, '', '/trips/1')
+    const fn = mockFetch(Response.json({}))
+    await apiFetch('/auth/me')
+    expect(fn.mock.calls[0]![1]?.referrerPolicy).toBeUndefined()
+  })
+})
 
 describe('apiFetch', () => {
   it('returns parsed JSON from /api on success', async () => {

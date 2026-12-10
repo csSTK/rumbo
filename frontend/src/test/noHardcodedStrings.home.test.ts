@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findHardcodedStrings } from './hardcodedStrings'
+import { findHardcodedStrings } from '../../scripts/hardcodedStrings'
 
 describe('no hard-coded strings (home, auth, settings, notifications, shared ui/offline/pwa, app)', () => {
   it('finds none', () => {

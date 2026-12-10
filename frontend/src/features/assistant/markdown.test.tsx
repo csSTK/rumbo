@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Markdown } from './markdown'
+import { Markdown, markdownToSpeech } from './markdown'
 
 const html = (text: string) => render(<Markdown text={text} />).container
 
@@ -67,5 +67,16 @@ describe('Markdown', () => {
   it('renders text through the text renderer', () => {
     const c = render(<Markdown text="**Day 1** ok" renderText={(t) => t.toUpperCase()} />).container
     expect(c.textContent).toBe('DAY 1 OK')
+  })
+})
+
+describe('markdownToSpeech', () => {
+  it('keeps link labels and drops markers, URLs and list markers', () => {
+    const out = markdownToSpeech('Try [de.trip.com](https://de.trip.com) for **bold** deals:\n- `one`\n1. *two*')
+    expect(out).toBe('Try de.trip.com for bold deals:\none\ntwo')
+  })
+
+  it('leaves an unclosed link literal like the renderer', () => {
+    expect(markdownToSpeech('see [label](https://x')).toBe('see [label](https://x')
   })
 })
