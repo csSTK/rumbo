@@ -29,6 +29,11 @@
   "budgetEntriesSelf": "You still have expenses, shares or settlements in this trip.",
   "budgetEntriesOther": "This person still has expenses, shares or settlements in this trip.",
   "budgetEntriesHint": "Settle or reassign them first on the <budgetLink>budget screen</budgetLink>.",
+  "mineTitle": "For me",
+  "visitedLabel": "Count in Where I've been",
+  "visitedHint": "Includes this trip's places and countries in your Where I've been map and stats. Only you see this setting.",
+  "visitedOffline": "Needs a connection to change.",
+  "visitedFailed": "Could not save this setting. Try again.",
   "invitations": {
     "title": "Invitations",
     "invitedBy": "{{name}} invited you as {{role}}",
