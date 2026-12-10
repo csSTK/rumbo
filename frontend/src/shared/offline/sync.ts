@@ -101,13 +101,17 @@ export interface SyncEngine {
 }
 
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
-async function postChanges(entries: OutboxEntry[], deferredBookings: ReadonlySet<string>): Promise<ChangeResult[]> {
+async function postChanges(
+  entries: OutboxEntry[],
+  deferredBookings: ReadonlySet<string>,
+  deferredOvernight: ReadonlySet<string>,
+): Promise<ChangeResult[]> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
     base_version: e.base_version,
     deleted: e.deleted,
-    data: withoutDeferredBooking(e, deferredBookings),
+    data: withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
   }))
   let results: ChangeResult[] | undefined
   try {
@@ -136,6 +140,37 @@ function withoutDeferredBooking(e: OutboxEntry, deferred: ReadonlySet<string>): 
   const { booking_id: _later, ...rest } = e.data
   return rest
 }
+
+/**
+ * Stops sort after days, so a day update that points at a stop created in the same push would be
+ * rejected ("must be a stop of this day"). `deferredOvernightKeys` returns the keys of such day entries:
+ * they are pushed without `overnight_stop_id` (an entry with nothing else left waits for the next round,
+ * see `holdsOnlyOvernight`) and applyResults queues the link as an update once the stop exists.
+ */
+function deferredOvernightKeys(all: OutboxEntry[]): Set<string> {
+  const newStops = new Set(all.filter((e) => e.table === 'stops' && isCreate(e) && !e.deleted).map((e) => e.id))
+  const keys = new Set<string>()
+  for (const e of all) {
+    const wanted = e.data.overnight_stop_id
+    if (e.table === 'days' && !e.deleted && e.base_version !== null && typeof wanted === 'string' && newStops.has(wanted))
+      keys.add(e.key)
+  }
+  return keys
+}
+
+function withoutDeferredOvernight(
+  e: OutboxEntry,
+  deferred: ReadonlySet<string>,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!deferred.has(e.key)) return data
+  const { overnight_stop_id: _later, ...rest } = data
+  return rest
+}
+
+/** A day entry whose only change is the deferred overnight stop: nothing to send before the stop exists. */
+const holdsOnlyOvernight = (e: OutboxEntry, deferred: ReadonlySet<string>) =>
+  deferred.has(e.key) && Object.keys(e.data).every((k) => k === 'overnight_stop_id')
 
 /** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */
 function isEntryFailure(error: unknown): error is ApiError {
@@ -179,7 +214,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   // ---- push -------------------------------------------------------------------------------
 
   /** Applies per-row results. Returns true when follow-up entries were queued. */
-  async function applyResults(entries: OutboxEntry[], results: ChangeResult[]): Promise<boolean> {
+  async function applyResults(
+    entries: OutboxEntry[],
+    results: ChangeResult[],
+    deferredOvernight: ReadonlySet<string>,
+  ): Promise<boolean> {
     const errors: SyncError[] = []
     let followUps = false
     await db.transaction('rw', [...db.tables], async () => {
@@ -222,12 +261,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           const wanted = entry.data.overnight_stop_id
           if (
             entry.table === 'days' &&
-            entry.base_version === null &&
+            (entry.base_version === null || deferredOvernight.has(entry.key)) &&
             !entry.deleted &&
             typeof wanted === 'string' &&
             server.overnight_stop_id !== wanted
           ) {
-            // The server creates a day before its stops, so it dropped the overnight stop.
+            // The server creates a day before its stops, so it dropped the overnight stop (or we held it back, see deferredOvernightKeys).
             await rows.put({ ...server, overnight_stop_id: wanted })
             await db.outbox.put({
               key: entry.key,
@@ -297,21 +336,22 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const all = await db.outbox.toArray()
     const held = heldIds(all)
     const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e)).map((e) => e.id))
+    const overnight = deferredOvernightKeys(all)
     const pending = all
-      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id))
+      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !holdsOnlyOvernight(e, overnight))
       .sort(
         (a, b) =>
           tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
       )
-    let followUps = false
+    let followUps = pending.length < all.filter((e) => !e.conflict && !e.quarantined && !held.has(e.id)).length // a held-back overnight needs another round
     let failure: ApiError | null = null
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
       const chunk = planned.filter((e) => !held.has(e.id) && !dependsOnHeld(e, held))
       if (chunk.length === 0) continue
       try {
-        const results = await postChanges(chunk, deferred)
-        followUps = (await applyResults(chunk, results)) || followUps
+        const results = await postChanges(chunk, deferred, overnight)
+        followUps = (await applyResults(chunk, results, overnight)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one.
@@ -322,7 +362,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           try {
-            followUps = (await applyResults([entry], await postChanges([entry], deferred))) || followUps
+            followUps = (await applyResults([entry], await postChanges([entry], deferred, overnight), overnight)) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
             await recordFailure(entry)
