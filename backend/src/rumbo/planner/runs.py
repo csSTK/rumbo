@@ -95,9 +95,9 @@ async def get_run(db: AsyncSession, trip_id: uuid.UUID, run_id: uuid.UUID) -> Pl
 
 
 def validate_proposal(kind: str, proposal: Any) -> dict[str, Any]:
-    """The JSON to store: the schema of the run's kind (draft, reflow, feasibility fix)."""
+    """The JSON to store: the schema of the run's kind (draft and import, reflow, fix)."""
     schema: type[BaseModel]
-    if kind == "draft":
+    if kind in ("draft", "import"):
         schema = DraftProposal
     elif kind == "reflow":
         schema = ReflowProposal

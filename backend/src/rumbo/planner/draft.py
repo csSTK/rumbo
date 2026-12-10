@@ -303,6 +303,8 @@ class DraftJob:
         if self.key_version is None and self.access.config is not None:
             object.__setattr__(self, "key_version", self.access.config.verified_at)
 
+    # Repair rounds after the first answer (an import has none: it states what the text says)
+    repair_rounds: int = MAX_REPAIR_ROUNDS
     # trip position of the first draft day (reflow: the real day's position, for date checks)
     day_position: int = 0
 
@@ -391,6 +393,14 @@ _FAILURE_TEXT: dict[str, dict[str, str]] = {
         "unexpected": "The day plan failed unexpectedly. Try again.",
         "failed": "The day plan failed.",
         "timeout": "The day plan took too long. Try again.",
+    },
+    "import": {
+        "refusal": "The model declined to read this text. Check the text and try again.",
+        "truncated": "The text produced a plan too long for the model to finish. Try less text.",
+        "invalid": "The model did not return a valid plan from this text. Try again.",
+        "unexpected": "The import failed unexpectedly. Try again.",
+        "failed": "The import failed.",
+        "timeout": "The import took too long. Try again.",
     },
 }
 
@@ -1121,7 +1131,7 @@ async def _pipeline(
     messages = [Message(role="user", content=first)]
     draft, model = await _ask(db, client, job, messages)
     proposal, blocking = await _assess_draft(db, job, budget, draft)
-    for _ in range(MAX_REPAIR_ROUNDS if blocking else 0):
+    for _ in range(job.repair_rounds if blocking else 0):
         messages = [
             *messages,
             Message(role="assistant", content=[TextPart(text=draft.model_dump_json())]),

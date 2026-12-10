@@ -52,7 +52,7 @@ class DayScheduleOut(BaseModel):
 
 # --- Planner runs -----------------------------------------------------------------------------
 
-RunKind = Literal["draft", "feasibility", "reflow"]
+RunKind = Literal["draft", "feasibility", "reflow", "import"]
 RunStatus = Literal["running", "proposed", "applied", "discarded", "failed"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Text = Annotated[str, StringConstraints(max_length=2_000)]
