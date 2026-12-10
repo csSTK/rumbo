@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   createRootRoute,
@@ -37,6 +37,9 @@ import { TripShell } from '../features/trips/TripShell'
 import { SettingsLink } from './RouteLinks'
 import { NotFound, RouteError } from '../shared/ui/RouteStatus'
 import { queryClient as appQueryClient } from '../shared/api/queryClient'
+
+// Own chunk: the page and its map code load when the route opens, not with the entry.
+const VisitedPage = lazy(() => import('../features/visited/VisitedPage').then((m) => ({ default: m.VisitedPage })))
 
 function TripListRoute() {
   const navigate = useNavigate()
@@ -85,14 +88,15 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const tripIndexRoute = createRoute({
     getParentRoute: () => tripRoute,
     path: '/',
-    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map'; setup?: boolean } => ({
+    validateSearch: (search: Record<string, unknown>): { overview?: boolean; view?: 'map'; setup?: boolean; day?: string } => ({
+      ...(typeof search.day === 'string' && search.day ? { day: search.day } : {}),
       ...(search.overview === true || search.overview === 'true' ? { overview: true } : {}),
       ...(search.setup === true || search.setup === 'true' ? { setup: true } : {}),
       ...(search.view === 'map' ? { view: 'map' as const } : {}),
     }),
     component: function Trip() {
       const { tripId } = tripIndexRoute.useParams()
-      const { overview, view, setup } = tripIndexRoute.useSearch()
+      const { overview, view, setup, day } = tripIndexRoute.useSearch()
       const navigate = useNavigate()
       return (
         <TripPage
@@ -100,6 +104,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
           overview={overview === true}
           view={view}
           setup={setup === true}
+          openDayId={day}
           // Replace, so the request does not reopen Quick setup on a reload or Back.
           onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: overview ? { overview: true } : {}, replace: true })}
           // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
@@ -218,6 +223,17 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => <DocumentsPage />,
   })
 
+  const visitedRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/visited',
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: () => (
+      <Suspense fallback={<div aria-busy="true" />}>
+        <VisitedPage />
+      </Suspense>
+    ),
+  })
+
   const templatesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/templates',
@@ -289,7 +305,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, sharedRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

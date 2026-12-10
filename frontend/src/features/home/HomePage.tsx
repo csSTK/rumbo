@@ -37,6 +37,9 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
         <Link to="/templates" className="home__templates">
           {t('myTemplates')}
         </Link>
+        <Link to="/visited" className="home__templates">
+          {t('visited:title')}
+        </Link>
       </div>
 
       {!groups && <div aria-busy="true" />}

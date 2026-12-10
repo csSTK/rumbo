@@ -1,0 +1,32 @@
+{
+  "title": "Wo ich war",
+  "loadError": "Deine Reisen konnten nicht geladen werden.",
+  "offline": "Du bist offline und auf diesem Gerät ist noch nichts gespeichert. Öffne diese Seite einmal mit Verbindung.",
+  "retry": "Erneut versuchen",
+  "stale": "Das könnte veraltet sein. Zuletzt aktualisiert: {{date}}.",
+  "emptyTitle": "Noch nichts da",
+  "emptyText": "Vergangene Tage deiner Reisen erscheinen hier mit den Ländern und Orten, die du besucht hast.",
+  "yearsLabel": "Jahr",
+  "allYears": "Alle",
+  "stats": {
+    "label": "Überblick",
+    "countries": "Länder",
+    "places": "Orte",
+    "trips": "Reisen",
+    "nights": "Nächte",
+    "kmDriven": "Gefahren",
+    "kmOther": "Andere Verkehrsmittel",
+    "firstTrip": "Erste Reise",
+    "latestTrip": "Letzte Reise",
+    "km": "{{value}} km",
+    "tripOn": "{{name}}, {{date}}"
+  },
+  "map": {
+    "label": "Weltkarte der Länder und Orte, die du besucht hast"
+  },
+  "countries": {
+    "title": "Länder",
+    "tripCount_one": "{{count}} Reise",
+    "tripCount_other": "{{count}} Reisen"
+  }
+}

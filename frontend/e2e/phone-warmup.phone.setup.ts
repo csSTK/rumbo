@@ -53,7 +53,7 @@ test('warm up the dev server', async ({ page, api }) => {
     if (/optimized dependencies changed|new dependencies optimized|reloading/i.test(m.text())) reoptimized++
   })
   const routes = [
-    '/', '/settings', '/settings/ai', '/documents', '/templates', '/inbox', '/shared/tok',
+    '/', '/settings', '/settings/ai', '/documents', '/templates', '/visited', '/inbox', '/shared/tok',
     `/trips/${T}?overview=true`, `/trips/${T}/budget`, `/trips/${T}/bookings`, `/trips/${T}/checklist`,
     `/trips/${T}/wishlist`, `/trips/${T}/members`, `/trips/${T}/story`, `/trips/${T}/today`,
   ]
