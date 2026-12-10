@@ -8,8 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
-from rumbo.assistant import chat
-from rumbo.assistant.models import ChatMessage
+from rumbo.assistant import chat, service
+from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.auth.models import User
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.llm.types import (
@@ -766,3 +766,71 @@ async def test_skeleton_proposal_then_day_proposal_apply_in_order(  # type: igno
     assert (await a.post(f"/api/chat-messages/{mid2}/confirm")).status_code == 200
     days = await _days(a, tid)
     assert len(days[0]["stops"]) == 1 and days[0]["stay_id"] is not None
+
+
+# --- interrupted answer and resend ----------------------------------------------------------
+
+
+async def _dangle(db: AsyncSession, sid: str, text: str) -> None:
+    """A turn cut off before any reply: only the stored user message is left."""
+    session = await db.get(ChatSession, uuid.UUID(sid))
+    assert session is not None
+    await service.append_message(db, session, "user", [{"type": "text", "text": text}])
+    await db.commit()
+    assert [m.role for m in await _stored(db, sid)] == ["user"]
+
+
+async def test_resend_after_an_interrupted_answer_stores_the_question_once(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    llm.script = [reply("Here is the plan")]
+    await _dangle(db_session, sid, "Plan a beach day")
+    assert _names(_events(await send_message(a, sid, "Plan a beach day"))) == ["text", "done"]
+    stored = await _stored(db_session, sid)
+    assert [m.role for m in stored] == ["user", "assistant"]
+    history = (await a.get(f"/api/chat-sessions/{sid}/messages")).json()
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    sent = llm.requests[-1].messages
+    assert [m.role for m in sent] == ["user"]
+    texts = [p.text for p in sent[0].content if getattr(p, "type", "") == "text"]  # type: ignore[union-attr]
+    assert texts.count("Plan a beach day") == 1  # the model sees the question once
+
+
+async def test_resend_with_different_text_keeps_both_questions(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    llm.script = [reply("ok")]
+    await _dangle(db_session, sid, "one")
+    await send_message(a, sid, "two")
+    assert [m.role for m in await _stored(db_session, sid)] == ["user", "user", "assistant"]
+
+
+async def test_resend_after_an_interrupt_in_the_tool_loop_stores_the_question_once(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    session = await db_session.get(ChatSession, uuid.UUID(sid))
+    assert session is not None
+    await service.append_message(db_session, session, "user", [{"type": "text", "text": "Plan it"}])
+    await service.append_message(
+        db_session,
+        session,
+        "assistant",
+        [{"type": "tool_use", "id": "u1", "name": "get_trip", "input": {}}],
+    )
+    await service.append_message(
+        db_session,
+        session,
+        "tool",
+        [{"type": "tool_result", "tool_use_id": "u1", "content": "{}"}],
+    )
+    await db_session.commit()
+    llm.script = [reply("Here is the plan")]
+    assert _names(_events(await send_message(a, sid, "Plan it"))) == ["text", "done"]
+    history = (await a.get(f"/api/chat-sessions/{sid}/messages")).json()
+    users = [m for m in history if m["role"] == "user"]
+    assert len(users) == 1 and users[0]["content"] == [{"type": "text", "text": "Plan it"}]
+    sent = llm.requests[-1].messages
+    assert [m.role for m in sent] == ["user"]
+    texts = [p.text for p in sent[0].content if getattr(p, "type", "") == "text"]  # type: ignore[union-attr]
+    assert texts.count("Plan it") == 1

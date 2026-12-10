@@ -611,6 +611,9 @@ describe("DaySheet save to wishlist", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
     expect(await screen.findByText("Gulbenkian")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Save (.+ )?to wishlist$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions for Gulbenkian" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Save to wishlist" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Add to vote" })).toBeNull();
     nearbyResults = [];
   });
 });

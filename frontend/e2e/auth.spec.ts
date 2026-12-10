@@ -19,6 +19,16 @@ async function expectTripListAfterReload(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
 }
 
+/**
+ * The signed-out redirect to /login is client-side, after the lazy app modules and the /me answer have
+ * loaded: a navigation wait (test timeout, not the 5 s assertion budget), then the rendered sign-in page,
+ * which proves the remembered trip path has been stored before the caller leaves.
+ */
+async function expectSignInRedirect(page: Page) {
+  await page.waitForURL((url) => url.pathname === '/login', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Rumbo' })).toBeVisible()
+}
+
 test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
@@ -67,6 +77,38 @@ test('a link opened on another device shows the code instead of signing in', asy
   await expect(page.getByText('482913')).toBeVisible()
   await expect(page.getByText(/only enter this code on the device where you asked/i)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign in on this device anyway' })).toBeVisible()
+})
+
+test('reloading /login while a code is awaited keeps the code field', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await expect(page.getByLabel('Sign-in code')).toBeVisible()
+  await page.reload({ waitUntil: 'load' })
+  await expect(page.getByLabel('Sign-in code')).toBeVisible()
+  await expect(page.getByLabel('Email')).toHaveCount(0)
+  expect(page.url()).not.toContain('code')
+})
+
+test('reloading the code screen of a link opened on another device shows the code again', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', {
+    body: { status: 'code', code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' },
+  })
+  await page.goto('/login/confirm#token=tok-123')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('482913')).toBeVisible()
+  await page.reload({ waitUntil: 'load' })
+  await expect(page.getByText('482913')).toBeVisible()
+  await expect(page.getByText(/open the link from the email again/i)).toBeVisible()
+  expect(page.url()).not.toContain('482913')
+  expect(page.url()).not.toContain('tok-123')
 })
 
 test('Sign in on this device anyway sends force and lands on the trip list', async ({ page, api }) => {
@@ -213,7 +255,7 @@ test('signing in from a trip deep link returns to that trip', async ({ page, api
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/trips/t1')
-  await expect(page).toHaveURL(/\/login$/)
+  await expectSignInRedirect(page)
   // The mailed link opens the app at / with the session cookie set (here: /me now succeeds). Leave the
   // app first: the sign-in page still open would see the session too and use up the remembered trip
   // path, and the freshly loaded app would then find none.
@@ -231,7 +273,7 @@ test('signing in from a trip deep link keeps its allowlisted search params and d
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/trips/t1?overview=true&next=https://evil.example')
-  await expect(page).toHaveURL(/\/login$/)
+  await expectSignInRedirect(page)
   await page.goto('about:blank') // as above: only the freshly loaded app may use up the remembered path
   api.mock('GET', '/api/auth/me', { body: user })
   api.mock('GET', '/api/trips', { body: [] })

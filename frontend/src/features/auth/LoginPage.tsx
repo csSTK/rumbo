@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { devLogin, fetchAuthConfig, meQuery, requestLink, submitCode } from './api'
+import { clearCodePending, isCodePending, markCodePending } from './confirmToken'
 import './login.css'
 
 interface LoginPageProps {
@@ -15,7 +16,14 @@ interface LoginPageProps {
 export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const { t } = useTranslation('auth')
   const [email, setEmail] = useState('')
-  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [sentTo, setSentTo] = useState<string | null>(() => {
+    // A dead link in this tab ends the wait for a code: show the notice and the email form.
+    if (invalidLink) {
+      clearCodePending()
+      return null
+    }
+    return isCodePending() ? '' : null
+  })
   const client = useQueryClient()
   const [code, setCode] = useState('')
   const codeInput = useRef<HTMLInputElement>(null)
@@ -23,7 +31,10 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const codeSignIn = useMutation({
     mutationFn: (value: string) => submitCode(value),
     // A full load, like the confirm page: fresh session, nothing stale in memory.
-    onSuccess: () => window.location.replace('/'),
+    onSuccess: () => {
+      clearCodePending()
+      window.location.replace('/')
+    },
   })
 
   const config = useQuery({
@@ -47,7 +58,12 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const address = email.trim()
-    send.mutate(address, { onSuccess: () => setSentTo(address) })
+    send.mutate(address, {
+      onSuccess: () => {
+        markCodePending()
+        setSentTo(address)
+      },
+    })
   }
 
   if (sentTo !== null) {
@@ -71,7 +87,9 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
           }}
         >
           <h1 className="login__title">{t('login.sentTitle')}</h1>
-          <p className="login__text">{t('login.sentText', { email: sentTo })}</p>
+          <p className="login__text">
+            {sentTo === '' ? t('login.sentTextReloaded') : t('login.sentText', { email: sentTo })}
+          </p>
           <label className="login__label" htmlFor="login-code">
             {t('login.codeLabel')}
           </label>
@@ -95,23 +113,27 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
           )}
           {invalidCode && (
             <>
-              <p className="login__hint">{t('login.codeUsedHint')}</p>
-              <button
-                type="button"
-                className="login__button login__button--quiet"
-                disabled={send.isPending}
-                onClick={() =>
-                  send.mutate(sentTo, {
-                    onSuccess: () => {
-                      codeSignIn.reset()
-                      setCode('')
-                      codeInput.current?.focus()
-                    },
-                  })
-                }
-              >
-                {send.isPending ? t('login.sending') : t('login.sendNew')}
-              </button>
+              <p className="login__hint">
+                {sentTo === '' ? t('login.codeUsedHintReloaded') : t('login.codeUsedHint')}
+              </p>
+              {sentTo !== '' && (
+                <button
+                  type="button"
+                  className="login__button login__button--quiet"
+                  disabled={send.isPending}
+                  onClick={() =>
+                    send.mutate(sentTo, {
+                      onSuccess: () => {
+                        codeSignIn.reset()
+                        setCode('')
+                        codeInput.current?.focus()
+                      },
+                    })
+                  }
+                >
+                  {send.isPending ? t('login.sending') : t('login.sendNew')}
+                </button>
+              )}
               {send.isError && (
                 <p role="alert" className="login__notice">
                   {t('login.sendError')}
@@ -126,6 +148,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
             type="button"
             className="login__button login__button--quiet"
             onClick={() => {
+              clearCodePending()
               send.reset()
               codeSignIn.reset()
               setCode('')
