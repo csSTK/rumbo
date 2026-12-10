@@ -1,14 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-export async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({
-          json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
-        })
-      : route.fulfill({ status: 200, body: '' }),
-  )
-}
+/** Waits for things that depend on a cold dev server and a software-rendered map; a slow machine needs far more than the 5 s default. */
+export const LOAD = 60_000
+/** Test timeout of the map gesture specs: page load, sync and software WebGL on a slow machine. */
+export const MAP_SPEC_TIMEOUT = 180_000
+
+export { blockTiles } from './tiles'
 
 export async function center(marker: Locator) {
   const box = await marker.boundingBox()
@@ -28,6 +25,27 @@ export async function touch(page: Page, fingers: Point[][]) {
     await page.waitForTimeout(16)
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
+/**
+ * Two quick taps, stamped in advance. The map only accepts a double tap when the second tap follows the first
+ * within a fraction of a second, measured on the event timestamps. On a slow machine the software-rendered
+ * map blocks the page for a second at a time and CDP round trips take as long, so taps sent one after the
+ * other (each awaited, or each in its own session) arrive too far apart and count as two single taps. Explicit
+ * timestamps make the gap independent of how fast the machine delivers the events.
+ */
+export async function doubleTap(page: Page, at: Point) {
+  const cdp = await page.context().newCDPSession(page)
+  const start = Date.now() / 1000
+  const touchPoints = [{ ...at, id: 0 }]
+  const events = [
+    { type: 'touchStart' as const, touchPoints, timestamp: start },
+    { type: 'touchEnd' as const, touchPoints: [], timestamp: start + 0.04 },
+    { type: 'touchStart' as const, touchPoints, timestamp: start + 0.12 },
+    { type: 'touchEnd' as const, touchPoints: [], timestamp: start + 0.16 },
+  ]
+  for (const event of events) await cdp.send('Input.dispatchTouchEvent', event)
   await cdp.detach()
 }
 
@@ -60,7 +78,7 @@ export async function mapGestures(page: Page, first: Locator, second: Locator, a
 
   // One-finger drag moves the map.
   await touch(page, [line(area, { x: area.x + 80, y: area.y + 20 })])
-  await expect.poll(async () => (await center(first)).x - start.x, { message: 'drag moved the map' }).toBeGreaterThan(40)
+  await expect.poll(async () => (await center(first)).x - start.x, { message: 'drag moved the map', timeout: LOAD }).toBeGreaterThan(40)
   await settled(first)
   const dragged = await center(first)
 
@@ -76,15 +94,13 @@ export async function mapGestures(page: Page, first: Locator, second: Locator, a
   // Pinch out zooms in: the two markers move apart.
   const gap = await spread()
   await touch(page, [line({ x: area.x - 20, y: area.y }, { x: area.x - 90, y: area.y }), line({ x: area.x + 20, y: area.y }, { x: area.x + 90, y: area.y })])
-  await expect.poll(spread, { message: 'pinch zoomed in' }).toBeGreaterThan(gap * 1.3)
+  await expect.poll(spread, { message: 'pinch zoomed in', timeout: LOAD }).toBeGreaterThan(gap * 1.3)
   await settled(first)
 
   // Double tap zooms in.
   const before = await spread()
-  await touch(page, [[area]])
-  await page.waitForTimeout(60)
-  await touch(page, [[area]])
-  await expect.poll(spread, { message: 'double tap zoomed in' }).toBeGreaterThan(before * 1.3)
+  await doubleTap(page, area)
+  await expect.poll(spread, { message: 'double tap zoomed in', timeout: LOAD }).toBeGreaterThan(before * 1.3)
 }
 
 /** Resolves once the page has stopped scrolling (momentum done): no change for several animation frames. */

@@ -493,6 +493,11 @@ async def test_owner_still_pulls_own_deleted_never_shared_private_item(  # type:
         await push(b, change("checklist_items", row["id"], {}, row["version"], deleted=True))
     ).json()
     assert res["results"][0]["status"] == "applied", res
+    await db_session.execute(  # the shared test transaction freezes now(); a real delete is later
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+        {"t": t},
+    )
+    await db_session.commit()
     rows = {r["id"]: r for r in (await pull(b, since))["checklist_items"]}
     assert rows[row["id"]]["deleted_at"]
     assert row["id"] not in row_ids((await pull(a, since))["checklist_items"])
