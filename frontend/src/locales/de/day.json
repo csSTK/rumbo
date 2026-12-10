@@ -399,6 +399,13 @@
     "missingUnknown": "Für diesen Transfer ist kein Transport gebucht",
     "warningPrefix": "Warnung: "
   },
+  "tripSection": {
+    "label": "Reiseübersicht",
+    "warnings_one": "{{count}} Warnung",
+    "warnings_other": "{{count}} Warnungen",
+    "votes_one": "{{count}} offene Abstimmung",
+    "votes_other": "{{count}} offene Abstimmungen"
+  },
   "more": {
     "startVote": "Abstimmung starten",
     "label": "Mehr zu diesem Tag",
