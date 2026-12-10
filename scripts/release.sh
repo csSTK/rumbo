@@ -11,7 +11,9 @@
 #
 # Checks (any failure refuses with a message and a non-zero exit):
 #   - git and gh (GitHub CLI) are installed and `gh auth status` succeeds
-#   - origin is a GitHub URL; remote.origin.pushurl and url.<x>.pushInsteadOf must not redirect pushes
+#   - origin is a GitHub URL; remote.origin.pushurl, url.<x>.pushInsteadOf and url.<x>.insteadOf must not
+#     redirect pushes or fetches (`git remote get-url [--push] origin` must equal the raw remote.origin.url;
+#     an insteadOf rule that matches the origin URL is refused and named)
 #   - CI rule: the newest ci.yml push run on the origin/dev commit succeeded and no run on it is still
 #     pending. ci.yml skips every job for a 'Merge pull request #N' head, so there the ci.yml pull_request
 #     run on the merge's second parent (the PR head) must have succeeded instead
@@ -23,6 +25,10 @@
 #   RELEASE_REPO          repository to operate on (default: the checkout this script lives in)
 #   RELEASE_WAIT_SECONDS  how long to wait for the release.yml run to appear after the push (default 300)
 #   RELEASE_POLL_SECONDS  pause between polls, may be fractional (default 10)
+#   RELEASE_TEST_ALLOW_LOCAL_PATH  test seam for scripts/release.test.sh only: an absolute path of an existing
+#                         local directory (a bare repo). When origin is rewritten to exactly that path, the
+#                         insteadOf refusal is skipped. Anything else (a URL, user@host:path, a relative path)
+#                         is rejected, so it can never allow-list a remote. Never set it for a real release.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,6 +83,29 @@ while read -r key prefix; do
     die "git setting $key = $prefix would redirect the push away from $SLUG; remove that rule first"
   fi
 done < <(git config --get-regexp '^url\..*\.pushinsteadof$' || true)
+
+# A plain insteadOf rule rewrites fetch and push alike: git would use another URL than the raw origin.
+ALLOW_PATH="${RELEASE_TEST_ALLOW_LOCAL_PATH:-}"
+if [[ -n "$ALLOW_PATH" ]]; then
+  [[ "$ALLOW_PATH" == /* && "$ALLOW_PATH" != *://* && -d "$ALLOW_PATH" ]] ||
+    die "RELEASE_TEST_ALLOW_LOCAL_PATH must be an absolute path of an existing local directory"
+fi
+for mode in fetch push; do
+  if [[ "$mode" == push ]]; then
+    EFFECTIVE_URL="$(git remote get-url --push origin 2> /dev/null || true)"
+  else
+    EFFECTIVE_URL="$(git remote get-url origin 2> /dev/null || true)"
+  fi
+  [[ -n "$EFFECTIVE_URL" ]] || die "cannot resolve the $mode URL of origin"
+  [[ "$EFFECTIVE_URL" != "$ORIGIN_URL" ]] || continue
+  [[ -z "$ALLOW_PATH" || "$EFFECTIVE_URL" != "$ALLOW_PATH" ]] || continue
+  RULE=""
+  while read -r key prefix; do
+    [[ -n "${key:-}" && -n "${prefix:-}" ]] || continue
+    if [[ "$ORIGIN_URL" == "$prefix"* ]]; then RULE="git setting $key = $prefix"; break; fi
+  done < <(git config --get-regexp '^url\..*\.insteadof$' || true)
+  die "${RULE:-a git URL rewrite} would send the $mode of origin to $EFFECTIVE_URL instead of $SLUG; remove that rule first"
+done
 
 # --- what to release ---------------------------------------------------------------------------
 git fetch --prune origin > /dev/null 2>&1 || die "git fetch origin failed"

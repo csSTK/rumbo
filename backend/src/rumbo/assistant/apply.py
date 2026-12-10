@@ -405,12 +405,12 @@ async def load_ops(
     if not isinstance(stored_ops, list):
         raise StaleProposal
     # `label` is display text added by the tool; the ops themselves are strict.
+    # An index that names nothing or a non-dict op is never skipped: the caller would otherwise
+    # record op_indexes for ops that were not applied.
+    if any(not 0 <= i < len(stored_ops) or not isinstance(stored_ops[i], dict) for i in indexes):
+        raise StaleProposal
     ops = _OPS.validate_python(
-        [
-            {k: v for k, v in stored_ops[i].items() if k != "label"}
-            for i in indexes
-            if isinstance(stored_ops[i], dict)
-        ]
+        [{k: v for k, v in stored_ops[i].items() if k != "label"} for i in indexes]
     )
     display = proposal.get("display")
     shown = [display[i] for i in indexes if i < len(display)] if isinstance(display, list) else []
