@@ -84,13 +84,16 @@ function tableRank(e: OutboxEntry): number {
 }
 
 /** Columns our own push order moves on the server (neighbour resequencing, a stop leaving clears the overnight stop, version bumps). */
-const OWN_EFFECTS = new Set(['version', 'updated_at', 'position', 'overnight_stop_id'])
+const OWN_EFFECTS = new Set(['version', 'updated_at', 'position'])
 
-/** True when the server row differs from the row we based the change on only in columns our own pushes explain: nobody else edited it. */
-function onlyOurOwnChanges(before: SyncedRow | null | undefined, server: SyncedRow): boolean {
+/**
+ * True when the server row differs from the row we based the change on only in columns our own pushes explain: nobody else edited it.
+ * overnight_stop_id counts as ours only when the entry does not write it itself (an undo restoring it must see a foreign change).
+ */
+function onlyOurOwnChanges(before: SyncedRow | null | undefined, server: SyncedRow, written: Record<string, unknown>): boolean {
   if (!before) return false
   return [...new Set([...Object.keys(before), ...Object.keys(server)])].every(
-    (k) => OWN_EFFECTS.has(k) || JSON.stringify(before[k] ?? null) === JSON.stringify(server[k] ?? null),
+    (k) => OWN_EFFECTS.has(k) || (k === 'overnight_stop_id' && !(k in written)) || JSON.stringify(before[k] ?? null) === JSON.stringify(server[k] ?? null),
   )
 }
 
@@ -317,7 +320,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put(server)
           }
         } else if (result.status === 'conflict') {
-          if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row)) {
+          if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row, entry.data)) {
             // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.
             await db.outbox.put({ ...current, rebaseOnConflict: false, base_version: result.row.version })
             followUps = true

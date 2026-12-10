@@ -2267,6 +2267,27 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     expect((await db.outbox.get('days:d3'))!.conflict).toBeDefined()
   })
 
+  it('keeps a foreign overnight_stop_id change a conflict when the entry itself writes that column', async () => {
+    await seed([])
+    const before = (await db.days.get('d2'))!
+    await enqueueChange(db, 'days', 'd2', { position: 0, overnight_stop_id: null })
+    await db.outbox.update('days:d2', { rebaseOnConflict: true })
+    let first = true
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) => {
+            const row = { ...before, version: 7, overnight_stop_id: 'theirs' }
+            if (!first) return { table: c.table, id: c.id, status: 'applied', row: { ...row, version: 10 } }
+            first = false
+            return { table: c.table, id: c.id, status: 'conflict', row }
+          }),
+        }),
+    })
+    await engine.syncNow()
+    expect((await db.outbox.get('days:d2'))!.conflict).toBeDefined()
+  })
+
   it('does not rebase a delete of a day that was not marked (a real conflict stays one)', async () => {
     await seed([])
     await writeSplitDrive(db, T1, 'd1', suggestion())
