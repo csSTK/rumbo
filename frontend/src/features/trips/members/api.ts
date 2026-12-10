@@ -103,3 +103,63 @@ export function removeMember(tripId: string, userId: string): Promise<void> {
     method: "DELETE",
   });
 }
+
+export type LinkRole = "editor" | "viewer";
+
+/** A member who joined through an invite link. */
+export interface InviteLinkMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+}
+
+/** An active invite link as the owner sees it. The server never returns the token again. */
+export interface InviteLink {
+  id: string;
+  role: LinkRole;
+  expires_at: string;
+  max_uses: number;
+  use_count: number;
+  created_at: string;
+  members: InviteLinkMember[];
+}
+
+/** Response of create and rotate: the only time the token and URL exist. Keep it in component state only. */
+export interface InviteLinkCreated extends Omit<InviteLink, "members"> {
+  token: string;
+  url: string;
+}
+
+export interface InviteLinkInput {
+  role: LinkRole;
+  expires_in_days: 1 | 7 | 14 | 30;
+  max_uses: number;
+}
+
+export const EXPIRY_DAYS = [1, 7, 14, 30] as const;
+export const DEFAULT_LINK_INPUT: InviteLinkInput = { role: "editor", expires_in_days: 7, max_uses: 20 };
+
+/** Dexie meta key of the last invite-link list of a trip (never a token). */
+export const inviteLinksKey = (tripId: string) => `invite-links:${tripId}`;
+
+export function inviteLinksQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "invite-links"],
+    queryFn: () => apiFetch<InviteLink[]>(`/trips/${tripId}/invite-links`),
+  });
+}
+
+export function createInviteLink(tripId: string, body: InviteLinkInput): Promise<InviteLinkCreated> {
+  return apiFetch<InviteLinkCreated>(`/trips/${tripId}/invite-links`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function rotateInviteLink(tripId: string, linkId: string): Promise<InviteLinkCreated> {
+  return apiFetch<InviteLinkCreated>(`/trips/${tripId}/invite-links/${linkId}/rotate`, { method: "POST" });
+}
+
+export function revokeInviteLink(tripId: string, linkId: string): Promise<void> {
+  return apiFetch<void>(`/trips/${tripId}/invite-links/${linkId}`, { method: "DELETE" });
+}

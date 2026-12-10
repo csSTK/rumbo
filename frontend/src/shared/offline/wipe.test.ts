@@ -36,8 +36,10 @@ describe('wipeLocalData', () => {
 
   it('removes the stored trip member lists (names and emails of other members)', async () => {
     await db.setMeta('members:t1', [{ user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' }])
+    await db.setMeta('invite-links:t1', [{ id: 'l1', role: 'editor', members: [] }])
     await wipeLocalData()
     expect(await db.getMeta('members:t1')).toBeUndefined()
+    expect(await db.getMeta('invite-links:t1')).toBeUndefined()
   })
 
   it('removes offline document and ticket copies, the user marker and the map tiles', async () => {

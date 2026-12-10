@@ -24,6 +24,7 @@
     "poll_closed": { "title": "Poll closed", "body": "The poll in {{trip}} is closed. See the result." },
     "poll_started": { "title": "New poll", "body": "A poll started in {{trip}}. Cast your vote." },
     "trip_invite": { "title": "Trip invitation", "body": "You were invited to {{trip}}." },
+    "member_joined": { "title": "New member", "body": "{{name}} joined {{trip}} via link." },
     "check_in": { "title": "Time to check in", "body": "Online check-in for your {{mode}} at {{time}} is usually open now ({{trip}})." },
     "time_to_leave": { "title": "Time to leave", "body": "Leave in time for your {{mode}} at {{time}} ({{trip}})." },
     "lodging_check_out": { "title": "Check-out today", "body": "You check out of {{place}} today ({{trip}})." },

@@ -105,6 +105,8 @@ async function stubApi(
           },
         ]),
       );
+    if (key === `GET /api/trips/${TRIP_ID}/invite-links`)
+      return Promise.resolve(Response.json([]));
     if (method === "PATCH" || method === "DELETE")
       return Promise.resolve(
         method === "DELETE"

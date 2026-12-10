@@ -327,10 +327,12 @@ describe('pull', () => {
     expect(await db.outbox.count()).toBe(0)
 
     await db.setMeta(`members:${T1}`, [])
+    await db.setMeta(`invite-links:${T1}`, [])
     route({ get: () => Response.json(pullBody({ memberships: [], trips: [] })) })
     await engine.syncNow()
     expect(await db.day_absences.count()).toBe(0)
     expect(await db.getMeta(`members:${T1}`)).toBeUndefined()
+    expect(await db.getMeta(`invite-links:${T1}`)).toBeUndefined()
   })
 
   it('keeps the trip of a pending journal entry create whose day is unsynced', async () => {

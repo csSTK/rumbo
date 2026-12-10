@@ -25,6 +25,7 @@
     "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
+    "invite_link_exists": "Für diese Rolle gibt es schon einen Einladungslink. Erneuere ihn, um einen neuen zu bekommen.",
     "transit_not_configured": "Fahrplanauskünfte sind auf diesem Server nicht eingerichtet.",
     "transit_daily_limit": "Das Tageslimit für Fahrplanauskünfte ist erreicht. Versuch es später noch einmal.",
     "transit_city_trip_only": "Fahrplanauskünfte gibt es nur für Städtetrips.",
