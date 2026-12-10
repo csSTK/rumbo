@@ -329,8 +329,9 @@ async def test_pdf_document_part_is_sent_as_inline_data() -> None:
     doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
     messages = [Message(role="user", content=[TextPart(text="read"), doc])]
     sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
+    # google-genai 3 writes the Blob fields in snake_case (the API accepts both spellings)
     assert sent[1]["inlineData"] == {
-        "mimeType": "application/pdf",
+        "mime_type": "application/pdf",
         "data": base64.b64encode(b"%PDF-1.4 x").decode(),
     }
 
@@ -343,7 +344,7 @@ async def test_image_part_is_sent_as_inline_data() -> None:
     img = ImagePart(data=IMAGE_BYTES, media_type="image/png")
     messages = [Message(role="user", content=[TextPart(text="read"), img])]
     sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
-    assert sent[1]["inlineData"] == {"mimeType": "image/png", "data": IMAGE_B64_URLSAFE}
+    assert sent[1]["inlineData"] == {"mime_type": "image/png", "data": IMAGE_B64_URLSAFE}
 
 
 async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> None:
