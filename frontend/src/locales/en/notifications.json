@@ -12,6 +12,7 @@
   "showMore": "Show more",
   "neutral": "your trip",
   "documentKind": { "passport": "passport", "visa": "visa", "insurance": "insurance", "id_card": "ID card", "other": "document" },
+  "modes": { "flight": "flight", "train": "train", "bus": "bus", "ferry": "ferry", "unknown": "departure" },
   "kinds": {
     "transport_delay": { "title": "Delay on your trip", "body": "{{label}} is about {{minutes}} min late ({{trip}})." },
     "transport_cancelled": { "title": "Cancellation", "body": "{{label}} was cancelled ({{trip}})." },
@@ -23,6 +24,9 @@
     "poll_closed": { "title": "Poll closed", "body": "The poll in {{trip}} is closed. See the result." },
     "poll_started": { "title": "New poll", "body": "A poll started in {{trip}}. Cast your vote." },
     "trip_invite": { "title": "Trip invitation", "body": "You were invited to {{trip}}." },
+    "check_in": { "title": "Time to check in", "body": "Online check-in for your {{mode}} at {{time}} is usually open now ({{trip}})." },
+    "time_to_leave": { "title": "Time to leave", "body": "Leave in time for your {{mode}} at {{time}} ({{trip}})." },
+    "lodging_check_out": { "title": "Check-out today", "body": "You check out of {{place}} today ({{trip}})." },
     "unknown": { "title": "Rumbo", "body": "You have a new notification." }
   },
   "push": {
@@ -48,7 +52,8 @@
       "settle_up": {"title": "Settle up", "description": "Reminders about open balances in your trips."},
       "document_expiry": {"title": "Document expiry", "description": "A document such as your passport expires soon."},
       "poll_closed": {"title": "Polls", "description": "A vote starts or ends in one of your trips."},
-      "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip."}
+      "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip."},
+      "reminders": {"title": "Reminders", "description": "Check-in, time to leave and check-out on your trip days."}
     }
   }
 }

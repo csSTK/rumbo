@@ -89,6 +89,80 @@ describe('NotificationsSheet', () => {
     expect(await screen.findByText('Dein Dokument (Dokument) läuft am 01.12.2026 ab.')).toBeInTheDocument()
   })
 
+  describe('on-trip reminders', () => {
+    const reminder = (id: string, kind: string, payload: Record<string, unknown>) => ({
+      id,
+      kind,
+      trip_id: 't1',
+      payload: { trip: 'Italy 2026', url: '/trips/t1/today', ...payload },
+      read_at: null,
+      created_at: '2026-11-12T08:00:00Z',
+    })
+
+    it('renders check-in, time to leave and check-out in English with mode, time and place', async () => {
+      stubApi({
+        items: [
+          reminder('r1', 'check_in', { mode: 'flight', time: '10:45' }),
+          reminder('r2', 'time_to_leave', { mode: 'train', time: '07:12' }),
+          reminder('r3', 'lodging_check_out', { place: 'Hotel Rosa' }),
+        ],
+        unread_count: 3,
+        has_more: false,
+      })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      expect(await screen.findByText('Time to check in')).toBeInTheDocument()
+      expect(screen.getByText('Online check-in for your flight at 10:45 is usually open now (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('Time to leave')).toBeInTheDocument()
+      expect(screen.getByText('Leave in time for your train at 07:12 (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('Check-out today')).toBeInTheDocument()
+      expect(screen.getByText('You check out of Hotel Rosa today (Italy 2026).')).toBeInTheDocument()
+    })
+
+    it('renders the reminders in German with the translated mode word', async () => {
+      stubApi({
+        items: [
+          reminder('r1', 'check_in', { mode: 'ferry', time: '09:30' }),
+          reminder('r2', 'time_to_leave', { mode: 'bus', time: '06:05' }),
+          reminder('r3', 'lodging_check_out', { place: 'Hotel Rosa' }),
+        ],
+        unread_count: 3,
+        has_more: false,
+      })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />, { language: 'de' })
+      expect(await screen.findByText('Zeit zum Einchecken')).toBeInTheDocument()
+      expect(screen.getByText('Online-Check-in ist meist jetzt offen: Fähre um 09:30 (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('Zeit zum Aufbruch')).toBeInTheDocument()
+      expect(screen.getByText('Brich rechtzeitig auf: Bus um 06:05 (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('Heute Check-out')).toBeInTheDocument()
+      expect(screen.getByText('Heute checkst du aus: Hotel Rosa (Italy 2026).')).toBeInTheDocument()
+    })
+
+    it('uses the neutral phrases for an unknown mode and a missing place, never a raw key', async () => {
+      stubApi({
+        items: [
+          reminder('r1', 'check_in', { mode: 'hovercraft', time: '10:45' }),
+          reminder('r2', 'time_to_leave', { mode: 'train', time: '07:12' }),
+          reminder('r3', 'lodging_check_out', {}),
+        ],
+        unread_count: 3,
+        has_more: false,
+      })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      expect(await screen.findByText('Online check-in for your departure at 10:45 is usually open now (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('Leave in time for your train at 07:12 (Italy 2026).')).toBeInTheDocument()
+      expect(screen.getByText('You check out of your trip today (Italy 2026).')).toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/\{\{|\{mode\}|\{place\}|kinds\.|documentKind\.|modes\./)
+    })
+
+    it('opens the trip Today view from a reminder link', async () => {
+      const fn = stubApi({ items: [reminder('r1', 'lodging_check_out', { place: 'Hotel Rosa' })], unread_count: 1, has_more: false })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      await userEvent.click(await screen.findByRole('button', { name: /Check-out today/ }))
+      await waitFor(() => expect(posts(fn)).toContain('/api/notifications/r1/read'))
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/trips/t1/today'))
+    })
+  })
+
   it('shows the empty state', async () => {
     stubApi({ items: [], unread_count: 0, has_more: false })
     renderInApp(<NotificationsSheet onClose={() => undefined} />)

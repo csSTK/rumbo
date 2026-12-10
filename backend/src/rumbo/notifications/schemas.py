@@ -54,7 +54,13 @@ class NotificationPage(BaseModel):
 
 
 PushGroup = Literal[
-    "train_status", "booking_import", "settle_up", "document_expiry", "poll_closed", "trip_invite"
+    "train_status",
+    "booking_import",
+    "settle_up",
+    "document_expiry",
+    "poll_closed",
+    "trip_invite",
+    "reminders",
 ]
 
 
