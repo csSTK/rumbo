@@ -675,6 +675,9 @@ One line per file or folder: `path: what it is`.
 - backend/src/rumbo/visited/__init__.py: Where I've been package (per-user map of visited countries and places from past trips; the cache is not trip data and never synced)
 - backend/src/rumbo/visited/models.py: `VisitedCache` (`visited_cache`, PK user_id FK users CASCADE, `fingerprint`, JSONB `payload`, `computed_at`; no sync columns)
 - backend/tests/visited/test_migration_0071.py: 0071 up/down (0070 base), the flag defaults true for an existing member row, and deleting a user removes their cache row
+- backend/src/rumbo/visited/schemas.py: `VisitedOut` payload (years, stats, stats_by_year, countries, places with kind/years/trip_ids/visits, trips)
+- backend/src/rumbo/visited/service.py: `compute_visited(session, user_id, today)`: one user's counted trips (member, `count_in_visited`, dated), counted days (live, <= today, not absent), places of stay/lodging/stops, countries incl. my transport bookings' end places, km_driven (road-trip drive legs) and km_other (geodesic transport), stats overall and per year; reuses holidays `day_date`/`_place_country`
+- backend/tests/visited/test_service.py: seeded multi-trip fixture, today/absence/soft-delete/traveller/flag/New Year/foreign-trip cases
 - backend/tests/holidays/conftest.py: re-exports the trips `make_actor` fixtures
 - backend/tests/holidays/test_router.py: per-country day holidays, no second source call, source error keeps 200 and stored data, foreign trip 404, viewer 200, no session 401 (each after an owner 200), trip over New Year fetches both years
 - backend/src/rumbo/jobs/holiday_refresh.py: `JOB` every 6 h running `refresh_holidays` with the Nager source
