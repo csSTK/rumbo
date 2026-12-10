@@ -68,5 +68,26 @@
   },
   "launcher": {
     "open": "Draft an itinerary"
+  },
+  "import": {
+    "title": "Import a plan",
+    "close": "Close import",
+    "intro": "Paste an itinerary or choose a file. The AI turns it into days and stops you can review before anything is added after your existing days.",
+    "textLabel": "Your plan",
+    "textPlaceholder": "Paste a day-by-day plan, notes or an itinerary text",
+    "fileLabel": "Or choose a file",
+    "chooseFile": "Choose file",
+    "removeFile": "Remove file",
+    "fileHint": ".txt, .md or PDF with selectable text, up to 4 MB. Scanned pages are not read.",
+    "submit": "Import",
+    "progress": "Reading your plan",
+    "failed": "The import failed.",
+    "applied": "Added to the itinerary",
+    "ready": "Import ready for review",
+    "needKey": "Importing needs your own AI key. Add it in the AI settings.",
+    "openSettings": "Open AI settings",
+    "needsConnection": "Importing a plan needs a connection.",
+    "startFailed": "Could not start the import.",
+    "removeFileNamed": "Remove file {{name}}"
   }
 }

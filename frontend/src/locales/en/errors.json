@@ -38,7 +38,16 @@
     "unauthorized": "{{message}}",
     "validation_error": "{{message}}",
     "bad_request": "{{message}}",
-    "network": "Could not reach the server. Check your connection and try again."
+    "network": "Could not reach the server. Check your connection and try again.",
+    "import_file_unsupported": "Only .txt, .md and PDF files can be imported.",
+    "import_file_too_large": "This file is too large. The limit is 4 MB.",
+    "import_text_too_long": "This text is too long. Shorten it or split it into parts.",
+    "import_text_empty": "Paste some text or choose a file first.",
+    "import_pdf_encrypted": "This PDF is password protected and cannot be read.",
+    "import_pdf_invalid": "This PDF could not be read.",
+    "import_pdf_no_text": "This PDF has no text to read (a scan?). Rumbo does not read scanned pages.",
+    "import_pdf_too_many_pages": "This PDF has too many pages. Import a shorter part of it.",
+    "import_text_invalid": "This text cannot be imported."
   },
   "run": {
     "ai_key_removed": "{{message}}",

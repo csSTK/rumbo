@@ -80,7 +80,7 @@ export interface DraftProposal {
 export interface PlannerRun {
   id: string
   trip_id: string
-  kind: 'draft' | 'feasibility' | 'reflow'
+  kind: 'draft' | 'feasibility' | 'reflow' | 'import'
   /** The day a reflow run fixes; null for other kinds. */
   day_id: string | null
   status: RunStatus
@@ -166,3 +166,22 @@ export const pickPlace = (tripId: string, runId: string, target: PickTarget, pla
     method: 'PATCH',
     body: JSON.stringify({ ...target, place_id: placeId }),
   })
+
+/** Limits the server enforces for an import (planner/file_text.py, planner/importer.py). */
+export const IMPORT_MAX_FILE_BYTES = 4 * 1024 * 1024
+export const IMPORT_MAX_TEXT_CHARS = 60_000
+export const IMPORT_FILE_ACCEPT = '.txt,.md,.markdown,.pdf'
+
+/** Starts an import run from pasted text; the result is a `running` run like a draft. */
+export const importText = (tripId: string, text: string) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs/import`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+
+/** Starts an import run from one .txt, .md or PDF file (multipart `file`). */
+export function importFile(tripId: string, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs/import`, { method: 'POST', body })
+}

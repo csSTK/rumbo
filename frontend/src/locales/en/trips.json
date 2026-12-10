@@ -42,7 +42,9 @@
     "deleteMessage": "The trip with all its days and stops is removed for everyone on it.",
     "deleteConfirm": "Delete",
     "story": "Trip story",
-    "viewOnly": "View only"
+    "viewOnly": "View only",
+    "importPlan": "Import a plan",
+    "importPlanOffline": "Importing a plan needs a connection."
   },
   "form": {
     "searchPlaceholder": "Search a place",
@@ -77,7 +79,9 @@
     "moreNights": "More nights in {{place}}",
     "removeCity": "Remove {{place}}",
     "totalNights_one": "{{count}} night in total. The end date follows from the nights.",
-    "totalNights_other": "{{count}} nights in total. The end date follows from the nights."
+    "totalNights_other": "{{count}} nights in total. The end date follows from the nights.",
+    "importPlan": "Import a plan",
+    "importSyncFailed": "The trip is saved on this device but could not be synced yet. Try again in a moment, or create the trip and import from its menu."
   },
   "edit": {
     "title": "Edit trip",

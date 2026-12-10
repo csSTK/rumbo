@@ -68,5 +68,26 @@
   },
   "launcher": {
     "open": "Route entwerfen"
+  },
+  "import": {
+    "title": "Plan importieren",
+    "close": "Import schließen",
+    "intro": "Füge eine Reiseplanung ein oder wähle eine Datei. Die KI macht daraus Tage und Stopps, die du prüfst, bevor etwas nach deinen bestehenden Tagen eingefügt wird.",
+    "textLabel": "Dein Plan",
+    "textPlaceholder": "Füge einen Tagesplan, Notizen oder einen Reisetext ein",
+    "fileLabel": "Oder wähle eine Datei",
+    "chooseFile": "Datei wählen",
+    "removeFile": "Datei entfernen",
+    "fileHint": ".txt, .md oder PDF mit auswählbarem Text, bis 4 MB. Gescannte Seiten werden nicht gelesen.",
+    "submit": "Importieren",
+    "progress": "Dein Plan wird gelesen",
+    "failed": "Der Import ist fehlgeschlagen.",
+    "applied": "In die Reise übernommen",
+    "ready": "Import zur Prüfung bereit",
+    "needKey": "Für den Import brauchst du deinen eigenen KI-Schlüssel. Trage ihn in den KI-Einstellungen ein.",
+    "openSettings": "KI-Einstellungen öffnen",
+    "needsConnection": "Zum Importieren eines Plans brauchst du eine Verbindung.",
+    "startFailed": "Der Import konnte nicht gestartet werden.",
+    "removeFileNamed": "Datei {{name}} entfernen"
   }
 }

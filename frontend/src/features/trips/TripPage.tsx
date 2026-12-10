@@ -30,6 +30,7 @@ import { DaySheet } from "./day/DaySheet";
 import type { Snap } from "./day/sheetSnap";
 import { TabBar } from "./TabBar";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
+import { ImportSheet } from "../planner/ImportSheet";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreateTripSheet } from "./CreateTripSheet";
@@ -57,6 +58,7 @@ export function TripPage({
   overview = false,
   view,
   setup = false,
+  importPlan = false,
   onSetupSeen,
 }: {
   tripId: string;
@@ -68,6 +70,8 @@ export function TripPage({
   view?: "map";
   /** Set right after the trip was created: open Quick setup. */
   setup?: boolean;
+  /** Set right after "Import a plan" on Where to? created the trip: open the import sheet. */
+  importPlan?: boolean;
   /** Called once when `setup` was taken over, so the caller can drop it from the address. */
   onSetupSeen?: () => void;
 }) {
@@ -117,6 +121,18 @@ export function TripPage({
     setQuickOpen(true);
     onSetupSeen?.();
   }, [setup, onSetupSeen]);
+  const [importOpen, setImportOpen] = useState(importPlan);
+  // The chat covers the screen: the import sheet closes instead of reappearing behind it.
+  useEffect(() => {
+    if (chatOpen) setImportOpen(false);
+  }, [chatOpen]);
+  const seenImport = useRef(false);
+  useEffect(() => {
+    if (!importPlan || seenImport.current) return;
+    seenImport.current = true;
+    setImportOpen(true);
+    onSetupSeen?.();
+  }, [importPlan, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -268,6 +284,7 @@ export function TripPage({
                   sections
                   onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
                   onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
+                  onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
                   onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
                 >
                   {offlineMap}
@@ -305,6 +322,7 @@ export function TripPage({
                 onDuplicate={() => setDuplicateOpen(true)}
                 onSaveTemplate={() => setTemplateOpen(true)}
                 onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
+                onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
               >
                 {offlineMap}
               </TripOverflowMenu>
@@ -392,12 +410,20 @@ export function TripPage({
         <PlannerLauncher
           tripId={tripId}
           role={data.role}
-          hidden={chatOpen}
+          hidden={chatOpen || importOpen}
           onOpenChange={setPlannerOpen}
           onPreview={setProposed}
         />
       )}
-      {data && !chatOpen && !plannerOpen && (
+      {data && importOpen && !chatOpen && (
+        <ImportSheet
+          tripId={tripId}
+          canEdit={canEditTrip(data)}
+          onClose={() => setImportOpen(false)}
+          onPreview={setProposed}
+        />
+      )}
+      {data && !chatOpen && !plannerOpen && !importOpen && (
         <WishlistPinLayer
           itemId={wishId}
           items={wishlist ?? []}
@@ -408,7 +434,7 @@ export function TripPage({
           onClose={() => setWishId(null)}
         />
       )}
-      {dayList && data && !chatOpen && !plannerOpen && (
+      {dayList && data && !chatOpen && !plannerOpen && !importOpen && (
         <DaySheet
           tripId={tripId}
           days={dayList}
@@ -442,7 +468,7 @@ export function TripPage({
           aboveBar
         />
       )}
-      {!chatOpen && !plannerOpen && (
+      {!chatOpen && !plannerOpen && !importOpen && (
         <TabBar
           tripId={tripId}
           active={sheetSnap === "peek" ? "map" : "plan"}

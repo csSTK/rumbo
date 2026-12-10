@@ -375,3 +375,30 @@
   opacity: var(--opacity-disabled);
   cursor: default;
 }
+
+.planner__file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.planner__file-pick {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  position: relative;
+}
+
+.planner__file-pick:focus-within {
+  box-shadow: var(--shadow-focus);
+}
+
+/* The native input stays in the page for assistive tech and the keyboard; the label is the control. */
+.planner__file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}

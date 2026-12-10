@@ -30,6 +30,7 @@ export function TripOverflowMenu({
   sections = false,
   onEdit,
   onQuickSetup,
+  onImportPlan,
   onDelete,
   onDuplicate,
   onSaveTemplate,
@@ -46,6 +47,8 @@ export function TripOverflowMenu({
   onEdit?: () => void
   /** Opens Quick setup (places and nights); shown when set (editors and owners). */
   onQuickSetup?: () => void
+  /** Opens the Import a plan sheet; shown when set (editors and owners), disabled offline. */
+  onImportPlan?: () => void
   /** Shown when set (owner); the caller confirms. */
   onDelete?: () => void
   /** Duplicate trip and Save as template; shown when set, for every role (the sheets explain being offline). */
@@ -63,6 +66,7 @@ export function TripOverflowMenu({
   const listRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
   const hintId = useId()
+  const importHintId = useId()
   const exportLabelId = useId()
 
   // Open: focus the first item. A press outside closes the menu without moving focus.
@@ -158,6 +162,25 @@ export function TripOverflowMenu({
                 <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onQuickSetup)}>
                   {t('page.quickSetup')}
                 </button>
+              )}
+              {onImportPlan && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="trip-overflow__item"
+                    disabled={!online}
+                    aria-describedby={online ? undefined : importHintId}
+                    onClick={() => run(onImportPlan)}
+                  >
+                    {t('page.importPlan')}
+                  </button>
+                  {!online && (
+                    <p id={importHintId} className="trip-overflow__hint">
+                      {t('page.importPlanOffline')}
+                    </p>
+                  )}
+                </>
               )}
               {sections && shareItem}
               {link('members')}
