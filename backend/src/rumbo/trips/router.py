@@ -21,6 +21,8 @@ from rumbo.trips.schemas import (
     InviteOut,
     InviteRequest,
     MemberOut,
+    MyMembershipOut,
+    MyMembershipUpdate,
     RoleUpdate,
     TripCreate,
     TripOut,
@@ -85,6 +87,20 @@ async def duplicate_trip(
 async def delete_trip(trip_id: uuid.UUID, access: Owner, db: Db) -> Response:
     await service.delete_trip(db, access)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{trip_id}/members/me")
+async def my_membership(trip_id: uuid.UUID, access: AnyMember, db: Db) -> MyMembershipOut:
+    return await service.get_my_membership(db, access)
+
+
+@router.patch("/{trip_id}/members/me")
+async def update_my_membership(
+    trip_id: uuid.UUID, body: MyMembershipUpdate, access: AnyMember, db: Db
+) -> MyMembershipOut:
+    """My own switch only, any role; declared before `/members/{user_id}` so `me` never reaches
+    the owner-only role change."""
+    return await service.set_my_count_in_visited(db, access, body.count_in_visited)
 
 
 @router.get("/{trip_id}/members")

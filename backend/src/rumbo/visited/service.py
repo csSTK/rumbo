@@ -7,13 +7,17 @@ places of the user's transport bookings. Read-only; never touches share, export 
 """
 
 import datetime as dt
+import hashlib
+import json
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import ColumnElement, func, select, union
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
@@ -30,6 +34,7 @@ from rumbo.trips.models import (
     Trip,
     TripMember,
 )
+from rumbo.visited.models import VisitedCache
 from rumbo.visited.schemas import (
     TripRefOut,
     VisitedCountryOut,
@@ -40,6 +45,8 @@ from rumbo.visited.schemas import (
     VisitOut,
 )
 
+# Bump when VisitedOut changes: part of the fingerprint, so older cached payloads are recomputed.
+PAYLOAD_VERSION = 1
 TRANSPORT_TYPES = ("flight", "train", "bus", "ferry")
 Kind = Literal["stay", "lodging", "stop"]
 _KIND_RANK: dict[Kind, int] = {"stay": 0, "lodging": 1, "stop": 2}
@@ -332,3 +339,104 @@ async def compute_visited(session: AsyncSession, user_id: uuid.UUID, today: dt.d
         places=places_out,
         trips=trips_out,
     )
+
+
+async def _fingerprint(session: AsyncSession, user_id: uuid.UUID, today: dt.date) -> str:
+    """Hash of everything compute_visited reads: today, my switches and counted trips, and for
+    each involved table the row count, the summed `version` (bumped on every ORM update, so it
+    moves even when `now()` does not) and the latest `updated_at`. Foreign writes and soft deletes
+    change it; the cached payload is never read."""
+    member_rows = (
+        await session.execute(
+            select(TripMember.trip_id, TripMember.count_in_visited)
+            .where(TripMember.user_id == user_id)
+            .order_by(TripMember.trip_id)
+        )
+    ).all()
+    trip_rows = (
+        await session.execute(
+            select(
+                Trip.id,
+                Trip.version,
+                Trip.start_date,
+                Trip.deleted_at.is_(None),
+                Trip.travel_style,
+            )
+            .join(TripMember, TripMember.trip_id == Trip.id)
+            .where(TripMember.user_id == user_id, TripMember.count_in_visited.is_(True))
+            .order_by(Trip.id)
+        )
+    ).all()
+    parts: list[object] = [
+        PAYLOAD_VERSION,
+        str(today),
+        [[str(t), f] for t, f in member_rows],
+        [[str(r[0]), r[1], str(r[2]), r[3], r[4]] for r in trip_rows],
+    ]
+    ids = [r[0] for r in trip_rows if r[3] and r[2] is not None]
+    if ids:
+        day_ids = select(Day.id).where(Day.trip_id.in_(ids))
+        checks: list[tuple[str, type, ColumnElement[bool]]] = [
+            ("days", Day, Day.trip_id.in_(ids)),
+            ("stays", Stay, Stay.trip_id.in_(ids)),
+            ("lodgings", Lodging, Lodging.trip_id.in_(ids)),
+            (
+                "absences",
+                DayAbsence,
+                (DayAbsence.trip_id.in_(ids)) & (DayAbsence.user_id == user_id),
+            ),
+            ("bookings", Booking, Booking.trip_id.in_(ids)),
+            ("legs", RouteLeg, RouteLeg.trip_id.in_(ids)),
+            ("stops", Stop, Stop.day_id.in_(day_ids)),
+        ]
+        for name, model, where in checks:
+            parts.append([name, *await _agg(session, model, where)])
+        place_sub = union(
+            select(Stop.place_id).where(Stop.day_id.in_(day_ids)),
+            select(Stay.place_id).where(Stay.trip_id.in_(ids)),
+            select(Lodging.place_id).where(Lodging.trip_id.in_(ids)),
+            select(Booking.start_place_id).where(Booking.trip_id.in_(ids)),
+            select(Booking.end_place_id).where(Booking.trip_id.in_(ids)),
+        ).subquery()
+        parts.append(
+            [
+                "places",
+                *await _agg(session, Place, Place.id.in_(select(place_sub.c[0]))),
+            ]
+        )
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+async def _agg(session: AsyncSession, model: Any, where: ColumnElement[bool]) -> list[object]:
+    row = (
+        await session.execute(
+            select(
+                func.count(), func.coalesce(func.sum(model.version), 0), func.max(model.updated_at)
+            ).where(where)
+        )
+    ).one()
+    return [row[0], int(row[1]), str(row[2])]
+
+
+async def get_visited(session: AsyncSession, user_id: uuid.UUID, now: dt.datetime) -> VisitedOut:
+    """The cached result when its fingerprint still matches, else compute, store and return."""
+    today = now.date()
+    fingerprint = await _fingerprint(session, user_id, today)
+    cached = await session.get(VisitedCache, user_id)
+    if cached is not None and cached.fingerprint == fingerprint:
+        try:
+            return VisitedOut.model_validate(cached.payload)
+        except ValidationError:
+            pass  # an older payload shape: recompute below
+    result = await compute_visited(session, user_id, today)
+    payload = result.model_dump(mode="json")
+    stmt = pg_insert(VisitedCache).values(
+        user_id=user_id, fingerprint=fingerprint, payload=payload, computed_at=now
+    )
+    await session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[VisitedCache.user_id],
+            set_={"fingerprint": fingerprint, "payload": payload, "computed_at": now},
+        ).execution_options(populate_existing=True)
+    )
+    return result
