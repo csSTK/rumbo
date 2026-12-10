@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '../../shared/api/apiFetch'
 import { anyErrorText } from '../../shared/api/errorText'
 import { readAttachment } from '../../shared/offline/attachments'
 import { fetchAttachment } from './api'
@@ -51,7 +52,11 @@ export function TicketView({
       } catch (error: unknown) {
         if (cancelled) return
         if (local) show(local.blob)
-        else setTicket({ state: 'error', message: anyErrorText(error) })
+        else {
+          // A non-JSON error body becomes code unknown_error: say what failed here instead of the generic sentence.
+          const message = error instanceof ApiError && error.code === 'unknown_error' ? t('ticketView.loadError') : anyErrorText(error)
+          setTicket({ state: 'error', message })
+        }
       }
     })()
     return () => {

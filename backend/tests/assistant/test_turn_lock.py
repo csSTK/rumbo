@@ -13,6 +13,10 @@ from rumbo.integrations.llm.types import LlmConnectionError
 from tests.assistant.conftest import reply
 from tests.helpers.assistant import send_message, setup_chat
 
+# Bound for the stream-entered handshake. It only stops a hang; setup on a loaded host with a
+# slow external PostGIS took 10-140 s once, so 5 s flaked.
+ENTERED_TIMEOUT_S = 30
+
 
 def _gate(llm: Any) -> tuple[asyncio.Event, asyncio.Event]:
     """Make the scripted client's stream block until `release` is set."""
@@ -36,7 +40,7 @@ async def test_second_in_flight_turn_in_the_same_session_gets_409(  # type: igno
     llm.script = [reply("first"), reply("third")]
     entered, release = _gate(llm)
     first = asyncio.create_task(send_message(a, sid, "one"))
-    await asyncio.wait_for(entered.wait(), 5)
+    await asyncio.wait_for(entered.wait(), ENTERED_TIMEOUT_S)
     second = await asyncio.wait_for(send_message(a, sid, "two"), 5)  # unguarded it would block
     assert second.status_code == 409
     assert len(llm.requests) == 0  # the rejected turn never reached the model
@@ -192,7 +196,7 @@ async def test_a_cancelled_stream_releases_the_lease(make_actor, db_session, llm
     llm.script = [reply("never"), reply("after")]
     entered, release = _gate(llm)
     first = asyncio.create_task(send_message(a, sid, "one"))
-    await asyncio.wait_for(entered.wait(), 5)
+    await asyncio.wait_for(entered.wait(), ENTERED_TIMEOUT_S)
     first.cancel()  # client disconnect
     await asyncio.gather(first, return_exceptions=True)
     # The gate is still closed, so a lease that is still held cannot be a turn that finished.
@@ -225,7 +229,7 @@ async def test_session_list_reports_turn_running_while_the_lease_is_held(  # typ
     llm.script = [reply("first")]
     entered, release = _gate(llm)
     first = asyncio.create_task(send_message(a, sid, "one"))
-    await asyncio.wait_for(entered.wait(), 5)
+    await asyncio.wait_for(entered.wait(), ENTERED_TIMEOUT_S)
     assert await running() is True
     release.set()
     await first
@@ -262,7 +266,7 @@ async def test_turn_running_is_not_visible_to_another_trip_member(  # type: igno
     llm.script = [reply("first")]
     entered, release = _gate(llm)
     first = asyncio.create_task(send_message(a, sid, "one"))
-    await asyncio.wait_for(entered.wait(), 5)
+    await asyncio.wait_for(entered.wait(), ENTERED_TIMEOUT_S)
     # The member sees only their own sessions, never the owner's running turn.
     assert (await ed.get(f"/api/trips/{tid}/chat-sessions")).json() == []
     assert (await ed.get(f"/api/chat-sessions/{sid}/messages")).status_code == 404

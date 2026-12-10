@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Shell test for release.sh with a stubbed `gh` on PATH and local bare git repos (no network, no GitHub).
 # The origin looks like a GitHub URL through a url.<bare>.insteadOf rule in a throwaway global git config,
-# so real git fetches and pushes go to a bare repo in the temp dir and nowhere else.
+# so real git fetches and pushes go to a bare repo in the temp dir and nowhere else. release.sh refuses
+# such rewrites unless RELEASE_TEST_ALLOW_LOCAL_PATH names exactly that bare repo (run() sets it from $BARE).
 # Usage: scripts/release.test.sh
 set -euo pipefail
 
@@ -121,7 +122,7 @@ tags_in_bare() { git -C "$BARE" tag | wc -l | tr -d ' '; }
 calls() { grep -c -- "$1" "$STUB_LOG" || true; }
 
 run() { # args to release.sh; output in $TMP/out.txt, fast polling by default
-  (cd "$WORK" && RELEASE_REPO="$WORK" RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-5}" RELEASE_POLL_SECONDS="${RELEASE_POLL_SECONDS:-0.1}" \
+  (cd "$WORK" && RELEASE_REPO="$WORK" RELEASE_TEST_ALLOW_LOCAL_PATH="${SEAM-$BARE}" RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-5}" RELEASE_POLL_SECONDS="${RELEASE_POLL_SECONDS:-0.1}" \
     PATH="${RUN_PATH:-$TMP/bin:$PATH}" "$BASH" "$SCRIPT" "$@") >"$TMP/out.txt" 2>&1
 }
 out_has() { grep -q "$@" "$TMP/out.txt"; }
@@ -300,6 +301,22 @@ check "matching pushInsteadOf pushes nothing" "$(yes_if nothing_pushed)"
 new_case; green_ci; printf '[url "%s"]\n\tpushInsteadOf = https://example.org/\n' "$TMP/elsewhere" >> "$GIT_CONFIG_GLOBAL"
 rc=0; run --push || rc=$?
 check "unrelated pushInsteadOf is fine" "$rc"
+
+new_case; green_ci
+rc=0; SEAM="" run --push || rc=$?
+check "insteadOf rewrite of origin refuses" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
+check "insteadOf rewrite names the rule" "$(yes_if out_has 'insteadof = https://github.com/csstk/rumbo.git')"
+check "insteadOf rewrite pushes nothing" "$(yes_if nothing_pushed)"
+new_case; green_ci
+rc=0; SEAM="$TMP" run --push || rc=$?
+check "insteadOf rewrite to a path other than the allowed one refuses" "$([[ $rc -ne 0 ]] && echo 0 || echo 1)"
+new_case; green_ci
+rc=0; SEAM="https://example.org/x" run --push || rc=$?
+check "a URL as test seam is rejected" "$([[ $rc -ne 0 ]] && out_has 'absolute path' && echo 0 || echo 1)"
+check "a URL as test seam pushes nothing" "$(yes_if nothing_pushed)"
+new_case; green_ci; printf '[url "%s"]\n\tinsteadOf = https://example.org/\n' "$TMP/elsewhere" >> "$GIT_CONFIG_GLOBAL"
+rc=0; run --push || rc=$?
+check "unrelated insteadOf is fine" "$rc"
 
 # 13. accepted GitHub URL forms, unknown args
 for u in https://github.com/csstk/rumbo https://github.com/csstk/rumbo.git git@github.com:csstk/rumbo.git ssh://git@github.com/csstk/rumbo.git; do

@@ -5,6 +5,7 @@ import { Sheet } from "../../../shared/ui/Sheet";
 import type { BookingType } from "../../bookings/api";
 import { writeCreateBooking } from "../../bookings/local";
 import { fromBrief, TransportPlaces, type PlaceValue } from "../../bookings/TransportPlaces";
+import { useTrip } from "../hooks";
 import { guardedTransaction } from "../local";
 import { isValidZone, zonedToUtc } from "./localTime";
 import type { TransportDefaults } from "./transportDefaults";
@@ -29,8 +30,15 @@ export function AddTransportSheet({ tripId, defaults, onClose }: { tripId: strin
   const typeRef = useRef<HTMLSelectElement>(null);
   const [type, setType] = useState<TransportType>("flight");
   const [number, setNumber] = useState("");
-  const [from, setFrom] = useState<PlaceValue | null>(() => fromBrief(defaults.from));
-  const [to, setTo] = useState<PlaceValue | null>(() => fromBrief(defaults.to));
+  // An end without a default falls back to the trip origin, which may arrive from the local store after the
+  // sheet opened; it is adopted until the user picks or clears that end themselves.
+  const origin = useTrip(tripId).data?.origin ?? null;
+  const [pickedFrom, setPickedFrom] = useState<{ value: PlaceValue | null } | null>(null);
+  const [pickedTo, setPickedTo] = useState<{ value: PlaceValue | null } | null>(null);
+  const from = pickedFrom ? pickedFrom.value : fromBrief(defaults.from ?? origin);
+  const to = pickedTo ? pickedTo.value : fromBrief(defaults.to ?? origin);
+  const setFrom = (value: PlaceValue | null) => setPickedFrom({ value });
+  const setTo = (value: PlaceValue | null) => setPickedTo({ value });
   const [departDate, setDepartDate] = useState(defaults.date ?? "");
   const [departTime, setDepartTime] = useState("");
   const [arriveDate, setArriveDate] = useState(defaults.date ?? "");

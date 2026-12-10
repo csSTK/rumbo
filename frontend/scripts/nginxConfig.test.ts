@@ -94,8 +94,38 @@ describe('nginx security headers', () => {
 
   it('sends nosniff, a referrer policy and denies framing', () => {
     expect(header('X-Content-Type-Options')).toBe('nosniff')
-    expect(header('Referrer-Policy')).toBe('strict-origin-when-cross-origin')
     expect(header('X-Frame-Options')).toBe('DENY')
+  })
+
+  it('sends one Referrer-Policy per response, no-referrer on the share page', () => {
+    expect(headers.match(/add_header\s+Referrer-Policy\b/g)).toHaveLength(1)
+    expect(headers).toMatch(/add_header\s+Referrer-Policy\s+\$referrer_policy\s+always;/)
+    expect(conf).not.toMatch(/add_header\s+Referrer-Policy/)
+    const rules = [...(/map \$request_uri \$referrer_policy \{([\s\S]*?)\n\}/.exec(conf)?.[1] ?? '').matchAll(/^\s*(~\S+|default)\s+(\S+);/gm)]
+    const policy = (uri: string) => {
+      for (const [, key, value] of rules) {
+        if (key === 'default' || new RegExp(key!.slice(1)).test(uri)) return value
+      }
+    }
+    expect(policy('/shared/abc123')).toBe('no-referrer')
+    expect(policy('/shared/abc123?x=1')).toBe('no-referrer')
+    expect(policy('/trips/1')).toBe('strict-origin-when-cross-origin')
+    expect(policy('/api/shared/abc123')).toBe('strict-origin-when-cross-origin')
+  })
+
+  it('includes the headers snippet exactly once per location and sets no Referrer-Policy elsewhere', () => {
+    const proxy = readFileSync(resolve(__dirname, '../nginx/api-proxy.conf'), 'utf8')
+    const include = 'include /etc/nginx/rumbo-security-headers.conf;'
+    const count = (text: string) => text.split(include).length - 1
+    const starts = [...conf.matchAll(/^\s{4}location\s[^{]*\{/gm)]
+    for (const [i, m] of starts.entries()) {
+      const body = conf.slice(m.index, starts[i + 1]?.index ?? conf.length)
+      const viaProxy = body.includes('rumbo-api-proxy.conf') ? count(proxy) : 0
+      expect(count(body) + viaProxy, m[0]).toBe(1)
+    }
+    const own = /add_header\s+Referrer-Policy/g
+    expect(conf.match(own)).toBeNull()
+    expect(proxy.match(own)).toBeNull()
   })
 
   it('has a Content-Security-Policy that blocks framing, plugins and base-tag injection', () => {
