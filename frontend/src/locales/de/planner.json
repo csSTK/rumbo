@@ -41,7 +41,14 @@
       "nights_one": "Nacht {{first}}",
       "nights_other": "Nächte {{first}}–{{last}}"
     },
-    "lodgingsLabel": "Unterkünfte"
+    "lodgingsLabel": "Unterkünfte",
+    "placeCheck": {
+      "too_far": "Ort prüfen: weit weg vom Plan",
+      "name_mismatch": "Ort prüfen: Name weicht ab",
+      "alternatives": "Andere Treffer für {{name}}",
+      "distance": "{{km}} km von diesem Treffer",
+      "pickFailed": "Dieser Ort konnte nicht übernommen werden. Versuch es nochmal."
+    }
   },
   "sheet": {
     "title": "KI-Entwurf",

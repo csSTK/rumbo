@@ -3,7 +3,24 @@ import { apiFetch } from '../../shared/api/apiFetch'
 
 export type RunStatus = 'running' | 'proposed' | 'applied' | 'discarded' | 'failed'
 
-export interface DraftStop {
+export type PlaceCheckReason = 'too_far' | 'name_mismatch'
+
+/** Another geocoder result for a flagged place (`place_id` is its stored place row). */
+export interface PlaceAlternative {
+  place_id: string
+  name: string
+  longitude: number
+  latitude: number
+  country: string
+}
+
+/** Set on a place the plausibility check flagged; apply is not blocked by it. */
+export interface PlaceCheckFields {
+  check_place?: PlaceCheckReason | null
+  alternatives?: PlaceAlternative[]
+}
+
+export interface DraftStop extends PlaceCheckFields {
   name: string
   place_id: string | null
   unresolved: boolean
@@ -21,7 +38,7 @@ export interface DraftDay {
 }
 
 /** A lodging on nights `first_night`..`last_night` (0-based, inclusive) of its stay. */
-export interface DraftLodging {
+export interface DraftLodging extends PlaceCheckFields {
   name: string
   place_id: string
   longitude?: number | null
@@ -31,10 +48,12 @@ export interface DraftLodging {
 }
 
 /** A base of consecutive days at one place; days belong to the stays in order. */
-export interface DraftStay {
+export interface DraftStay extends PlaceCheckFields {
   name: string
   place_id: string | null
   unresolved: boolean
+  longitude?: number | null
+  latitude?: number | null
   nights: number
   lodgings?: DraftLodging[]
 }
@@ -136,4 +155,14 @@ export const suggestFix = (tripId: string, issue: { code: string; day_id: string
   apiFetch<PlannerRun>(`/trips/${tripId}/feasibility/fix`, {
     method: 'POST',
     body: JSON.stringify({ code: issue.code, day_id: issue.day_id, stop_id: issue.stop_id }),
+  })
+
+/** The flagged item to re-pick: a stop (day + stop), a stay, or a lodging (stay + lodging). */
+export type PickTarget = { day_index: number; stop_index: number } | { stay_index: number; lodging_index?: number }
+
+/** Re-picks a flagged place from its stored alternatives; changes only the proposal. */
+export const pickPlace = (tripId: string, runId: string, target: PickTarget, placeId: string) =>
+  apiFetch<PlannerRun>(`/trips/${tripId}/planner-runs/${runId}/pick-place`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...target, place_id: placeId }),
   })

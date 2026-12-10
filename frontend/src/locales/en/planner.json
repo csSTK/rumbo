@@ -41,7 +41,14 @@
       "nights_one": "Night {{first}}",
       "nights_other": "Night {{first}}–{{last}}"
     },
-    "lodgingsLabel": "Lodgings"
+    "lodgingsLabel": "Lodgings",
+    "placeCheck": {
+      "too_far": "Check this place: far from the plan",
+      "name_mismatch": "Check this place: name differs",
+      "alternatives": "Other matches for {{name}}",
+      "distance": "{{km}} km from this match",
+      "pickFailed": "Could not pick this place. Try again."
+    }
   },
   "sheet": {
     "title": "AI draft",
