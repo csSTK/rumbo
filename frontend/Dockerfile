@@ -3,9 +3,9 @@
 
 FROM node:26.14.0-alpine AS build
 WORKDIR /app
-# pnpm version comes from package.json "packageManager".
-RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Node 25+ no longer bundles corepack: install the exact pnpm from package.json "packageManager".
+RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
