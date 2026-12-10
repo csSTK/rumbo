@@ -11,6 +11,7 @@ import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type Trav
 import { formatDistance, formatDuration } from '../trips/day/stats'
 import { homeMarkers, originRoutes } from '../trips/originRoutes'
 import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedStay, type SharedTrip } from './api'
+import { SaveTemplateSheet } from '../templates/SaveTemplateSheet'
 import { rememberReturnTo } from './returnTo'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
@@ -243,21 +244,22 @@ export function SharedTripPage({
   const { t } = useTranslation('sharing')
   const query = useQuery(sharedTripQuery(token))
   const [copyOpen, setCopyOpen] = useState(false)
+  const [templateOpen, setTemplateOpen] = useState(false)
   const [checking, setChecking] = useState(false)
   const map = useMemo(() => (query.data ? mapData(query.data) : null), [query.data])
 
   /** Asks the server directly (not through the session cache, which would start the sync engine). */
-  async function startCopy() {
+  async function startAction(open: () => void) {
     setChecking(true)
     try {
       await apiFetch('/auth/me')
-      setCopyOpen(true)
+      open()
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         rememberReturnTo(`/shared/${token}`)
         onNeedSignIn()
       } else {
-        setCopyOpen(true) // let the copy request report the real problem
+        open() // let the request itself report the real problem
       }
     } finally {
       setChecking(false)
@@ -327,9 +329,19 @@ export function SharedTripPage({
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}
-        <button type="button" className="sheet__button" disabled={checking} onClick={() => void startCopy()}>
-          {t('copy.title')}
-        </button>
+        <div className="shared__actions">
+          <button type="button" className="sheet__button" disabled={checking} onClick={() => void startAction(() => setCopyOpen(true))}>
+            {t('copy.title')}
+          </button>
+          <button
+            type="button"
+            className="sheet__button sheet__button--quiet"
+            disabled={checking}
+            onClick={() => void startAction(() => setTemplateOpen(true))}
+          >
+            {t('templates:save.title')}
+          </button>
+        </div>
       </div>
       <div className="shared__days">
         {groupByStay(days, query.data.stays ?? []).map((group) => {
@@ -355,6 +367,7 @@ export function SharedTripPage({
           )
         })}
       </div>
+      {templateOpen && <SaveTemplateSheet token={token} tripTitle={trip.title} onClose={() => setTemplateOpen(false)} />}
       {copyOpen && <CopyDialog token={token} onClose={() => setCopyOpen(false)} onCopied={onCopied} />}
     </section>
   )

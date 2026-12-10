@@ -45,6 +45,16 @@ def _http_url(value: str | None) -> str | None:
     return value
 
 
+class DuplicateRequest(BaseModel):
+    """Duplicate a trip: both fields optional (title defaults to the source title, no start date
+    makes the copy undated)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    start_date: date | None = None
+
+
 class TripCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

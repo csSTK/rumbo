@@ -4,7 +4,7 @@ import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
 import { transportForDay, type TransportPlace } from "../bookings/transport";
 import { readBookings } from "../bookings/local";
 import { planStayFill } from "./stayFill";
-import type { Bbox, Day, Leg, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Bbox, Day, Leg, LezZone, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -332,6 +332,7 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
       toll_countries: (l.toll_countries as string[]) ?? [],
       unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
       has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
+      low_emission_zones: (l.low_emission_zones as LezZone[] | null | undefined) ?? null,
     }));
 }
 

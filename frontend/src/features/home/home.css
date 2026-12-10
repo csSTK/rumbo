@@ -274,3 +274,20 @@
     transition: none;
   }
 }
+
+.home__templates {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--size-touch);
+  border-radius: var(--radius-control);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
+}
+
+.home__templates:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

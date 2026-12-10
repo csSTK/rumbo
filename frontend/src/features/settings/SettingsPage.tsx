@@ -163,6 +163,9 @@ function SettingsForm({ user }: { user: CurrentUser }) {
         <Link to="/documents" className="settings__row">
           <span>{t('documents')}</span>
         </Link>
+        <Link to="/templates" className="settings__row">
+          <span>{t('myTemplates')}</span>
+        </Link>
       </div>
 
       <NotificationsCard />

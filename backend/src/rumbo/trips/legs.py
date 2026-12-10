@@ -29,9 +29,11 @@ backpacking on foot or transit) get no drive legs at all (`not_applicable`): a c
 mislead.
 """
 
+import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -39,11 +41,15 @@ from typing import Any
 from fastapi import status
 from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from rumbo.common.db import get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.geo import haversine_m
+from rumbo.config import get_settings
+from rumbo.integrations.pois.base import EmissionZoneSource
+from rumbo.integrations.pois.overpass import get_poi_source
 from rumbo.integrations.routing import (
     LonLat,
     Profile,
@@ -54,6 +60,7 @@ from rumbo.integrations.routing import (
     RoutingQuotaError,
     VehicleDimensions,
 )
+from rumbo.pois.emission_zones import check_leg
 from rumbo.pois.tolls import countries_needing_tolls
 from rumbo.trips.itinerary_schemas import LegOut
 from rumbo.trips.locks import lock_trip
@@ -344,10 +351,126 @@ class ComputeOutcome:
     routed: int = 0
 
 
+@dataclass(frozen=True)
+class ZoneCheck:
+    """Where `compute` looks up low-emission zones for driving legs (a snapshot on the leg)."""
+
+    session_maker: async_sessionmaker[AsyncSession]
+    source: EmissionZoneSource
+
+
+def default_zone_check() -> ZoneCheck | None:
+    """The zone check `compute` uses when its caller passes none: the app's session maker and
+    the Overpass source built like the `get_poi_source` dependency. None when it cannot be built
+    (e.g. no database URL), which leaves the snapshot NULL."""
+    try:
+        return ZoneCheck(get_sessionmaker(), get_poi_source(get_settings()))
+    except Exception as exc:  # never fail routing over the zone check
+        logger.warning("Low-emission zone check unavailable: %s", type(exc).__name__)
+        return None
+
+
+# Resolved per `compute` call; tests replace it (tests/conftest.py keeps the suite offline).
+_zone_check_factory: Callable[[], ZoneCheck | None] = default_zone_check
+
+
+# One time budget per `compute` / `refresh_unchecked_zones` call, shared by all its legs, so
+# the (sequential, up to 40 cells per leg) Overpass lookups never hold a request for minutes.
+# Legs the budget does not reach keep a NULL snapshot, which `refresh_unchecked_zones` fills.
+ZONE_BUDGET_S = 25.0
+
+
+async def _zone_snapshot(
+    zones: ZoneCheck, geometry: list[LonLat] | None, deadline: float
+) -> list[dict[str, Any]] | None:
+    """The zones a leg line crosses as JSON objects, [] for none, None when unknown or failed.
+
+    Never raises; logs the error type only (no geometry).
+    """
+    remaining = deadline - asyncio.get_running_loop().time()
+    if not geometry or remaining <= 0:
+        return None
+    try:
+        async with asyncio.timeout(remaining):
+            hits = await check_leg(zones.session_maker, zones.source, geometry)
+    except TimeoutError:
+        logger.warning("Low-emission zone check ran out of its time budget")
+        return None
+    except Exception as exc:  # the zone check must never fail or block routing
+        logger.warning("Low-emission zone check failed: %s", type(exc).__name__)
+        return None
+    if hits is None:
+        return None
+    return [
+        {"osm_ref": h.osm_ref, "name": h.name, "country_code": h.country_code, "website": h.website}
+        for h in hits
+    ]
+
+
+async def refresh_unchecked_zones(
+    session_maker: async_sessionmaker[AsyncSession],
+    source: EmissionZoneSource,
+    trip_id: uuid.UUID,
+    limit: int,
+) -> int:
+    """Check up to `limit` live driving legs of the trip whose zone snapshot is still NULL.
+
+    Each result is stored with a version bump so sync pulls it; an unknown result (failed fetch)
+    leaves the leg NULL. The source is called outside any store transaction. Returns how many
+    legs got a snapshot.
+    """
+    if limit <= 0:
+        return 0
+    async with session_maker() as session:
+        candidates = (
+            await session.execute(
+                select(RouteLeg.id, RouteLeg.geometry)
+                .where(
+                    RouteLeg.trip_id == trip_id,
+                    live_leg_clause(),
+                    RouteLeg.mode == "drive",
+                    RouteLeg.low_emission_zones.is_(None),
+                    RouteLeg.geometry.is_not(None),
+                )
+                .order_by(RouteLeg.created_at, RouteLeg.id)
+                .limit(limit)
+            )
+        ).all()
+    zones = ZoneCheck(session_maker, source)
+    deadline = asyncio.get_running_loop().time() + ZONE_BUDGET_S
+    stored = 0
+    for leg_id, geometry in candidates:
+        snapshot = await _zone_snapshot(zones, geometry, deadline)
+        if snapshot is None:
+            continue
+        try:
+            async with session_maker() as session, session.begin():
+                leg = await session.scalar(
+                    select(RouteLeg).where(RouteLeg.id == leg_id).with_for_update()
+                )
+                if leg is None or leg.deleted_at is not None or leg.low_emission_zones is not None:
+                    continue
+                leg.low_emission_zones = snapshot  # the before_update hook bumps the version
+                stored += 1
+        except SQLAlchemyError:
+            logger.warning("Storing the zone snapshot failed", exc_info=True)
+    return stored
+
+
 async def compute(
-    db: AsyncSession, trip: Trip, router: Router, pairs: list[Pair]
+    db: AsyncSession,
+    trip: Trip,
+    router: Router,
+    pairs: list[Pair],
+    zones: ZoneCheck | None = None,
 ) -> ComputeOutcome:
-    """Phase 3. Never raises for routing problems; the outcome tells callers that care."""
+    """Phase 3. Never raises for routing problems; the outcome tells callers that care.
+
+    Driving legs get their low-emission zone snapshot before they are stored (the zone lookup
+    runs outside the store transaction and never fails the routing). `zones` defaults to
+    `default_zone_check()`; when none is available the snapshot stays NULL and
+    `refresh_unchecked_zones` fills it later.
+    """
     profile = _profile(trip)
     dimensions = routing_dimensions(trip)
     # Bulk writes (planner apply, poll close) must not spend the ORS quota in one request: the
@@ -355,8 +478,12 @@ async def compute(
     pairs = [p for p in pairs if not p.transfer][:MAX_RECOMPUTE_PER_CALL]
     if not pairs or profile is None:
         return ComputeOutcome()
+    if zones is None and profile != "foot":
+        zones = _zone_check_factory()
+    zone_deadline = asyncio.get_running_loop().time() + ZONE_BUDGET_S
     provider_failed = False
     results: list[tuple[Pair, RoutedLeg]] = []
+    snapshots: dict[PairKey, list[dict[str, Any]] | None] = {}
     for pair in pairs:
         try:
             routed = await router.route(
@@ -372,6 +499,8 @@ async def compute(
             continue
         if isinstance(routed, RoutedLeg):
             results.append((pair, routed))
+            if zones is not None and profile != "foot":
+                snapshots[pair.key] = await _zone_snapshot(zones, routed.geometry, zone_deadline)
             _unroutable_until.pop(
                 _cooldown_key(pair, profile, dimensions), None
             )  # routable now: no stale cooldown
@@ -415,6 +544,7 @@ async def compute(
                         # Walking legs have no surface or ferry data worth showing.
                         unpaved_m=None if profile == "foot" else routed.unpaved_m,
                         has_ferry=None if profile == "foot" else routed.has_ferry,
+                        low_emission_zones=snapshots.get(pair.key),
                         computed_at=now,
                     )
                 )

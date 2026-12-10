@@ -57,6 +57,7 @@ Weather = Annotated[WeatherSource, Depends(get_weather_source)]
 async def feasibility(
     trip_id: uuid.UUID, access: AnyMember, db: Db, weather: Weather
 ) -> list[IssueOut]:
+    await service.fill_unchecked_zones(access.trip)
     return await service.check_trip(db, access.trip, weather)
 
 

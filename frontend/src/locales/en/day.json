@@ -214,7 +214,12 @@
     "driving_after_dark_polar": "Day {{day}}: you reach {{name}} at {{arrival}} during polar night.",
     "driving_after_dark_unnamed": "Day {{day}}: you reach a stop at {{arrival}}, {{minutes}} min after sunset.",
     "driving_after_dark_polar_unnamed": "Day {{day}}: you reach a stop at {{arrival}} during polar night.",
-    "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems."
+    "routing_unavailable": "Some drive times could not be computed, so the checks may miss problems.",
+    "low_emission_zone": "Day {{day}}: your drive crosses a low-emission zone{{zones}}.",
+    "low_emission_zone_zones": "({{names}})",
+    "lez_sticker": "In {{country}} you may need a sticker ({{name}}).",
+    "lez_registration": "In {{country}} you may need to register ({{name}}).",
+    "lez_check": "In {{country}}, check local rules."
   },
   "participants": {
     "title": "Who joins this day",
@@ -393,6 +398,13 @@
     "missing": "No transport booked from {{from}} to {{to}}",
     "missingUnknown": "No transport booked for this transfer",
     "warningPrefix": "Warning: "
+  },
+  "tripSection": {
+    "label": "Trip overview",
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings",
+    "votes_one": "{{count}} open vote",
+    "votes_other": "{{count}} open votes"
   },
   "more": {
     "startVote": "Start a vote",

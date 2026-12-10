@@ -41,6 +41,8 @@ import { OfflineMapControl } from "./OfflineMapControl";
 import { ShareDialog } from "../sharing/ShareDialog";
 import { withPlaceholderLegs } from "./day/stats";
 import { TripOverflowMenu } from "./TripOverflowMenu";
+import { NewTripFromSourceSheet } from "../templates/NewTripFromSourceSheet";
+import { SaveTemplateSheet } from "../templates/SaveTemplateSheet";
 import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { useTripMapOwner } from "./TripMapContext";
@@ -116,6 +118,8 @@ export function TripPage({
     onSetupSeen?.();
   }, [setup, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
@@ -124,8 +128,8 @@ export function TripPage({
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
   const wishlist = useWishlist(tripId);
   const [wishId, setWishId] = useState<string | null>(null);
-  // Warnings are computed by the server, so they are fetched online only (offline: last result).
-  const issuesResult = useQuery({ ...feasibilityQuery(tripId), enabled: online });
+  // Warnings are computed by the server; offline the query answers with the last stored result.
+  const issuesResult = useQuery(feasibilityQuery(tripId));
   const syncedLegs = useLegs(tripId);
   const originLegs = useOriginLegs(tripId);
   const legs = useMemo(
@@ -146,6 +150,10 @@ export function TripPage({
   // Local edits reach the server through sync; once the syncable outbox drains (quarantined and
   // conflicting entries do not count), the warnings are stale, so refetch them once.
   const pending = useSyncablePendingChanges();
+  // The warnings may lag behind: edits wait offline for sync, or the list is the stored copy.
+  const editsPending = !online && pending !== undefined && pending > 0;
+  const warningsStale = editsPending || issuesResult.data?.fromCache === true;
+  const warningsHint = t(editsPending ? "page.warningsStale" : "page.warningsCached");
   const lastPending = useRef(pending);
   useEffect(() => {
     if (lastPending.current !== undefined && lastPending.current > 0 && pending === 0) {
@@ -233,7 +241,7 @@ export function TripPage({
   return (
     <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
-      <div className="trip-page__header">
+      <div className="trip-page__header" hidden={desktop && chatOpen}>
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
@@ -255,6 +263,8 @@ export function TripPage({
                   isOwner={data.role === "owner"}
                   online={online}
                   onShare={() => setShareOpen(true)}
+                  onDuplicate={() => setDuplicateOpen(true)}
+                  onSaveTemplate={() => setTemplateOpen(true)}
                   sections
                   onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
                   onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
@@ -269,8 +279,8 @@ export function TripPage({
         {data && !canEditTrip(data) && (
           <p className="trip-page__viewonly">{t("page.viewOnly")}</p>
         )}
-        {!desktop && data && !online && pending !== undefined && pending > 0 && (
-          <p className="trip-page__hint">{t("page.warningsStale")}</p>
+        {!desktop && data && warningsStale && (
+          <p className="trip-page__hint">{warningsHint}</p>
         )}
         {desktop && data && (
           <>
@@ -292,6 +302,8 @@ export function TripPage({
                 isOwner={data.role === "owner"}
                 online={online}
                 onShare={() => setShareOpen(true)}
+                onDuplicate={() => setDuplicateOpen(true)}
+                onSaveTemplate={() => setTemplateOpen(true)}
                 onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
               >
                 {offlineMap}
@@ -303,8 +315,8 @@ export function TripPage({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              {!online && pending !== undefined && pending > 0 && (
-                <p className="trip-page__hint">{t("page.warningsStale")}</p>
+              {warningsStale && (
+                <p className="trip-page__hint">{warningsHint}</p>
               )}
               {canEditTrip(data) && (
                 <div className="trip-page__tools">
@@ -353,6 +365,12 @@ export function TripPage({
             void writeDeleteTrip(db, tripId).then(() => navigate({ to: "/" }), () => undefined);
           }}
         />
+      )}
+      {duplicateOpen && data && (
+        <NewTripFromSourceSheet source={{ kind: "trip", id: tripId, title: data.title }} onClose={() => setDuplicateOpen(false)} />
+      )}
+      {templateOpen && data && (
+        <SaveTemplateSheet tripId={tripId} tripTitle={data.title} onClose={() => setTemplateOpen(false)} />
       )}
       {shareOpen && <ShareDialog tripId={tripId} hasOrigin={data?.origin_place_id != null} onClose={() => setShareOpen(false)} />}
       {data && (

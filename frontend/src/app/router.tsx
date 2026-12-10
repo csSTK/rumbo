@@ -27,6 +27,7 @@ import { SignOutButton } from '../features/auth/SignOutButton'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
 import { NotificationBell } from '../features/notifications/NotificationBell'
+import { TemplatesPage } from '../features/templates/TemplatesPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { TripListPage } from '../features/trips/TripListPage'
 import { MembersPage } from '../features/trips/members/MembersPage'
@@ -217,6 +218,13 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => <DocumentsPage />,
   })
 
+  const templatesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/templates',
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: () => <TemplatesPage />,
+  })
+
   // Public: no session guard, and nothing here touches the sync engine or the local store.
   const sharedRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -273,7 +281,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, sharedRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, sharedRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

@@ -1,10 +1,12 @@
 import math
 import uuid
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from rumbo.integrations.geocoding.base import valid_bbox
+from rumbo.pois.emission_stickers import StickerRequirement
 from rumbo.pois.tolls import TollType
 
 
@@ -143,3 +145,13 @@ class AiHintsOut(BaseModel):
     ai: bool
     fallback_reason: Literal["no_key", "limit", "error"] | None = None
     hints: list[AiHintOut]
+
+
+class StickerOut(BaseModel):
+    """Low-emission sticker or registration for one country; names are localized by the client."""
+
+    country_code: str  # ISO 3166-1 alpha-2
+    sticker: str  # stable key, the client maps it to a localized name
+    requirement: StickerRequirement
+    info_url: str  # official https page
+    as_of: date  # when the entry was last checked against the linked page

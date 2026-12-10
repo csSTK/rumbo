@@ -80,3 +80,18 @@ describe('isRoutingUnavailable', () => {
     expect(isRoutingUnavailable(null)).toBe(false)
   })
 })
+
+describe('template error codes', () => {
+  it.each([
+    ['template_limit_reached', 409],
+    ['template_too_large', 413],
+    ['template_unsupported', 422],
+  ])('%s has its own en and de text, not the server message', (code, status) => {
+    for (const lng of ['en', 'de']) {
+      void i18n.changeLanguage(lng)
+      const text = apiErrorText(err(code, 'Server English.', status))
+      expect(text, `${lng} ${code}`).not.toBe('Server English.')
+      expect(text).not.toBe(`errors:codes.${code}`)
+    }
+  })
+})

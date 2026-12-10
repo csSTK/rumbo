@@ -58,3 +58,9 @@
 .trip-shell[data-section='story'] {
   padding-left: calc(var(--space-7) + var(--size-rail) + var(--space-3));
 }
+
+/* The assistant takes the whole desktop panel: the trip header (title, Edit, Delete) steps aside while it is open,
+   so its back button is never covered. `display: flex` of the header would beat the hidden attribute. */
+.trip-page[data-layout='desktop'] .trip-page__header[hidden] {
+  display: none;
+}

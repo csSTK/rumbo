@@ -135,6 +135,13 @@ class PlaceRow(SyncRow):
     bbox: tuple[float, float, float, float] | None
 
 
+class LezSnapshot(BaseModel):
+    osm_ref: str
+    name: str | None = None
+    country_code: str
+    website: str | None = None
+
+
 class RouteLegRow(SyncRow):
     trip_id: uuid.UUID
     # Origin legs (server-derived): from_stop_id is null for 'start', to_stop_id for 'end'.
@@ -148,6 +155,8 @@ class RouteLegRow(SyncRow):
     toll_countries: list[str]
     unpaved_m: int | None = None
     has_ferry: bool | None = None
+    # Zones the leg crosses (snapshot): null = not checked, [] = none.
+    low_emission_zones: list[LezSnapshot] | None = None
     computed_at: datetime
 
 

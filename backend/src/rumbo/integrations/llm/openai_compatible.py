@@ -234,6 +234,13 @@ class OpenAICompatibleClient(LlmClient):
 
     def _search_params(self, request: LlmRequest) -> dict[str, Any]:
         """Responses API request with the built-in ``web_search`` tool (text-only input)."""
+        if any(
+            isinstance(part, (ImagePart, DocumentPart))
+            for message in request.messages
+            if not isinstance(message.content, str)
+            for part in message.content
+        ):
+            raise LlmRequestError("Web search accepts text input only (no images or documents).")
         items = [m for message in request.messages for m in _messages(message)]
         web_tool: dict[str, Any] = {"type": "web_search"}
         if request.web_search_allowed_domains:

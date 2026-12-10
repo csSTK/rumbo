@@ -393,7 +393,7 @@ describe('ChatSheet', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
     })
 
-    it('shows the question once after an interrupted answer is sent again', async () => {
+    it('keeps the stored question once after an interrupted answer is sent again', async () => {
       const live = liveStream()
       let posts = 0
       stubApi({
@@ -410,10 +410,117 @@ describe('ChatSheet', () => {
       live.fail()
       await screen.findByRole('alert')
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Plan day 1'))
-      expect(screen.queryByText('Plan day 1')).toBeNull()
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1) // the stored question stays in the history
       await userEvent.click(screen.getByRole('button', { name: 'Send' }))
       await waitFor(() => expect(posts).toBe(2))
       expect(await screen.findAllByText('Plan day 1')).toHaveLength(1)
+    })
+
+    it('keeps one question, the alert, the text and focus when the reused resend is interrupted again', async () => {
+      const first = liveStream()
+      const second = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? first.response : second.response
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      second.fail()
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The answer was interrupted. Send your message again.'))
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
+    it('keeps one question, the text and focus when the reused resend gets a 409', async () => {
+      const first = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? first.response : busy()
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      await waitFor(() => expect(input).toBeEnabled())
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
+    it('shows unreachable, one question, the text and focus when the reused resend never reaches the server', async () => {
+      const first = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          if (posts === 1) return first.response
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      first.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the assistant.'))
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      await waitFor(() => expect(input).toHaveFocus())
+    })
+
+    it('shows both questions when the restored text is edited before sending', async () => {
+      const live = liveStream()
+      let posts = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json(posts ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posts += 1
+          return posts === 1 ? live.response : liveStream().response
+        },
+      })
+      renderSheet()
+      await send('Plan day 1')
+      live.fail()
+      await screen.findByRole('alert')
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      await waitFor(() => expect(input).toHaveValue('Plan day 1'))
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Plan day 2')
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(posts).toBe(2))
+      expect(await screen.findByText('Plan day 2')).toBeInTheDocument()
+      expect(screen.getByText('Plan day 1')).toBeInTheDocument()
     })
 
     it('drops the question and the half-written reply after a capped wait', async () => {
