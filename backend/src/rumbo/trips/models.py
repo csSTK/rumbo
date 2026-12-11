@@ -211,6 +211,15 @@ class TripMember(Base):
     count_in_visited: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
     )
+    # The invite link this member joined through (kept as NULL when the link is deleted).
+    joined_via_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "trip_invite_links.id",
+            ondelete="SET NULL",
+            name="fk_trip_members_joined_via_link_id_trip_invite_links",
+        ),
+        default=None,
+    )
 
 
 class Place(SyncMixin, Base):
@@ -486,6 +495,46 @@ class TripShareLink(IdTimestampMixin, Base):
     include_wishlist: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+
+
+class TripInviteLink(IdTimestampMixin, Base):
+    """Group 'join this trip' link with a role, expiry and use limit. Only the SHA-256 of the
+    token is stored; never synced."""
+
+    __tablename__ = "trip_invite_links"
+    __table_args__ = (
+        CheckConstraint(_in("role", ("editor", "viewer")), name="role"),
+        CheckConstraint("max_uses >= 1 AND max_uses <= 100", name="max_uses"),
+        CheckConstraint("use_count >= 0 AND use_count <= max_uses", name="use_count"),
+        UniqueConstraint("token_hash", name="uq_trip_invite_links_token_hash"),
+        # At most one active (not revoked) link per trip and role (the service locks the trip row).
+        Index(
+            "uq_trip_invite_links_one_active",
+            "trip_id",
+            "role",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE", name="fk_trip_invite_links_trip_id_trips"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            name="fk_trip_invite_links_created_by_user_id_users",
+        ),
+        default=None,
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int] = mapped_column()
+    use_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class TripInvite(IdTimestampMixin, Base):

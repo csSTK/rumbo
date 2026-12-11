@@ -46,5 +46,26 @@
     "showOriginHint": "Anyone with the link sees this place. Leave it off to keep your start and end private.",
     "includeWishlist": "Copy wishlist",
     "includeWishlistHint": "People who copy this trip get the wishlist with its notes. The shared page does not show it."
+  },
+  "join": {
+    "title": "You are invited",
+    "invitedBy": "{{name}} invited you to join this trip.",
+    "invitedNoName": "You are invited to join this trip.",
+    "role": "You would join as {{role}}.",
+    "signIn": "Sign in to join",
+    "signInHint": "Signing in may need an email invite from the trip owner on this server.",
+    "join": "Join trip",
+    "joining": "Joining…",
+    "open": "Open trip",
+    "alreadyMember": "You are already a member of this trip.",
+    "offline": "You are offline. Joining needs a connection.",
+    "loadFailed": "Could not load this invite. Check your connection and try again.",
+    "invalid": {
+      "title": "This invite link is no longer valid",
+      "text": "Ask the person who shared it for a new link.",
+      "home": "Go to start page"
+    },
+    "retry": "Try again",
+    "loading": "Loading invite…"
   }
 }

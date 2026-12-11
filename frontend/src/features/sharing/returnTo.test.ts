@@ -71,3 +71,17 @@ describe('returnTo open-redirect protection', () => {
     expect(takeReturnTo()).toEqual({ path: '/trips/abc', search: {} })
   })
 })
+
+describe('returnTo join links', () => {
+  it('accepts /join/<token> once', () => {
+    rememberReturnTo('/join/abc_DEF-1')
+    expect(takeReturnTo()).toEqual({ path: '/join/abc_DEF-1', search: {} })
+    expect(takeReturnTo()).toBeNull()
+  })
+
+  it.each(['/join/../x', '//host', '/join/abc?x=1', '/join/abc/../../evil'])('rejects %s', (path) => {
+    expect(isSafeReturnPath(path)).toBe(false)
+    rememberReturnTo(path)
+    expect(takeReturnTo()).toBeNull()
+  })
+})

@@ -12,12 +12,15 @@ from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router, get_router
-from rumbo.trips import clone, invites, service
+from rumbo.trips import clone, invite_links, invites, service
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.invite_limit import enforce_invite_limits
 from rumbo.trips.schemas import (
     DuplicateRequest,
     InvitationOut,
+    InviteLinkCreate,
+    InviteLinkCreated,
+    InviteLinkOut,
     InviteOut,
     InviteRequest,
     MemberOut,
@@ -138,6 +141,45 @@ async def revoke_invite(
     trip_id: uuid.UUID, invite_id: uuid.UUID, access: Owner, db: Db
 ) -> Response:
     await invites.revoke(db, access, invite_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{trip_id}/invite-links", status_code=status.HTTP_201_CREATED)
+async def create_invite_link(
+    trip_id: uuid.UUID,
+    body: InviteLinkCreate,
+    request: Request,
+    access: Owner,
+    db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InviteLinkCreated:
+    invite_links.enforce_invite_link_limit(request, settings, access.user.id)
+    return await invite_links.create_link(db, settings, access, body)
+
+
+@router.get("/{trip_id}/invite-links")
+async def list_invite_links(trip_id: uuid.UUID, access: Owner, db: Db) -> list[InviteLinkOut]:
+    return await invite_links.list_links(db, access.trip.id)
+
+
+@router.post("/{trip_id}/invite-links/{link_id}/rotate")
+async def rotate_invite_link(
+    trip_id: uuid.UUID,
+    link_id: uuid.UUID,
+    request: Request,
+    access: Owner,
+    db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InviteLinkCreated:
+    invite_links.enforce_invite_link_limit(request, settings, access.user.id)
+    return await invite_links.rotate_link(db, settings, access, link_id)
+
+
+@router.delete("/{trip_id}/invite-links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_invite_link(
+    trip_id: uuid.UUID, link_id: uuid.UUID, access: Owner, db: Db
+) -> Response:
+    await invite_links.revoke_link(db, access, link_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -24,6 +24,16 @@ describe('apiFetch referrer on the public share page', () => {
     expect(fn.mock.calls[1]![1]?.referrerPolicy).toBe('no-referrer')
   })
 
+  it('sends no referrer from /join/<token> too', async () => {
+    window.history.replaceState(null, '', '/join/tok')
+    const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(Response.json({})))
+    vi.stubGlobal('fetch', fn)
+    await apiFetch('/join/tok')
+    await apiFetchBytes('/x')
+    expect(fn.mock.calls[0]![1]?.referrerPolicy).toBe('no-referrer')
+    expect(fn.mock.calls[1]![1]?.referrerPolicy).toBe('no-referrer')
+  })
+
   it('leaves the page default on other routes', async () => {
     window.history.replaceState(null, '', '/trips/1')
     const fn = mockFetch(Response.json({}))

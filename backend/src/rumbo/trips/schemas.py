@@ -218,6 +218,47 @@ class InviteOut(BaseModel):
     created_at: datetime
 
 
+class InviteLinkCreate(BaseModel):
+    """Create a group invite link: never the owner role; expiry from a fixed set."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["editor", "viewer"]
+    expires_in_days: Literal[1, 7, 14, 30] = 7
+    max_uses: int = Field(default=20, ge=1, le=100)
+
+
+class InviteLinkMember(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    display_name: str
+
+
+class InviteLinkOut(BaseModel):
+    """An active invite link as the owner sees it. Never carries the token or its hash."""
+
+    id: uuid.UUID
+    role: Literal["editor", "viewer"]
+    expires_at: datetime
+    max_uses: int
+    use_count: int
+    created_at: datetime
+    members: list[InviteLinkMember]
+
+
+class InviteLinkCreated(BaseModel):
+    """Response of create and rotate: the only time the token and URL are shown."""
+
+    id: uuid.UUID
+    role: Literal["editor", "viewer"]
+    expires_at: datetime
+    max_uses: int
+    use_count: int
+    created_at: datetime
+    token: str
+    url: str
+
+
 class InvitationOut(BaseModel):
     """A pending invite as the invitee sees it."""
 

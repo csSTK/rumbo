@@ -9,6 +9,7 @@ import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { InviteLinksSection } from "./InviteLinksSection";
 import {
   changeRole,
   inviteMember,
@@ -322,6 +323,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
               </button>
             </form>
           )}
+          {isOwner && <InviteLinksSection tripId={tripId} />}
           {invited && (
             <p role="status" className="members__success">
               {t("invited", { email: invited })}

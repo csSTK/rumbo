@@ -1167,3 +1167,102 @@ button.participants__chip:focus-visible {
 .trip-section__panel[hidden] {
   display: none;
 }
+
+.split-drive__night {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.split-drive__legend {
+  padding: 0;
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-title-leading);
+  color: var(--color-ink);
+}
+
+.split-drive__drive,
+.split-drive__empty {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.split-drive__candidate {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  min-height: var(--size-touch);
+  padding: var(--space-3) 0;
+  cursor: pointer;
+}
+
+.split-drive__radio {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin: var(--space-1) 0 0;
+  accent-color: var(--color-accent);
+}
+
+.split-drive__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.split-drive__name {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.split-drive__meta {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.split-drive__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.split-drive__tag {
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-glass-soft);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.split-drive__tag[data-state="yes"] {
+  color: var(--color-ink);
+}
+
+.split-drive__undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.split-drive__candidate:has(.split-drive__radio:focus-visible) {
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-focus);
+}

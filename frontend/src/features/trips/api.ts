@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { currentFormatters, i18n } from "../../shared/i18n";
+import type { OvernightSuggestions } from "./day/splitDriveTypes";
 
 export type TravelStyle = "road_trip" | "backpacking" | "city_trip";
 export type VehicleProfile = "car" | "camper" | "ev" | "motorbike";
@@ -434,3 +435,8 @@ export const scheduleQuery = (tripId: string, dayId: string) =>
 
 /** Query key prefix of every day's schedule of a trip, to refetch them after edits synced. */
 export const scheduleKeys = (tripId: string) => ['schedule', tripId] as const
+
+/** Where to cut a too-long drive day and places to sleep there (editors, road trips; online only). */
+export function fetchOvernightSuggestions(tripId: string, dayId: string): Promise<OvernightSuggestions> {
+  return apiFetch<OvernightSuggestions>(`/trips/${tripId}/days/${dayId}/overnight-suggestions`, { method: "POST" });
+}

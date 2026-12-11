@@ -25,6 +25,7 @@
     "member_has_budget_entries": "Settle or reassign this member's expenses first.",
     "trip_currency_locked": "The trip currency cannot change once the trip has expenses or settlements.",
     "rate_limited": "{{message}}",
+    "invite_link_exists": "An invite link for this role already exists. Rotate it to get a new one.",
     "transit_not_configured": "Public transport plans are not set up on this server.",
     "transit_daily_limit": "The daily limit for public transport plans is reached. Try again later.",
     "transit_city_trip_only": "Public transport plans are only available for city trips.",
@@ -38,7 +39,9 @@
     "unauthorized": "{{message}}",
     "validation_error": "{{message}}",
     "bad_request": "{{message}}",
-    "network": "Could not reach the server. Check your connection and try again."
+    "network": "Could not reach the server. Check your connection and try again.",
+    "trip_full": "This trip has reached its member limit.",
+    "invite_link_invalid": "This invite link is no longer valid."
   },
   "run": {
     "ai_key_removed": "{{message}}",

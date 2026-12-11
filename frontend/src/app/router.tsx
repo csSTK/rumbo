@@ -10,6 +10,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 import { SharedTripPage } from '../features/sharing/SharedTripPage'
+import { JoinPage } from '../features/sharing/JoinPage'
 import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
@@ -258,6 +259,23 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
+  // Public like /shared: the preview needs no session; joining is an explicit click on the page.
+  const joinRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/join/$token',
+    component: function Join() {
+      const { token } = joinRoute.useParams()
+      const navigate = useNavigate()
+      return (
+        <JoinPage
+          token={token}
+          onJoined={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+          onNeedSignIn={() => void navigate({ to: '/login' })}
+        />
+      )
+    },
+  })
+
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/login',
@@ -305,7 +323,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

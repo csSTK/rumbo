@@ -24,6 +24,7 @@
     "poll_closed": { "title": "Abstimmung beendet", "body": "Die Abstimmung in {{trip}} ist beendet. Sieh dir das Ergebnis an." },
     "poll_started": { "title": "Neue Abstimmung", "body": "In {{trip}} läuft eine neue Abstimmung. Gib deine Stimme ab." },
     "trip_invite": { "title": "Einladung zu einer Reise", "body": "Du wurdest zu {{trip}} eingeladen." },
+    "member_joined": { "title": "Neues Mitglied", "body": "{{name}} ist {{trip}} per Link beigetreten." },
     "check_in": { "title": "Zeit zum Einchecken", "body": "Online-Check-in ist meist jetzt offen: {{mode}} um {{time}} ({{trip}})." },
     "time_to_leave": { "title": "Zeit zum Aufbruch", "body": "Brich rechtzeitig auf: {{mode}} um {{time}} ({{trip}})." },
     "lodging_check_out": { "title": "Heute Check-out", "body": "Heute checkst du aus: {{place}} ({{trip}})." },
@@ -52,7 +53,7 @@
       "settle_up": {"title": "Ausgleichen", "description": "Erinnerungen an offene Salden in deinen Reisen."},
       "document_expiry": {"title": "Ablauf von Dokumenten", "description": "Ein Dokument wie dein Reisepass läuft bald ab."},
       "poll_closed": {"title": "Abstimmungen", "description": "Eine Abstimmung in einer deiner Reisen beginnt oder endet."},
-      "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein."},
+      "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein oder tritt deiner Reise über einen Einladungslink bei."},
       "reminders": {"title": "Erinnerungen", "description": "Check-in, Abfahrt und Check-out an deinen Reisetagen."}
     }
   }
