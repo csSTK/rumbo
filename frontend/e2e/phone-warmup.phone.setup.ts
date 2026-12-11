@@ -30,6 +30,7 @@ function backend(api: ApiMock) {
   api.mock('GET', `/api/trips/${T}/feasibility`, { body: [] })
   api.mock('GET', `/api/trips/${T}/members`, { body: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }] })
   api.mock('GET', `/api/trips/${T}/invites`, { body: [] })
+  api.mock('GET', `/api/trips/${T}/invite-links`, { body: [] })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/documents', { body: [] })
   api.mock('GET', '/api/templates', { body: [] })
