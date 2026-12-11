@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect as baseExpect, test } from './fixtures/api'
 import { appRendered, blockTiles, boxSettled, line, LOAD, MAP_SPEC_TIMEOUT, scrollIdle, touch, type Point } from './fixtures/phone'
 import { withoutWebGL } from './fixtures/tiles'
+import { mockMembersPage } from './fixtures/members'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const expect = baseExpect
@@ -61,6 +62,7 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
     body: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }],
   })
   api.mock('GET', `/api/trips/${TRIP_ID}/invites`, { body: [] })
+  mockMembersPage(api, TRIP_ID)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('GET', '/api/auth/me', {
     body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },

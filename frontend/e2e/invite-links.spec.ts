@@ -1,5 +1,6 @@
 import type { Page, Request } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { mockMembersPage } from './fixtures/members'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const id = '11111111-1111-4111-8111-111111111111'
@@ -49,6 +50,7 @@ test('owner creates, copies and revokes an invite link', async ({ page, api, con
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
   api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }] })
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
+  mockMembersPage(api, id)
   api.mock('GET', `/api/trips/${id}/invite-links`, { body: [] })
   api.mock('POST', `/api/trips/${id}/invite-links`, {
     status: 201,
