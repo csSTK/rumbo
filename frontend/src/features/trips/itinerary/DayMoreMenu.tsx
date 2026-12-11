@@ -26,6 +26,8 @@ interface Props {
   onAddTransport?: () => void;
   /** Opens Optimise order; omitted when the day has fewer than two movable stops or for viewers. */
   onOptimise?: () => void;
+  /** Opens Split this drive; omitted unless an editor opens a too-long drive day of a road trip. */
+  onSplitDrive?: () => void;
   onMoveDay: (dayId: string, position: number) => void;
   /** Called after the user confirmed the delete. */
   onRemoveDay: (dayId: string) => void;
@@ -56,6 +58,7 @@ export function DayMoreMenu({
   travelDay,
   onAddTransport,
   onOptimise,
+  onSplitDrive,
   onMoveDay,
   onRemoveDay,
   onAddIdea,
@@ -90,6 +93,13 @@ export function DayMoreMenu({
           <div className="day-sheet__manage">
             <button type="button" className="day-sheet__secondary" onClick={() => setStartingVote(true)}>
               {t("more.startVote")}
+            </button>
+          </div>
+        )}
+        {onSplitDrive && (
+          <div className="day-sheet__manage">
+            <button type="button" className="day-sheet__secondary" onClick={onSplitDrive}>
+              {t("splitDrive.action")}
             </button>
           </div>
         )}

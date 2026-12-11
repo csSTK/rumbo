@@ -13,6 +13,7 @@ class PoiCategory(StrEnum):
     FUEL = "fuel"
     CHARGING = "charging"
     HOSTEL = "hostel"
+    HOTEL = "hotel"  # tourism=hotel and tourism=motel
     GUEST_HOUSE = "guest_house"
     # City sights; unnamed features are dropped by the Overpass adapter.
     SIGHT = "sight"

@@ -67,6 +67,7 @@ async def test_around_query_shape_per_category() -> None:
     [
         (PoiCategory.CHARGING, "charging_station"),
         (PoiCategory.HOSTEL, "hostel"),
+        (PoiCategory.HOTEL, "^(hotel|motel)$"),
         (PoiCategory.GUEST_HOUSE, "guest_house"),
     ],
 )
@@ -795,3 +796,17 @@ async def test_emission_zone_overflowing_numbers_drop_only_that_element() -> Non
     c = _client(lambda r: httpx.Response(200, content=body.encode()))
     zones = await c.search_emission_zones(_BBOX)
     assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+@pytest.mark.parametrize("tourism", ["hotel", "motel"])
+async def test_hotels_and_motels_are_categorised_as_hotel(tourism: str) -> None:
+    element = {
+        "type": "node",
+        "id": 6,
+        "lat": 1,
+        "lon": 2,
+        "tags": {"tourism": tourism, "name": "Casa"},
+    }
+    out = await _client(_ok([element])).search_around((0, 0), 1000, [PoiCategory.HOTEL])
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/6", "Casa", PoiCategory.HOTEL)]
+    assert out[0].services is None

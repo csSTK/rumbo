@@ -4,7 +4,7 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
-import { RumboDb } from './db'
+import { RumboDb, SYNC_TABLES } from './db'
 import { enqueueChange } from './outbox'
 import {
   readDays,
@@ -18,6 +18,7 @@ import {
   writeSetStayNights,
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
+import { readSplitUndoState, writeSplitDrive, writeUndoSplitDrive } from '../../features/trips/day/splitDrive'
 import { onUnauthorized } from '../api/unauthorized'
 import { addSyncErrors, clearSyncErrors, getSyncErrors, getSyncBlocked, setSyncBlocked } from './syncState'
 
@@ -2093,5 +2094,209 @@ describe('pull of fuel settings', () => {
     await engine.syncNow()
     expect(await db.trips.get(T1)).toMatchObject(fuel)
     expect((await readTrip(db, T1)).trip).toMatchObject(fuel)
+  })
+})
+
+describe('split drive (rumbo-1g4.3): push order the server needs', () => {
+  const day = (id: string, position: number, extra: Record<string, unknown> = {}) => ({
+    id, version: 2, trip_id: T1, position, title: null, notes: null, overnight_stop_id: null, stay_id: 'st1', lodging_id: null, deleted_at: null, ...extra,
+  })
+  const stopRow = (id: string, day_id: string, position: number) => ({
+    id, version: 3, day_id, place_id: 'pl', position, kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual', deleted_at: null,
+  })
+  const place = (id: string) => ({ id, name: id, longitude: 0, latitude: 0, address: null, country_code: 'ES', timezone: 'Europe/Madrid', category: 'hotel', bbox: null })
+  const candidate = (id: string) => ({ place: place(id), category: 'hotel', distance_m: 1, services: null, has_charger_nearby: false })
+  const suggestion = () => ({
+    travel_style: 'road_trip', limit_minutes: 480, total_minutes: 900,
+    nights: [{ index: 1, longitude: 0, latitude: 0, drive_minutes: 400, stop_ids: ['a'], candidates: [candidate('c1')] }],
+    last_part_minutes: 500, last_part_stop_ids: ['b', 'c'],
+  })
+
+  async function seed(lodgingDays: string[]) {
+    await db.setMeta('cursor', 'c')
+    await db.trips.put(tripRow({ start_date: '2026-12-01', end_date: '2026-12-03' }))
+    await db.memberships.put({ trip_id: T1, role: 'editor' })
+    await db.stays.put({ id: 'st1', version: 1, trip_id: T1, place_id: 'pl', position: 0, nights: 3, notes: null, deleted_at: null })
+    await db.lodgings.put({ id: 'L1', version: 1, trip_id: T1, place_id: 'pl', booking_id: null, notes: 'keep', deleted_at: null })
+    await db.places.put({ id: 'pl', version: 1, name: 'pl', longitude: 0, latitude: 0, country_code: 'ES', deleted_at: null })
+    await db.days.bulkPut([day('d1', 0, { lodging_id: lodgingDays.includes('d1') ? 'L1' : null, overnight_stop_id: 'c' }), day('d2', 1, { lodging_id: lodgingDays.includes('d2') ? 'L1' : null }), day('d3', 2)])
+    await db.stops.bulkPut([stopRow('a', 'd1', 0), stopRow('b', 'd1', 1), stopRow('c', 'd1', 2)])
+  }
+
+  /** Pushes until quiet; answers every change as applied with the local row (the server's answer to a clean push), and records the order. */
+  async function syncAll(conflictOnce?: { key: string; version: number }) {
+    const pushes: string[][] = []
+    const local = new Map<string, Record<string, unknown>>()
+    for (const t of db.tables) for (const r of await t.toArray()) local.set(`${t.name}:${(r as { id: string }).id}`, r as Record<string, unknown>)
+    let conflicted = false
+    route({
+      post: (body) => {
+        // The server applies one push in table order (then request order), whatever order the client sent.
+        const serverOrder = [...body.changes].sort((x, y) => SYNC_TABLES.indexOf(x.table as never) - SYNC_TABLES.indexOf(y.table as never))
+        pushes.push(serverOrder.map((c) => `${c.table}:${c.id}${c.deleted ? ':delete' : ''}${c.base_version === null ? ':create' : ''}`))
+        return Response.json({
+          results: body.changes.map((c) => {
+            const key = `${c.table}:${c.id}`
+            const row = { ...(local.get(key) ?? {}), id: c.id, version: ((c.base_version as number | null) ?? 0) + 1 }
+            if (conflictOnce && key === conflictOnce.key && !conflicted) {
+              conflicted = true
+              return { table: c.table, id: c.id, status: 'conflict', row: { ...row, version: conflictOnce.version, deleted_at: null } }
+            }
+            return { table: c.table, id: c.id, status: 'applied', row: { ...row, deleted_at: c.deleted ? NOW : null } }
+          }),
+        })
+      },
+    })
+    await engine.syncNow()
+    return pushes
+  }
+
+  const indexOf = (order: string[], prefix: string) => order.findIndex((k) => k.startsWith(prefix))
+
+  it('never moves a lodging day by day: the old row stays on day 1 and a fresh row takes the last part', async () => {
+    await seed(['d1', 'd2'])
+    const result = await writeSplitDrive(db, T1, 'd1', suggestion())
+    if (result.status !== 'applied') throw new Error('refused')
+    const [n1] = result.newDayIds
+    expect((await db.outbox.get('days:d1'))!.data.lodging_id).toBeUndefined()
+    const order = (await syncAll()).flat()
+    // day 1 is not re-pointed (the old lodging keeps it); day 2 leaves the old lodging for the fresh copy BEFORE a new day is
+    // inserted between them (the server rejects a create that splits a lodging's days), then the new last day is created with the copy
+    const lodgingPushes = order.filter((k) => k.startsWith('lodgings:'))
+    expect(lodgingPushes).toHaveLength(2)
+    expect(lodgingPushes).toContain('lodgings:L1')
+    expect(lodgingPushes.filter((k) => k.endsWith(':create'))).toHaveLength(1)
+    expect(indexOf(order, 'days:d2')).toBeLessThan(indexOf(order, `days:${n1}:create`))
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('pushes the Undo in steps: stops back, then the day deletes and lodging restore, then the lodging deletes', async () => {
+    await seed(['d1', 'd2'])
+    const result = await writeSplitDrive(db, T1, 'd1', suggestion())
+    if (result.status !== 'applied') throw new Error('refused')
+    const [n1] = result.newDayIds
+    await syncAll()
+    expect(await readSplitUndoState(db, 'd1')).toBe('available')
+    expect(await writeUndoSplitDrive(db, 'd1')).toBe(true)
+    const pushes = await syncAll()
+    const at = (key: string) => pushes.findIndex((p) => p.some((k) => k.startsWith(key)))
+    // no stop is lost with a deleted day: the stops move back in an earlier push
+    expect(at('stops:b')).toBeGreaterThan(-1)
+    expect(at('stops:b')).toBeLessThan(at(`days:${n1}:delete`))
+    expect(at('stops:c')).toBeLessThan(at(`days:${n1}:delete`))
+    // day 2 moves back (and takes the old lodging) only after the new day is gone; the lodging deletes come last (a deleted lodging bumps its days)
+    expect(at('days:d2')).toBeGreaterThan(at(`days:${n1}:delete`))
+    const lodgingDelete = pushes.findIndex((p) => p.some((k) => k.startsWith('lodgings:') && k.endsWith(':delete')))
+    expect(lodgingDelete).toBeGreaterThan(at('days:d2'))
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('holds an entry marked "after" until the entries it waits for are acknowledged, then pushes it in the next round', async () => {
+    await seed([])
+    await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+    await enqueueChange(db, 'days', 'd3', { title: 'y' })
+    await db.outbox.update('days:d3', { after: ['stops:a'] })
+    const pushes = await syncAll()
+    expect(pushes).toEqual([['stops:a'], ['days:d3']])
+  })
+
+  it('retries a new day delete once on the server version when our own stop move bumped it', async () => {
+    await seed(['d1'])
+    const result = await writeSplitDrive(db, T1, 'd1', suggestion())
+    if (result.status !== 'applied') throw new Error('refused')
+    const [n1] = result.newDayIds
+    await syncAll()
+    await writeUndoSplitDrive(db, 'd1')
+    const pushes = await syncAll({ key: `days:${n1}`, version: 9 })
+    const deletes = pushes.flat().filter((k) => k === `days:${n1}:delete`)
+    expect(deletes.length).toBe(2)
+    expect((await db.outbox.toArray()).filter((e) => e.conflict)).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps a real conflict when somebody else changed the new day (title, not our own effects)', async () => {
+    await seed(['d1'])
+    const result = await writeSplitDrive(db, T1, 'd1', suggestion())
+    if (result.status !== 'applied') throw new Error('refused')
+    const [n1] = result.newDayIds
+    await syncAll()
+    await writeUndoSplitDrive(db, 'd1')
+    const row = { ...(await db.days.get(n1))!, title: 'Theirs' }
+    // the server's row carries a foreign title: the delete must not silently tombstone it
+    const local = row
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) =>
+            c.id === n1
+              ? { table: c.table, id: c.id, status: 'conflict', row: { ...local, version: 9, deleted_at: null } }
+              : { table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 5, deleted_at: c.deleted ? NOW : null } },
+          ),
+        }),
+    })
+    await engine.syncNow()
+    expect((await db.outbox.toArray()).filter((e) => e.conflict).map((e) => e.key)).toEqual([`days:${n1}`])
+  })
+
+  it('rebases a marked update once when only our own effects moved the server row, and keeps a foreign change a conflict', async () => {
+    await seed([])
+    const answer = (serverRow: Record<string, unknown>) => {
+      let first = true
+      route({
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => {
+              if (first) {
+                first = false
+                return { table: c.table, id: c.id, status: 'conflict', row: serverRow }
+              }
+              return { table: c.table, id: c.id, status: 'applied', row: { ...serverRow, version: 10 } }
+            }),
+          }),
+      })
+    }
+    const d2 = (await db.days.get('d2'))!
+    await enqueueChange(db, 'days', 'd2', { position: 0 })
+    await db.outbox.update('days:d2', { rebaseOnConflict: true })
+    answer({ ...d2, version: 7, position: 5, overnight_stop_id: 'x' }) // own effects only
+    await engine.syncNow()
+    expect(await db.outbox.get('days:d2')).toBeUndefined()
+
+    await enqueueChange(db, 'days', 'd3', { position: 0 })
+    await db.outbox.update('days:d3', { rebaseOnConflict: true })
+    answer({ ...(await db.days.get('d3'))!, version: 7, title: 'Theirs' }) // a foreign edit
+    await engine.syncNow()
+    expect((await db.outbox.get('days:d3'))!.conflict).toBeDefined()
+  })
+
+  it('keeps a foreign overnight_stop_id change a conflict when the entry itself writes that column', async () => {
+    await seed([])
+    const before = (await db.days.get('d2'))!
+    await enqueueChange(db, 'days', 'd2', { position: 0, overnight_stop_id: null })
+    await db.outbox.update('days:d2', { rebaseOnConflict: true })
+    let first = true
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) => {
+            const row = { ...before, version: 7, overnight_stop_id: 'theirs' }
+            if (!first) return { table: c.table, id: c.id, status: 'applied', row: { ...row, version: 10 } }
+            first = false
+            return { table: c.table, id: c.id, status: 'conflict', row }
+          }),
+        }),
+    })
+    await engine.syncNow()
+    expect((await db.outbox.get('days:d2'))!.conflict).toBeDefined()
+  })
+
+  it('does not rebase a delete of a day that was not marked (a real conflict stays one)', async () => {
+    await seed([])
+    await writeSplitDrive(db, T1, 'd1', suggestion())
+    await syncAll()
+    const { writeDeleteDay } = await import('../../features/trips/local')
+    await writeDeleteDay(db, 'd3')
+    await syncAll({ key: 'days:d3', version: 9 })
+    expect((await db.outbox.toArray()).filter((e) => e.conflict).map((e) => e.key)).toEqual(['days:d3'])
   })
 })

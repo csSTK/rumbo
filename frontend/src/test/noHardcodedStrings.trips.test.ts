@@ -9,6 +9,7 @@ describe('no hard-coded user-visible strings in trips and map', () => {
         // RangeError guards in trips/local.ts. Never shown: the callers (CreateTripSheet, useDayEdits) catch and show
         // their own translated failure line, and the stay forms validate the nights first.
         'A stay needs 1 to {} nights.',
+        'The day to insert after is not a day of the trip.',
         // Errors of the offline tile download. Never shown: OfflineMapControl catches them and shows a translated 'failed' phase.
         'Map style unavailable ({})',
         'Tile download failed ({})',

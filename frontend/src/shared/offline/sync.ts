@@ -18,7 +18,7 @@ const MAX_CHANGES = 500
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
 const MAX_PLACE_CREATES = 50
 const MAX_ENTRY_FAILURES = 3
-const MAX_PUSH_ROUNDS = 5
+const MAX_PUSH_ROUNDS = 8
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
 const CURSOR_KEY = 'cursor'
@@ -75,10 +75,26 @@ function positionRank(e: OutboxEntry): number {
  * detaches the row's live days (and bumps their version), so the client's own day changes (deletes,
  * `stay_id`/`lodging_id: null`) must land first or they would conflict on the old base version.
  * A lodging create goes before the days that point at it (it is ahead of `days` in SYNC_TABLES).
+ * The server itself applies one push in table order (stays, lodgings, days, stops, ...), so this order only decides
+ * between pushes (chunks and rounds); what must wait for another table is held with `OutboxEntry.after`.
  */
 function tableRank(e: OutboxEntry): number {
   const table = (e.table === 'stays' || e.table === 'lodgings') && e.deleted ? 'days' : e.table
   return SYNC_TABLES.indexOf(table) + (table !== e.table ? 0.5 : 0)
+}
+
+/** Columns our own push order moves on the server (neighbour resequencing, a stop leaving clears the overnight stop, version bumps). */
+const OWN_EFFECTS = new Set(['version', 'updated_at', 'position'])
+
+/**
+ * True when the server row differs from the row we based the change on only in columns our own pushes explain: nobody else edited it.
+ * overnight_stop_id counts as ours only when the entry does not write it itself (an undo restoring it must see a foreign change).
+ */
+function onlyOurOwnChanges(before: SyncedRow | null | undefined, server: SyncedRow, written: Record<string, unknown>): boolean {
+  if (!before) return false
+  return [...new Set([...Object.keys(before), ...Object.keys(server)])].every(
+    (k) => OWN_EFFECTS.has(k) || (k === 'overnight_stop_id' && !(k in written)) || JSON.stringify(before[k] ?? null) === JSON.stringify(server[k] ?? null),
+  )
 }
 
 /**
@@ -304,7 +320,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put(server)
           }
         } else if (result.status === 'conflict') {
-          await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
+          if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row, entry.data)) {
+            // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.
+            await db.outbox.put({ ...current, rebaseOnConflict: false, base_version: result.row.version })
+            followUps = true
+          } else await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
         } else {
           if (unchanged) await db.outbox.delete(entry.key)
           const before = current.before
@@ -337,13 +357,16 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const held = heldIds(all)
     const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e)).map((e) => e.id))
     const overnight = deferredOvernightKeys(all)
+    const keys = new Set(all.map((e) => e.key))
+    const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
     const pending = all
-      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !holdsOnlyOvernight(e, overnight))
+      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !holdsOnlyOvernight(e, overnight) && !waiting.has(e.key))
       .sort(
         (a, b) =>
           tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
       )
-    let followUps = pending.length < all.filter((e) => !e.conflict && !e.quarantined && !held.has(e.id)).length // a held-back overnight needs another round
+    // A held-back overnight, or an entry waiting for others (`after`), needs another round once something was pushed.
+    let followUps = pending.length < all.filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !waiting.has(e.key)).length || (waiting.size > 0 && pending.length > 0)
     let failure: ApiError | null = null
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
