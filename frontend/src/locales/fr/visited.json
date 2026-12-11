@@ -1,0 +1,34 @@
+{
+  "title": "Où je suis allé",
+  "loadError": "Impossible de charger tes voyages.",
+  "offline": "Tu es hors ligne et rien n’est encore enregistré sur cet appareil. Ouvre cette page une fois en ligne.",
+  "planTrip": "Planifier un voyage",
+  "retry": "Réessayer",
+  "stale": "Ces données sont peut-être périmées. Dernière mise à jour : {{date}}.",
+  "emptyTitle": "Rien ici pour l’instant",
+  "emptyText": "Les jours écoulés de tes voyages apparaissent ici, avec les pays et les lieux que tu as visités.",
+  "yearsLabel": "Année",
+  "allYears": "Toutes",
+  "stats": {
+    "label": "Résumé",
+    "countries": "Pays",
+    "places": "Lieux",
+    "trips": "Voyages",
+    "nights": "Nuits",
+    "kmDriven": "En voiture",
+    "kmOther": "Autres transports",
+    "firstTrip": "Premier voyage",
+    "latestTrip": "Dernier voyage",
+    "km": "{{value}} km",
+    "tripOn": "{{name}}, {{date}}"
+  },
+  "map": {
+    "label": "Carte du monde des pays et des lieux que tu as visités"
+  },
+  "countries": {
+    "title": "Pays",
+    "tripCount_one": "{{count}} voyage",
+    "tripCount_many": "{{count}} voyages",
+    "tripCount_other": "{{count}} voyages"
+  }
+}

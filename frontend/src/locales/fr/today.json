@@ -1,0 +1,103 @@
+{
+  "back": "Aperçu du voyage",
+  "loadFailed": "Impossible de charger ce voyage.",
+  "seeOverview": "Voir l’aperçu du voyage",
+  "noDates": {
+    "title": "Pas encore de dates",
+    "text": "Ajoute des dates au voyage pour voir ce qui est prévu aujourd’hui."
+  },
+  "before": {
+    "title": "Pas encore commencé",
+    "text_one": "Ton voyage commence dans {{count}} jour. Aujourd’hui s’affichera ici une fois en route.",
+    "text_many": "Ton voyage commence dans {{count}} jours. Aujourd’hui s’affichera ici une fois en route.",
+    "text_other": "Ton voyage commence dans {{count}} jours. Aujourd’hui s’affichera ici une fois en route."
+  },
+  "after": {
+    "title": "Bon retour",
+    "text": "Ce voyage est terminé. Ouvre l’aperçu pour le revivre."
+  },
+  "empty": {
+    "title": "Rien de prévu aujourd’hui",
+    "text": "Ajoute des étapes à ce jour dans l’aperçu du voyage."
+  },
+  "day": "Jour {{n}}",
+  "stay": "{{place}} · Nuit {{n}} sur {{total}}",
+  "travelDay": "Jour de voyage",
+  "nextLeg": "Prochain trajet",
+  "next": "Suivant",
+  "timeMissingWalking": "Durée à pied pas encore disponible",
+  "timeMissingDriving": "Durée en voiture pas encore disponible",
+  "retry": "Réessayer",
+  "routingUnavailable": "Calcul d’itinéraire indisponible",
+  "openMaps": "Ouvrir dans Plans",
+  "takeTransit": "Y aller en transports en commun",
+  "transit": {
+    "now": "Transports en commun maintenant",
+    "refresh": "Actualiser",
+    "departed": "Cette correspondance est déjà partie."
+  },
+  "allDone": "Tout est fait pour aujourd’hui.",
+  "stops": "Étapes du jour",
+  "lodging": {
+    "title": "Hébergement de ce soir",
+    "checkIn": "Arrivée",
+    "checkInAt": "Arrivée à partir de {{time}}",
+    "checkOut": "Départ",
+    "night": "Nuit {{n}} sur {{total}}"
+  },
+  "bookings": {
+    "title": "Réservations du jour",
+    "none": "Aucune réservation aujourd’hui.",
+    "show": "Afficher le billet",
+    "hide": "Masquer le billet"
+  },
+  "spending": {
+    "title": "Dépenses du jour",
+    "over": "Budget dépassé",
+    "converted": "Certains montants sont convertis après la synchronisation.",
+    "add": "Ajouter une dépense"
+  },
+  "nextDay": "+{{count}}",
+  "events": {
+    "stay": { "start": "Arrivée", "end": "Départ", "ongoing": "Sur place" },
+    "transport": { "start": "Départ", "end": "Arrivée", "ongoing": "En cours" },
+    "rental": { "start": "Prise en charge", "end": "Restitution", "ongoing": "Loué" },
+    "generic": { "start": "Début", "end": "Fin", "ongoing": "En cours" }
+  },
+  "participants": {
+    "joining": "Participent aujourd’hui : {{names}}",
+    "nobody": "Personne ne participe aujourd’hui.",
+    "skipping": "Tu ne participes pas aujourd’hui."
+  },
+  "pretrip": {
+    "packing": {
+      "title": "Bagages",
+      "progress": "{{checked}} sur {{total}} articles prêts",
+      "mine": "Les miens : {{checked}} sur {{total}}",
+      "open": "Ouvrir la liste de bagages"
+    },
+    "documents": {
+      "title_one": "{{count}} document expire avant la fin du voyage",
+      "title_many": "{{count}} documents expirent avant la fin du voyage",
+      "title_other": "{{count}} documents expirent avant la fin du voyage",
+      "row": "{{title}} · {{date}}",
+      "open": "Ouvrir les documents"
+    },
+    "lodging": {
+      "title": "Où dormir",
+      "count_one": "{{count}} nuit sans hébergement",
+      "count_many": "{{count}} nuits sans hébergement",
+      "count_other": "{{count}} nuits sans hébergement",
+      "add": "Ajouter un hébergement"
+    },
+    "balance": {
+      "title": "Soldes en cours",
+      "open_one": "{{count}} paiement encore en attente",
+      "open_many": "{{count}} paiements encore en attente",
+      "open_other": "{{count}} paiements encore en attente",
+      "owedToMe": "Le groupe te doit {{amount}}",
+      "iOwe": "Tu dois {{amount}}",
+      "link": "Ouvrir le budget"
+    }
+  }
+}
