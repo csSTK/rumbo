@@ -1,0 +1,30 @@
+{
+  "title": "Rainy day? Indoor ideas",
+  "category": {
+    "museum": "Museum",
+    "aquarium": "Aquarium",
+    "indoor_pool": "Indoor pool",
+    "thermal_bath": "Thermal bath",
+    "cinema": "Cinema",
+    "climbing_hall": "Climbing hall",
+    "mall": "Mall",
+    "covered_market": "Covered market",
+    "library": "Library",
+    "cafe": "Cafe",
+    "other": "Indoors"
+  },
+  "hoursUnknown": "Hours unknown",
+  "openToday": "Open today",
+  "outdated": "May be outdated",
+  "outdatedAsOf": "May be outdated, as of {{time}}",
+  "offlineNone": "Indoor ideas need a connection once. Open this screen online to keep them.",
+  "empty": "Nothing open nearby found.",
+  "rate": "Too many searches. Try again in a minute.",
+  "loadFailed": "Could not load indoor ideas. Try again later.",
+  "showOnMap": "Show {{name}} on the map",
+  "addToDay": "Add {{name}} to this day",
+  "alreadyAdded": "{{name}} is added",
+  "added": "Added {{name}} to this day.",
+  "addFailed": "Could not add {{name}}.",
+  "moreActions": "More actions for {{name}}"
+}

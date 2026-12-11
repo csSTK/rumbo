@@ -6,6 +6,7 @@ import { LOCAL_WRITE_TIMEOUT } from '../../../test/waits'
 import { meQuery } from '../../auth/api'
 import { documentsQuery } from '../../documents/api'
 import { membersQuery } from '../members/api'
+import { weatherQuery } from '../../weather/api'
 import { TodayPage } from '../TodayPage'
 import { seedItinerary, type SeedDay } from '../testSeed'
 
@@ -46,11 +47,18 @@ async function seed(extra: { stay?: boolean; items?: object[]; expenses?: object
   await db.expenses.bulkPut((extra.expenses ?? []) as never)
 }
 
-function renderToday(docs: object[] = []) {
+function renderToday(docs: object[] = [], rainy = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(meQuery.queryKey, ME)
   client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
   client.setQueryData(documentsQuery.queryKey, docs as never)
+  if (rainy) {
+    client.setQueryData(weatherQuery(TRIP).queryKey, {
+      rows: [{ day_id: 'd0', date: '2027-06-01', weather_code: 63, temp_max: 15, temp_min: 10, precipitation_mm: 8, precipitation_probability: 90, wind_gusts_kmh: 20, location_name: 'Lisbon' }],
+      fetchedAt: '2027-05-30T08:00:00Z',
+      fromDevice: false,
+    })
+  }
   render(<QueryClientProvider client={client}><TodayPage tripId={TRIP} /></QueryClientProvider>)
 }
 
@@ -101,5 +109,34 @@ describe('Today before the trip', () => {
     expect(screen.queryByRole('region', { name: /document/ })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Places to sleep' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Open balances' })).toBeNull()
+  })
+})
+
+describe('Today before the trip: rainy day one', () => {
+  const ideasFetch = () => vi.fn((url: string) =>
+    String(url).includes('indoor-ideas')
+      ? Promise.resolve(Response.json({ anchor: null, radius_m: 5000, ideas: [{ place: { id: 'p-oc', name: 'Oceanario', longitude: -9.09, latitude: 38.76, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'aquarium' }, category: 'aquarium', distance_m: 4200, open_today: 'open', opening_hours: null }] }))
+      : Promise.reject(new TypeError('offline')))
+
+  it('shows the indoor ideas for Day 1 the day before the start', async () => {
+    vi.setSystemTime(new Date('2027-05-31T09:00:00Z'))
+    vi.stubGlobal('fetch', ideasFetch())
+    await seed()
+    renderToday([], true)
+    expect(await screen.findByRole('region', { name: 'Rainy day? Indoor ideas' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    // The day is tomorrow, so the label must not say 'today'.
+    expect(await screen.findByRole('button', { name: 'Add Oceanario to this day' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  })
+
+  it('does not show them two days before the start', async () => {
+    vi.setSystemTime(new Date('2027-05-30T09:00:00Z'))
+    const fetchMock = ideasFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    await seed()
+    renderToday([], true)
+    await screen.findByText(/starts in 2 days/)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(screen.queryByRole('region', { name: 'Rainy day? Indoor ideas' })).toBeNull()
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('indoor-ideas'))).toHaveLength(0)
   })
 })
