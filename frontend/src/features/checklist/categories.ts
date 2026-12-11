@@ -21,40 +21,52 @@ export const PRESET_CATEGORIES = [
 
 export type PresetCategory = (typeof PRESET_CATEGORIES)[number]
 
-/** English and German labels per preset, as the backend maps them (`_LABELS`). Lowercase. */
+/** English, German, Spanish and French labels per preset, as the backend maps them (`_LABELS`). */
 const LABELS: Record<PresetCategory, readonly string[]> = {
-  clothes: ['clothes', 'clothing', 'kleidung'],
-  toiletries: ['toiletries', 'hygiene', 'kulturbeutel', 'toilettenartikel'],
-  health: ['health', 'medication', 'medicine', 'first aid', 'gesundheit', 'medikamente'],
-  documents: ['documents', 'dokumente', 'papiere', 'unterlagen'],
-  electronics: ['electronics', 'elektronik', 'technik'],
-  going_out: ['going out', 'going_out', 'ausgehen'],
-  outdoor: ['outdoor', 'outdoors'],
+  clothes: ['clothes', 'clothing', 'kleidung', 'ropa', 'vestimenta', 'prendas', 'vêtements', 'vetements'],
+  toiletries: ['toiletries', 'hygiene', 'kulturbeutel', 'toilettenartikel', 'neceser', 'aseo', 'artículos de aseo', 'productos de aseo', 'higiene', 'trousse de toilette', 'trousse de toilettes', 'hygiène'],
+  health: ['health', 'medication', 'medicine', 'first aid', 'gesundheit', 'medikamente', 'salud', 'medicamentos', 'botiquín', 'primeros auxilios', 'santé', 'médicaments', 'pharmacie', 'premiers secours'],
+  documents: ['documents', 'dokumente', 'papiere', 'unterlagen', 'documentos', 'papeles', 'papiers'],
+  electronics: ['electronics', 'elektronik', 'technik', 'electrónica', 'electrónicos', 'tecnología', 'électronique'],
+  going_out: ['going out', 'going_out', 'ausgehen', 'salir', 'salidas', 'vida nocturna', 'sortie', 'sorties'],
+  outdoor: ['outdoor', 'outdoors', 'aire libre', 'al aire libre', 'exterior', 'plein air', 'extérieur'],
   camping: ['camping'],
-  kitchen: ['kitchen', 'küche', 'kueche'],
-  kids: ['kids', 'children', 'kinder'],
-  misc: ['misc', 'miscellaneous', 'other', 'sonstiges', 'diverses', 'verschiedenes'],
+  kitchen: ['kitchen', 'küche', 'kueche', 'cocina', 'cuisine'],
+  kids: ['kids', 'children', 'kinder', 'niños', 'ninos', 'infantil', 'enfants'],
+  misc: ['misc', 'miscellaneous', 'other', 'sonstiges', 'diverses', 'verschiedenes', 'varios', 'otros', 'diversos', 'miscelánea', 'divers', 'autres'],
 }
 
 export const isPreset = (value: string): value is PresetCategory =>
   (PRESET_CATEGORIES as readonly string[]).includes(value)
 
+/** Case-, accent- and whitespace-insensitive form of a label ('Vêtements' -> 'vetements'); mirrors the backend's `_fold`. */
+function fold(text: string): string {
+  return text
+    .toLowerCase()
+    .replaceAll('ß', 'ss')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+}
+
 const LABEL_KEYS: ReadonlyMap<string, PresetCategory> = new Map(
   PRESET_CATEGORIES.flatMap((key): [string, PresetCategory][] => [
     [key, key],
-    ...LABELS[key].map((label): [string, PresetCategory] => [label, key]),
+    ...LABELS[key].map((label): [string, PresetCategory] => [fold(label), key]),
   ]),
 )
 
 /**
  * Mirrors `normalize_category` in `backend/src/rumbo/checklist/categories.py`: a preset key or its
- * English or German label (case and whitespace ignored) becomes the key, anything else is trimmed
+ * English, German, Spanish or French label (case, accents and whitespace ignored) becomes the key, anything else is trimmed
  * custom text, null stays null. Lets a typed 'Kleidung' group under Clothes before the server answers.
  */
 export function normalizeCategory(value: string | null): string | null {
   if (value === null) return null
   const text = value.trim()
-  return LABEL_KEYS.get(text.toLowerCase().split(/\s+/).join(' ')) ?? text
+  return LABEL_KEYS.get(fold(text)) ?? text
 }
 
 /** The text to show for a stored category: the translated label of a preset key, custom text as is. */

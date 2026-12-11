@@ -1,4 +1,6 @@
+import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -55,3 +57,23 @@ async def test_preset_keys_endpoint_lists_keys_for_a_member(make_actor, db_sessi
     assert res.status_code == 200
     assert res.json()["keys"] == list(PRESET_CATEGORIES)
     assert (await a.get(f"/api/trips/{uuid.uuid4()}/checklist/categories")).status_code == 404
+
+
+_FIXTURE: dict[str, str] = json.loads(
+    (Path(__file__).parent / "category_labels.json").read_text("utf8")
+)
+
+
+@pytest.mark.parametrize(("label", "key"), sorted(_FIXTURE.items()))
+def test_fixture_labels_map_to_keys_in_all_languages(label: str, key: str) -> None:
+    assert normalize_category(label) == key
+    assert normalize_category(f"  {label.upper()} ") == key
+
+
+def test_fixture_covers_every_preset_in_en_de_es_fr() -> None:
+    assert set(_FIXTURE.values()) == set(PRESET_CATEGORIES)
+
+
+@pytest.mark.parametrize("custom", ["Ropa interior", "Sac de couchage", "Surf gear", ""])
+def test_unknown_es_fr_text_stays_custom(custom: str) -> None:
+    assert normalize_category(custom) == custom
