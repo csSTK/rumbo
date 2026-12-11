@@ -1,7 +1,7 @@
 {
   "title": "Documents",
   "add": "Ajouter un document",
-  "intro": "Privé et chiffré sur le serveur, visible par toi seul. Active « Disponible hors ligne » pour garder une copie sur cet appareil ; elle est supprimée à la déconnexion.",
+  "intro": "Privé et chiffré sur le serveur, visible par toi uniquement. Active « Disponible hors ligne » pour garder une copie sur cet appareil ; elle est supprimée à la déconnexion.",
   "offline": "Tu es hors ligne. Affichage des documents enregistrés sur cet appareil.",
   "loadError": "Impossible de charger tes documents.",
   "empty": "Aucun document pour l’instant.",

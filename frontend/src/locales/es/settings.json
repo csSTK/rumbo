@@ -66,7 +66,7 @@
     "keyRemoved": "Clave eliminada",
     "enterKey": "Introduce una clave de API.",
     "active": "Activo",
-    "invalidKey": "El proveedor ha rechazado esta clave. Introduce una nueva para seguir usándolo.",
+    "invalidKey": "El proveedor ha rechazado esta clave. Introduce una nueva para seguir usándola.",
     "savedKey": "Clave guardada",
     "baseUrl": "URL base",
     "model": "Modelo",

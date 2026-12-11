@@ -1,7 +1,7 @@
 {
   "style": {
     "road_trip": "Viaje por carretera",
-    "backpacking": "Mochilero",
+    "backpacking": "Viaje de mochilero",
     "city_trip": "Viaje urbano"
   },
   "vehicle": {

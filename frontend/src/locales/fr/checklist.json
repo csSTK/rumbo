@@ -60,7 +60,7 @@
     "misc": "Divers"
   },
   "private": "Privé",
-  "privateHint": "Toi seul peux le voir",
+  "privateHint": "Visible par toi uniquement",
   "privateItem": "Article privé : {{title}}",
   "shareItem": "Partager avec le voyage, {{title}}",
   "makePrivate": "Rendre privé, {{title}}",

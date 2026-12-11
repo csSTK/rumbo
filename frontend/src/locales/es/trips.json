@@ -181,7 +181,7 @@
     "status_one": "{{placed}} de {{count}} noche asignada · {{open}} sin lugar",
     "status_many": "{{placed}} de {{count}} noches asignadas · {{open}} sin lugar",
     "status_other": "{{placed}} de {{count}} noches asignadas · {{open}} sin lugar",
-    "allPlaced_one": "La {{count}} noche está asignada",
+    "allPlaced_one": "La noche está asignada",
     "allPlaced_many": "Las {{count}} noches están asignadas",
     "allPlaced_other": "Las {{count}} noches están asignadas"
   },

@@ -29,8 +29,8 @@
   "timeMissingDriving": "Durée en voiture pas encore disponible",
   "retry": "Réessayer",
   "routingUnavailable": "Calcul d’itinéraire indisponible",
-  "openMaps": "Ouvrir dans Plans",
-  "takeTransit": "Y aller en transports en commun",
+  "openMaps": "Ouvrir dans l’appli de cartes",
+  "takeTransit": "Transports en commun",
   "transit": {
     "now": "Transports en commun maintenant",
     "refresh": "Actualiser",

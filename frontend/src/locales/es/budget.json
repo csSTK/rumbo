@@ -53,7 +53,7 @@
     "errors": {
       "exactNeedsConnection": "Cambiar el importe o la moneda de un reparto exacto necesita conexión para cargar los miembros del viaje.",
       "pickOne": "Elige al menos una persona con quien dividir.",
-      "weight": "El peso de {{name}} debe ser un número entero de 0 a 1000 (0 la deja fuera).",
+      "weight": "El peso de {{name}} debe ser un número entero de 0 a 1000 (con 0 no entra en el reparto).",
       "weightAny": "Da a al menos una persona un peso superior a 0.",
       "exactAmount": "El importe de {{name}} debe ser un número, como 12.50.",
       "exactSum": "Los importes exactos deben sumar el importe del gasto.",

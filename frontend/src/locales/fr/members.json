@@ -38,8 +38,8 @@
   "budgetEntriesOther": "Cette personne a encore des dépenses, des parts ou des remboursements dans ce voyage.",
   "budgetEntriesHint": "Règle-les ou réaffecte-les d’abord dans l’<budgetLink>écran du budget</budgetLink>.",
   "mineTitle": "Pour moi",
-  "visitedLabel": "Compter dans Où je suis allé",
-  "visitedHint": "Inclut les lieux et les pays de ce voyage dans ta carte et tes statistiques Où je suis allé. Toi seul vois ce réglage.",
+  "visitedLabel": "Compter dans Où j’ai voyagé",
+  "visitedHint": "Inclut les lieux et les pays de ce voyage dans ta carte et tes statistiques Où j’ai voyagé. Ce réglage n’est visible que par toi.",
   "visitedOffline": "Connexion requise pour modifier.",
   "visitedFailed": "Impossible d’enregistrer ce réglage. Réessaie.",
   "invitations": {

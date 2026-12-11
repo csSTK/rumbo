@@ -32,7 +32,7 @@
     "drive": "En voiture {{duration}} · {{distance}}",
     "driveTime": "En voiture {{duration}}",
     "transfer": "Transfert",
-    "takeTransit": "Y aller en transports en commun",
+    "takeTransit": "Transports en commun",
     "takeTransitTo": "Aller à {{place}} en transports en commun",
     "unpaved": "{{km}} km de piste",
     "unpavedLabel": "{{km}} km de route non goudronnée",
@@ -62,7 +62,7 @@
     "arrivesNextDay": "Arrivée à {{time}} (le lendemain)",
     "arrivalUnknown": "Arrivée inconnue",
     "leaves": "Départ à {{time}}",
-    "moved": "{{name}} déplacée en position {{position}} sur {{count}}",
+    "moved": "{{name}} : position {{position}} sur {{count}}",
     "reorder": "Réorganiser {{name}}",
     "details": "Détails de {{name}}",
     "remove": "Retirer {{name}}"
@@ -94,7 +94,7 @@
     "addPlace": "Ajouter {{name}}",
     "addToVote": "Ajouter au vote",
     "moreActions": "Plus d’actions pour {{name}}",
-    "added": "{{name}} ajouté"
+    "added": "Ajouté : {{name}}"
   },
   "warnings": {
     "error": "Erreur",
@@ -189,7 +189,7 @@
     "stop_outside_presence": {
       "arrival": "Jour {{day}} : {{name}} à {{time}} est avant l’arrivée de {{transport}} ({{transport_time}}).",
       "departure": "Jour {{day}} : {{name}} à {{time}} est après le départ de {{transport}} ({{transport_time}}).",
-      "during": "Jour {{day}} : {{name}} à {{time}} est prévue pendant que {{transport}} est en route."
+      "during": "Jour {{day}} : {{name}} à {{time}} tombe pendant que {{transport}} est en route."
     },
     "transportKind": {
       "flight": "vol",
@@ -433,7 +433,7 @@
     "apply": "Scinder le trajet",
     "cancel": "Annuler",
     "done": "Trajet réparti sur plusieurs jours.",
-    "undo": "Annuler",
+    "undo": "Défaire",
     "category": {
       "hotel": "Hôtel",
       "hostel": "Auberge de jeunesse",

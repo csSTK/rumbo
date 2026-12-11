@@ -13,7 +13,7 @@
     "text_other": "Tu viaje empieza dentro de {{count}} días. Hoy aparecerá aquí cuando estés en ruta."
   },
   "after": {
-    "title": "Bienvenido a casa",
+    "title": "De vuelta en casa",
     "text": "Este viaje ha terminado. Abre el resumen para recordarlo."
   },
   "empty": {

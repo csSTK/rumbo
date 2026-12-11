@@ -61,7 +61,7 @@ _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
         "en": ("Document expires soon", "Your {kind} expires on {date}."),
         "de": ("Dokument läuft bald ab", "Dein Dokument ({kind}) läuft am {date} ab."),
         "es": ("Un documento caduca pronto", "Tu {kind} caduca el {date}."),
-        "fr": ("Document bientôt expiré", "Ton {kind} expire le {date}."),
+        "fr": ("Document bientôt expiré", "Ton document ({kind}) expire le {date}."),
     },
     "poll_closed": {
         "en": ("Poll closed", "The poll in {trip} is closed. See the result."),
@@ -70,7 +70,7 @@ _TEXTS: dict[str, dict[str, tuple[str, str]]] = {
             "Die Abstimmung in {trip} ist beendet. Sieh dir das Ergebnis an.",
         ),
         "es": ("Votación cerrada", "La votación de {trip} ha terminado. Mira el resultado."),
-        "fr": ("Sondage clos", "Le sondage de {trip} est clos. Consulte le résultat."),
+        "fr": ("Sondage terminé", "Le sondage de {trip} est terminé. Consulte le résultat."),
     },
     "poll_started": {
         "en": ("New poll", "A poll started in {trip}. Cast your vote."),

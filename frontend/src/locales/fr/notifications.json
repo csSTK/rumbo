@@ -53,11 +53,11 @@
     },
     "document_expiring": {
       "title": "Document bientôt expiré",
-      "body": "Ton {{kind}} expire le {{date}}."
+      "body": "Ton document ({{kind}}) expire le {{date}}."
     },
     "poll_closed": {
-      "title": "Sondage clos",
-      "body": "Le sondage de {{trip}} est clos. Consulte le résultat."
+      "title": "Sondage terminé",
+      "body": "Le sondage de {{trip}} est terminé. Consulte le résultat."
     },
     "poll_started": {
       "title": "Nouveau sondage",

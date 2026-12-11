@@ -181,7 +181,7 @@
     "status_one": "{{placed}} nuit sur {{count}} placée · {{open}} sans lieu",
     "status_many": "{{placed}} nuits sur {{count}} placées · {{open}} sans lieu",
     "status_other": "{{placed}} nuits sur {{count}} placées · {{open}} sans lieu",
-    "allPlaced_one": "La {{count}} nuit est placée",
+    "allPlaced_one": "La nuit est placée",
     "allPlaced_many": "Les {{count}} nuits sont placées",
     "allPlaced_other": "Les {{count}} nuits sont placées"
   },

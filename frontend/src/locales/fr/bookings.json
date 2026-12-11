@@ -44,7 +44,7 @@
     "add": "Ajouter une réservation",
     "empty": "Aucune réservation pour l’instant.",
     "dayOffset": "+{{n}}",
-    "nextDay_one": "lendemain",
+    "nextDay_one": "le lendemain",
     "nextDay_many": "{{count}} jours plus tard",
     "nextDay_other": "{{count}} jours plus tard",
     "importFile": "Importer depuis un fichier"

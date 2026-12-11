@@ -1,5 +1,5 @@
 {
-  "register": "Informal address (tú, never usted). UI verbs in the informal imperative (Añade, Guarda, Elimina). Neutral Spanish, no voseo. Terms like 'iniciar sesión' are the noun/infinitive form; buttons use the informal imperative ('Inicia sesión').",
+  "register": "Informal address (tú, never usted/ustedes). Button and menu labels use the infinitive, the platform convention (Guardar, Cancelar, Añadir, Eliminar, Iniciar sesión). Instructions and sentences that address the user use the informal imperative or second person singular (Añade un lugar, Introduce una clave, tu viaje). Neutral Spanish, no voseo. Avoid gendered forms for the user and for people (use neutral wording).",
   "terms": {
     "trip": {
       "use": "viaje",
@@ -128,6 +128,32 @@
       "avoid": [
         "fuera de línea"
       ]
+    },
+    "id_card": {
+      "use": "documento de identidad",
+      "avoid": [
+        "DNI"
+      ]
+    },
+    "join_trip": {
+      "use": "unirse al viaje",
+      "avoid": [
+        "Unirme"
+      ]
+    },
+    "welcome_home": {
+      "use": "de vuelta en casa",
+      "avoid": [
+        "Bienvenido a casa"
+      ]
+    },
+    "visited": {
+      "use": "Dónde he estado",
+      "avoid": []
+    },
+    "private_only": {
+      "use": "solo tú",
+      "avoid": []
     }
   }
 }

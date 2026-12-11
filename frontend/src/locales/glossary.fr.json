@@ -1,5 +1,5 @@
 {
-  "register": "Informal address (tu / ton, never vous). UI verbs in the informal imperative (Ajoute, Enregistre, Supprime). Neutral standard French. Terms like 'se connecter' are the infinitive form; buttons use the informal imperative ('Connecte-toi').",
+  "register": "Informal address (tu / ton / tes, never vous/votre/vos). Button and menu labels use the infinitive, the platform convention (Annuler, Enregistrer, Ajouter, Supprimer, Se connecter). Instructions and sentences that address the user use the informal imperative (Ajoute un lieu, Réessaie, ton voyage). Neutral standard French, avoid gendered forms for the user and for people. Typography: U+202F narrow no-break space before ? ! ; and U+00A0 no-break space before : and inside « » quotes; typographic apostrophe ’ everywhere (never '), also in the terms below.",
   "terms": {
     "trip": {
       "use": "voyage",
@@ -52,7 +52,7 @@
       ]
     },
     "wishlist": {
-      "use": "liste d'envies",
+      "use": "liste d’envies",
       "avoid": [
         "liste de souhaits"
       ]
@@ -60,7 +60,9 @@
     "poll": {
       "use": "sondage",
       "avoid": [
-        "enquête"
+        "enquête",
+        "clos",
+        "clore"
       ]
     },
     "vote": {
@@ -110,13 +112,37 @@
     "sign_in": {
       "use": "se connecter",
       "avoid": [
-        "s'identifier",
+        "s’identifier",
         "se loguer"
       ]
     },
     "offline": {
       "use": "hors ligne",
       "avoid": []
+    },
+    "id_card": {
+      "use": "carte d’identité",
+      "avoid": []
+    },
+    "join_trip": {
+      "use": "rejoindre le voyage",
+      "avoid": []
+    },
+    "welcome_home": {
+      "use": "bon retour",
+      "avoid": []
+    },
+    "visited": {
+      "use": "Où j’ai voyagé",
+      "avoid": [
+        "je suis allé"
+      ]
+    },
+    "private_only": {
+      "use": "visible par toi uniquement",
+      "avoid": [
+        "toi seul"
+      ]
     }
   }
 }

@@ -229,7 +229,7 @@ def test_every_locale_uses_the_same_placeholders_as_english() -> None:
         ("transport_cancelled", "fr", "ICE 1 a été annulé (Portugal)."),
         ("connection_at_risk", "es", "Puede que pierdas tu conexión con ICE 1 (Portugal)."),
         ("settle_up", "fr", "Il reste des soldes ouverts dans Portugal."),
-        ("poll_closed", "fr", "Le sondage de Portugal est clos. Consulte le résultat."),
+        ("poll_closed", "fr", "Le sondage de Portugal est terminé. Consulte le résultat."),
         ("trip_invite", "fr", "Tu as été invité à Portugal."),
         ("member_joined", "es", "Mia se ha unido a Portugal con un enlace."),
         ("member_joined", "fr", "Mia a rejoint Portugal via un lien."),

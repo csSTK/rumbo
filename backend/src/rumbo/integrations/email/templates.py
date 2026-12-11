@@ -49,8 +49,8 @@ _STRINGS = {
         "intro": "Utilise ce lien pour te connecter à Rumbo\u00a0:",
         "button": "Se connecter",
         "outro": (
-            "Le lien ne fonctionne qu'une seule fois et expire bientôt. "
-            "Si tu ne l'as pas demandé, ignore cet e-mail."
+            "Le lien ne fonctionne qu’une seule fois et expire bientôt. "
+            "Si tu ne l’as pas demandé, ignore cet e-mail."
         ),
     },
 }
@@ -124,7 +124,7 @@ _DOC_STRINGS: dict[str, dict[str, Any]] = {
             "passport": "passeport",
             "visa": "visa",
             "insurance": "assurance",
-            "id_card": "carte d'identité",
+            "id_card": "carte d’identité",
             "other": "document",
         },
     },

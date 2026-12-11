@@ -10,14 +10,14 @@
     "passport": "Pasaporte",
     "visa": "Visado",
     "insurance": "Seguro",
-    "id_card": "DNI",
+    "id_card": "Documento de identidad",
     "other": "Otro"
   },
   "group": {
     "passport": "Pasaportes",
     "visa": "Visados",
     "insurance": "Seguros",
-    "id_card": "DNI",
+    "id_card": "Documentos de identidad",
     "other": "Otros"
   },
   "availableOffline": "Disponible sin conexión",
