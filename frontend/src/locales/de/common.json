@@ -22,7 +22,9 @@
   "perDay": "{{amount}} / Tag",
   "language": {
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "es": "Español",
+    "fr": "Français"
   },
   "mapUnavailable": {
     "text": "Die Karte konnte nicht geladen werden."

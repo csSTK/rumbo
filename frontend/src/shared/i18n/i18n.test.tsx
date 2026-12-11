@@ -36,8 +36,9 @@ describe('resolveLanguage', () => {
   it('prefers the user setting, then the cached one, then the browser, then en', () => {
     expect(resolveLanguage({ user: 'de', cached: 'en', browser: ['en-US'] })).toBe('de')
     expect(resolveLanguage({ cached: 'de', browser: ['en-US'] })).toBe('de')
-    expect(resolveLanguage({ browser: ['fr-FR', 'de-AT'] })).toBe('de')
-    expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('en')
+    expect(resolveLanguage({ browser: ['ja-JP', 'de-AT'] })).toBe('de')
+    expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('fr')
+    expect(resolveLanguage({ browser: ['it-IT'] })).toBe('en')
     expect(resolveLanguage({})).toBe('en')
   })
 })
@@ -92,6 +93,15 @@ describe('language switching', () => {
     i18n.changeLanguage('en')
     await act(() => restoreCachedLanguage())
     expect(i18n.language).toBe('de')
+  })
+
+  it.each(['es', 'fr'] as const)('applies the cached %s before /auth/me and sets html lang', async (language) => {
+    await db.setMeta('locale', language)
+    await i18n.changeLanguage('en')
+    document.documentElement.lang = 'en'
+    await act(() => restoreCachedLanguage())
+    expect(i18n.language).toBe(language)
+    expect(document.documentElement.lang).toBe(language)
   })
 
   it('applies the cached language when the read settles in time', async () => {
@@ -245,5 +255,27 @@ describe('formatters', () => {
     expect(createFormatters('de').formatDateRange('2027-05-01', '2027-05-08')).toBe('1. Mai – 8. Mai 2027')
     expect(createFormatters('en').formatWeekday('2026-12-01')).toBe('Tue')
     expect(createFormatters('de').formatWeekday('2026-12-01')).toBe('Di')
+  })
+
+  it('formats dates, numbers, currency and clock time for es', () => {
+    const f = createFormatters('es')
+    expect(f.formatDate('2026-11-05')).toBe('05/11/2026')
+    expect(f.formatNumber(1234567.5)).toBe('1.234.567,5')
+    // es groups only from five digits
+    expect(f.formatNumber(1234.5)).toBe('1234,5')
+    expect(f.formatCurrency(12.5, 'EUR')).toBe('12,50\u00a0€')
+    expect(f.formatCurrency(12345.6, 'EUR')).toBe('12.345,60\u00a0€')
+    expect(f.formatTime(Date.UTC(2026, 5, 21, 21, 17), 'UTC')).toBe('21:17')
+    expect(f.formatWeekday('2026-12-01')).toBe('mar')
+  })
+
+  it('formats dates, numbers, currency and clock time for fr', () => {
+    const f = createFormatters('fr')
+    expect(f.formatDate('2026-11-05')).toBe('05/11/2026')
+    expect(f.formatNumber(1234567.5)).toBe('1\u202f234\u202f567,5')
+    expect(f.formatCurrency(12.5, 'EUR')).toBe('12,50\u00a0€')
+    expect(f.formatCurrency(1234.56, 'EUR')).toBe('1\u202f234,56\u00a0€')
+    expect(f.formatTime(Date.UTC(2026, 5, 21, 21, 17), 'UTC')).toBe('21:17')
+    expect(f.formatWeekday('2026-12-01')).toBe('mar.')
   })
 })

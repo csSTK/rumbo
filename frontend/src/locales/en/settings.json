@@ -9,6 +9,7 @@
   "saved": "Saved",
   "appearance": "Appearance",
   "language": "Language",
+  "languageSystem": "System",
   "theme": "Theme",
   "themes": { "system": "System", "light": "Light", "dark": "Dark" },
   "assistant": "Assistant",

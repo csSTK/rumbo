@@ -22,7 +22,9 @@
   "perDay": "{{amount}} / jour",
   "language": {
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "es": "Español",
+    "fr": "Français"
   },
   "mapUnavailable": {
     "text": "Impossible de charger la carte."

@@ -9,6 +9,7 @@
   "saved": "Gespeichert",
   "appearance": "Darstellung",
   "language": "Sprache",
+  "languageSystem": "System",
   "theme": "Design",
   "themes": { "system": "System", "light": "Hell", "dark": "Dunkel" },
   "assistant": "Assistent",

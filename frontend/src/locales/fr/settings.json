@@ -9,6 +9,7 @@
   "saved": "Enregistré",
   "appearance": "Apparence",
   "language": "Langue",
+  "languageSystem": "Système",
   "theme": "Thème",
   "themes": { "system": "Système", "light": "Clair", "dark": "Sombre" },
   "assistant": "Assistant",
