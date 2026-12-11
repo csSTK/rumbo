@@ -19,7 +19,7 @@ from rumbo.calendar_feeds.ics import (
     CalLodging,
     CalTrip,
 )
-from rumbo.calendar_feeds.texts import resolve_locale
+from rumbo.common.locales import resolve_locale
 from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip
 
 

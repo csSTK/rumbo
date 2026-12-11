@@ -244,10 +244,22 @@ def test_english_labels_and_unknown_locale() -> None:
     d = _day(0, title="Arrival")
     lodging = CalLodging(id=uuid.uuid4(), place_name="Hotel Sol", day_ids=[d.id], updated_at=STAMP)
     trip = CalTrip(title="Trip", start_date=date(2026, 9, 1))
-    c = CalendarContent(trip=trip, locale="fr", days=[d], lodgings=[lodging])
+    c = CalendarContent(trip=trip, locale="it", days=[d], lodgings=[lodging])
     lines = _unfold(build_ics(c))
     assert "SUMMARY:Day 1: Arrival" in lines
     assert "SUMMARY:Stay: Hotel Sol" in lines
+
+
+def test_spanish_and_french_labels() -> None:
+    d = _day(0, title="Llegada")
+    lodging = CalLodging(id=uuid.uuid4(), place_name="Hotel Sol", day_ids=[d.id], updated_at=STAMP)
+    trip = CalTrip(title="Trip", start_date=date(2026, 9, 1))
+    es = _unfold(build_ics(CalendarContent(trip=trip, locale="es", days=[d], lodgings=[lodging])))
+    fr = _unfold(build_ics(CalendarContent(trip=trip, locale="fr", days=[d], lodgings=[lodging])))
+    assert "SUMMARY:Día 1: Llegada" in es
+    assert "SUMMARY:Estancia: Hotel Sol" in es
+    assert "SUMMARY:Jour 1\u00a0: Llegada" in fr
+    assert "SUMMARY:Séjour\u00a0: Hotel Sol" in fr
 
 
 def test_lodging_spans_from_first_night_to_day_after_last() -> None:

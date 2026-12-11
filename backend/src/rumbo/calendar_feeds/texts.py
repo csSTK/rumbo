@@ -1,7 +1,7 @@
 """Calendar feed wording per language, mirroring the frontend's `calendar`, `export` and
 `bookings` catalogs (the .ics download). Unknown languages fall back to English."""
 
-DEFAULT_LOCALE = "en"
+from rumbo.common.locales import DEFAULT_LOCALE, resolve_locale
 
 TEXTS: dict[str, dict[str, str]] = {
     "en": {
@@ -40,13 +40,43 @@ TEXTS: dict[str, dict[str, str]] = {
         "type.activity": "Aktivität",
         "type.other": "Sonstiges",
     },
+    "es": {
+        "day": "Día {n}: {title}",
+        "day_only": "Día {n}",
+        "calendar_name": "{title}",
+        "start": "Salida: {place}",
+        "back": "Regreso: {place}",
+        "lodging": "Estancia: {place}",
+        "booking": "{type}: {provider}",
+        "type.accommodation": "Alojamiento",
+        "type.campsite": "Camping",
+        "type.flight": "Vuelo",
+        "type.train": "Tren",
+        "type.bus": "Autobús",
+        "type.ferry": "Ferri",
+        "type.car_rental": "Alquiler de coche",
+        "type.activity": "Actividad",
+        "type.other": "Otro",
+    },
+    "fr": {
+        "day": "Jour {n} : {title}",
+        "day_only": "Jour {n}",
+        "calendar_name": "{title}",
+        "start": "Départ : {place}",
+        "back": "Retour : {place}",
+        "lodging": "Séjour : {place}",
+        "booking": "{type} : {provider}",
+        "type.accommodation": "Hébergement",
+        "type.campsite": "Camping",
+        "type.flight": "Vol",
+        "type.train": "Train",
+        "type.bus": "Bus",
+        "type.ferry": "Ferry",
+        "type.car_rental": "Location de voiture",
+        "type.activity": "Activité",
+        "type.other": "Autre",
+    },
 }
-
-
-def resolve_locale(locale: str | None) -> str:
-    """The supported language for a user locale such as 'de' or 'de-AT'; English otherwise."""
-    base = (locale or "").replace("_", "-").split("-")[0].lower()
-    return base if base in TEXTS else DEFAULT_LOCALE
 
 
 def text(locale: str | None, key: str, **params: str | int) -> str:
