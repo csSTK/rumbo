@@ -413,3 +413,21 @@ def test_closed_by_a_weekly_rule_on_a_holiday_has_no_holiday_param() -> None:
     stops = _ph_stop("Tu-Su 09:00-18:00; PH off")
     out = f.check_closed(trip(), days(D0), stops, holidays={D0: "Tag der Arbeit"})
     assert codes(out) == ["closed"] and "holiday" not in out[0].params
+
+
+@pytest.mark.parametrize(
+    ("expression", "day", "holiday", "expected"),
+    [
+        ("Mo-Su 10:00-18:00", date(2026, 4, 30), False, "open"),
+        ("Mo 10:00-18:00", date(2026, 4, 30), False, "closed"),
+        ("Mo-Su 10:00-18:00; PH off", date(2026, 4, 30), False, "open"),
+        ("Mo-Su 10:00-18:00; PH off", date(2026, 5, 1), True, "closed"),
+        ("Mo-Su 10:00-18:00; PH +1 day off", date(2026, 5, 1), True, "unknown"),
+        ("Fr 10:00-12:00 unknown", date(2026, 5, 1), False, "unknown"),
+        ("not hours at all", date(2026, 5, 1), False, "unknown"),
+    ],
+)
+def test_opening_state_covers_the_whole_day(
+    expression: str, day: date, holiday: bool, expected: str
+) -> None:
+    assert f.opening_state(expression, day, holiday) == expected

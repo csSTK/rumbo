@@ -47,11 +47,13 @@ from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import ChargerInputError, suggest_chargers
 from rumbo.pois.emission_stickers import COUNTRY_STICKERS
 from rumbo.pois.hints import build_hints, day_stops
+from rumbo.pois.indoor import build_indoor_ideas
 from rumbo.pois.schemas import (
     AccommodationOut,
     AiHintsOut,
     ChargingSuggestionsOut,
     HintsOut,
+    IndoorIdeasOut,
     PlaceOut,
     PoiOut,
     StickerOut,
@@ -460,6 +462,47 @@ async def day_hints(
         raise _provider_failure(exc) from None
     await session.commit()
     return hints
+
+
+@trip_router.get("/{trip_id}/days/{day_id}/indoor-ideas")
+async def day_indoor_ideas(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    day_id: uuid.UUID,
+    access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+) -> IndoorIdeasOut:
+    """Rainy-day ideas: indoor places and cafes near the day's lodging, stay or last stop that are
+    open on the day's date. The anchor comes from the server; the per-user limit is charged only
+    when a provider call is made."""
+    day = await session.scalar(
+        select(Day).where(Day.id == day_id, Day.trip_id == access.trip.id, Day.deleted_at.is_(None))
+    )
+    if day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+    limiter = _limiter(request, settings)
+
+    def charge() -> None:
+        if not limiter.allow(str(user.id)):
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Too many POI searches",
+                headers={"Retry-After": str(_RATE_WINDOW_SECONDS)},
+            )
+
+    try:
+        # A savepoint so a failed search never leaves partial writes behind.
+        async with session.begin_nested():
+            ideas = await build_indoor_ideas(
+                session, _ChargedSource(source, charge), cache, access.trip, day
+            )
+    except PoiError as exc:
+        raise _provider_failure(exc) from None
+    await session.commit()
+    return ideas
 
 
 @trip_router.post("/{trip_id}/days/{day_id}/hints/ai", dependencies=[Depends(_rate_limit)])

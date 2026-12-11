@@ -49,7 +49,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from opening_hours import OpeningHours, ParserError
+from opening_hours import OpeningHours, ParserError, State
 
 from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
@@ -360,6 +360,30 @@ def _is_open(expression: str, moment: datetime, holiday: bool = False) -> bool |
         return bool(OpeningHours(expression).is_open(moment))
     except ParserError, ValueError, OverflowError:
         return None  # unsupported or invalid expression: treat as unknown
+
+
+def opening_state(
+    expression: str, day: date, holiday: bool = False
+) -> Literal["open", "unknown", "closed"]:
+    """Whether a place is open at any moment of `day`: 'open', 'closed' or 'unknown' (an
+    unreadable expression, a PH offset on a holiday, or only unclear intervals). On a holiday the
+    PH selectors become the day's weekday, like `_is_open`."""
+    if holiday:
+        rewritten = _ph_to_weekday(expression, _WEEKDAYS[day.weekday()])
+        if rewritten is None:
+            return "unknown"
+        expression = rewritten
+    start = datetime.combine(day, time.min)
+    try:
+        intervals = OpeningHours(expression).intervals(start, start + timedelta(days=1))
+        states = {state for _, _, state, _ in intervals}
+    except ParserError, ValueError, OverflowError:
+        return "unknown"
+    if State.OPEN in states:
+        return "open"
+    if State.UNKNOWN in states:
+        return "unknown"
+    return "closed"
 
 
 def check_closed(
