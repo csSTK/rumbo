@@ -10,6 +10,8 @@ export interface CurrentUser {
   email: string
   display_name: string
   home_currency: string
+  /** ISO alpha-2 home country (uppercase), null when not set; used only for price comparisons. */
+  home_country?: string | null
   locale: 'de' | 'en'
   theme: Theme
 }

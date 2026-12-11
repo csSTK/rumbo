@@ -12,6 +12,7 @@ const me = {
   email: 'ada@example.com',
   display_name: 'Ada',
   home_currency: 'EUR',
+  home_country: null as string | null,
   locale: 'en',
   theme: 'system',
 }
@@ -135,6 +136,51 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Grace', home_currency: 'USD' }]))
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('offers an optional home country in the UI language and saves the chosen code', async () => {
+    const fn = stubApi()
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('')
+    expect(screen.getByRole('option', { name: 'Not set' })).toBeInTheDocument()
+    const names = screen.getAllByRole('option').map((o) => o.textContent ?? '')
+    expect(names).toContain('Portugal')
+    const countries = names.filter((n) => n !== 'Not set' && !['English', 'Deutsch'].includes(n))
+    expect(countries.length).toBeGreaterThan(20)
+    expect(screen.getByText(/only used for price comparisons.*private/i)).toBeInTheDocument()
+    await userEvent.selectOptions(select, 'PT')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Ada', home_currency: 'EUR', home_country: 'PT' }]))
+  })
+
+  it('clears the home country with null when Not set is chosen', async () => {
+    const withCountry = { ...me, home_country: 'PT' }
+    const fn = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/me' && init?.method === 'PATCH') return Promise.resolve(Response.json({ ...withCountry, ...JSON.parse(init.body as string) }))
+      if (url === '/api/auth/me') return Promise.resolve(Response.json(withCountry))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    vi.stubGlobal('fetch', fn)
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('PT')
+    await userEvent.selectOptions(select, 'Not set')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Ada', home_currency: 'EUR', home_country: null }]))
+  })
+
+  it('shows the cached home country offline and disables the select', async () => {
+    const cached = { ...me, home_country: 'PT' }
+    await db.setMeta('settings', { userId: 'u1', settings: cached })
+    await db.setMeta('userId', 'u1')
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('PT')
+    expect(select).toBeDisabled()
+    vi.restoreAllMocks()
   })
 
   it('shows an error when the server rejects a value', async () => {

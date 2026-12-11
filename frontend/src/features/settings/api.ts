@@ -1,7 +1,7 @@
 import { apiFetch } from '../../shared/api/apiFetch'
 import type { CurrentUser } from '../auth/api'
 
-export type SettingsPatch = Partial<Pick<CurrentUser, 'display_name' | 'home_currency' | 'locale' | 'theme'>>
+export type SettingsPatch = Partial<Pick<CurrentUser, 'display_name' | 'home_currency' | 'home_country' | 'locale' | 'theme'>>
 
 /** Saves settings; the response is the updated current user, to be written into `meQuery`'s cache. */
 export function updateSettings(patch: SettingsPatch): Promise<CurrentUser> {

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { meQuery, rememberMe, type CurrentUser } from '../auth/api'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import { COUNTRY_BASICS } from '../essentials/countryBasics'
 import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { BackLink } from '../../app/RouteLinks'
@@ -13,6 +14,15 @@ import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
 const THEMES: Theme[] = ['system', 'light', 'dark']
+
+/** Country options named in the UI language, sorted by name; codes come from the country basics table. */
+function countryOptions(language: string): { code: string; name: string }[] {
+  const names = new Intl.DisplayNames([language], { type: 'region' })
+  return Object.keys(COUNTRY_BASICS)
+    .filter((code) => code !== 'ZZ')
+    .map((code) => ({ code, name: names.of(code) ?? code }))
+    .sort((a, b) => a.name.localeCompare(b.name, language))
+}
 
 export function SettingsPage() {
   const { t } = useTranslation('settings')
@@ -39,11 +49,13 @@ export function SettingsPage() {
 }
 
 function SettingsForm({ user }: { user: CurrentUser }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const client = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState(user.display_name ?? '')
   const [currency, setCurrency] = useState(user.home_currency)
+  const [country, setCountry] = useState(user.home_country ?? '')
+  const countries = useMemo(() => countryOptions(i18n.language), [i18n.language])
   const [saved, setSaved] = useState(false)
   const online = useOnlineStatus()
 
@@ -69,7 +81,9 @@ function SettingsForm({ user }: { user: CurrentUser }) {
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!online) return
-    save.mutate({ display_name: name.trim(), home_currency: currency.trim().toUpperCase() })
+    const patch: SettingsPatch = { display_name: name.trim(), home_currency: currency.trim().toUpperCase() }
+    if (country !== (user.home_country ?? '')) patch.home_country = country || null
+    save.mutate(patch)
   }
 
   return (
@@ -111,6 +125,27 @@ function SettingsForm({ user }: { user: CurrentUser }) {
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
         />
+        <label className="settings__label" htmlFor="settings-country">
+          {t('homeCountry')}
+        </label>
+        <select
+          id="settings-country"
+          className="settings__input"
+          value={country}
+          disabled={!online}
+          aria-describedby="settings-country-hint"
+          onChange={(e) => setCountry(e.target.value)}
+        >
+          <option value="">{t('homeCountryNone')}</option>
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <p id="settings-country-hint" className="settings__text">
+          {t('homeCountryHint')}
+        </p>
         <button type="submit" className="settings__button" disabled={save.isPending || !online}>
           {t('save')}
         </button>
