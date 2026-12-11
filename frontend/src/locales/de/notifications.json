@@ -53,7 +53,7 @@
       "settle_up": {"title": "Ausgleichen", "description": "Erinnerungen an offene Salden in deinen Reisen."},
       "document_expiry": {"title": "Ablauf von Dokumenten", "description": "Ein Dokument wie dein Reisepass läuft bald ab."},
       "poll_closed": {"title": "Abstimmungen", "description": "Eine Abstimmung in einer deiner Reisen beginnt oder endet."},
-      "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein."},
+      "trip_invite": {"title": "Reiseeinladungen", "description": "Jemand lädt dich zu einer Reise ein oder tritt deiner Reise über einen Einladungslink bei."},
       "reminders": {"title": "Erinnerungen", "description": "Check-in, Abfahrt und Check-out an deinen Reisetagen."}
     }
   }

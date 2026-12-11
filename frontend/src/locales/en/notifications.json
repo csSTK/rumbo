@@ -53,7 +53,7 @@
       "settle_up": {"title": "Settle up", "description": "Reminders about open balances in your trips."},
       "document_expiry": {"title": "Document expiry", "description": "A document such as your passport expires soon."},
       "poll_closed": {"title": "Polls", "description": "A vote starts or ends in one of your trips."},
-      "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip."},
+      "trip_invite": {"title": "Trip invitations", "description": "Someone invites you to a trip or joins yours through an invite link."},
       "reminders": {"title": "Reminders", "description": "Check-in, time to leave and check-out on your trip days."}
     }
   }

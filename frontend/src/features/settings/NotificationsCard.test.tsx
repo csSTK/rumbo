@@ -163,6 +163,9 @@ describe('NotificationsCard', () => {
       expect(screen.getByText('Check-in, time to leave and check-out on your trip days.')).toBeInTheDocument()
       expect(screen.getByRole('switch', { name: /Settle up/ })).not.toBeChecked()
       expect(screen.getByText('Reminders about open balances in your trips.')).toBeInTheDocument()
+      expect(
+        screen.getByText('Someone invites you to a trip or joins yours through an invite link.'),
+      ).toBeInTheDocument()
     })
 
     it('saves a changed group with PUT and keeps it switched off', async () => {
@@ -292,6 +295,9 @@ describe('NotificationsCard', () => {
       renderInApp(<NotificationsCard />, { language: 'de' })
       expect(await screen.findByRole('switch', { name: /Zugstatus/ })).toBeChecked()
       expect(screen.getByText('Erinnerungen an offene Salden in deinen Reisen.')).toBeInTheDocument()
+      expect(
+        screen.getByText('Jemand lädt dich zu einer Reise ein oder tritt deiner Reise über einen Einladungslink bei.'),
+      ).toBeInTheDocument()
     })
   })
 })
